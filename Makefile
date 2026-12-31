@@ -7,6 +7,7 @@
 #   make render-cli      - Build headless render CLI (auto EGL GPU -> CPU)
 #   make render-examples - Render all ScenePresets headlessly to docs/renders/*.png
 #   make web             - Bundle and validate web/index.html + web/blogspot-embed.html
+#   make dashboard       - Run local dev progress web dashboard (http://127.0.0.1:8765)
 #   make check           - Auto-parallel gate: version sync, docs audit, test, test-san, linux, win, render-cli, web
 #   make clean           - Remove build/
 
@@ -100,7 +101,7 @@ else
 	WIN_CXX :=
 endif
 
-.PHONY: all win linux test test-san render-cli pack-rtb render-examples taipei-fetch taipei-showcase taipei-full web check-version check-docs check-all check clean
+.PHONY: all win linux test test-san render-cli pack-rtb render-examples taipei-fetch taipei-showcase taipei-full web dashboard check-version check-docs check-all check clean
 
 all: win
 
@@ -194,6 +195,9 @@ taipei-full: pack-rtb
 
 web:
 	$(PYTHON) tools/build_web.py
+
+dashboard:
+	$(PYTHON) tools/dev_dashboard.py --port 8765
 
 # Ensure web/index.html is generated before checking version sync under parallel make.
 check-version: web

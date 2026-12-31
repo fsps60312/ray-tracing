@@ -100,6 +100,8 @@ bool write_ppm_rgb(const std::filesystem::path& out_path,
 int main(int argc, char** argv) {
     std::string_view scene_arg = "all";
     std::string file_arg;
+    std::string out_name_arg;
+    std::string cam_arg;
     BackendPref backend_pref = BackendPref::Auto;
     int width = 800;
     int height = 450;
@@ -122,6 +124,8 @@ int main(int argc, char** argv) {
 
         if (arg == "--scene") scene_arg = next_val();
         else if (arg == "--file") file_arg = next_val();
+        else if (arg == "--out-name") out_name_arg = next_val();
+        else if (arg == "--cam") cam_arg = next_val();
         else if (arg == "--backend") {
             const std::string_view b(next_val());
             if (b == "auto") backend_pref = BackendPref::Auto;
@@ -144,7 +148,8 @@ int main(int argc, char** argv) {
             std::fprintf(stderr,
                          "Usage: render_cli [--scene <id|all> | --file <path.obj|path.scene>] "
                          "[--backend <auto|gpu|cpu>] [--width W] [--height H] [--spp N] "
-                         "[--bounces B] [--exposure E] [--out-dir DIR]\n");
+                         "[--bounces B] [--ground-res N] [--exposure E] [--cam tx,ty,tz,yaw,pitch,dist,fov] "
+                         "[--out-name NAME] [--out-dir DIR]\n");
             return 2;
         }
     }
@@ -202,6 +207,22 @@ int main(int argc, char** argv) {
         return true;
     };
 
+    auto apply_cam_override = [&](rt::Scene& scene) -> bool {
+        if (cam_arg.empty()) return true;
+        float tx = 0, ty = 0, tz = 0, yaw = 0, pitch = 0, dist = 0, fov = 45;
+        if (std::sscanf(cam_arg.c_str(), "%f,%f,%f,%f,%f,%f,%f",
+                        &tx, &ty, &tz, &yaw, &pitch, &dist, &fov) != 7) {
+            std::fprintf(stderr, "[render_cli] ERROR: --cam expects tx,ty,tz,yaw,pitch,dist,fov\n");
+            return false;
+        }
+        scene.camera.target = {tx, ty, tz};
+        scene.camera.yaw = yaw;
+        scene.camera.pitch = pitch;
+        scene.camera.distance = dist;
+        scene.camera.fov_deg = fov;
+        return true;
+    };
+
     if (!file_arg.empty()) {
         std::string err;
         auto scene = rt::load_scene_from_file(file_arg, &err, ground_res);
@@ -209,7 +230,10 @@ int main(int argc, char** argv) {
             std::fprintf(stderr, "[render_cli] ERROR: %s\n", err.c_str());
             return 1;
         }
-        const std::string stem = std::filesystem::path(file_arg).stem().string();
+        if (!apply_cam_override(*scene)) return 2;
+        const std::string stem = out_name_arg.empty()
+                                     ? std::filesystem::path(file_arg).stem().string()
+                                     : out_name_arg;
         return render_one(stem, *scene) ? 0 : 1;
     }
 
@@ -218,7 +242,12 @@ int main(int argc, char** argv) {
     for (const auto& preset : presets) {
         if (scene_arg != "all" && scene_arg != preset.id) continue;
         rendered_any = true;
-        if (!render_one(std::string(preset.id), preset.build())) return 1;
+        rt::Scene sc = preset.build();
+        if (!apply_cam_override(sc)) return 2;
+        const std::string stem = (!out_name_arg.empty() && scene_arg != "all")
+                                     ? out_name_arg
+                                     : std::string(preset.id);
+        if (!render_one(stem, sc)) return 1;
     }
     if (!rendered_any) {
         std::fprintf(stderr, "[render_cli] Unknown scene id: %.*s\n",

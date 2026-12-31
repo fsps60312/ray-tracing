@@ -115,12 +115,20 @@ struct HeadlessEglContext::Impl {
     EGLContext ctx = EGL_NO_CONTEXT;
     EGLSurface surf = EGL_NO_SURFACE;
     bool has_compute = false;
+    bool device_lost = false;
     std::string renderer;
     EglGlFuncs gl{};
 
     ~Impl() noexcept { destroy(); }
 
     void destroy() noexcept {
+        if (device_lost) {
+            // Skip Mesa D3D12 teardown after WDDM device reset to avoid hanging in eglTerminate().
+            dpy = EGL_NO_DISPLAY;
+            ctx = EGL_NO_CONTEXT;
+            surf = EGL_NO_SURFACE;
+            return;
+        }
         if (dpy != EGL_NO_DISPLAY) {
             eglMakeCurrent(dpy, EGL_NO_SURFACE, EGL_NO_SURFACE, EGL_NO_CONTEXT);
             if (surf != EGL_NO_SURFACE) eglDestroySurface(dpy, surf);
@@ -308,7 +316,8 @@ std::optional<std::vector<Vec3>> render_scene_gpu(
         gl.glUniform1i(gl.glGetUniformLocation(prog, "u_tex_atlas"), 0);
         bind_common_scene_uniforms(gl, prog, scene, cam, max_bounces);
 
-        const int samples_per_pass = (scene.triangles.size() > 300000u) ? 2 :
+        const int samples_per_pass = (scene.triangles.size() > 500000u) ? 1 :
+                                     (scene.triangles.size() > 300000u) ? 2 :
                                      (scene.triangles.size() > 50000u) ? 4 : kSamplesPerPass;
         const int sync_interval = (scene.triangles.size() > 300000u) ? 1 :
                                   (scene.triangles.size() > 50000u) ? 2 : 8;
@@ -339,6 +348,7 @@ std::optional<std::vector<Vec3>> render_scene_gpu(
         if (err != GL_NO_ERROR) {
             std::fprintf(stderr, "[render_cli] WARN: GL error 0x%x after readback; falling back to CPU\n",
                          static_cast<unsigned>(err));
+            egl.impl_->device_lost = true;
             glDeleteTextures(1, &atlas_tex);
             return std::nullopt;
         }
@@ -418,7 +428,8 @@ std::optional<std::vector<Vec3>> render_scene_gpu(
         gl.glUniform2f(gl.glGetUniformLocation(prog, "u_res"), static_cast<float>(width), static_cast<float>(height));
         bind_common_scene_uniforms(gl, prog, scene, cam, max_bounces);
 
-        const int samples_per_pass = (scene.triangles.size() > 300000u) ? 2 :
+        const int samples_per_pass = (scene.triangles.size() > 500000u) ? 1 :
+                                     (scene.triangles.size() > 300000u) ? 2 :
                                      (scene.triangles.size() > 50000u) ? 4 : kSamplesPerPass;
         const int sync_interval = (scene.triangles.size() > 300000u) ? 1 :
                                   (scene.triangles.size() > 50000u) ? 2 : 8;
@@ -449,6 +460,7 @@ std::optional<std::vector<Vec3>> render_scene_gpu(
         if (err != GL_NO_ERROR) {
             std::fprintf(stderr, "[render_cli] WARN: GL error 0x%x after readback; falling back to CPU\n",
                          static_cast<unsigned>(err));
+            egl.impl_->device_lost = true;
             glDeleteTextures(1, &atlas_tex);
             return std::nullopt;
         }

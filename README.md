@@ -33,6 +33,7 @@ See [docs/GALLERY.md](docs/GALLERY.md) for render specs, [docs/DATA_LICENSES.md]
 | `make taipei-fetch` / `make taipei-showcase` / `make taipei-full` | Fetch open-data Taipei OSM & Mapzen/SRTM DEM (`data/taipei/`, gitignored) and build showcase (`assets/taipei/taipei_city.rtb`, 16.6k bldgs, 6.5 MB) or full city (`build/taipei/taipei_city.rtb`, 71.4k bldgs, 22.7 MB) |
 | `./build/raytracer path/to/model.{obj,scene,rtb}` | Open any standalone `.obj`, `.scene`, or prebuilt-BVH `.rtb` file directly (also supports `render_cli --file <path>`) |
 | `make web` | Extract and validate `web/blogspot-embed.html` from `web/index.html` |
+| `make dashboard` | Launch local dev progress dashboard at `http://127.0.0.1:8765` (live tasks, logs, renders + side-by-side compare, local `/web/` preview) |
 | `make clean` | Remove `build/` |
 
 On native Windows (CMD/PowerShell) with **w64devkit**, **MSYS2**, or **Zig**, run `build_win.bat`.
