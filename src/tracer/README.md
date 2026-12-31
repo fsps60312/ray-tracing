@@ -6,7 +6,7 @@ GPU compute path tracer and matching pure-C++ debug path tracer sharing exact sc
 - `tracer.h` — `TracerMode`, `TraceSettings`, `PixelInspectResult`, Pimpl `GpuTracer`, `CpuTracer`, and shared `cpu_trace_sample()`.
 - `shader_sources.h` — Single Source of Truth for GLSL shaders across `gpu_tracer.cpp`, `gfx_gl.cpp`, `tools/render_egl.cpp`, and WebGL 2 (`tools/build_web.py` extracts `RT_GLSL_BEGIN`/`END` blocks).
 - `gpu_tracer.cpp` — GLSL 430 compute path tracer built from `shader_sources.h` (`std430` SSBO + `RGBA32F` `image2D` progressive accumulation).
-- `cpu_tracer.cpp` — pure-C++ matching tracer (zero OpenGL dependencies) with progressive row stepping and `inspect_pixel()` (`std::optional`).
+- `cpu_tracer.cpp` — pure-C++ matching tracer (zero OpenGL dependencies) with multi-threaded row stepping (`std::thread` + `std::atomic<int>`) and `inspect_pixel()` (`std::optional`).
 
 ## Invariants
 - Keep `cpu_tracer.cpp` and `tracer.h` free of OpenGL/gfx headers so `tests/test_cpu_tracer.cpp` and headless CPU builds link cleanly.

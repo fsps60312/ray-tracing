@@ -7,6 +7,8 @@ Usage:
 
 from __future__ import annotations
 
+from concurrent.futures import ThreadPoolExecutor
+import os
 import pathlib
 import sys
 
@@ -55,10 +57,10 @@ def _read_ppm_p6(path: pathlib.Path) -> tuple[int, int, bytes]:
     return width, height, pixels[:expected]
 
 
-def convert_ppm_to_png(ppm_path: pathlib.Path, png_path: pathlib.Path) -> None:
+def convert_ppm_to_png(ppm_path: pathlib.Path, png_path: pathlib.Path) -> str:
     width, height, rgb = _read_ppm_p6(ppm_path)
     byte_count = write_png_rgb(png_path, width, height, rgb)
-    print(f"[ppm_to_png] {ppm_path} -> {png_path} ({width}x{height}, {byte_count} bytes)")
+    return f"[ppm_to_png] {ppm_path} -> {png_path} ({width}x{height}, {byte_count} bytes)"
 
 
 def main(argv: list[str]) -> int:
@@ -88,11 +90,19 @@ def main(argv: list[str]) -> int:
         print("[ppm_to_png] No PPM files found.", file=sys.stderr)
         return 1
 
-    for ppm in ppm_files:
-        png = ppm.with_suffix(".png")
-        convert_ppm_to_png(ppm, png)
+    def _run_one(ppm: pathlib.Path) -> str:
+        msg = convert_ppm_to_png(ppm, ppm.with_suffix(".png"))
         if remove_ppm:
             ppm.unlink()
+        return msg
+
+    if len(ppm_files) > 1:
+        workers = min(len(ppm_files), os.cpu_count() or 4)
+        with ThreadPoolExecutor(max_workers=workers) as pool:
+            for msg in pool.map(_run_one, ppm_files):
+                print(msg)
+    else:
+        print(_run_one(ppm_files[0]))
     return 0
 
 

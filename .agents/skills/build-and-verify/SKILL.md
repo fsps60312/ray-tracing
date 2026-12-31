@@ -9,17 +9,28 @@ description: >-
 # Build and Verify
 
 ## Full Verification Gate
-Run the single-command check (zero warnings required under strict C++23 flags):
+Run the single-command auto-parallel check (zero warnings required under strict C++23 flags):
 ```bash
 make check
 ```
-This executes:
-1. `python3 tools/bump_version.py --check`
-2. `make test` (CPU layout, `constexpr`, variance, pixel inspect)
-3. `make test-san` (ASan + UBSan)
-4. `make linux` (`build/raytracer`)
-5. `make win` (`build/raytracer.exe` via Zig / MinGW)
-6. `make web` (extracts & validates `web/blogspot-embed.html`)
+`make check` runs `check-all` with `-j$(JOBS) --output-sync=target` (`JOBS` defaults to `nproc`) over incremental shared-object directories:
+- `build/obj/linux/` — shared across `raytracer`, `test_cpu_tracer`, and `render_cli` (with `-DRT_USE_EGL` scoped to `tools/render_cli.o` and `tools/render_egl.o`).
+- `build/obj/san/` — ASan + UBSan objects for `test_cpu_tracer_san`.
+- `build/obj/win/` — Zig/MinGW cross-compiled objects for `raytracer.exe`.
+- Automatic `-MMD -MP` header dependency tracking (`-include $(ALL_DEPS)`).
+- `check-version` depends on `web` (and `tools/build_web.py` uses atomic temp+`os.replace` writes) to avoid races with `bump_version.py --check`.
+
+Measured WSL2 (8-core) timings: cold `make clean && make check` ~38s (down from 101s), single-TU edit ~9.3s, no-op `make check` ~4.3s.
+
+Executed gates:
+1. `make web` (bundles `web/src/` + GLSL/preset SSOTs into `web/index.html` & `web/blogspot-embed.html`)
+2. `python3 tools/bump_version.py --check`
+3. `make check-docs` (`tools/check_docs.py`)
+4. `make test` (CPU layout, `constexpr`, variance, pixel inspect)
+5. `make test-san` (ASan + UBSan)
+6. `make linux` (`build/raytracer`)
+7. `make win` (`build/raytracer.exe` via Zig / MinGW)
+8. `make render-cli` (`build/render_cli`)
 
 ## If `make win` Fails Because `/tmp/zig` Is Missing
 WSL2 clears `/tmp` on reboot. Re-install portable Zig on Linux tmpfs (**never** extract onto `/mnt/c` — 9p is extremely slow):
@@ -50,5 +61,7 @@ print(f"machine=0x{m:x} magic=0x{mg:x} subsystem={sub} size={len(d)}")
 - **GCC 11.4.0 DWARF+ASan hang:** Stack-allocated 16 KB `constexpr` arrays (e.g., `build_font_atlas()`) hang `g++ -g -fsanitize=address,undefined`; always mark them `static constexpr`.
 - **GCC 11 C++23 subset:** `<expected>`, `<format>`, and `<print>` are unavailable (Zig also omits `<print>` by default). Stick to `<span>`, `<numbers>`, `<bit>`, `<concepts>`, `<optional>`, `<array>`, `<string_view>`, and `std::to_underlying`.
 - **Zig Windows subsystem:** Zig ignores `-mwindows` with a warning and emits `subsystem=3` (console); pass `-Wl,--subsystem,windows` for a clean GUI binary (`subsystem=2`).
+- **Zig parallel `-c` & `std::thread`:** Parallel `zig c++ -target x86_64-windows-gnu -c` succeeds cleanly with zero cache-lock contention when `ZIG_GLOBAL_CACHE_DIR=/tmp/zig-cache ZIG_LOCAL_CACHE_DIR=/tmp/zig-local-cache` live on tmpfs, and static linking of `std::thread` works with no extra `-pthread` flag.
+- **Linux `-pthread`:** Always include `-pthread` in `LINUX_LIBS`, `TEST_LIBS`, and `RENDER_CLI_LIBS` for `std::thread` in `CpuTracer`.
 - **Mesa GLX typedef clash:** `/usr/include/GL/glxext.h` declares `PFNGLXSWAPINTERVALEXTPROC` returning `void`. Prefix custom GLX typedefs with `RT_`.
 

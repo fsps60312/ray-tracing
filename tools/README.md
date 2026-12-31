@@ -6,9 +6,9 @@ Zero-dependency developer automation scripts and headless utilities (C++23 + Pyt
 - `render_cli.cpp` — headless CLI (`--scene <id|all>` or `--file <path.obj|path.scene>`), multi-threaded CPU renderer, and PPM writer using `src/math/color.h`.
 - `render_egl.h/.cpp` — headless EGL GPU backend (GL 4.3 Compute → GL 3.3+ Fragment FBO) reusing `src/gfx/gl_defs.h` and `src/tracer/shader_sources.h`.
 - `png_util.py` — stdlib-only (`zlib` + `struct`) RGB PNG encoder shared by `ppm_to_png.py` and `gen_assets.py`.
-- `gen_assets.py` — stdlib-only generator for curated portable assets under `assets/` (`.obj`/`.mtl`/`.png`/`.scene`).
-- `ppm_to_png.py` — binary PPM (`P6`) → PNG converter (`--remove-ppm`) backed by `png_util.py`.
-- `build_web.py` — bundles `web/src/` + `VERSION` + GLSL (`src/tracer/shader_sources.h`) + presets (`src/scene/preset_scenes.h`, `assets/scenes/crystal_shrine.scene`) into self-contained `web/index.html` and `web/blogspot-embed.html` with validation and `node --check`.
+- `build_web.py` — atomically bundles `web/src/` + `VERSION` + GLSL (`src/tracer/shader_sources.h`) + presets (`src/scene/preset_scenes.h`, `assets/scenes/crystal_shrine.scene`) into self-contained `web/index.html` and `web/blogspot-embed.html` with validation and `node --check`.
+- `gen_assets.py` — stdlib-only parallel generator (`ProcessPoolExecutor`, sequential fallback) for curated portable assets under `assets/` (`.obj`/`.mtl`/`.png`/`.scene`).
+- `ppm_to_png.py` — binary PPM (`P6`) → PNG converter (`--remove-ppm`) backed by `png_util.py`, compressing multiple files concurrently via `ThreadPoolExecutor`.
 - `bump_version.py` — SemVer 2.0.0 version bumper & drift checker (`--check`); invokes `build_web.py` on bump.
 - `check_docs.py` — verifies every repo directory has a non-empty `README.md` (`.github/ABOUT.md` for `.github/`, forbidding `.github/README.md`; `SKILL.md` for skill leaf folders) and enforces the `AGENTS.md` 4 KB token-budget cap.
 

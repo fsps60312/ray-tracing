@@ -4,46 +4,65 @@
 #   make linux           - Build native Linux X11/GLX build/raytracer
 #   make test            - Build and run CPU tracer verification test
 #   make test-san        - Build and run CPU tracer test with ASan + UBSan
+#   make render-cli      - Build headless render CLI (auto EGL GPU -> CPU)
 #   make render-examples - Render all ScenePresets headlessly to docs/renders/*.png
-#   make web             - Extract and validate web/blogspot-embed.html
-#   make check           - Full gate: version sync, docs audit, test, test-san, linux, win, render-cli, web
+#   make web             - Bundle and validate web/index.html + web/blogspot-embed.html
+#   make check           - Auto-parallel gate: version sync, docs audit, test, test-san, linux, win, render-cli, web
 #   make clean           - Remove build/
 
 CXX_LINUX := g++
 PYTHON := python3
-COMMON_FLAGS := -std=c++23 -O2 -Wall -Wextra -Wshadow -Wconversion -Wsign-conversion -Wnull-dereference -Werror=return-type -Isrc
-SAN_FLAGS := -std=c++23 -O1 -g -Wall -Wextra -Wshadow -Wconversion -Wsign-conversion -Wnull-dereference -Werror=return-type -fsanitize=address,undefined -fno-omit-frame-pointer -Isrc
+JOBS ?= $(shell nproc 2>/dev/null || echo 4)
 
-CORE_SRCS := \
-	src/main.cpp \
-	src/gfx/gfx_gl.cpp \
-	src/ui/ui.cpp \
+DEPFLAGS := -MMD -MP
+COMMON_FLAGS := -std=c++23 -O2 -Wall -Wextra -Wshadow -Wconversion -Wsign-conversion -Wnull-dereference -Werror=return-type $(DEPFLAGS) -Isrc
+SAN_FLAGS := -std=c++23 -O1 -g -Wall -Wextra -Wshadow -Wconversion -Wsign-conversion -Wnull-dereference -Werror=return-type -fsanitize=address,undefined -fno-omit-frame-pointer $(DEPFLAGS) -Isrc
+
+OBJ_LINUX := build/obj/linux
+OBJ_SAN := build/obj/san
+OBJ_WIN := build/obj/win
+
+SCENE_IO_SRCS := \
 	src/scene/scene.cpp \
 	src/scene/bvh.cpp \
 	src/io/deflate.cpp \
 	src/io/png_loader.cpp \
 	src/io/obj_loader.cpp \
-	src/io/scene_loader.cpp \
+	src/io/scene_loader.cpp
+
+CORE_SRCS := \
+	src/main.cpp \
+	src/gfx/gfx_gl.cpp \
+	src/ui/ui.cpp \
+	$(SCENE_IO_SRCS) \
 	src/tracer/gpu_tracer.cpp \
 	src/tracer/cpu_tracer.cpp
 
 WIN_SRCS := $(CORE_SRCS) src/platform/platform_win32.cpp
 LINUX_SRCS := $(CORE_SRCS) src/platform/platform_linux.cpp
-SCENE_IO_SRCS := src/scene/scene.cpp src/scene/bvh.cpp src/io/deflate.cpp src/io/png_loader.cpp src/io/obj_loader.cpp src/io/scene_loader.cpp
 TEST_SRCS := tests/test_cpu_tracer.cpp $(SCENE_IO_SRCS) src/tracer/cpu_tracer.cpp
 RENDER_CLI_SRCS := tools/render_cli.cpp tools/render_egl.cpp $(SCENE_IO_SRCS) src/tracer/cpu_tracer.cpp
 
+LINUX_OBJS := $(patsubst %.cpp,$(OBJ_LINUX)/%.o,$(LINUX_SRCS))
+TEST_OBJS := $(patsubst %.cpp,$(OBJ_LINUX)/%.o,$(TEST_SRCS))
+SAN_OBJS := $(patsubst %.cpp,$(OBJ_SAN)/%.o,$(TEST_SRCS))
+RENDER_CLI_OBJS := $(patsubst %.cpp,$(OBJ_LINUX)/%.o,$(RENDER_CLI_SRCS))
+WIN_OBJS := $(patsubst %.cpp,$(OBJ_WIN)/%.o,$(WIN_SRCS))
+
+ALL_DEPS := $(sort $(LINUX_OBJS:.o=.d) $(TEST_OBJS:.o=.d) $(SAN_OBJS:.o=.d) $(RENDER_CLI_OBJS:.o=.d) $(WIN_OBJS:.o=.d))
+
 WIN_LIBS := -lopengl32 -lgdi32 -luser32
-LINUX_LIBS := -lX11 -lGL -lm
+LINUX_LIBS := -lX11 -lGL -lm -pthread
+TEST_LIBS := -lm -pthread
 
 # Detect headless EGL for GPU-accelerated render_cli
 HAS_EGL := $(shell test -f /usr/include/EGL/egl.h && echo 1)
 ifeq ($(HAS_EGL),1)
 	RENDER_CLI_FLAGS := -DRT_USE_EGL -pthread
-	RENDER_CLI_LIBS := -lEGL -lGL -lm
+	RENDER_CLI_LIBS := -lEGL -lGL -lm -pthread
 else
 	RENDER_CLI_FLAGS := -pthread
-	RENDER_CLI_LIBS := -lm
+	RENDER_CLI_LIBS := -lm -pthread
 endif
 
 # Detect Windows compiler in priority order:
@@ -77,60 +96,96 @@ else
 	WIN_CXX :=
 endif
 
-.PHONY: all win linux test test-san render-cli render-examples web check-docs check clean
+.PHONY: all win linux test test-san render-cli render-examples web check-version check-docs check-all check clean
 
 all: win
 
-build:
-	@mkdir -p build
+# --- Per-TU compilation rules (incremental + parallel-safe) ---
+$(OBJ_LINUX)/tools/render_cli.o: tools/render_cli.cpp
+	@mkdir -p $(dir $@)
+	$(CXX_LINUX) $(COMMON_FLAGS) $(RENDER_CLI_FLAGS) -c $< -o $@
 
-win: build
+$(OBJ_LINUX)/tools/render_egl.o: tools/render_egl.cpp
+	@mkdir -p $(dir $@)
+	$(CXX_LINUX) $(COMMON_FLAGS) $(RENDER_CLI_FLAGS) -c $< -o $@
+
+$(OBJ_LINUX)/%.o: %.cpp
+	@mkdir -p $(dir $@)
+	$(CXX_LINUX) $(COMMON_FLAGS) -c $< -o $@
+
+$(OBJ_SAN)/%.o: %.cpp
+	@mkdir -p $(dir $@)
+	$(CXX_LINUX) $(SAN_FLAGS) -c $< -o $@
+
+$(OBJ_WIN)/%.o: %.cpp
 ifeq ($(WIN_CXX),)
 	$(error No Windows compiler found. Install zig, place portable zig in /tmp/zig/zig, or install x86_64-w64-mingw32-g++ / g++.exe)
 endif
-	@echo "[win] Building build/raytracer.exe..."
-	$(WIN_CXX) $(COMMON_FLAGS) $(WIN_SRCS) -o build/raytracer.exe $(WIN_LDFLAGS) $(WIN_LIBS)
-	@echo "[win] Done: build/raytracer.exe"
+	@mkdir -p $(dir $@)
+	$(WIN_CXX) $(COMMON_FLAGS) -c $< -o $@
 
-linux: build
-	@echo "[linux] Building build/raytracer..."
-	$(CXX_LINUX) $(COMMON_FLAGS) $(LINUX_SRCS) -o build/raytracer $(LINUX_LIBS)
-	@echo "[linux] Done: build/raytracer"
+# --- Link targets ---
+build/raytracer: $(LINUX_OBJS)
+	@mkdir -p $(dir $@)
+	@echo "[linux] Linking $@..."
+	$(CXX_LINUX) $(LINUX_OBJS) -o $@ $(LINUX_LIBS)
+	@echo "[linux] Done: $@"
 
-test: build
-	@echo "[test] Building and running build/test_cpu_tracer..."
-	$(CXX_LINUX) $(COMMON_FLAGS) $(TEST_SRCS) -o build/test_cpu_tracer -lm
+build/raytracer.exe: $(WIN_OBJS)
+	@mkdir -p $(dir $@)
+	@echo "[win] Linking $@..."
+	$(WIN_CXX) $(WIN_OBJS) -o $@ $(WIN_LDFLAGS) $(WIN_LIBS)
+	@echo "[win] Done: $@"
+
+build/test_cpu_tracer: $(TEST_OBJS)
+	@mkdir -p $(dir $@)
+	@echo "[test] Linking $@..."
+	$(CXX_LINUX) $(TEST_OBJS) -o $@ $(TEST_LIBS)
+
+build/test_cpu_tracer_san: $(SAN_OBJS)
+	@mkdir -p $(dir $@)
+	@echo "[test-san] Linking $@..."
+	$(CXX_LINUX) $(SAN_OBJS) -o $@ -fsanitize=address,undefined $(TEST_LIBS)
+
+build/render_cli: $(RENDER_CLI_OBJS)
+	@mkdir -p $(dir $@)
+	@echo "[render] Linking $@ (EGL=$(if $(HAS_EGL),on,off))..."
+	$(CXX_LINUX) $(RENDER_CLI_OBJS) -o $@ $(RENDER_CLI_LIBS)
+
+# --- High-level targets ---
+win: build/raytracer.exe
+linux: build/raytracer
+render-cli: build/render_cli
+
+test: build/test_cpu_tracer
+	@echo "[test] Running build/test_cpu_tracer..."
 	./build/test_cpu_tracer
 
-test-san: build
-	@echo "[test-san] Building and running build/test_cpu_tracer_san (ASan+UBSan)..."
-	$(CXX_LINUX) $(SAN_FLAGS) $(TEST_SRCS) -o build/test_cpu_tracer_san -lm
+test-san: build/test_cpu_tracer_san
+	@echo "[test-san] Running build/test_cpu_tracer_san (ASan+UBSan)..."
 	./build/test_cpu_tracer_san
 
-render-cli: build
-	@echo "[render] Building build/render_cli (EGL=$(if $(HAS_EGL),on,off))..."
-	$(CXX_LINUX) $(COMMON_FLAGS) $(RENDER_CLI_FLAGS) $(RENDER_CLI_SRCS) -o build/render_cli $(RENDER_CLI_LIBS)
-
-render-examples: render-cli
+render-examples: build/render_cli
 	./build/render_cli --scene all --backend auto --width 800 --height 450 --spp 512 --bounces 8 --out-dir docs/renders
 	$(PYTHON) tools/ppm_to_png.py --remove-ppm docs/renders
 
 web:
 	$(PYTHON) tools/build_web.py
 
+# Ensure web/index.html is generated before checking version sync under parallel make.
+check-version: web
+	$(PYTHON) tools/bump_version.py --check
+
 check-docs:
 	$(PYTHON) tools/check_docs.py
 
+check-all: check-version check-docs test test-san linux win render-cli web
+
 check:
-	$(PYTHON) tools/bump_version.py --check
-	$(MAKE) check-docs
-	$(MAKE) test
-	$(MAKE) test-san
-	$(MAKE) linux
-	$(MAKE) win
-	$(MAKE) render-cli
-	$(MAKE) web
-	@echo "[check] ALL CHECKS PASSED"
+	@$(MAKE) --no-print-directory -j$(JOBS) --output-sync=target check-all
+	@echo "[check] ALL CHECKS PASSED (jobs=$(JOBS))"
 
 clean:
 	rm -rf build
+
+-include $(ALL_DEPS)

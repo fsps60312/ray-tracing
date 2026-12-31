@@ -14,6 +14,7 @@ Usage:
 from __future__ import annotations
 
 import json
+import os
 import pathlib
 import re
 import shlex
@@ -170,6 +171,27 @@ def build_injected_js(version: str) -> str:
     return "\n".join(lines) + "\n"
 
 
+def _atomic_write_text(path: pathlib.Path, content: str) -> None:
+    tmp_path: pathlib.Path | None = None
+    try:
+        with tempfile.NamedTemporaryFile(
+            "w",
+            dir=path.parent,
+            prefix=f".{path.name}.",
+            suffix=".tmp",
+            delete=False,
+            encoding="utf-8",
+        ) as tmp:
+            tmp.write(content)
+            tmp.flush()
+            tmp_path = pathlib.Path(tmp.name)
+        os.replace(tmp_path, path)
+        tmp_path = None
+    finally:
+        if tmp_path is not None:
+            tmp_path.unlink(missing_ok=True)
+
+
 def validate_css_scoped(css: str) -> None:
     for bad in ("html ", "html,", "body ", "body,", "\nbody{", "\nhtml{"):
         if bad in css:
@@ -240,10 +262,10 @@ def build_web() -> int:
         "</body>\n"
         "</html>\n"
     )
-    WEB_INDEX.write_text(index_html, encoding="utf-8")
+    _atomic_write_text(WEB_INDEX, index_html)
 
     header = f"<!-- DIY Path Tracer v{version} — paste directly into a Blogspot HTML post -->\n"
-    BLOGSPOT_OUT.write_text(header + embed, encoding="utf-8")
+    _atomic_write_text(BLOGSPOT_OUT, header + embed)
     print(
         f"[build_web] Built {WEB_INDEX.relative_to(ROOT)} ({len(index_html)} bytes) "
         f"and {BLOGSPOT_OUT.relative_to(ROOT)} ({len(embed)} bytes)"

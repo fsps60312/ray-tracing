@@ -7,7 +7,9 @@ Usage:
 
 from __future__ import annotations
 
+from concurrent.futures import ProcessPoolExecutor
 import math
+import os
 import pathlib
 import sys
 
@@ -262,18 +264,43 @@ def gen_scene_manifest() -> None:
     )
 
 
+def _run_asset_task(task: str) -> str:
+    if task == "marble":
+        gen_checker_marble_png(TEXTURES / "checker_marble.png")
+    elif task == "wood":
+        gen_wood_plinth_png(TEXTURES / "wood_plinth.png")
+    elif task == "floor":
+        gen_shrine_floor()
+    elif task == "torus":
+        gen_torus()
+    elif task == "gem":
+        gen_crystal_gem()
+    elif task == "arch":
+        gen_shrine_arch()
+    elif task == "scene":
+        gen_scene_manifest()
+    else:
+        raise ValueError(f"Unknown asset task: {task}")
+    return task
+
+
 def main() -> None:
     MESHES.mkdir(parents=True, exist_ok=True)
     TEXTURES.mkdir(parents=True, exist_ok=True)
     SCENES.mkdir(parents=True, exist_ok=True)
-    gen_checker_marble_png(TEXTURES / "checker_marble.png")
-    gen_wood_plinth_png(TEXTURES / "wood_plinth.png")
-    gen_shrine_floor()
-    gen_torus()
-    gen_crystal_gem()
-    gen_shrine_arch()
-    gen_scene_manifest()
-    print("[gen_assets] Generated assets under assets/{textures,meshes,scenes}")
+    tasks = ["marble", "wood", "floor", "torus", "gem", "arch", "scene"]
+    workers = min(len(tasks), os.cpu_count() or 4)
+    if workers > 1:
+        try:
+            with ProcessPoolExecutor(max_workers=workers) as pool:
+                list(pool.map(_run_asset_task, tasks))
+        except (OSError, PermissionError):
+            for t in tasks:
+                _run_asset_task(t)
+    else:
+        for t in tasks:
+            _run_asset_task(t)
+    print(f"[gen_assets] Generated assets under assets/{{textures,meshes,scenes}} ({workers} workers)")
 
 
 if __name__ == "__main__":

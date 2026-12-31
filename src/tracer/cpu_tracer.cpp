@@ -2,9 +2,12 @@
 
 #include <algorithm>
 #include <array>
+#include <atomic>
 #include <cmath>
 #include <cstdio>
 #include <span>
+#include <thread>
+#include <vector>
 
 namespace rt {
 namespace {
@@ -344,9 +347,10 @@ bool CpuTracer::trace_step(const Scene& scene, int max_bounces, int rows_per_ste
     const GpuCamera cam = scene.camera.compute_gpu_camera(aspect);
 
     const int end_row = std::min(next_row_ + std::max(rows_per_step, 1), height_);
+    const int row_count = end_row - next_row_;
     const float w_accum = 1.0f / static_cast<float>(frame_index_ + 1);
 
-    for (int py = next_row_; py < end_row; ++py) {
+    const auto trace_row = [&](int py) {
         for (int px = 0; px < width_; ++px) {
             const Vec3 sample_color = cpu_trace_sample(
                 scene, cam, px, py, width_, height_, frame_index_, max_bounces);
@@ -364,6 +368,34 @@ bool CpuTracer::trace_step(const Scene& scene, int max_bounces, int rows_per_ste
                 buffer_[idx + 3] = 1.0f;
             }
         }
+    };
+
+    if (row_count >= 4 && width_ * row_count >= 1024) {
+        unsigned int num_threads = std::thread::hardware_concurrency();
+        if (num_threads == 0u) num_threads = 4u;
+        num_threads = std::min(num_threads, static_cast<unsigned int>(row_count));
+
+        if (num_threads > 1u) {
+            std::atomic<int> cur_row{next_row_};
+            const auto worker = [&]() {
+                while (true) {
+                    const int py = cur_row.fetch_add(1, std::memory_order_relaxed);
+                    if (py >= end_row) break;
+                    trace_row(py);
+                }
+            };
+            std::vector<std::thread> workers;
+            workers.reserve(num_threads - 1u);
+            for (unsigned int i = 1u; i < num_threads; ++i) {
+                workers.emplace_back(worker);
+            }
+            worker();
+            for (auto& t : workers) t.join();
+        } else {
+            for (int py = next_row_; py < end_row; ++py) trace_row(py);
+        }
+    } else {
+        for (int py = next_row_; py < end_row; ++py) trace_row(py);
     }
 
     next_row_ = end_row;
