@@ -34,10 +34,17 @@ struct ParsedObjData;
 struct ObjAssetCache {
     std::unordered_map<std::string, int> tex_cache;
     std::unordered_map<std::string, int> mat_cache;
+    std::unordered_map<std::string, int> named_materials;
     std::unordered_map<std::string, std::shared_ptr<ParsedObjData>> obj_cache;
     std::unordered_map<std::string, int> blas_cache;
     std::unordered_map<std::string, std::string> path_key_cache;
 };
+
+// Parses a Wavefront .mtl file and registers all materials into `scene` (deduplicated via `asset_cache`).
+[[nodiscard]] bool load_mtl_into_scene(Scene& scene,
+                                       const std::filesystem::path& mtl_path,
+                                       ObjAssetCache& asset_cache,
+                                       std::string* out_error = nullptr);
 
 // Pre-parses unique .obj files concurrently across CPU threads into asset_cache->obj_cache.
 void preload_objs_parallel(const std::vector<std::filesystem::path>& obj_paths,

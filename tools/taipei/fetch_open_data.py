@@ -170,6 +170,55 @@ def fetch_roads(force: bool, district_slugs: list[str] | None = None, workers: i
             fut.result()
 
 
+def _fetch_elevated_layer(name: str, ql_body: str, force: bool, mirror_offset: int) -> str:
+    out_path = OSM_DIR / f"taipei_{name}.json"
+    if out_path.exists() and not force:
+        print(f"[fetch] Cached: {out_path.relative_to(_ROOT)}", flush=True)
+        return name
+    ql = f"[out:json][timeout:90];({ql_body});out geom;"
+    print(f"[fetch] Downloading Taipei elevated {name}...", flush=True)
+    data = overpass_query(ql, mirror_offset=mirror_offset)
+    count = len(data.get("elements", []))
+    out_path.write_text(json.dumps(data, separators=(",", ":")), encoding="utf-8")
+    print(f"[fetch] Saved {out_path.relative_to(_ROOT)} ({count} elements, {out_path.stat().st_size} bytes)", flush=True)
+    return name
+
+
+def fetch_elevated_structures(force: bool, workers: int = 3) -> None:
+    """Download real OSM elevated rail/MRT viaducts, pedestrian skybridges, and river floodwalls."""
+    s, w, n, e = TAIPEI_CITY_BBOX
+    specs = (
+        (
+            "elevated_rail",
+            (
+                f'way["railway"~"^(subway|light_rail|rail|monorail)$"]["bridge"]({s},{w},{n},{e});'
+                f'way["railway"~"^(subway|light_rail|rail|monorail)$"]["layer"~"^[1-9]"]({s},{w},{n},{e});'
+                f'way["railway"~"^(subway|light_rail|rail|monorail)$"]["location"="overground"]({s},{w},{n},{e});'
+            ),
+        ),
+        (
+            "skybridges",
+            (
+                f'way["highway"~"^(footway|pedestrian|cycleway|path)$"]["bridge"]({s},{w},{n},{e});'
+                f'way["highway"~"^(footway|pedestrian|cycleway|path)$"]["layer"~"^[1-9]"]({s},{w},{n},{e});'
+            ),
+        ),
+        (
+            "floodwalls",
+            (
+                f'way["man_made"~"^(dyke|embankment)$"]({s},{w},{n},{e});'
+                f'way["barrier"="floodwall"]({s},{w},{n},{e});'
+                f'way["barrier"="retaining_wall"]["height"]({s},{w},{n},{e});'
+            ),
+        ),
+    )
+    max_w = max(1, min(workers, len(MIRRORS), len(specs)))
+    with ThreadPoolExecutor(max_workers=max_w) as pool:
+        futs = [pool.submit(_fetch_elevated_layer, name, body, force, idx % len(MIRRORS)) for idx, (name, body) in enumerate(specs)]
+        for fut in as_completed(futs):
+            fut.result()
+
+
 def _latlon_to_tile(lat: float, lon: float, z: int) -> tuple[int, int]:
     n = 1 << z
     tx = int((lon + 180.0) / 360.0 * n)
@@ -212,6 +261,7 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument("--force", action="store_true", help="Re-download even if cached.")
     ap.add_argument("--skip-context", action="store_true", help="Skip rivers & parks.")
     ap.add_argument("--roads-only", action="store_true", help="Download detailed roads only.")
+    ap.add_argument("--elevated-only", action="store_true", help="Download elevated rail, skybridges, and floodwalls only.")
     ap.add_argument("--workers", type=int, default=3, help="Concurrent Overpass mirror workers (capped to mirror count).")
     args = ap.parse_args(argv)
 
@@ -229,9 +279,14 @@ def main(argv: list[str] | None = None) -> int:
         fetch_roads(args.force, targets, workers=args.workers)
         return 0
 
+    if args.elevated_only:
+        fetch_elevated_structures(args.force, workers=args.workers)
+        return 0
+
     if not args.skip_context:
         fetch_rivers_and_parks(args.force)
         fetch_roads(args.force, targets, workers=args.workers)
+        fetch_elevated_structures(args.force, workers=args.workers)
         fetch_dem_tiles(args.force)
 
     max_w = max(1, min(args.workers, len(MIRRORS), len(targets)))

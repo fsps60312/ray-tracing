@@ -739,3 +739,190 @@ def export_dem_grid(
         "source": terrain.mode,
         "heights_m": heights,
     }
+
+
+@dataclass
+class ElevatedRailWay:
+    pts_xz: list[tuple[float, float]]
+    layer: int
+    width_m: float
+    railway_type: str
+    is_bridge: bool
+
+
+@dataclass
+class SkybridgeWay:
+    pts_xz: list[tuple[float, float]]
+    layer: int
+    width_m: float
+    covered: bool
+    name: str
+
+
+@dataclass
+class FloodwallWay:
+    pts_xz: list[tuple[float, float]]
+    height_m: float
+    width_m: float
+
+
+def _poly_length_m(pts: list[tuple[float, float]]) -> float:
+    tot = 0.0
+    for i in range(len(pts) - 1):
+        tot += math.hypot(pts[i + 1][0] - pts[i][0], pts[i + 1][1] - pts[i][1])
+    return tot * METERS_PER_UNIT
+
+
+def load_osm_elevated_rail(osm_dir: pathlib.Path) -> list[ElevatedRailWay]:
+    """Load real OSM elevated rail/MRT viaduct ways (excluding underground tunnels)."""
+    fp = osm_dir / "taipei_elevated_rail.json"
+    if not fp.exists():
+        return []
+    data = json.loads(fp.read_text(encoding="utf-8"))
+    out: list[ElevatedRailWay] = []
+    seen: set[int] = set()
+    for el in data.get("elements", []):
+        if el.get("type") != "way":
+            continue
+        wid = int(el.get("id", -1))
+        if wid >= 0:
+            if wid in seen:
+                continue
+            seen.add(wid)
+        tags = el.get("tags") or {}
+        if str(tags.get("tunnel", "")).lower() in ("yes", "true", "1"):
+            continue
+        if str(tags.get("location", "")).lower() == "underground":
+            continue
+        geom = el.get("geometry")
+        if not geom or len(geom) < 2:
+            continue
+        layer = 1
+        raw_l = tags.get("layer")
+        if raw_l is not None:
+            ml = _NUM_RE.search(str(raw_l))
+            if ml:
+                layer = int(round(float(ml.group(1))))
+        if layer <= 0:
+            if str(tags.get("bridge", "")).lower() in ("yes", "viaduct", "true", "1"):
+                layer = 1
+            else:
+                continue
+        layer = max(1, min(3, layer))
+        rw_type = str(tags.get("railway", "subway")).lower()
+        tracks = 1
+        raw_t = tags.get("tracks")
+        if raw_t is not None:
+            mt = _NUM_RE.search(str(raw_t))
+            if mt:
+                tracks = max(1, min(4, int(round(float(mt.group(1))))))
+        width_m = 8.8 if tracks >= 2 else 5.2
+        raw_w = tags.get("width")
+        if raw_w is not None:
+            mw = _NUM_RE.search(str(raw_w))
+            if mw:
+                wv = float(mw.group(1))
+                if 3.0 <= wv <= 24.0:
+                    width_m = wv
+        pts = [wgs84_to_world_xz(g["lat"], g["lon"]) for g in geom]
+        if _poly_length_m(pts) < 12.0:
+            continue
+        out.append(ElevatedRailWay(pts_xz=pts, layer=layer, width_m=width_m, railway_type=rw_type, is_bridge=True))
+    return out
+
+
+def load_osm_skybridges(osm_dir: pathlib.Path) -> list[SkybridgeWay]:
+    """Load real OSM pedestrian overpasses & covered Xinyi skywalk skybridges."""
+    fp = osm_dir / "taipei_skybridges.json"
+    if not fp.exists():
+        return []
+    data = json.loads(fp.read_text(encoding="utf-8"))
+    out: list[SkybridgeWay] = []
+    seen: set[int] = set()
+    for el in data.get("elements", []):
+        if el.get("type") != "way":
+            continue
+        wid = int(el.get("id", -1))
+        if wid >= 0:
+            if wid in seen:
+                continue
+            seen.add(wid)
+        tags = el.get("tags") or {}
+        if str(tags.get("tunnel", "")).lower() in ("yes", "building_passage", "true", "1"):
+            continue
+        if str(tags.get("bridge", "")).lower() in ("boardwalk", "no"):
+            continue
+        if str(tags.get("location", "")).lower() in ("underground", "roof"):
+            continue
+        geom = el.get("geometry")
+        if not geom or len(geom) < 2:
+            continue
+        layer = 1
+        raw_l = tags.get("layer")
+        if raw_l is not None:
+            ml = _NUM_RE.search(str(raw_l))
+            if ml:
+                layer = int(round(float(ml.group(1))))
+        if layer <= 0:
+            continue
+        layer = max(1, min(3, layer))
+        pts = [wgs84_to_world_xz(g["lat"], g["lon"]) for g in geom]
+        if _poly_length_m(pts) < 8.0:
+            continue
+        name = str(tags.get("name", ""))
+        cov_tag = str(tags.get("covered", "")).lower()
+        covered = (
+            cov_tag in ("yes", "roof", "arcade")
+            or str(tags.get("indoor", "")).lower() == "yes"
+            or "roof:shape" in tags
+            or ("空橋" in name)
+        )
+        width_m = 3.8 if covered else 2.8
+        raw_w = tags.get("width")
+        if raw_w is not None:
+            mw = _NUM_RE.search(str(raw_w))
+            if mw:
+                wv = float(mw.group(1))
+                if 1.5 <= wv <= 16.0:
+                    width_m = wv
+        out.append(SkybridgeWay(pts_xz=pts, layer=layer, width_m=width_m, covered=covered, name=name))
+    return out
+
+
+def load_osm_floodwalls(osm_dir: pathlib.Path) -> list[FloodwallWay]:
+    """Load real OSM river floodwalls/levees/embankments (excluding highway ways)."""
+    fp = osm_dir / "taipei_floodwalls.json"
+    if not fp.exists():
+        return []
+    data = json.loads(fp.read_text(encoding="utf-8"))
+    out: list[FloodwallWay] = []
+    seen: set[int] = set()
+    for el in data.get("elements", []):
+        if el.get("type") != "way":
+            continue
+        wid = int(el.get("id", -1))
+        if wid >= 0:
+            if wid in seen:
+                continue
+            seen.add(wid)
+        tags = el.get("tags") or {}
+        if "highway" in tags or "railway" in tags:
+            continue
+        if str(tags.get("layer", "")).startswith("-"):
+            continue
+        geom = el.get("geometry")
+        if not geom or len(geom) < 2:
+            continue
+        pts = [wgs84_to_world_xz(g["lat"], g["lon"]) for g in geom]
+        if _poly_length_m(pts) < 15.0:
+            continue
+        height_m = 6.0
+        raw_h = tags.get("height")
+        if raw_h is not None:
+            mh = _NUM_RE.search(str(raw_h))
+            if mh:
+                hv = float(mh.group(1))
+                if 2.0 <= hv <= 14.0:
+                    height_m = hv
+        out.append(FloodwallWay(pts_xz=pts, height_m=height_m, width_m=2.4))
+    return out

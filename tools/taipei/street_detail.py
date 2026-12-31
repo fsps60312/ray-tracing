@@ -593,12 +593,9 @@ def build_street_detail_obj(
         place("rooftop_water_tank.obj", bx, ry, bz, rot_y=float((bi * 47) % 360), scale=0.95)
         tanks_added += 1
 
-    # 4. Generic concrete hammerhead piers under elevated expressways/viaducts (TLAS/BLAS instanced)
+    # 4. Viaduct piers are now emitted parametrically with exact variable heights by elevated_structures.scene
     if viaduct_piers:
-        for px, py_top, pz, rot_y in viaduct_piers:
-            if cam_blocked(px, pz, 0.04) or not claim_spot(px, pz, 0.14):
-                continue
-            place("viaduct_pier_unit.obj", px, py_top, pz, rot_y=rot_y)
+        pass
 
     # 5. Generic riverside promenades (floodwall levee + instanced lamps, bollards & banyan trees)
     ob = ObjBuilder("taipei_city.mtl", xz_decimals=4, y_decimals=4)

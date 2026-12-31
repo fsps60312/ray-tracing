@@ -30,6 +30,7 @@ if str(_ROOT) not in sys.path:
 from tools.taipei.bridges import build_bridges_obj, is_excluded_by_bridge
 from tools.taipei.coords import meters_to_world, wgs84_to_world_xz
 from tools.taipei.districts import DISTRICTS, DistrictInfo
+from tools.taipei.elevated_structures import build_elevated_structures_scene
 from tools.taipei.geometry import ObjBuilder, signed_area_2d
 from tools.taipei.ground_map import write_rtg_ground_map
 from tools.taipei.landmarks import build_landmarks_obj, is_excluded_by_landmark
@@ -41,7 +42,10 @@ from tools.taipei.loaders import (
     load_detailed_osm_roads,
     load_geojson_buildings,
     load_osm_buildings,
+    load_osm_elevated_rail,
+    load_osm_floodwalls,
     load_osm_polygons,
+    load_osm_skybridges,
 )
 from tools.taipei.materials import generate_taipei_materials
 from tools.taipei.prop_library import generate_prop_library
@@ -464,7 +468,8 @@ def _build_district_worker(args: tuple[str, str, str]) -> tuple[str, int, int]:
     ob = ObjBuilder("../taipei_city.mtl")
     for b, use_obb in tier_items:
         ground_y = terrain.sample_y(b.center_xz[0], b.center_xz[1])
-        y_base = ground_y - 0.16 + meters_to_world(b.min_height_m)
+        is_elev_bldg = b.min_height_m > 0.5
+        y_base = ground_y + (meters_to_world(b.min_height_m) if is_elev_bldg else -0.16)
         y_top = ground_y + meters_to_world(b.height_m)
         ob.add_extruded_polygon(
             b.poly_xz,
@@ -477,6 +482,7 @@ def _build_district_worker(args: tuple[str, str, str]) -> tuple[str, int, int]:
             uv_scale_v=0.46 if b.kind == "tower" else 0.48,
             add_crown=(not use_obb and b.height_m >= 26.0),
             simplify_obb=use_obb,
+            cap_bottom=is_elev_bldg,
         )
 
     tris = ob.write(
@@ -503,7 +509,7 @@ def _write_scene_manifest(scene_out: pathlib.Path, out_dir: pathlib.Path, profil
         f"mesh {rel}/rivers.obj",
         f"mesh {rel}/bridges.obj",
         f"mesh {rel}/landmarks.obj",
-        f"mesh {rel}/roads_3d.obj",
+        f"include {rel}/elevated_structures.scene",
         f"mesh {rel}/street_detail.obj",
         f"include {rel}/street_instances.scene",
     ]
@@ -559,7 +565,20 @@ def main(argv: list[str] | None = None) -> int:
     from tools.taipei.street_detail import load_street_config
     scfg = load_street_config(street_cfg)
     mesh_y = _make_terrain_mesh_sampler(terrain, t_nx, t_nz, TERRAIN_X0, TERRAIN_X1, TERRAIN_Z0, TERRAIN_Z1)
-    rd_tris, upgraded_aprons, viaduct_piers = build_city_arterial_roads_obj(out_dir, roads, intersections, mesh_y, args.profile, scfg.get("rules"))
+    _, upgraded_aprons, _ = build_city_arterial_roads_obj(out_dir, roads, intersections, mesh_y, args.profile, scfg.get("rules"))
+
+    elevated_rails = load_osm_elevated_rail(OSM_DIR)
+    skybridges = load_osm_skybridges(OSM_DIR)
+    floodwalls = load_osm_floodwalls(OSM_DIR)
+    elev_stats = build_elevated_structures_scene(
+        out_dir, roads, elevated_rails, skybridges, floodwalls, upgraded_aprons, mesh_y, args.profile,
+    )
+    print(
+        f"[taipei] Elevated structures (proc_mesh): "
+        f"expressways={elev_stats['expressway_sweeps']}, mrt={elev_stats['mrt_sweeps']}, "
+        f"skybridges={elev_stats['skybridge_sweeps']}, floodwalls={elev_stats['floodwall_sweeps']}, "
+        f"medians={elev_stats['median_sweeps']}, pillars={elev_stats['pillars']}"
+    )
 
     # Gather real OSM buildings across all 12 districts for O(1) collision avoidance & street-facing dressing
     all_osm_blds: list[BuildingFootprint] = []
@@ -574,9 +593,10 @@ def main(argv: list[str] | None = None) -> int:
     s_tris, s_inst, cam_hints = build_street_detail_obj(
         out_dir, _ROOT / "assets" / "props", terrain, t_nx, t_nz, TERRAIN_X0, TERRAIN_X1, TERRAIN_Z0, TERRAIN_Z1,
         roads=roads, aprons=upgraded_aprons, all_buildings=all_osm_blds, profile=args.profile, config_path=street_cfg,
-        viaduct_piers=viaduct_piers,
+        viaduct_piers=None,
     )
-    print(f"[taipei] Context: terrain={t_tris} tri, rivers={r_tris} tri, bridges={b_tris} tri, landmarks={l_tris} tri, roads_3d={rd_tris} tri ({len(upgraded_aprons)} sloped intersections, {len(viaduct_piers)} viaduct piers), floodwalls={s_tris} tri (+{s_inst} TLAS/BLAS prop instances)")
+    print(f"[taipei] Context: terrain={t_tris} tri, rivers={r_tris} tri, bridges={b_tris} tri, landmarks={l_tris} tri, intersections={len(upgraded_aprons)}, floodwalls_obj={s_tris} tri (+{s_inst} TLAS/BLAS prop instances)")
+    rd_tris = 0
     for cid, cstr in cam_hints.items():
         print(f"[taipei] Street-view hint ({cid}): --cam {cstr}")
 

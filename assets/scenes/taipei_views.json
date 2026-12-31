@@ -144,6 +144,17 @@
         "distance": 0.84,
         "fov": 64.0
       }
+    },
+    {
+      "id": "taipei_mrt_viaduct",
+      "title": "Fuxing N Rd — Elevated Wenhu Line MRT Viaduct & T-Piers (Afternoon Sun)",
+      "lighting": "afternoon_sun",
+      "camera": {
+        "mode": "look_at",
+        "eye": [27.40, 0.114, -2.00],
+        "target": [27.27, 0.215, -3.50],
+        "fov": 64.0
+      }
     }
   ]
 }

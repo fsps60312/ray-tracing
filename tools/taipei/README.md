@@ -22,11 +22,12 @@ See [docs/DATA_LICENSES.md](../../docs/DATA_LICENSES.md) for ODbL v1.0 / OGDL v1
 | `loaders.py` | OSM JSON (buildings/water/parks/roads), GeoJSON, MOI/NLSC 20m DTM, Mapzen Terrarium `z=12` PNG DEM & fallback |
 | `landmarks.py` | 15 trademark-free skyline silhouettes (Taipei 101 uplights/beacon, folded Nan Shan Plaza, Taipei Sky Tower, Fubon A25, Cathay Landmark, tiered Grand Hotel, Dome, CKS, etc.) using `map_Ke` facades (zero floating window patches) |
 | `prop_library.py` | Generates 38 zero-trademark 1 cm-precision reusable `.obj` units & 4 composite assemblies (`street_lamp_assembly`, `street_lamp_median_assembly`, `tree_banyan_assembly`, `traffic_signal_assembly`) under `assets/props/` |
-| `road_network.py` | Extracts city-wide merged surface OSM road graph (`2,697` intersections across 12 districts) & emits `roads_3d.obj` with unified watertight planar-UV 24-gon intersection aprons, CCW corner sidewalk plazas, skirts, crosswalks, red curbs & stop lines |
+| `road_network.py` | Extracts city-wide merged surface OSM road graph (`2,695` intersections across 12 districts) & apron records for prop placement (surface roads baked into `RTG1` terrain texture) |
+| `elevated_structures.py` | Generates compact parametric `elevated_structures.scene` (`sweep` + `pillar` directives for C++ `proc_mesh.cpp`): elevated expressways + sound barriers, dual-track MRT viaducts, Xinyi skywalk & pedestrian overpasses, river floodwalls & raised boulevard medians |
 | `street_config.json` | Version-controlled JSON v4 generic city-wide Taiwanese streetscape rules (ZERO `focus_intersections` / ZERO hardcoded prop coordinates) + `camera_hint_seeds` & riverside promenades |
-| `street_detail.py` | 100% generic city-wide TLAS/BLAS `instance` populator using `O(1)` spatial hashes (all 12 districts, sloped `arm_road_y`/`arm_sw_y` grounding, unobstructed corner camera hints, `908` upgraded intersections / `116,057` full-city instances) |
-| `fetch_open_data.py` | Polite Overpass API + Mapzen Terrarium `z=12` DEM downloader into `data/taipei/` (gitignored) |
-| `build_city.py` | Parallel modular builder (`--profile showcase\|full`) with `map_Ke` facades, city-wide `roads_3d.obj`, `street_instances.scene`, generic 20 m road/apron urban-infill exclusion grid, smooth-normal rippled rivers & bridge exclusion |
+| `street_detail.py` | 100% generic city-wide TLAS/BLAS `instance` populator using `O(1)` spatial hashes grounded directly on `terrain.obj` across all 12 districts |
+| `fetch_open_data.py` | Parallel mirror-locked Overpass API (`--elevated-only`, `--roads-only`, `--mode full`) + 8-thread Mapzen Terrarium `z=12` DEM downloader into `data/taipei/` (gitignored) |
+| `build_city.py` | Parallel modular builder (`--profile showcase\|full`) generating `taipei_ground.rtg`, `elevated_structures.scene`, `street_instances.scene`, solid-soffit `min_height` skybridges, smooth-normal rippled rivers & 12 district OBJs |
 
 ## Usage
 ```bash

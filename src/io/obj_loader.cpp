@@ -610,6 +610,33 @@ void preload_objs_parallel(const std::vector<std::filesystem::path>& obj_paths,
     }
 }
 
+bool load_mtl_into_scene(Scene& scene,
+                         const std::filesystem::path& mtl_path,
+                         ObjAssetCache& asset_cache,
+                         std::string* out_error) {
+    if (!std::filesystem::exists(mtl_path)) {
+        if (out_error) *out_error = "Failed to open MTL file: " + mtl_path.string();
+        return false;
+    }
+    std::unordered_map<std::string, MtlDef> mtls;
+    parse_mtl_file(mtl_path, mtls);
+    const MaterialOverride no_ov{};
+    const std::filesystem::path fallback_dir = mtl_path.parent_path();
+    for (const auto& [name, def] : mtls) {
+        const std::filesystem::path tex_dir = def.source_dir.empty() ? fallback_dir : def.source_dir;
+        const std::string mkey = make_material_cache_key(tex_dir, name, no_ov, &asset_cache.path_key_cache);
+        int mat_idx = -1;
+        if (const auto it = asset_cache.mat_cache.find(mkey); it != asset_cache.mat_cache.end()) {
+            mat_idx = it->second;
+        } else {
+            mat_idx = register_mtl(scene, tex_dir, def, no_ov, asset_cache.tex_cache);
+            asset_cache.mat_cache[mkey] = mat_idx;
+        }
+        asset_cache.named_materials[name] = mat_idx;
+    }
+    return true;
+}
+
 bool append_obj_to_scene(Scene& scene,
                          const std::filesystem::path& obj_path,
                          const MeshTransform& xform,
@@ -644,10 +671,12 @@ bool append_obj_to_scene(Scene& scene,
         const std::string mkey = make_material_cache_key(tex_dir, mtl_name, mat_override, &cache.path_key_cache);
         if (const auto it = cache.mat_cache.find(mkey); it != cache.mat_cache.end()) {
             cached_idx = it->second;
+            if (!mtl_name.empty()) cache.named_materials.try_emplace(mtl_name, cached_idx);
             return cached_idx;
         }
         cached_idx = register_mtl(scene, tex_dir, def, mat_override, cache.tex_cache);
         cache.mat_cache[mkey] = cached_idx;
+        if (!mtl_name.empty()) cache.named_materials[mtl_name] = cached_idx;
         return cached_idx;
     };
 
@@ -737,10 +766,12 @@ bool append_obj_instance_to_scene(Scene& scene,
             const std::string mkey = make_material_cache_key(tex_dir, mtl_name, no_ov, &cache.path_key_cache);
             if (const auto it = cache.mat_cache.find(mkey); it != cache.mat_cache.end()) {
                 cached_idx = it->second;
+                if (!mtl_name.empty()) cache.named_materials.try_emplace(mtl_name, cached_idx);
                 return cached_idx;
             }
             cached_idx = register_mtl(scene, tex_dir, def, no_ov, cache.tex_cache);
             cache.mat_cache[mkey] = cached_idx;
+            if (!mtl_name.empty()) cache.named_materials[mtl_name] = cached_idx;
             return cached_idx;
         };
 

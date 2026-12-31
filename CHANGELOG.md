@@ -7,6 +7,25 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.12.0] - 2027-01-01
+
+### Added
+- **Generic C++23 on-the-fly 3D procedural geometry generator (`src/io/proc_mesh.{h,cpp}`):**
+  - Added `ProcSweepDesc` / `generate_proc_sweep()` supporting variable-length, variable-width, variable-height, and variable-shape swept elevated structures with true geometric outward normals:
+    - `box_deck` (chamfered concrete box-girder road deck + thick Jersey parapets + double-sided acoustic sound barriers)
+    - `u_guideway` (elevated MRT/rail concrete U-trough + acoustic walls + dual-track raised steel running rail ribbons + central divider)
+    - `skybridge` (pedestrian overpass & glass-enclosed Xinyi-style covered skywalk with overhanging roof canopy & periodic steel portal frame ribs)
+    - `wall` (tapered concrete retaining wall / river floodwall / raised boulevard median embedded cleanly below sloped terrain)
+  - Added `ProcPillarDesc` / `generate_proc_pillar()` building quantized local-space BLAS meshes (1.0 m height × 2.0 m cap width buckets) for `hammerhead` (octagonal shaft + flared haunch + weathering collar + T-cap + plinth), `portal` (twin-column crosshead for wide arterials), and `column` (slim cylindrical skybridge support + saddle bracket).
+  - Added `ObjAssetCache::named_materials`, `load_mtl_into_scene()` (`src/io/obj_loader.{h,cpp}`), and `.scene` directives `mtllib`, `sweep`, and `pillar` (`src/io/scene_loader.cpp`).
+  - Added unit test #13 (`tests/test_cpu_tracer.cpp`) covering all 4 sweep profiles, all 3 pillar styles, quantized BLAS reuse, unit normals, and CPU path-trace luminance (ASan+UBSan clean).
+- **Real OSM elevated Taipei infrastructure (`tools/taipei/fetch_open_data.py`, `loaders.py`, `elevated_structures.py`):**
+  - Added parallel `--elevated-only` Overpass fetch downloading `taipei_elevated_rail.json` (**358** MRT/rail viaduct ways), `taipei_skybridges.json` (**2,132** footbridge/skywalk ways incl. 14 covered Xinyi `人行空橋`), and `taipei_floodwalls.json` (**86** dyke/embankment ways).
+  - Replaced static `assets/taipei/roads_3d.obj` with compact parametric `elevated_structures.scene` emitting **`1,647`** elevated expressways, **`140`** deduplicated dual-track MRT viaducts (cross-layer twin-track merging), **`1,121`** skybridges/overpasses, **`75`** river floodwalls/levees, **`209`** raised boulevard medians, and **`18,344`** variable-height piers (`full`: **`2,309,593`** packed tris, **`144,554`** instances, **`47.95 MB`** RTB v3; `showcase`: **`572,121`** packed tris, **`49,545`** instances, **`15.59 MB`** RTB v3).
+  - Fixed `ObjBuilder.add_extruded_polygon()` (`tools/taipei/geometry.py`, `build_city.py`) with `cap_bottom=True` so elevated `min_height > 0.5 m` building skybridges render with solid downward soffits instead of floating underground skirts.
+- **8th official 512 SPP showcase view (`taipei_mrt_viaduct`):**
+  - Added Fuxing N Rd street-level view looking straight under Taipei's **elevated Wenhu Line MRT concrete U-guideway & octagonal hammerhead T-piers** (`assets/scenes/taipei_views.json`, `docs/renders/taipei_mrt_viaduct.png`).
+
 ## [0.11.0] - 2027-01-01
 
 ### Added

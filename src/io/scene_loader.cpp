@@ -1,5 +1,6 @@
 #include "io/scene_loader.h"
 #include "io/obj_loader.h"
+#include "io/proc_mesh.h"
 #include "io/rtb_loader.h"
 
 #include <algorithm>
@@ -100,10 +101,19 @@ void auto_frame_scene(Scene& scene) noexcept {
     }
 }
 
+[[nodiscard]] int resolve_named_mat(const Scene& scene, const ObjAssetCache& cache, const std::string& name, int fallback = 0) noexcept {
+    if (const auto it = cache.named_materials.find(name); it != cache.named_materials.end()) {
+        return it->second;
+    }
+    if (scene.materials.empty()) return 0;
+    return std::clamp(fallback, 0, static_cast<int>(scene.materials.size()) - 1);
+}
+
 [[nodiscard]] bool parse_scene_stream(std::string_view text,
                                       const std::filesystem::path& base_dir,
                                       Scene& scene,
                                       ObjAssetCache& cache,
+                                      ProcBlasCache& proc_cache,
                                       PathCache& resolved_cache,
                                       bool& has_camera,
                                       int depth,
@@ -212,9 +222,98 @@ void auto_frame_scene(Scene& scene) noexcept {
             }
             std::ostringstream inc_ss;
             inc_ss << inc_in.rdbuf();
-            if (!parse_scene_stream(inc_ss.str(), inc_path.parent_path(), scene, cache, resolved_cache, has_camera, depth + 1, out_error)) {
+            if (!parse_scene_stream(inc_ss.str(), inc_path.parent_path(), scene, cache, proc_cache, resolved_cache, has_camera, depth + 1, out_error)) {
                 return false;
             }
+        } else if (cmd == "mtllib") {
+            std::string rel;
+            if (!(iss >> rel)) continue;
+            const std::filesystem::path mtl_path = resolve_asset_path(rel, base_dir, &resolved_cache);
+            if (!load_mtl_into_scene(scene, mtl_path, cache, out_error)) {
+                return false;
+            }
+        } else if (cmd == "sweep") {
+            ProcSweepDesc d{};
+            if (scene.materials.empty()) {
+                scene.materials.push_back(GpuMaterial{
+                    .albedo_type = Vec4(0.62f, 0.63f, 0.65f, static_cast<float>(std::to_underlying(MaterialType::Diffuse))),
+                    .params = Vec4(0.8f, 1.5f, 0.0f, 0.0f),
+                    .tex_rect = Vec4(0.0f, 0.0f, 1.0f, 1.0f),
+                    .emissive_rect = Vec4(0.0f, 0.0f, 0.0f, 0.0f),
+                });
+                scene.material_tex_index.push_back(-1);
+                scene.material_emissive_tex_index.push_back(-1);
+            }
+            std::string tok;
+            while (iss >> tok) {
+                if (tok == "profile") {
+                    std::string pn;
+                    if (iss >> pn) {
+                        if (pn == "box_deck") d.profile = ProcSweepDesc::Profile::BoxDeck;
+                        else if (pn == "u_guideway") d.profile = ProcSweepDesc::Profile::UGuideway;
+                        else if (pn == "skybridge") d.profile = ProcSweepDesc::Profile::Skybridge;
+                        else if (pn == "wall") d.profile = ProcSweepDesc::Profile::Wall;
+                    }
+                } else if (tok == "width") iss >> d.width;
+                else if (tok == "top_width") iss >> d.top_width;
+                else if (tok == "depth") iss >> d.depth;
+                else if (tok == "wall_h") iss >> d.wall_h;
+                else if (tok == "barrier_h") iss >> d.barrier_h;
+                else if (tok == "roof_h") iss >> d.roof_h;
+                else if (tok == "uv_v") iss >> d.uv_v;
+                else if (tok == "mat_top") { std::string n; if (iss >> n) d.mat_top = resolve_named_mat(scene, cache, n); }
+                else if (tok == "mat_side") { std::string n; if (iss >> n) d.mat_side = resolve_named_mat(scene, cache, n); }
+                else if (tok == "mat_parapet") { std::string n; if (iss >> n) d.mat_parapet = resolve_named_mat(scene, cache, n); }
+                else if (tok == "mat_rail") { std::string n; if (iss >> n) d.mat_rail = resolve_named_mat(scene, cache, n); }
+                else if (tok == "mat_glass") { std::string n; if (iss >> n) d.mat_glass = resolve_named_mat(scene, cache, n); }
+                else if (tok == "mat_roof") { std::string n; if (iss >> n) d.mat_roof = resolve_named_mat(scene, cache, n); }
+                else if (tok == "pts") {
+                    std::string pstr;
+                    if (iss >> pstr) {
+                        size_t s = 0u;
+                        while (s < pstr.size()) {
+                            size_t semi = pstr.find(';', s);
+                            if (semi == std::string::npos) semi = pstr.size();
+                            const std::string item = pstr.substr(s, semi - s);
+                            Vec3 p{};
+                            if (std::sscanf(item.c_str(), "%f,%f,%f", &p.x, &p.y, &p.z) == 3) {
+                                d.pts.push_back(p);
+                            }
+                            s = semi + 1u;
+                        }
+                    }
+                }
+            }
+            generate_proc_sweep(scene, d);
+        } else if (cmd == "pillar") {
+            ProcPillarDesc p{};
+            if (scene.materials.empty()) {
+                scene.materials.push_back(GpuMaterial{
+                    .albedo_type = Vec4(0.62f, 0.63f, 0.65f, static_cast<float>(std::to_underlying(MaterialType::Diffuse))),
+                    .params = Vec4(0.8f, 1.5f, 0.0f, 0.0f),
+                    .tex_rect = Vec4(0.0f, 0.0f, 1.0f, 1.0f),
+                    .emissive_rect = Vec4(0.0f, 0.0f, 0.0f, 0.0f),
+                });
+                scene.material_tex_index.push_back(-1);
+                scene.material_emissive_tex_index.push_back(-1);
+            }
+            std::string tok;
+            while (iss >> tok) {
+                if (tok == "style") {
+                    std::string sn;
+                    if (iss >> sn) {
+                        if (sn == "hammerhead") p.style = ProcPillarDesc::Style::Hammerhead;
+                        else if (sn == "portal") p.style = ProcPillarDesc::Style::Portal;
+                        else if (sn == "column") p.style = ProcPillarDesc::Style::Column;
+                    }
+                } else if (tok == "pos") iss >> p.top_pos.x >> p.top_pos.y >> p.top_pos.z;
+                else if (tok == "height") iss >> p.height;
+                else if (tok == "cap_w") iss >> p.cap_w;
+                else if (tok == "rot") iss >> p.rot_y_deg;
+                else if (tok == "mat") { std::string n; if (iss >> n) p.mat_main = resolve_named_mat(scene, cache, n); }
+                else if (tok == "mat_trim") { std::string n; if (iss >> n) p.mat_trim = resolve_named_mat(scene, cache, n); }
+            }
+            generate_proc_pillar(scene, p, proc_cache);
         } else if (cmd == "mesh" || cmd == "instance") {
             const bool is_inst = (cmd == "instance");
             std::string rel;
@@ -291,9 +390,10 @@ std::optional<Scene> load_scene_from_text(std::string_view text,
     scene.ground_tex_res = std::clamp(ground_res, 256, 4096);
     bool has_camera = false;
     ObjAssetCache cache;
+    ProcBlasCache proc_cache;
     PathCache resolved_cache;
 
-    if (!parse_scene_stream(text, base_dir, scene, cache, resolved_cache, has_camera, 0, out_error)) {
+    if (!parse_scene_stream(text, base_dir, scene, cache, proc_cache, resolved_cache, has_camera, 0, out_error)) {
         return std::nullopt;
     }
     if (scene.spheres.empty() && scene.triangles.empty() && scene.pending_instances.empty()) {

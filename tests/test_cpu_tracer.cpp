@@ -346,6 +346,49 @@ int main() {
                     isc->instances.size(), isc->tlas_root, isc->triangles.size(), isc->bvh_nodes.size(), imean, ivar);
     }
 
+    // 13. On-the-fly procedural elevated geometry (sweep profiles + quantized BLAS pillars)
+    {
+        const std::string proc_text =
+            "sky 1.0\n"
+            "camera target 0 0.08 0 yaw 0.45 pitch 0.28 distance 1.4 fov 45\n"
+            "mtllib assets/taipei/taipei_city.mtl\n"
+            "sweep profile box_deck width 0.14 depth 0.016 wall_h 0.010 barrier_h 0.020 mat_top taipei_road_expressway mat_side taipei_bridge_deck mat_parapet taipei_curb mat_glass taipei_glass_blue mat_rail taipei_pole_metal pts -0.4,0.08,-0.25;0.0,0.09,-0.25;0.4,0.08,-0.25\n"
+            "sweep profile u_guideway width 0.092 depth 0.018 wall_h 0.014 mat_top taipei_roof_concrete mat_side taipei_bridge_deck mat_parapet taipei_curb mat_rail taipei_pole_metal pts -0.4,0.11,0.0;0.0,0.11,0.05;0.4,0.11,0.0\n"
+            "sweep profile skybridge width 0.040 depth 0.006 wall_h 0.012 roof_h 0.028 mat_top taipei_sidewalk mat_side taipei_pole_metal mat_glass taipei_glass_blue mat_roof taipei_modern_white mat_rail taipei_spire pts -0.3,0.06,0.22;0.3,0.06,0.22\n"
+            "sweep profile wall width 0.024 top_width 0.010 depth 0.020 wall_h 0.060 mat_side taipei_bridge_deck mat_top taipei_curb pts -0.4,0.0,0.38;0.4,0.0,0.38\n"
+            "pillar style hammerhead pos -0.15 0.092 0.02 height 0.10 cap_w 0.08 rot 0 mat taipei_bridge_deck mat_trim taipei_curb\n"
+            "pillar style hammerhead pos 0.15 0.092 0.02 height 0.102 cap_w 0.08 rot 0 mat taipei_bridge_deck mat_trim taipei_curb\n"
+            "pillar style portal pos 0.0 0.074 -0.25 height 0.09 cap_w 0.14 rot 0 mat taipei_bridge_deck mat_trim taipei_curb\n"
+            "pillar style column pos 0.0 0.054 0.22 height 0.07 cap_w 0.036 rot 0 mat taipei_pole_metal mat_trim taipei_curb\n";
+        std::string perr;
+        auto psc = load_scene_from_text(proc_text, ".", &perr);
+        require(psc.has_value(), "load procedural sweep+pillar .scene");
+        require(psc->triangles.size() > 200u, "procedural sweeps+pillars emit triangles");
+        require(psc->instances.size() == 4u, "procedural pillars emit 4 GpuInstances");
+        // Two hammerheads within 0.5m bucket share one BLAS (4 instances -> 3 unique BLASes -> fewer tris than unshared)
+        for (const auto& t : psc->triangles) {
+            require(std::isfinite(t.n0_v1.x) && std::isfinite(t.n0_v1.y) && std::isfinite(t.n0_v1.z),
+                    "procedural triangle normals are finite");
+            const float nl = length(t.n0_v1.xyz());
+            require(nl > 0.9f && nl < 1.1f, "procedural triangle normals are unit length");
+        }
+        CpuTracer ptr;
+        ptr.resize(64, 36);
+        ptr.trace_full_frame(*psc, 4);
+        double psum = 0.0;
+        for (size_t i = 0; i < kCount; ++i) {
+            const float r = ptr.pixels()[i * 4u + 0u];
+            const float g = ptr.pixels()[i * 4u + 1u];
+            const float b = ptr.pixels()[i * 4u + 2u];
+            require(std::isfinite(r) && std::isfinite(g) && std::isfinite(b), "procedural render pixels finite");
+            psum += 0.2126 * r + 0.7152 * g + 0.0722 * b;
+        }
+        const double pmean = psum / static_cast<double>(kCount);
+        require(pmean > 0.02, "procedural render mean luminance > 0.02");
+        std::printf("[test] proc_mesh (%zu inst, %zu tri, %zu bvh): mean=%.4f\n",
+                    psc->instances.size(), psc->triangles.size(), psc->bvh_nodes.size(), pmean);
+    }
+
     std::printf("ALL TESTS PASSED\n");
     return 0;
 }

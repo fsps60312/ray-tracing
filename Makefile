@@ -31,6 +31,7 @@ SCENE_IO_SRCS := \
 	src/io/ground_gen.cpp \
 	src/io/png_loader.cpp \
 	src/io/obj_loader.cpp \
+	src/io/proc_mesh.cpp \
 	src/io/rtb_loader.cpp \
 	src/io/scene_loader.cpp
 

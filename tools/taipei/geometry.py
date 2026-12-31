@@ -348,6 +348,7 @@ class ObjBuilder:
         uv_scale_v: float = 0.28,
         add_crown: bool = False,
         simplify_obb: bool = False,
+        cap_bottom: bool = False,
     ) -> int:
         if y_top <= y_base + 0.005:
             return 0
@@ -421,6 +422,36 @@ class ObjBuilder:
                     (0.0, 1.0, 0.0),
                 )
                 added += 1
+
+        # Optional bottom soffit cap for cantilevered skybridges / min_height volumes
+        if cap_bottom:
+            if simplify_obb and n == 4:
+                self.add_quad(
+                    rm,
+                    (pts[3][0], y_base, pts[3][1]),
+                    (pts[2][0], y_base, pts[2][1]),
+                    (pts[1][0], y_base, pts[1][1]),
+                    (pts[0][0], y_base, pts[0][1]),
+                    (0.0, 0.0), (1.0, 0.0), (1.0, 1.0), (0.0, 1.0),
+                    (0.0, -1.0, 0.0),
+                )
+                added += 2
+            else:
+                for ia, ib, ic in tris:
+                    ax, az = pts[ia]
+                    bx, bz = pts[ib]
+                    cx, cz = pts[ic]
+                    self.add_tri(
+                        rm,
+                        (ax, y_base, az),
+                        (cx, y_base, cz),
+                        (bx, y_base, bz),
+                        (ax * 0.25, az * 0.25),
+                        (cx * 0.25, cz * 0.25),
+                        (bx * 0.25, bz * 0.25),
+                        (0.0, -1.0, 0.0),
+                    )
+                    added += 1
 
         # LOD2 rooftop mechanical penthouse / tower setback crown
         if add_crown and height >= 0.26 and n >= 4:
