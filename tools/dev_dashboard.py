@@ -260,7 +260,7 @@ def _read_tail_bytes(path: pathlib.Path, max_bytes: int = 65536) -> str:
 
 def _run_git(args: list[str]) -> str:
     try:
-        r = subprocess.run(["git", *args], cwd=ROOT, capture_output=True, text=True, timeout=3)
+        r = subprocess.run(["git", "--no-optional-locks", *args], cwd=ROOT, capture_output=True, text=True, timeout=3)
         return r.stdout.strip() if r.returncode == 0 else ""
     except Exception:
         return ""

@@ -7,6 +7,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.5.1] - 2027-01-01
+
+### Fixed
+- Used `git --no-optional-locks` in `tools/dev_dashboard.py` (`_run_git`) so periodic dashboard polling never creates `.git/index.lock` races with `git commit` on WSL2.
+
 ## [0.5.0] - 2027-01-01
 
 ### Added
