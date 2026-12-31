@@ -181,8 +181,17 @@ def triangulate_polygon_xz(raw_pts: list[tuple[float, float]]) -> tuple[list[tup
 class ObjBuilder:
     """Lightweight Wavefront .obj mesh builder with material grouping."""
 
-    def __init__(self, mtl_filename: str = "taipei_city.mtl") -> None:
+    def __init__(
+        self,
+        mtl_filename: str = "taipei_city.mtl",
+        xz_decimals: int = 2,
+        y_decimals: int = 3,
+    ) -> None:
         self.mtl_filename = mtl_filename
+        self.xz_decimals = xz_decimals
+        self.y_decimals = y_decimals
+        self._xz_scale = 10 ** xz_decimals
+        self._y_scale = 10 ** y_decimals
         self.verts: list[tuple[float, float, float]] = []
         self.uvs: list[tuple[float, float]] = []
         self.norms: list[tuple[float, float, float]] = []
@@ -192,7 +201,11 @@ class ObjBuilder:
         self._uv_cache: dict[tuple[int, int], int] = {}
 
     def _add_vert(self, x: float, y: float, z: float) -> int:
-        key = (round(x * 100), round(y * 1000), round(z * 100))
+        key = (
+            round(x * self._xz_scale),
+            round(y * self._y_scale),
+            round(z * self._xz_scale),
+        )
         cached = self._vert_cache.get(key)
         if cached is not None:
             return cached
@@ -459,7 +472,9 @@ class ObjBuilder:
             lines.append(f"# {comment}")
         lines.append(f"mtllib {self.mtl_filename}")
         for vx, vy, vz in self.verts:
-            lines.append(f"v {vx:.2f} {vy:.3f} {vz:.2f}")
+            lines.append(
+                f"v {vx:.{self.xz_decimals}f} {vy:.{self.y_decimals}f} {vz:.{self.xz_decimals}f}"
+            )
         for u, v in self.uvs:
             lines.append(f"vt {u:.3f} {v:.3f}")
         for nx, ny, nz in self.norms:

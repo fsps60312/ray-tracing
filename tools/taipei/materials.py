@@ -312,5 +312,60 @@ Ks 0.95 0.96 0.98
 Pm 1.0
 Pr 0.12
 illum 3
+
+newmtl taipei_asphalt
+Kd 0.14 0.15 0.17
+illum 2
+
+newmtl taipei_road_white
+Kd 0.90 0.90 0.88
+illum 2
+
+newmtl taipei_road_yellow
+Kd 0.88 0.68 0.12
+illum 2
+
+newmtl taipei_sidewalk
+Kd 0.56 0.55 0.52
+illum 2
+
+newmtl taipei_curb
+Kd 0.42 0.42 0.41
+illum 2
+
+newmtl taipei_pole_metal
+Kd 0.20 0.22 0.25
+Ks 0.5 0.5 0.5
+Pm 0.8
+Pr 0.35
+illum 3
+
+newmtl taipei_signal_body
+Kd 0.08 0.09 0.10
+illum 2
+
+newmtl taipei_signal_red
+Kd 1.0 0.04 0.02
+Ke 10.0 0.14 0.04
+illum 2
+
+newmtl taipei_signal_off
+Kd 0.07 0.08 0.07
+Ks 0.8 0.8 0.8
+Pr 0.08
+Ni 1.5
+illum 2
+
+newmtl taipei_tree_bark
+Kd 0.28 0.21 0.15
+illum 2
+
+newmtl taipei_tree_leaf
+Kd 0.16 0.38 0.16
+illum 2
+
+newmtl taipei_lamp_glow
+Kd 0.95 0.92 0.84
+illum 2
 """
     (out_dir / "taipei_city.mtl").write_text(mtl, encoding="utf-8")

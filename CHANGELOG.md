@@ -7,6 +7,16 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.3.1] - 2027-01-01
+
+### Added
+- Centimeter-precision 3D intersection streetscape (`tools/taipei/street_detail.py`, `4,872` tris) at Xinyi Rd Sec. 4 & Keelung Rd: raised 20 cm curbs & sidewalks, yellow tactile paving, steel bollards, zebra crosswalks, scooter waiting box, Taiwanese cantilever traffic lights & dual pedestrian signals with emissive red aspects, street lamps, and boulevard trees.
+- Configurable vertex precision (`xz_decimals`, `y_decimals`) in `ObjBuilder` (`tools/taipei/geometry.py`).
+
+### Changed
+- Replaced elevated `docs/renders/taipei_street_view.png` with a true `1.70 m` pedestrian eye-level 512 SPP render waiting at a red light looking down Xinyi Rd toward Taipei 101.
+- Rebuilt `assets/taipei/taipei_city.rtb` (`6.62 MB`, 309,989 tris) and `build/taipei/taipei_city.rtb` (`22.84 MB`, 1,303,491 tris).
+
 ## [0.3.0] - 2027-01-01
 
 ### Added

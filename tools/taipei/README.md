@@ -21,6 +21,7 @@ See [docs/DATA_LICENSES.md](../../docs/DATA_LICENSES.md) for ODbL v1.0 / OGDL v1
 | `materials.py` | Procedural zero-trademark 7-palette facade, rooftop (concrete + green waterproof) & water PNGs + MTL writer |
 | `loaders.py` | OSM JSON (buildings/water/parks/roads), GeoJSON, MOI/NLSC 20m DTM, Mapzen Terrarium `z=12` PNG DEM & fallback |
 | `landmarks.py` | 15 trademark-free skyline silhouettes (Taipei 101, Dome, CKS, Grand Hotel, Presidential Office, TPAC, TMC, etc.) |
+| `street_detail.py` | 1 cm-precision Xinyi & Keelung pedestrian intersection (curbs, tactile tiles, crosswalks, cantilever RED traffic signals, lamps, trees) |
 | `fetch_open_data.py` | Polite Overpass API + Mapzen Terrarium `z=12` DEM downloader into `data/taipei/` (gitignored) |
 | `build_city.py` | Parallel modular builder (`--profile showcase\|full`) |
 

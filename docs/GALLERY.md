@@ -17,9 +17,9 @@ Example renders generated headlessly from the exact same `ScenePreset` definitio
 
 ### Taipei City — Street View (`taipei_street_view`)
 ![Taipei Street View](renders/taipei_street_view.png)
-* **Version:** `v0.3.0` | **Settings:** `800x450`, 512 SPP, 8 bounces, exposure `1.0`, **`--ground-res 4096`** on-the-fly synthesized ground/roads, rendered from full **71,389-building** `build/taipei/taipei_city.rtb` (**1,298,619 valid triangles**, **19,344 OSM road ways**) in 57.08 s on Intel Iris Xe EGL GPU.
-* **Command:** `./build/render_cli --file build/taipei/taipei_city.rtb --ground-res 4096 --cam 47.8,1.55,15.7,-1.53,0.01,7.8,56 --out-name taipei_street_view --out-dir docs/renders --backend auto --width 800 --height 450 --spp 512 --bounces 8`
-* **Showcases:** Unobstructed Xinyi Rd boulevard sightline framing the full Taipei 101 silhouette & spire, gleaming Fresnel curtain-wall towers, crisp golden-hour Direct Sun NEE shadows, `4K` synthesized street grids & Xiangshan mountain switchbacks, and authentic green waterproof rooftops.
+* **Version:** `v0.3.1` | **Settings:** `800x450`, 512 SPP, 8 bounces, exposure `1.0`, **`--ground-res 4096`** on-the-fly synthesized ground/roads, rendered from full **71,389-building** `build/taipei/taipei_city.rtb` (**1,303,491 valid triangles**, **812,407 SAH BVH nodes**, **4,872-tri 1 cm intersection streetscape**) in 99.17 s on Intel Iris Xe EGL GPU.
+* **Command:** `./build/render_cli --file build/taipei/taipei_city.rtb --ground-res 4096 --cam 43.7969,0.7225,16.1972,-1.4016,-0.2059,1.00,65.0 --out-name taipei_street_view --out-dir docs/renders --backend auto --width 800 --height 450 --spp 512 --bounces 8`
+* **Showcases:** True **1.70 m pedestrian eye-level view** standing on the SW sidewalk corner of Xinyi Rd Sec. 4 & Keelung Rd waiting for a red light: foreground concrete sidewalk, yellow tactile paving (`導盲磚`), steel bollards, raised 20 cm curb, crisp white zebra crosswalk (`斑馬線`), Taiwanese cantilever horizontal traffic light & dual far-corner pedestrian signals glowing vivid emissive **RED**, boulevard street trees & curved lamps, and Taipei 101 towering straight up to its spire inside the frame.
 * **Data License:** © OpenStreetMap contributors (**ODbL v1.0**) · Terrain: Mapzen / Tilezen (NASA/USGS SRTM, GMTED2010, ETOPO1). See [DATA_LICENSES.md](DATA_LICENSES.md).
 
 ---

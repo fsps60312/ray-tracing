@@ -43,6 +43,7 @@ from tools.taipei.loaders import (
     load_osm_polygons,
 )
 from tools.taipei.materials import generate_taipei_materials
+from tools.taipei.street_detail import build_street_detail_obj
 
 OSM_DIR = _ROOT / "data" / "taipei" / "osm"
 GOV_DIR = _ROOT / "data" / "taipei" / "gov"
@@ -273,6 +274,7 @@ def _write_scene_manifest(scene_out: pathlib.Path, out_dir: pathlib.Path, profil
         f"mesh {rel}/rivers.obj",
         f"mesh {rel}/bridges.obj",
         f"mesh {rel}/landmarks.obj",
+        f"mesh {rel}/street_detail.obj",
     ]
     for d in DISTRICTS:
         lines.append(f"mesh {rel}/districts/{d.slug}.obj")
@@ -311,11 +313,17 @@ def main(argv: list[str] | None = None) -> int:
         dem_size=256,
     )
 
-    t_tris = _build_terrain(out_dir, terrain, nx=96 if args.profile == "showcase" else 160, nz=120 if args.profile == "showcase" else 200)
+    t_nx = 96 if args.profile == "showcase" else 160
+    t_nz = 120 if args.profile == "showcase" else 200
+    t_tris = _build_terrain(out_dir, terrain, nx=t_nx, nz=t_nz)
     r_tris = _build_rivers(out_dir, terrain, args.profile)
     b_tris = build_bridges_obj(out_dir, terrain)
     l_tris = build_landmarks_obj(out_dir, terrain)
-    print(f"[taipei] Context: terrain={t_tris} tri, rivers={r_tris} tri, bridges={b_tris} tri, landmarks={l_tris} tri")
+    s_tris, ped_cam = build_street_detail_obj(
+        out_dir, terrain, t_nx, t_nz, TERRAIN_X0, TERRAIN_X1, TERRAIN_Z0, TERRAIN_Z1
+    )
+    print(f"[taipei] Context: terrain={t_tris} tri, rivers={r_tris} tri, bridges={b_tris} tri, landmarks={l_tris} tri, street_detail={s_tris} tri")
+    print(f"[taipei] Pedestrian street-view --cam {ped_cam}")
 
     # Export compact real-DEM preview grid for offline Web preview bundling
     dem_preview = export_dem_grid(terrain, 32, 36, TERRAIN_X0, TERRAIN_X1, TERRAIN_Z0, TERRAIN_Z1)
@@ -337,7 +345,7 @@ def main(argv: list[str] | None = None) -> int:
         print(f"  - {slug:11s}: {nb:4d} buildings, {nt:5d} tri")
 
     _write_scene_manifest(scene_out, out_dir, args.profile)
-    total_tris = t_tris + r_tris + b_tris + l_tris + total_d_tris
+    total_tris = t_tris + r_tris + b_tris + l_tris + s_tris + total_d_tris
     print(f"[taipei] Wrote {scene_out.relative_to(_ROOT)} | {total_blds} buildings | {total_tris} total triangles")
     return 0
 
