@@ -7,6 +7,21 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.7.0] - 2027-01-01
+
+### Added
+- Generic PBR **`map_Ke` emissive texture map** support across C++ GPU/CPU (`src/scene/`, `src/io/`, `src/tracer/`), `tools/render_egl.cpp`, WebGPU (`web/src/backend_webgpu.js`), WebGL 2 (`src/tracer/shader_sources.h`), `web/src/obj_loader.js`, `web/src/math_bvh.js`, and `web/src/app.js`: expanded `GpuMaterial` 48 B → **64 B** (`emissive_rect`, `params.w = tex_flags` bitmask `1=albedo, 2=emissive`) and bumped `RTB1` binary scene format to **v2** (reader/compressor backwards-compatible with v1 & v2).
+- Pixel-aligned `*_emissive.png` window-mask generator in `tools/taipei/materials.py` attached via `map_Ke` + `Ke` to all 8 facade materials, keeping PBR material type (e.g. `Coat` glass) intact while illuminating interior window panes cleanly inside exact mullions across all **82,025 buildings & Xinyi skyscrapers**.
+- City-wide generic OSM road-network extractor **`tools/taipei/road_network.py`** (`build_road_graph()` finding **2,697 merged surface intersections** across all 12 districts; `build_city_arterial_roads_obj()` emitting terrain-hugging `roads_3d.obj` with asphalt, raised sidewalks, curbs, medians, dashes & arterial crosswalks).
+- Generic rule-driven **`tools/taipei/street_config.json` v3** and refactored **`tools/taipei/street_detail.py`** building ANY real OSM intersection in each arm's true compass frame — watertight 24-gon asphalt aprons covering full corner diagonals, CCW-sorted raised corner sidewalk plazas, downward curb/sidewalk skirts closing sloping DEM drops, crosswalks, cantilever red signals, utility props, automatic building-facing *qilou* arcades/signs/balconies/ACs/water tanks, and unobstructed corner pedestrian camera hints (zero hardcoded prop coordinates).
+- 6th official Taipei showcase viewpoint **`taipei_main_station_street`** (Zhongxiao W Rd & Guanqian Rd / Taipei Main Station) in `assets/scenes/taipei_views.json`.
+- `has_emissive_map` assertion and `sizeof(GpuMaterial) == 64` check in `tests/test_cpu_tracer.cpp`.
+
+### Changed
+- Removed ALL floating `taipei_window_lit` rectangle patches from `tools/taipei/landmarks.py` (`2,142 → 1,168` tris) and removed the unused `_add_building_lit_windows()` helper from `tools/taipei/build_city.py`.
+- Rebuilt `assets/taipei/taipei_city.rtb` (**12.49 MB** RTB v2, 17,660 bldgs, **523,364 tris**, 347,619 BVH, 72 mats, `1,040` prop instances) and `build/taipei/taipei_city.rtb` (**35.96 MB** RTB v2, 82,025 bldgs, **1,797,667 tris**, 1,165,649 BVH, 71 mats, `1,320` prop instances).
+- Re-rendered all 6 official 512 SPP views (`taipei_city`, `taipei_street_view`, `taipei_street_twilight`, `taipei_main_station_street`, `taipei_dazhi_bridge`, `taipei_xiangshan_twilight`) into `docs/renders/` and updated `docs/GALLERY.md`, `README.md`, `AGENTS.md`, `src/scene/README.md`, `docs/ARCHITECTURE.md`, `tools/taipei/README.md`, and `.agents/skills/add-render-scene/SKILL.md`.
+
 ## [0.6.0] - 2027-01-01
 
 ### Added

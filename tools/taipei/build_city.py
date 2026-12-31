@@ -45,7 +45,8 @@ from tools.taipei.loaders import (
 )
 from tools.taipei.materials import generate_taipei_materials
 from tools.taipei.prop_library import generate_prop_library
-from tools.taipei.street_detail import build_street_detail_obj
+from tools.taipei.road_network import build_city_arterial_roads_obj, build_road_graph
+from tools.taipei.street_detail import _make_terrain_mesh_sampler, build_street_detail_obj
 
 OSM_DIR = _ROOT / "data" / "taipei" / "osm"
 GOV_DIR = _ROOT / "data" / "taipei" / "gov"
@@ -260,49 +261,6 @@ def _point_near_river(x: float, z: float, pad: float = 0.55) -> bool:
     return False
 
 
-def _add_building_lit_windows(ob: ObjBuilder, b: BuildingFootprint, y_base: float, y_top: float) -> None:
-    """Emit a few flush-offset emissive interior window strips on tall hero buildings (pure .obj data)."""
-    if y_top - y_base < 0.24 or len(b.poly_xz) < 3:
-        return
-    pts = b.poly_xz
-    seed = abs(int(round(b.center_xz[0] * 131.0 + b.center_xz[1] * 257.0)))
-    # Choose up to 2 longest facade edges
-    edges: list[tuple[float, tuple[float, float], tuple[float, float]]] = []
-    for i in range(len(pts)):
-        a = pts[i]
-        c = pts[(i + 1) % len(pts)]
-        elen = math.hypot(c[0] - a[0], c[1] - a[1])
-        if elen >= 0.08:
-            edges.append((elen, a, c))
-    edges.sort(key=lambda t: t[0], reverse=True)
-    # Outward normal orientation helper
-    cx, cz = b.center_xz
-    floors = max(2, min(8, int((y_top - y_base) / 0.055)))
-    fh = (y_top - y_base) / floors
-    eps = 0.003
-    for e_idx, (elen, a, c) in enumerate(edges[:2]):
-        ex, ez = c[0] - a[0], c[1] - a[1]
-        nx, nz = -ez / elen, ex / elen
-        mx, mz = 0.5 * (a[0] + c[0]), 0.5 * (a[1] + c[1])
-        if nx * (mx - cx) + nz * (mz - cz) < 0.0:
-            nx, nz = -nx, -nz
-        cols = min(3, max(1, int(elen / 0.09)))
-        for fl in range(1, floors):
-            wy0 = y_base + fl * fh + fh * 0.26
-            wy1 = wy0 + fh * 0.42
-            for ci in range(cols):
-                h = ((seed * 73856093) ^ (e_idx * 19349663) ^ (fl * 83492791) ^ (ci * 2654435761)) & 0xFFFF
-                if (h / 65535.0) >= 0.30:
-                    continue
-                t0 = 0.14 + 0.72 * (ci / cols) + 0.04
-                t1 = 0.14 + 0.72 * ((ci + 1) / cols) - 0.04
-                p0 = (a[0] + ex * t0 + nx * eps, wy0, a[1] + ez * t0 + nz * eps)
-                p1 = (a[0] + ex * t1 + nx * eps, wy0, a[1] + ez * t1 + nz * eps)
-                p2 = (a[0] + ex * t1 + nx * eps, wy1, a[1] + ez * t1 + nz * eps)
-                p3 = (a[0] + ex * t0 + nx * eps, wy1, a[1] + ez * t0 + nz * eps)
-                ob.add_quad("taipei_window_lit", p0, p1, p2, p3, normal=(nx, 0.0, nz))
-
-
 def _synthesize_urban_infill(
     existing: list[BuildingFootprint],
     bbox_xz: tuple[float, float, float, float],
@@ -460,8 +418,6 @@ def _build_district_worker(args: tuple[str, str, str]) -> tuple[str, int, int]:
             add_crown=(not use_obb and b.height_m >= 26.0),
             simplify_obb=use_obb,
         )
-        if not use_obb and b.height_m >= 26.0:
-            _add_building_lit_windows(ob, b, y_base + 0.16, y_top)
 
     tris = ob.write(
         out_dir / "districts" / f"{slug}.obj",
@@ -487,6 +443,7 @@ def _write_scene_manifest(scene_out: pathlib.Path, out_dir: pathlib.Path, profil
         f"mesh {rel}/rivers.obj",
         f"mesh {rel}/bridges.obj",
         f"mesh {rel}/landmarks.obj",
+        f"mesh {rel}/roads_3d.obj",
         f"mesh {rel}/street_detail.obj",
         f"include {rel}/street_instances.scene",
     ]
@@ -537,12 +494,17 @@ def main(argv: list[str] | None = None) -> int:
     r_tris = _build_rivers(out_dir, terrain, args.profile)
     b_tris = build_bridges_obj(out_dir, terrain)
     l_tris = build_landmarks_obj(out_dir, terrain)
-    s_tris, s_inst, ped_cam = build_street_detail_obj(
+    intersections = build_road_graph(roads, min_hw_class=2)
+    print(f"[taipei] Road graph: {len(intersections)} merged surface intersections across 12 districts")
+    s_tris, s_inst, hero_zones, cam_hints = build_street_detail_obj(
         out_dir, _ROOT / "assets" / "props", terrain, t_nx, t_nz, TERRAIN_X0, TERRAIN_X1, TERRAIN_Z0, TERRAIN_Z1,
-        config_path=street_cfg,
+        intersections=intersections, profile=args.profile, config_path=street_cfg,
     )
-    print(f"[taipei] Context: terrain={t_tris} tri, rivers={r_tris} tri, bridges={b_tris} tri, landmarks={l_tris} tri, street_detail={s_tris} tri (+{s_inst} prop instances)")
-    print(f"[taipei] Pedestrian street-view --cam {ped_cam}")
+    mesh_y = _make_terrain_mesh_sampler(terrain, t_nx, t_nz, TERRAIN_X0, TERRAIN_X1, TERRAIN_Z0, TERRAIN_Z1)
+    rd_tris = build_city_arterial_roads_obj(out_dir, roads, intersections, hero_zones, mesh_y, args.profile)
+    print(f"[taipei] Context: terrain={t_tris} tri, rivers={r_tris} tri, bridges={b_tris} tri, landmarks={l_tris} tri, roads_3d={rd_tris} tri, street_detail={s_tris} tri (+{s_inst} prop instances)")
+    for cid, cstr in cam_hints.items():
+        print(f"[taipei] Street-view hint ({cid}): --cam {cstr}")
 
     # Export compact real-DEM preview grid for offline Web preview bundling
     dem_preview = export_dem_grid(terrain, 32, 36, TERRAIN_X0, TERRAIN_X1, TERRAIN_Z0, TERRAIN_Z1)
@@ -592,7 +554,7 @@ def main(argv: list[str] | None = None) -> int:
         print(f"  - {slug:11s}: {nb:4d} buildings, {nt:5d} tri")
 
     _write_scene_manifest(scene_out, out_dir, args.profile)
-    total_tris = t_tris + r_tris + b_tris + l_tris + s_tris + total_d_tris
+    total_tris = t_tris + r_tris + b_tris + l_tris + rd_tris + s_tris + total_d_tris
     print(f"[taipei] Wrote {scene_out.relative_to(_ROOT)} | {total_blds} buildings | {total_tris} total triangles")
     return 0
 

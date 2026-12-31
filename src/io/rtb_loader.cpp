@@ -16,7 +16,7 @@
 namespace rt {
 namespace {
 
-constexpr uint32_t kRtbVersion = 1u;
+constexpr uint32_t kRtbVersion = 2u;
 constexpr uint32_t kRtbFlagCompressed = 1u;
 
 struct VertKey {
@@ -292,18 +292,30 @@ std::optional<Scene> load_rtb_bytes(std::span<const uint8_t> bytes, std::string*
         const float inv_ch = 1.0f / static_cast<float>(ch);
         for (size_t m = 0u; m < scene.materials.size(); ++m) {
             auto& mat = scene.materials[m];
+            int flags = static_cast<int>(mat.params.w + 0.5f);
             if (static_cast<uint32_t>(m) == hdr.ground_mat_index) {
                 mat.tex_rect = Vec4(1.5f * inv_cw, 1.5f * inv_ch,
                                     static_cast<float>(std::max(gw - 1, 1)) * inv_cw,
                                     static_cast<float>(std::max(gh - 1, 1)) * inv_ch);
-                mat.params.w = 1.0f;
-            } else if (mat.params.w > 0.5f) {
-                const float ox = mat.tex_rect.x * static_cast<float>(sw);
-                const float oy = mat.tex_rect.y * static_cast<float>(sh);
-                const float ow = mat.tex_rect.z * static_cast<float>(sw);
-                const float oh = mat.tex_rect.w * static_cast<float>(sh);
-                mat.tex_rect = Vec4(ox * inv_cw, (static_cast<float>(small_y0) + oy) * inv_ch,
-                                    ow * inv_cw, oh * inv_ch);
+                flags |= 1;
+                mat.params.w = static_cast<float>(flags);
+            } else {
+                if ((flags & 1) != 0) {
+                    const float ox = mat.tex_rect.x * static_cast<float>(sw);
+                    const float oy = mat.tex_rect.y * static_cast<float>(sh);
+                    const float ow = mat.tex_rect.z * static_cast<float>(sw);
+                    const float oh = mat.tex_rect.w * static_cast<float>(sh);
+                    mat.tex_rect = Vec4(ox * inv_cw, (static_cast<float>(small_y0) + oy) * inv_ch,
+                                        ow * inv_cw, oh * inv_ch);
+                }
+                if ((flags & 2) != 0) {
+                    const float ox = mat.emissive_rect.x * static_cast<float>(sw);
+                    const float oy = mat.emissive_rect.y * static_cast<float>(sh);
+                    const float ow = mat.emissive_rect.z * static_cast<float>(sw);
+                    const float oh = mat.emissive_rect.w * static_cast<float>(sh);
+                    mat.emissive_rect = Vec4(ox * inv_cw, (static_cast<float>(small_y0) + oy) * inv_ch,
+                                             ow * inv_cw, oh * inv_ch);
+                }
             }
         }
         scene.atlas_width = cw;
@@ -316,6 +328,7 @@ std::optional<Scene> load_rtb_bytes(std::span<const uint8_t> bytes, std::string*
 
     // BVH and texture atlas are prebuilt; do NOT call scene.finalize().
     scene.material_tex_index.assign(hdr.material_count, -1);
+    scene.material_emissive_tex_index.assign(hdr.material_count, -1);
     return scene;
 }
 
@@ -431,19 +444,34 @@ bool write_rtb_raw(const std::filesystem::path& path, const Scene& scene, std::s
             }
             const float inv_w = 1.0f / static_cast<float>(aw);
             const float inv_h = 1.0f / static_cast<float>(ah);
-            for (size_t m = 0u; m < mats_out.size() && m < scene.material_tex_index.size(); ++m) {
-                const int ti = scene.material_tex_index[m];
+            for (size_t m = 0u; m < mats_out.size(); ++m) {
+                int flags = 0;
                 if (static_cast<int>(m) == scene.ground_mat_index) {
                     mats_out[m].tex_rect = Vec4(0.0f, 0.0f, 1.0f, 1.0f);
-                    mats_out[m].params.w = 1.0f;
-                } else if (ti >= 0 && ti != ground_tex_id && static_cast<size_t>(ti) < pls.size()) {
-                    const auto& pl = pls[static_cast<size_t>(ti)];
-                    mats_out[m].tex_rect = Vec4((static_cast<float>(pl.x) + 0.5f) * inv_w,
-                                                (static_cast<float>(pl.y) + 0.5f) * inv_h,
-                                                static_cast<float>(std::max(pl.w - 1, 1)) * inv_w,
-                                                static_cast<float>(std::max(pl.h - 1, 1)) * inv_h);
-                    mats_out[m].params.w = 1.0f;
+                    flags |= 1;
+                } else if (m < scene.material_tex_index.size()) {
+                    const int ti = scene.material_tex_index[m];
+                    if (ti >= 0 && ti != ground_tex_id && static_cast<size_t>(ti) < pls.size()) {
+                        const auto& pl = pls[static_cast<size_t>(ti)];
+                        mats_out[m].tex_rect = Vec4((static_cast<float>(pl.x) + 0.5f) * inv_w,
+                                                    (static_cast<float>(pl.y) + 0.5f) * inv_h,
+                                                    static_cast<float>(std::max(pl.w - 1, 1)) * inv_w,
+                                                    static_cast<float>(std::max(pl.h - 1, 1)) * inv_h);
+                        flags |= 1;
+                    }
                 }
+                if (m < scene.material_emissive_tex_index.size()) {
+                    const int ei = scene.material_emissive_tex_index[m];
+                    if (ei >= 0 && ei != ground_tex_id && static_cast<size_t>(ei) < pls.size()) {
+                        const auto& pl = pls[static_cast<size_t>(ei)];
+                        mats_out[m].emissive_rect = Vec4((static_cast<float>(pl.x) + 0.5f) * inv_w,
+                                                         (static_cast<float>(pl.y) + 0.5f) * inv_h,
+                                                         static_cast<float>(std::max(pl.w - 1, 1)) * inv_w,
+                                                         static_cast<float>(std::max(pl.h - 1, 1)) * inv_h);
+                        flags |= 2;
+                    }
+                }
+                mats_out[m].params.w = static_cast<float>(flags);
             }
         }
     }

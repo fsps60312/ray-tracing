@@ -7,44 +7,58 @@ illum 2
 newmtl taipei_glass_blue
 Kd 1.0 1.0 1.0
 Ks 0.90 0.95 1.0
+Ke 1.35 1.02 0.52
 Pm 0.0
 Pr 0.10
 Ni 1.52
 map_Kd textures/glass_blue.png
+map_Ke textures/glass_blue_emissive.png
 illum 2
 
 newmtl taipei_glass_bronze
 Kd 1.0 1.0 1.0
 Ks 0.92 0.86 0.78
+Ke 1.40 1.04 0.50
 Pm 0.0
 Pr 0.10
 Ni 1.52
 map_Kd textures/glass_bronze.png
+map_Ke textures/glass_bronze_emissive.png
 illum 2
 
 newmtl taipei_modern_white
 Kd 1.0 1.0 1.0
+Ke 1.15 0.86 0.44
 map_Kd textures/modern_white.png
+map_Ke textures/modern_white_emissive.png
 illum 2
 
 newmtl taipei_commercial
 Kd 1.0 1.0 1.0
+Ke 1.25 0.92 0.46
 map_Kd textures/commercial_facade.png
+map_Ke textures/commercial_facade_emissive.png
 illum 2
 
 newmtl taipei_residential_cream
 Kd 1.0 1.0 1.0
+Ke 0.95 0.72 0.36
 map_Kd textures/residential_cream.png
+map_Ke textures/residential_cream_emissive.png
 illum 2
 
 newmtl taipei_residential_warm
 Kd 1.0 1.0 1.0
+Ke 0.90 0.68 0.34
 map_Kd textures/residential_warm.png
+map_Ke textures/residential_warm_emissive.png
 illum 2
 
 newmtl taipei_residential_slate
 Kd 1.0 1.0 1.0
+Ke 1.00 0.75 0.38
 map_Kd textures/residential_slate.png
+map_Ke textures/residential_slate_emissive.png
 illum 2
 
 newmtl taipei_roof_concrete
@@ -68,10 +82,12 @@ illum 2
 newmtl taipei_landmark_teal
 Kd 1.0 1.0 1.0
 Ks 0.85 0.98 0.95
+Ke 1.55 1.18 0.58
 Pm 0.0
 Pr 0.08
 Ni 1.52
 map_Kd textures/landmark_teal.png
+map_Ke textures/landmark_teal_emissive.png
 illum 2
 
 newmtl taipei_landmark_stone

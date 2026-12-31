@@ -175,13 +175,20 @@
       }
     }
     for (const m of materials) {
+      let flags = 0;
       if (m.texIdx >= 0 && m.texIdx < pls.length) {
         const p = pls[m.texIdx];
         m.texRect = [(p.x + 0.5) / aw, (p.y + 0.5) / ah, Math.max(p.w - 1, 1) / aw, Math.max(p.h - 1, 1) / ah];
-        m.hasTex = 1;
-      } else {
-        m.hasTex = 0;
+        flags |= 1;
       }
+      if (m.emTexIdx >= 0 && m.emTexIdx < pls.length) {
+        const p = pls[m.emTexIdx];
+        m.emissiveRect = [(p.x + 0.5) / aw, (p.y + 0.5) / ah, Math.max(p.w - 1, 1) / aw, Math.max(p.h - 1, 1) / ah];
+        flags |= 2;
+      } else if (!m.emissiveRect) {
+        m.emissiveRect = [0, 0, 1, 1];
+      }
+      m.hasTex = flags;
     }
     return { w: aw, h: ah, data };
   }

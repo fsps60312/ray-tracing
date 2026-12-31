@@ -3,7 +3,7 @@
 struct Sphere { cr: vec4<f32>, at: vec4<f32>, pr: vec4<f32> };
 struct Tri { v0: vec4<f32>, e1: vec4<f32>, e2: vec4<f32>, n0: vec4<f32>, n1: vec4<f32>, n2: vec4<f32>, mp: vec4<f32> };
 struct Node { bmin_l: vec4<f32>, bmax_c: vec4<f32> };
-struct Mat { at: vec4<f32>, pr: vec4<f32>, tr: vec4<f32> };
+struct Mat { at: vec4<f32>, pr: vec4<f32>, tr: vec4<f32>, er: vec4<f32> };
 struct U {
   cam_o: vec4<f32>, cam_f: vec4<f32>, cam_r: vec4<f32>, cam_u: vec4<f32>,
   dims: vec4<u32>, counts: vec4<u32>, misc: vec4<f32>, sun_haze: vec4<f32>
@@ -198,10 +198,16 @@ fn main(@builtin(global_invocation_id) gid: vec3<u32>) {
       let s = spheres[idx]; alb = s.at.xyz; mt = i32(s.at.w + 0.5); rgh = s.pr.x; ior = s.pr.y; em = s.pr.z;
     } else if (idx < i32(u.counts.y)) {
       let m = mats[idx]; alb = m.at.xyz; mt = i32(m.at.w + 0.5); rgh = m.pr.x; ior = m.pr.y; em = m.pr.z;
-      if (m.pr.w > 0.5) {
+      let tflags = i32(m.pr.w + 0.5);
+      if ((tflags & 1) != 0) {
         let wuv = vec2<f32>(fract(huv.x), 1.0 - fract(huv.y));
         let tc = textureSampleLevel(atlas, samp, m.tr.xy + wuv * m.tr.zw, 0.0).rgb;
         alb *= pow(max(tc, vec3<f32>(0.0)), vec3<f32>(2.2));
+      }
+      if ((tflags & 2) != 0) {
+        let wuv = vec2<f32>(fract(huv.x), 1.0 - fract(huv.y));
+        let ec = textureSampleLevel(atlas, samp, m.er.xy + wuv * m.er.zw, 0.0).rgb;
+        rad += tp * pow(max(ec, vec3<f32>(0.0)), vec3<f32>(2.2)) * em;
       }
     }
     if (mt == 2) { rad += tp * alb * em; break; }

@@ -34,9 +34,15 @@ def _gen_window_grid(
     mullion_u: float = 0.14,
     mullion_v: float = 0.22,
     lit_prob: float = 0.18,
-    lit_rgb: tuple[float, float, float] = (0.98, 0.90, 0.72),
+    lit_rgb: tuple[float, float, float] = (0.78, 0.74, 0.66),
+    emissive_path: pathlib.Path | None = None,
+    em_lit_prob: float = 0.26,
+    em_seed: int = 0,
+    em_warm_rgb: tuple[float, float, float] = (0.98, 0.78, 0.42),
+    em_cool_rgb: tuple[float, float, float] = (0.86, 0.90, 0.96),
 ) -> None:
     buf = bytearray(size * size * 3)
+    em_buf = bytearray(size * size * 3) if emissive_path is not None else None
     for y in range(size):
         v = (y / size) * rows
         ry = int(v)
@@ -46,8 +52,13 @@ def _gen_window_grid(
             cx = int(u)
             fu = u - cx
             is_frame = fu < mullion_u or fu > (1.0 - mullion_u) or fv < mullion_v or fv > (1.0 - mullion_v)
+            idx = (y * size + x) * 3
             if is_frame:
                 r, g, b = frame_rgb
+                if em_buf is not None:
+                    em_buf[idx + 0] = 0
+                    em_buf[idx + 1] = 0
+                    em_buf[idx + 2] = 0
             else:
                 h = _hash2(cx, ry)
                 t = 0.35 + 0.65 * fv
@@ -62,11 +73,27 @@ def _gen_window_grid(
                 else:
                     s = 0.90 + 0.20 * h
                     r, g, b = r * s, g * s, b * s
-            idx = (y * size + x) * 3
+                if em_buf is not None:
+                    he = _hash2(cx + em_seed * 17, ry + em_seed * 31)
+                    if he < em_lit_prob:
+                        # Subtle per-pane brightness + soft top-down interior blind gradient
+                        hv = _hash2(cx * 3 + 7, ry * 5 + em_seed)
+                        br = 0.48 + 0.52 * hv
+                        blind = 0.55 + 0.45 * fv
+                        tint = em_cool_rgb if hv > 0.78 else em_warm_rgb
+                        em_buf[idx + 0] = _clamp_b(tint[0] * br * blind)
+                        em_buf[idx + 1] = _clamp_b(tint[1] * br * blind)
+                        em_buf[idx + 2] = _clamp_b(tint[2] * br * blind)
+                    else:
+                        em_buf[idx + 0] = 0
+                        em_buf[idx + 1] = 0
+                        em_buf[idx + 2] = 0
             buf[idx + 0] = _clamp_b(r)
             buf[idx + 1] = _clamp_b(g)
             buf[idx + 2] = _clamp_b(b)
     write_png_rgb(path, size, size, bytes(buf))
+    if emissive_path is not None and em_buf is not None:
+        write_png_rgb(emissive_path, size, size, bytes(em_buf))
 
 
 def _gen_noise_tex(
@@ -199,7 +226,7 @@ def generate_taipei_materials(out_dir: pathlib.Path, tex_size: int = 256) -> Non
     tex_dir = out_dir / "textures"
     tex_dir.mkdir(parents=True, exist_ok=True)
 
-    # 7 distinct zero-trademark Taipei facade palettes (subtle warm daylight panes; emissive night glow lives in taipei_window_lit quads)
+    # 7 distinct zero-trademark Taipei facade palettes + pixel-aligned map_Ke emissive window masks
     _gen_window_grid(
         tex_dir / "glass_blue.png", tex_size, cols=8, rows=12,
         frame_rgb=(0.56, 0.64, 0.72),
@@ -207,6 +234,8 @@ def generate_taipei_materials(out_dir: pathlib.Path, tex_size: int = 256) -> Non
         glass_b=(0.48, 0.68, 0.86),
         mullion_u=0.09, mullion_v=0.16, lit_prob=0.16,
         lit_rgb=(0.78, 0.74, 0.66),
+        emissive_path=tex_dir / "glass_blue_emissive.png",
+        em_lit_prob=0.30, em_seed=1,
     )
     _gen_window_grid(
         tex_dir / "glass_bronze.png", tex_size, cols=8, rows=12,
@@ -215,6 +244,8 @@ def generate_taipei_materials(out_dir: pathlib.Path, tex_size: int = 256) -> Non
         glass_b=(0.52, 0.46, 0.38),
         mullion_u=0.10, mullion_v=0.16, lit_prob=0.18,
         lit_rgb=(0.78, 0.72, 0.60),
+        emissive_path=tex_dir / "glass_bronze_emissive.png",
+        em_lit_prob=0.32, em_seed=2,
     )
     _gen_window_grid(
         tex_dir / "modern_white.png", tex_size, cols=6, rows=10,
@@ -223,6 +254,8 @@ def generate_taipei_materials(out_dir: pathlib.Path, tex_size: int = 256) -> Non
         glass_b=(0.34, 0.42, 0.50),
         mullion_u=0.22, mullion_v=0.30, lit_prob=0.14,
         lit_rgb=(0.74, 0.72, 0.66),
+        emissive_path=tex_dir / "modern_white_emissive.png",
+        em_lit_prob=0.24, em_seed=3,
     )
     _gen_window_grid(
         tex_dir / "commercial_facade.png", tex_size, cols=6, rows=10,
@@ -231,6 +264,8 @@ def generate_taipei_materials(out_dir: pathlib.Path, tex_size: int = 256) -> Non
         glass_b=(0.32, 0.42, 0.52),
         mullion_u=0.18, mullion_v=0.28, lit_prob=0.16,
         lit_rgb=(0.74, 0.71, 0.64),
+        emissive_path=tex_dir / "commercial_facade_emissive.png",
+        em_lit_prob=0.26, em_seed=4,
     )
     _gen_window_grid(
         tex_dir / "residential_cream.png", tex_size, cols=5, rows=8,
@@ -239,6 +274,8 @@ def generate_taipei_materials(out_dir: pathlib.Path, tex_size: int = 256) -> Non
         glass_b=(0.34, 0.38, 0.42),
         mullion_u=0.22, mullion_v=0.34, lit_prob=0.12,
         lit_rgb=(0.72, 0.68, 0.60),
+        emissive_path=tex_dir / "residential_cream_emissive.png",
+        em_lit_prob=0.20, em_seed=5,
     )
     _gen_window_grid(
         tex_dir / "residential_warm.png", tex_size, cols=5, rows=8,
@@ -247,6 +284,8 @@ def generate_taipei_materials(out_dir: pathlib.Path, tex_size: int = 256) -> Non
         glass_b=(0.32, 0.34, 0.38),
         mullion_u=0.24, mullion_v=0.35, lit_prob=0.10,
         lit_rgb=(0.70, 0.66, 0.58),
+        emissive_path=tex_dir / "residential_warm_emissive.png",
+        em_lit_prob=0.18, em_seed=6,
     )
     _gen_window_grid(
         tex_dir / "residential_slate.png", tex_size, cols=5, rows=8,
@@ -255,6 +294,8 @@ def generate_taipei_materials(out_dir: pathlib.Path, tex_size: int = 256) -> Non
         glass_b=(0.32, 0.36, 0.42),
         mullion_u=0.22, mullion_v=0.34, lit_prob=0.14,
         lit_rgb=(0.72, 0.69, 0.62),
+        emissive_path=tex_dir / "residential_slate_emissive.png",
+        em_lit_prob=0.22, em_seed=7,
     )
     _gen_window_grid(
         tex_dir / "landmark_teal.png", tex_size, cols=8, rows=10,
@@ -263,6 +304,8 @@ def generate_taipei_materials(out_dir: pathlib.Path, tex_size: int = 256) -> Non
         glass_b=(0.44, 0.74, 0.74),
         mullion_u=0.09, mullion_v=0.16, lit_prob=0.14,
         lit_rgb=(0.78, 0.82, 0.76),
+        emissive_path=tex_dir / "landmark_teal_emissive.png",
+        em_lit_prob=0.34, em_seed=8,
     )
     _gen_noise_tex(tex_dir / "park_foliage.png", tex_size, (0.22, 0.44, 0.23), (0.30, 0.52, 0.27), 3.0, 4.0)
     _gen_noise_tex(tex_dir / "river_water.png", tex_size, (0.18, 0.42, 0.58), (0.26, 0.52, 0.68), 2.0, 4.0)
@@ -281,44 +324,58 @@ illum 2
 newmtl taipei_glass_blue
 Kd 1.0 1.0 1.0
 Ks 0.90 0.95 1.0
+Ke 1.35 1.02 0.52
 Pm 0.0
 Pr 0.10
 Ni 1.52
 map_Kd textures/glass_blue.png
+map_Ke textures/glass_blue_emissive.png
 illum 2
 
 newmtl taipei_glass_bronze
 Kd 1.0 1.0 1.0
 Ks 0.92 0.86 0.78
+Ke 1.40 1.04 0.50
 Pm 0.0
 Pr 0.10
 Ni 1.52
 map_Kd textures/glass_bronze.png
+map_Ke textures/glass_bronze_emissive.png
 illum 2
 
 newmtl taipei_modern_white
 Kd 1.0 1.0 1.0
+Ke 1.15 0.86 0.44
 map_Kd textures/modern_white.png
+map_Ke textures/modern_white_emissive.png
 illum 2
 
 newmtl taipei_commercial
 Kd 1.0 1.0 1.0
+Ke 1.25 0.92 0.46
 map_Kd textures/commercial_facade.png
+map_Ke textures/commercial_facade_emissive.png
 illum 2
 
 newmtl taipei_residential_cream
 Kd 1.0 1.0 1.0
+Ke 0.95 0.72 0.36
 map_Kd textures/residential_cream.png
+map_Ke textures/residential_cream_emissive.png
 illum 2
 
 newmtl taipei_residential_warm
 Kd 1.0 1.0 1.0
+Ke 0.90 0.68 0.34
 map_Kd textures/residential_warm.png
+map_Ke textures/residential_warm_emissive.png
 illum 2
 
 newmtl taipei_residential_slate
 Kd 1.0 1.0 1.0
+Ke 1.00 0.75 0.38
 map_Kd textures/residential_slate.png
+map_Ke textures/residential_slate_emissive.png
 illum 2
 
 newmtl taipei_roof_concrete
@@ -342,10 +399,12 @@ illum 2
 newmtl taipei_landmark_teal
 Kd 1.0 1.0 1.0
 Ks 0.85 0.98 0.95
+Ke 1.55 1.18 0.58
 Pm 0.0
 Pr 0.08
 Ni 1.52
 map_Kd textures/landmark_teal.png
+map_Ke textures/landmark_teal_emissive.png
 illum 2
 
 newmtl taipei_landmark_stone

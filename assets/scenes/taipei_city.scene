@@ -12,6 +12,7 @@ mesh ../taipei/terrain.obj
 mesh ../taipei/rivers.obj
 mesh ../taipei/bridges.obj
 mesh ../taipei/landmarks.obj
+mesh ../taipei/roads_3d.obj
 mesh ../taipei/street_detail.obj
 include ../taipei/street_instances.scene
 mesh ../taipei/districts/zhongzheng.obj

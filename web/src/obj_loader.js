@@ -18,7 +18,7 @@
       const parts = line.split(/\s+/);
       const key = parts[0];
       if (key === "newmtl") {
-        cur = { kd: [0.78,0.78,0.78], ke: [0,0,0], ks: [0,0,0], ns: 0, pr: -1, pm: -1, ni: 1.5, d: 1, illum: 2, mapKd: "", mapKdRaw: "", mtlDirUrl };
+        cur = { kd: [0.78,0.78,0.78], ke: [0,0,0], ks: [0,0,0], ns: 0, pr: -1, pm: -1, ni: 1.5, d: 1, illum: 2, mapKd: "", mapKdRaw: "", mapKe: "", mapKeRaw: "", mtlDirUrl };
         outMap.set(line.slice(6).trim(), cur);
       } else if (cur) {
         if (key === "Kd") cur.kd = [+parts[1]||0, +parts[2]||0, +parts[3]||0];
@@ -35,6 +35,10 @@
           const rawPath = line.slice(6).trim().replace(/\\/g, "/");
           cur.mapKdRaw = rawPath;
           cur.mapKd = rawPath.split("/").pop().toLowerCase();
+        } else if (key === "map_Ke") {
+          const rawPath = line.slice(6).trim().replace(/\\/g, "/");
+          cur.mapKeRaw = rawPath;
+          cur.mapKe = rawPath.split("/").pop().toLowerCase();
         }
       }
     }
@@ -45,19 +49,27 @@
     const matCache = new Map();
     const getMat = (mtlName) => {
       if (matCache.has(mtlName)) return matCache.get(mtlName);
-      const d = mtlMap.get(mtlName) || { kd:[0.78,0.78,0.78], ke:[0,0,0], ks:[0,0,0], ns:0, pr:-1, pm:-1, ni:1.5, d:1, illum:2, mapKd:"", mapKdRaw:"", mtlDirUrl:"" };
+      const d = mtlMap.get(mtlName) || { kd:[0.78,0.78,0.78], ke:[0,0,0], ks:[0,0,0], ns:0, pr:-1, pm:-1, ni:1.5, d:1, illum:2, mapKd:"", mapKdRaw:"", mapKe:"", mapKeRaw:"", mtlDirUrl:"" };
       let type = MAT_DIFFUSE, albedo = d.kd.slice(), emis = 0;
       const keMax = Math.max(d.ke[0], d.ke[1], d.ke[2]);
-      if (keMax > 1e-4) { type = MAT_EMISSIVE; emis = keMax; albedo = d.ke.map(x => x / keMax); }
-      else if (d.d < 0.85 || d.illum === 4 || d.illum === 6 || d.illum === 7) type = MAT_DIELECTRIC;
-      else if (d.pm >= 0.5 || d.illum === 3 || d.illum === 5) type = MAT_METAL;
-      else if (Math.max(d.ks[0], d.ks[1], d.ks[2]) > 0.5) type = MAT_COAT;
+      const hasEmMap = !!d.mapKe;
+      if (!hasEmMap && keMax > 1e-4) { type = MAT_EMISSIVE; emis = keMax; albedo = d.ke.map(x => x / keMax); }
+      else {
+        if (hasEmMap) emis = keMax > 1e-4 ? keMax : 1.0;
+        if (d.d < 0.85 || d.illum === 4 || d.illum === 6 || d.illum === 7) type = MAT_DIELECTRIC;
+        else if (d.pm >= 0.5 || d.illum === 3 || d.illum === 5) type = MAT_METAL;
+        else if (Math.max(d.ks[0], d.ks[1], d.ks[2]) > 0.5) type = MAT_COAT;
+      }
       const rough = d.pr >= 0 ? Math.max(0, Math.min(1, d.pr)) : Math.max(0, Math.min(1, Math.sqrt(2 / (Math.max(d.ns,0)+2))));
       let texIdx = -1;
       if (d.mapKdRaw && texByKey.has(d.mapKdRaw)) texIdx = texByKey.get(d.mapKdRaw);
       else if (d.mapKd && texByKey.has(d.mapKd)) texIdx = texByKey.get(d.mapKd);
+      let emTexIdx = -1;
+      if (d.mapKeRaw && texByKey.has(d.mapKeRaw)) emTexIdx = texByKey.get(d.mapKeRaw);
+      else if (d.mapKe && texByKey.has(d.mapKe)) emTexIdx = texByKey.get(d.mapKe);
+      const flags = (texIdx >= 0 ? 1 : 0) | (emTexIdx >= 0 ? 2 : 0);
       const idx = materials.length;
-      materials.push({ albedo, type, rough, ior: Math.max(1, Math.min(2.5, d.ni)), emis, texIdx, hasTex: texIdx >= 0 ? 1 : 0, texRect: [0,0,1,1] });
+      materials.push({ albedo, type, rough, ior: Math.max(1, Math.min(2.5, d.ni)), emis, texIdx, emTexIdx, hasTex: flags, texRect: [0,0,1,1], emissiveRect: [0,0,1,1] });
       matCache.set(mtlName, idx);
       return idx;
     };
@@ -361,7 +373,7 @@
     const magic = String.fromCharCode(dv.getUint8(0), dv.getUint8(1), dv.getUint8(2), dv.getUint8(3));
     if (magic !== "RTB1") throw new Error("Invalid RTB magic: " + magic);
     const version = dv.getUint32(4, true);
-    if (version !== 1) throw new Error("Unsupported RTB version: " + version);
+    if (version !== 1 && version !== 2) throw new Error("Unsupported RTB version: " + version);
     const flags = dv.getUint32(8, true);
     const compressed = (flags & 1) !== 0;
     const payloadRawSize = dv.getUint32(12, true);
@@ -426,10 +438,16 @@
       spheres.set(new Float32Array(payloadBuf, po, sphereCount * 12));
       po += sphereCount * 48;
     }
-    const mats = new Float32Array(Math.max(1, matCount) * 12);
+    const mats = new Float32Array(Math.max(1, matCount) * 16);
     if (matCount > 0) {
-      mats.set(new Float32Array(payloadBuf, po, matCount * 12));
-      po += matCount * 48;
+      if (version >= 2) {
+        mats.set(new Float32Array(payloadBuf, po, matCount * 16));
+        po += matCount * 64;
+      } else {
+        const oldM = new Float32Array(payloadBuf, po, matCount * 12);
+        for (let m = 0; m < matCount; m++) mats.set(oldM.subarray(m * 12, m * 12 + 12), m * 16);
+        po += matCount * 48;
+      }
     }
     const vertsF = new Float32Array(payloadBuf, po, vertCount * 8);
     po += vertCount * 32;
@@ -468,16 +486,25 @@
         comb.set(atlas.data.subarray(y * sw * 4, (y + 1) * sw * 4), (smallY0 + y) * cw * 4);
       }
       for (let m = 0; m < matCount; m++) {
-        const mo = m * 12;
+        const mo = m * 16;
+        const fl = (mats[mo + 7] + 0.5) | 0;
         if (m === groundMatIdx) {
-          mats[mo + 7] = 1.0;
+          mats[mo + 7] = fl | 1;
           mats[mo + 8] = 1.5 / cw; mats[mo + 9] = 1.5 / ch;
           mats[mo + 10] = Math.max(gw - 1, 1) / cw; mats[mo + 11] = Math.max(gh - 1, 1) / ch;
-        } else if (mats[mo + 7] > 0.5) {
-          mats[mo + 8] = (mats[mo + 8] * sw) / cw;
-          mats[mo + 9] = (smallY0 + mats[mo + 9] * sh) / ch;
-          mats[mo + 10] = (mats[mo + 10] * sw) / cw;
-          mats[mo + 11] = (mats[mo + 11] * sh) / ch;
+        } else {
+          if ((fl & 1) !== 0) {
+            mats[mo + 8] = (mats[mo + 8] * sw) / cw;
+            mats[mo + 9] = (smallY0 + mats[mo + 9] * sh) / ch;
+            mats[mo + 10] = (mats[mo + 10] * sw) / cw;
+            mats[mo + 11] = (mats[mo + 11] * sh) / ch;
+          }
+          if ((fl & 2) !== 0) {
+            mats[mo + 12] = (mats[mo + 12] * sw) / cw;
+            mats[mo + 13] = (smallY0 + mats[mo + 13] * sh) / ch;
+            mats[mo + 14] = (mats[mo + 14] * sw) / cw;
+            mats[mo + 15] = (mats[mo + 15] * sh) / ch;
+          }
         }
       }
       atlas = { w: cw, h: ch, data: comb };

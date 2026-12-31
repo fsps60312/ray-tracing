@@ -349,8 +349,12 @@ struct CpuHitInfo {
             roughness = m.params.x;
             ior = m.params.y;
             emission = m.params.z;
-            if (m.params.w > 0.5f) {
+            const int tflags = static_cast<int>(m.params.w + 0.5f);
+            if ((tflags & 1) != 0) {
                 albedo *= sample_atlas_linear(scene, m.tex_rect, hit->uv);
+            }
+            if ((tflags & 2) != 0) {
+                radiance += throughput * sample_atlas_linear(scene, m.emissive_rect, hit->uv) * emission;
             }
         }
 

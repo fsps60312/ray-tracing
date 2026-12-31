@@ -37,7 +37,7 @@ int main() {
 
     static_assert(std::is_trivially_copyable_v<GpuMaterial>);
     static_assert(std::is_standard_layout_v<GpuMaterial>);
-    static_assert(sizeof(GpuMaterial) == 48, "GpuMaterial must be 48 bytes");
+    static_assert(sizeof(GpuMaterial) == 64, "GpuMaterial must be 64 bytes");
     static_assert(alignof(GpuMaterial) == 16);
 
     static_assert(std::is_trivially_copyable_v<GpuTriangle>);
@@ -188,7 +188,7 @@ int main() {
     require(taipei->triangles.size() > 1000u && !taipei->bvh_nodes.empty() && !taipei->materials.empty(),
             "taipei_city has >1000 triangles, SAH BVH, and materials");
     require(taipei->haze_density > 0.0f, "taipei_city enables distance aerial haze");
-    require(taipei->textures.size() <= 16u, "taipei_city deduplicates textures across districts");
+    require(taipei->textures.size() <= 28u, "taipei_city deduplicates textures across districts");
     bool has_coat_mat = false;
     for (const auto& m : taipei->materials) {
         if (static_cast<uint32_t>(m.albedo_type.w + 0.5f) == static_cast<uint32_t>(MaterialType::Coat)) {
@@ -236,6 +236,16 @@ int main() {
                 taipei->triangles.size(), taipei->bvh_nodes.size(),
                 taipei->atlas_width, taipei->atlas_height, c_mean, c_var);
     require(c_var > 0.001, "taipei_city render has non-trivial variance");
+
+    // 10. Generic PBR map_Ke emissive texture test (bit 1 of GpuMaterial.params.w)
+    bool has_emissive_map = false;
+    for (const auto& m : taipei->materials) {
+        if ((static_cast<int>(m.params.w + 0.5f) & 2) != 0) {
+            has_emissive_map = true;
+            break;
+        }
+    }
+    require(has_emissive_map, "taipei_city uses generic map_Ke emissive textures");
 
     std::printf("ALL TESTS PASSED\n");
     return 0;

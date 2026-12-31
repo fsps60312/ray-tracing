@@ -27,7 +27,7 @@ def compress_rtb(path: pathlib.Path, level: int = 6) -> None:
         raise ValueError(f"RTB file too small: {path}")
     fields = list(struct.unpack_from(HEADER_FMT, data, 0))
     magic, version, flags, payload_raw_size = fields[0], fields[1], fields[2], fields[3]
-    if magic != b"RTB1" or version != 1:
+    if magic != b"RTB1" or version not in (1, 2):
         raise ValueError(f"Invalid RTB header in {path} (magic={magic!r}, version={version})")
     if flags & 1:
         print(f"[compress_rtb] {path} already compressed ({len(data):,} bytes)")

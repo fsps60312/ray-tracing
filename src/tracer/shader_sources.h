@@ -77,6 +77,7 @@ struct GpuMaterial {
     vec4 albedo_type;
     vec4 params;
     vec4 tex_rect;
+    vec4 emissive_rect;
 };
 
 layout(std430, binding = 1) readonly buffer SphereBuffer { GpuSphere u_spheres[]; };
@@ -102,6 +103,7 @@ vec4 rt_tri_w(int tri_idx, int word) {
 vec4 rt_mat_at(int i) { return u_mats[i].albedo_type; }
 vec4 rt_mat_pr(int i) { return u_mats[i].params; }
 vec4 rt_mat_tr(int i) { return u_mats[i].tex_rect; }
+vec4 rt_mat_er(int i) { return u_mats[i].emissive_rect; }
 )";
 
 // GLSL 330 core / GLSL ES 300 es RGBA32F data-texture storage + unified accessors.
@@ -120,9 +122,10 @@ vec4 rt_sphere_pr(int i) { return rt_fetch_vec4(u_sphere_tex, i * 3 + 2); }
 vec4 rt_bvh_min_l(int i) { return rt_fetch_vec4(u_bvh_tex, i * 2 + 0); }
 vec4 rt_bvh_max_c(int i) { return rt_fetch_vec4(u_bvh_tex, i * 2 + 1); }
 vec4 rt_tri_w(int tri_idx, int word) { return rt_fetch_vec4(u_tri_tex, tri_idx * 7 + word); }
-vec4 rt_mat_at(int i) { return rt_fetch_vec4(u_mat_tex, i * 3 + 0); }
-vec4 rt_mat_pr(int i) { return rt_fetch_vec4(u_mat_tex, i * 3 + 1); }
-vec4 rt_mat_tr(int i) { return rt_fetch_vec4(u_mat_tex, i * 3 + 2); }
+vec4 rt_mat_at(int i) { return rt_fetch_vec4(u_mat_tex, i * 4 + 0); }
+vec4 rt_mat_pr(int i) { return rt_fetch_vec4(u_mat_tex, i * 4 + 1); }
+vec4 rt_mat_tr(int i) { return rt_fetch_vec4(u_mat_tex, i * 4 + 2); }
+vec4 rt_mat_er(int i) { return rt_fetch_vec4(u_mat_tex, i * 4 + 3); }
 )";
 // RT_GLSL_END:texel_storage
 
@@ -402,16 +405,24 @@ vec3 trace_ray(vec3 ro, vec3 rd, inout uint rng) {
             vec4 at = rt_mat_at(hit_idx);
             vec4 pr = rt_mat_pr(hit_idx);
             vec4 tr = rt_mat_tr(hit_idx);
+            vec4 er = rt_mat_er(hit_idx);
             albedo = at.xyz;
             mat_type = int(at.w + 0.5);
             roughness = pr.x;
             ior = pr.y;
             emission = pr.z;
-            if (pr.w > 0.5) {
+            int tflags = int(pr.w + 0.5);
+            if ((tflags & 1) != 0) {
                 vec2 wrapped = fract(hit_uv);
                 wrapped.y = 1.0 - wrapped.y; // PNG rows are top-down
                 vec3 tex_c = texture(u_tex_atlas, tr.xy + wrapped * tr.zw).rgb;
                 albedo *= pow(max(tex_c, vec3(0.0)), vec3(2.2));
+            }
+            if ((tflags & 2) != 0) {
+                vec2 wrapped = fract(hit_uv);
+                wrapped.y = 1.0 - wrapped.y; // PNG rows are top-down
+                vec3 em_c = texture(u_tex_atlas, er.xy + wrapped * er.zw).rgb;
+                radiance += throughput * pow(max(em_c, vec3(0.0)), vec3(2.2)) * emission;
             }
         }
 

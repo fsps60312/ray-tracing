@@ -29,7 +29,7 @@ make check   # version sync + docs audit + test + test-san + linux + win + rende
 
 ## Invariants
 - **Zero external dependencies** in C++, Python tools (stdlib only), and `web/` (no CDN).
-- **1:1 struct layout:** `GpuSphere` (48 B), `GpuMaterial` (48 B), `GpuTriangle` (112 B), `GpuBvhNode` (32 B), `GpuCamera` (64 B) (`alignas(16)`) must match across `src/scene/scene.h`, `src/tracer/shader_sources.h`, `src/tracer/cpu_tracer.cpp`, and `web/src/backend_webgpu.js`.
+- **1:1 struct layout:** `GpuSphere` (48 B), `GpuMaterial` (64 B), `GpuTriangle` (112 B), `GpuBvhNode` (32 B), `GpuCamera` (64 B) (`alignas(16)`) must match across `src/scene/scene.h`, `src/tracer/shader_sources.h`, `src/tracer/cpu_tracer.cpp`, and `web/src/backend_webgpu.js`.
 - **SSOT generators:** Edit GLSL in `src/tracer/shader_sources.h`, built-in sphere presets in `src/scene/preset_scenes.h`, and web sources in `web/src/`, then run `make web` (never hand-edit generated `web/index.html` or `web/blogspot-embed.html`).
 - **Y-axis parity:** GL/CPU origin is bottom-left (`py=0` bottom). `tools/render_cli.cpp` flips rows for PPM; WebGPU flips `uv.y = 1.0 - ...`.
 - **Blogspot safety:** Keep CSS inside `<!-- RT_EMBED_START -->`..`<!-- RT_EMBED_END -->` scoped under `.rt-app`.

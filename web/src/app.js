@@ -97,7 +97,7 @@
 
     const trisCopy = sc.tris.map(t => ({ ...t }));
     const bvhNodes = buildBvh(trisCopy);
-    const matsCopy = sc.materials.map(m => ({ ...m, texRect: m.texRect.slice() }));
+    const matsCopy = sc.materials.map(m => ({ ...m, texRect: m.texRect.slice(), emissiveRect: (m.emissiveRect || [0,0,1,1]).slice() }));
     const atlas = packAtlas(sc.textures, matsCopy);
 
     state.sphereCount = sc.spheres.length;
@@ -126,12 +126,13 @@
     }
 
     state.matCount = matsCopy.length;
-    state.mats = new Float32Array(Math.max(1, state.matCount) * 12);
+    state.mats = new Float32Array(Math.max(1, state.matCount) * 16);
     for (let i = 0; i < state.matCount; i++) {
-      const m = matsCopy[i], o = i * 12;
+      const m = matsCopy[i], o = i * 16;
       state.mats[o+0]=m.albedo[0]; state.mats[o+1]=m.albedo[1]; state.mats[o+2]=m.albedo[2]; state.mats[o+3]=m.type;
       state.mats[o+4]=m.rough; state.mats[o+5]=m.ior; state.mats[o+6]=m.emis; state.mats[o+7]=m.hasTex;
       state.mats[o+8]=m.texRect[0]; state.mats[o+9]=m.texRect[1]; state.mats[o+10]=m.texRect[2]; state.mats[o+11]=m.texRect[3];
+      state.mats[o+12]=m.emissiveRect[0]; state.mats[o+13]=m.emissiveRect[1]; state.mats[o+14]=m.emissiveRect[2]; state.mats[o+15]=m.emissiveRect[3];
     }
 
     state.atlas = atlas;

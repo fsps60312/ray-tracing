@@ -148,19 +148,33 @@ void Scene::finalize() {
 
         const float inv_w = 1.0f / static_cast<float>(atlas_w);
         const float inv_h = 1.0f / static_cast<float>(atlas_h);
-        for (size_t m = 0; m < materials.size() && m < material_tex_index.size(); ++m) {
-            const int ti = material_tex_index[m];
-            if (ti >= 0 && static_cast<size_t>(ti) < placements.size()) {
-                const auto& pl = placements[static_cast<size_t>(ti)];
-                const float u0 = (static_cast<float>(pl.x) + 0.5f) * inv_w;
-                const float v0 = (static_cast<float>(pl.y) + 0.5f) * inv_h;
-                const float uw = (static_cast<float>(std::max(pl.w - 1, 1))) * inv_w;
-                const float vh = (static_cast<float>(std::max(pl.h - 1, 1))) * inv_h;
-                materials[m].tex_rect = Vec4(u0, v0, uw, vh);
-                materials[m].params.w = 1.0f;
-            } else {
-                materials[m].params.w = 0.0f;
+        for (size_t m = 0; m < materials.size(); ++m) {
+            int flags = 0;
+            if (m < material_tex_index.size()) {
+                const int ti = material_tex_index[m];
+                if (ti >= 0 && static_cast<size_t>(ti) < placements.size()) {
+                    const auto& pl = placements[static_cast<size_t>(ti)];
+                    const float u0 = (static_cast<float>(pl.x) + 0.5f) * inv_w;
+                    const float v0 = (static_cast<float>(pl.y) + 0.5f) * inv_h;
+                    const float uw = (static_cast<float>(std::max(pl.w - 1, 1))) * inv_w;
+                    const float vh = (static_cast<float>(std::max(pl.h - 1, 1))) * inv_h;
+                    materials[m].tex_rect = Vec4(u0, v0, uw, vh);
+                    flags |= 1;
+                }
             }
+            if (m < material_emissive_tex_index.size()) {
+                const int ei = material_emissive_tex_index[m];
+                if (ei >= 0 && static_cast<size_t>(ei) < placements.size()) {
+                    const auto& pl = placements[static_cast<size_t>(ei)];
+                    const float u0 = (static_cast<float>(pl.x) + 0.5f) * inv_w;
+                    const float v0 = (static_cast<float>(pl.y) + 0.5f) * inv_h;
+                    const float uw = (static_cast<float>(std::max(pl.w - 1, 1))) * inv_w;
+                    const float vh = (static_cast<float>(std::max(pl.h - 1, 1))) * inv_h;
+                    materials[m].emissive_rect = Vec4(u0, v0, uw, vh);
+                    flags |= 2;
+                }
+            }
+            materials[m].params.w = static_cast<float>(flags);
         }
     }
 

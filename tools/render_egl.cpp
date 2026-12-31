@@ -391,7 +391,7 @@ std::optional<std::vector<Vec3>> render_scene_gpu(
         const GLuint sph_t = create_rgba32f_data_tex(scene.spheres.data(), scene.spheres.size() * 3u);
         const GLuint tri_t = create_rgba32f_data_tex(scene.triangles.data(), scene.triangles.size() * 7u);
         const GLuint bvh_t = create_rgba32f_data_tex(scene.bvh_nodes.data(), scene.bvh_nodes.size() * 2u);
-        const GLuint mat_t = create_rgba32f_data_tex(scene.materials.data(), scene.materials.size() * 3u);
+        const GLuint mat_t = create_rgba32f_data_tex(scene.materials.data(), scene.materials.size() * 4u);
 
         GLuint vao = 0;
         gl.glGenVertexArrays(1, &vao);

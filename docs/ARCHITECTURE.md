@@ -25,7 +25,7 @@ A minimal, zero-dependency C++23 path tracer engineered around **1:1 GPU/CPU/Web
 | `src/tracer/cpu_tracer.cpp` | Pure-C++ matching path tracer with progressive row stepping & `inspect_pixel()`. |
 | `tools/render_cli.cpp`, `render_egl.h/.cpp` | Headless CLI + EGL GPU backend (GL 4.3 Compute → GL 3.3+ Fragment FBO → CPU fallback; `--backend auto\|gpu\|cpu`). |
 | `tools/png_util.py`, `ppm_to_png.py` | Zero-dependency stdlib (`zlib`/`struct`) RGB/RGBA PNG encoder/decoder and PPM → PNG converter. |
-| `tools/pack_rtb.cpp`, `compress_rtb.py` | Packs any `.scene`/`.obj` into compact `RTB1` binary (PNG atlas + zlib-compressed indexed verts + prebuilt 8-bin SAH BVH). |
+| `tools/pack_rtb.cpp`, `compress_rtb.py` | Packs any `.scene`/`.obj` into compact `RTB1` v2 binary (PNG atlas w/ albedo + `map_Ke` emissive maps + zlib-compressed indexed verts + prebuilt 8-bin SAH BVH). |
 | `tools/build_web.py` | Bundles `web/src/` + GLSL (`shader_sources.h`) + presets (`preset_scenes.h`) into self-contained `web/index.html` & `web/blogspot-embed.html`. |
 | `tools/bump_version.py` | SemVer 2.0.0 bumper & drift checker (`--check`). |
 | `tools/check_docs.py` | Verifies every folder has `README.md` (or `SKILL.md`) and `AGENTS.md` stays <= 4 KB. |
@@ -53,7 +53,7 @@ All structs are verified with `static_assert` for `std::is_trivially_copyable_v`
 | Struct | Size | Fields (`vec4` each) |
 | :--- | :--- | :--- |
 | `GpuSphere` | 48 B | `center_radius` (`xyz`, `r`), `albedo_type` (`rgb`, `MaterialType`), `params` (`roughness`, `ior`, `emission`, `0`) |
-| `GpuMaterial` | 48 B | `albedo_type` (`rgb`, `MaterialType`), `params` (`roughness`, `ior`, `emission`, `has_tex`), `tex_rect` (`u0`, `v0`, `uw`, `vh`) |
+| `GpuMaterial` | 64 B | `albedo_type` (`rgb`, `MaterialType`), `params` (`roughness`, `ior`, `emission`, `tex_flags`: `1=albedo, 2=emissive`), `tex_rect` (`u0`, `v0`, `uw`, `vh`), `emissive_rect` (`u0`, `v0`, `uw`, `vh` for `map_Ke`) |
 | `GpuTriangle` | 112 B | `v0_u0`, `e1_v0`, `e2_u1`, `n0_v1`, `n1_u2`, `n2_v2`, `mat_pad` (`mat_idx`) |
 | `GpuBvhNode` | 32 B | `bmin_left` (`min`, `left_or_offset`), `bmax_count` (`max`, `count; 0=internal`) |
 | `GpuCamera` | 64 B | `origin_fov` (`xyz`, `fov_deg`), `forward_aspect` (`xyz`, `w/h`), `right_pad` (`xyz`, `0`), `up_pad` (`xyz`, `0`) |

@@ -79,11 +79,11 @@
       "lighting": "afternoon_sun",
       "camera": {
         "mode": "orbit",
-        "target": [43.7969, 0.7225, 16.1972],
-        "yaw": -1.4016,
-        "pitch": -0.2059,
-        "distance": 1.0,
-        "fov": 65.0
+        "target": [43.6693, 0.5952, 16.2014],
+        "yaw": -1.8335,
+        "pitch": -0.1294,
+        "distance": 0.85,
+        "fov": 64.0
       }
     },
     {
@@ -92,8 +92,8 @@
       "lighting": "blue_hour_twilight",
       "camera": {
         "mode": "look_at",
-        "eye": [43.36, 0.512, 16.355],
-        "target": [44.32, 0.72, 16.06],
+        "eye": [43.02, 0.495, 16.02],
+        "target": [44.20, 0.68, 16.08],
         "fov": 66.0
       }
     },
@@ -117,6 +117,19 @@
         "eye": [58.2, 1.92, 22.8],
         "target": [48.0, 2.30, 15.1],
         "fov": 44.0
+      }
+    },
+    {
+      "id": "taipei_main_station_street",
+      "title": "Zhongxiao W & Guanqian (Taipei Main Station) — Generic Intersection View",
+      "lighting": "afternoon_sun",
+      "camera": {
+        "mode": "orbit",
+        "target": [-1.4155, 0.3108, 1.2523],
+        "yaw": -2.0672,
+        "pitch": -0.1242,
+        "distance": 0.89,
+        "fov": 64.0
       }
     }
   ]

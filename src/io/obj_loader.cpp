@@ -83,6 +83,7 @@ struct MtlDef {
     float d = 1.0f;
     int illum = 2;
     std::string map_kd;
+    std::string map_ke;
     std::filesystem::path source_dir;
 };
 
@@ -217,6 +218,10 @@ void parse_mtl_file(const std::filesystem::path& mtl_path,
                 std::string rest;
                 std::getline(iss, rest);
                 m.map_kd = trim(rest);
+            } else if (key == "map_Ke") {
+                std::string rest;
+                std::getline(iss, rest);
+                m.map_ke = trim(rest);
             }
         }
     }
@@ -235,16 +240,22 @@ void parse_mtl_file(const std::filesystem::path& mtl_path,
     MaterialType mtype = MaterialType::Diffuse;
 
     const float ke_max = std::max({def.ke.x, def.ke.y, def.ke.z});
-    if (ke_max > 1e-4f) {
+    const bool has_emissive_map = !def.map_ke.empty();
+    if (!has_emissive_map && ke_max > 1e-4f) {
         mtype = MaterialType::Emissive;
         emission_strength = ke_max;
         albedo = def.ke / ke_max;
-    } else if (def.d < 0.85f || def.illum == 4 || def.illum == 6 || def.illum == 7) {
-        mtype = MaterialType::Dielectric;
-    } else if (def.pm >= 0.5f || def.illum == 3 || def.illum == 5) {
-        mtype = MaterialType::Metal;
-    } else if (std::max({def.ks.x, def.ks.y, def.ks.z}) > 0.5f) {
-        mtype = MaterialType::Coat;
+    } else {
+        if (has_emissive_map) {
+            emission_strength = (ke_max > 1e-4f) ? ke_max : 1.0f;
+        }
+        if (def.d < 0.85f || def.illum == 4 || def.illum == 6 || def.illum == 7) {
+            mtype = MaterialType::Dielectric;
+        } else if (def.pm >= 0.5f || def.illum == 3 || def.illum == 5) {
+            mtype = MaterialType::Metal;
+        } else if (std::max({def.ks.x, def.ks.y, def.ks.z}) > 0.5f) {
+            mtype = MaterialType::Coat;
+        }
     }
 
     if (ov.type) mtype = *ov.type;
@@ -300,12 +311,31 @@ void parse_mtl_file(const std::filesystem::path& mtl_path,
         }
     }
 
+    int emissive_tex_idx = -1;
+    if (!def.map_ke.empty()) {
+        const std::filesystem::path em_path = (mtl_dir / def.map_ke).lexically_normal();
+        const std::string key = em_path.string();
+        if (const auto it = tex_cache.find(key); it != tex_cache.end()) {
+            emissive_tex_idx = it->second;
+        } else if (auto img = load_png_rgba(em_path)) {
+            emissive_tex_idx = static_cast<int>(scene.textures.size());
+            scene.textures.push_back(std::move(*img));
+            tex_cache[key] = emissive_tex_idx;
+        } else {
+            std::fprintf(stderr, "[obj_loader] WARN: failed to load emissive PNG texture: %s\n", key.c_str());
+            tex_cache[key] = -1;
+        }
+    }
+
+    const int tex_flags = ((tex_idx >= 0) ? 1 : 0) | ((emissive_tex_idx >= 0) ? 2 : 0);
     scene.materials.push_back(GpuMaterial{
         .albedo_type = Vec4(albedo, static_cast<float>(std::to_underlying(mtype))),
-        .params = Vec4(roughness, ior, emission_strength, (tex_idx >= 0) ? 1.0f : 0.0f),
+        .params = Vec4(roughness, ior, emission_strength, static_cast<float>(tex_flags)),
         .tex_rect = Vec4(0.0f, 0.0f, 1.0f, 1.0f),
+        .emissive_rect = Vec4(0.0f, 0.0f, 1.0f, 1.0f),
     });
     scene.material_tex_index.push_back(tex_idx);
+    scene.material_emissive_tex_index.push_back(emissive_tex_idx);
     return mat_idx;
 }
 
