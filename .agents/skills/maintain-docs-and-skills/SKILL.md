@@ -9,7 +9,7 @@ description: >-
 # Maintain Docs and Skills
 
 ## Standing Rules
-1. **Every folder at every depth** must contain a concise `README.md` (skill leaf folders under `.agents/skills/<name>/` use `SKILL.md` instead).
+1. **Every folder at every depth** must contain a concise `README.md` (`.github/` uses `ABOUT.md` so it never overrides root `README.md`; skill leaf folders under `.agents/skills/<name>/` use `SKILL.md`).
 2. **Keep `AGENTS.md` lean (< 4 KB)** so always-on context stays cheap; put detailed procedures and learned edge cases in `.agents/skills/<name>/SKILL.md` (or `references/`).
 3. **Zero-dependency tools:** Prefer small stdlib-only Python scripts in `tools/` or C++23 CLI utilities wired into `Makefile` so repetitive tasks become one command.
 
@@ -28,3 +28,4 @@ description: >-
 ## Learned Notes
 - Exclude exact directory name `.git` (not glob `*.git*`) when walking the repo so `.github/` and `.github/workflows/` are audited too.
 - Check `AGENTS.md` byte size automatically in `tools/check_docs.py` (4096 B cap) to prevent silent prompt bloat.
+- **GitHub README precedence:** GitHub renders `.github/README.md` > root `README.md` > `docs/README.md` on the repo landing page. Always use `.github/ABOUT.md` for `.github/`; `tools/check_docs.py` forbids `.github/README.md`.

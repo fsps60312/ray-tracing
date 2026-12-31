@@ -4,7 +4,7 @@ Zero-dependency **C++23** GPU/CPU path tracer (OpenGL 4.3 compute + pure-C++ deb
 
 ## Standing Principles
 1. **Capture skill notes:** Record non-obvious bugs, compiler/OS quirks, and workflow tips in `.agents/skills/<name>/SKILL.md` (or `references/`) so future AI sessions never rediscover them.
-2. **Document every folder:** Every directory at every level must have a concise `README.md` (or `SKILL.md` for skill leaf folders) — enforced by `tools/check_docs.py`.
+2. **Document every folder:** Every directory at every level must have a concise `README.md` (`.github/ABOUT.md` for `.github/`, `SKILL.md` for skill leaf folders) — enforced by `tools/check_docs.py`.
 3. **Automate to save tokens:** Favor zero-dep `tools/` scripts, `Makefile` gates, lean `AGENTS.md` pointers, and on-demand skills over prose repeated in prompts.
 4. **Showcase every new feature:** When adding rendering features, materials, lights, or geometry, add/update a `ScenePreset` (C++ & Web), run `make render-examples` (GPU 512 SPP), visually inspect PNGs, and append to `docs/GALLERY.md` + `README.md`.
 

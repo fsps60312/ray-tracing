@@ -7,7 +7,7 @@ Zero-dependency developer automation scripts and headless utilities (C++23 + Pyt
 - `ppm_to_png.py` — stdlib-only (`zlib` + `struct`) binary PPM (`P6`) → PNG converter (`--remove-ppm`).
 - `build_web.py` — extracts and validates `web/blogspot-embed.html` from `web/index.html` (checks markers, scoped CSS, version sync, balanced tags, and `node --check`).
 - `bump_version.py` — SemVer 2.0.0 version bumper & drift checker (`--check`).
-- `check_docs.py` — verifies every repo directory has a non-empty `README.md` (or `SKILL.md` for skill leaf folders) and enforces the `AGENTS.md` 4 KB token-budget cap.
+- `check_docs.py` — verifies every repo directory has a non-empty `README.md` (`.github/ABOUT.md` for `.github/`, forbidding `.github/README.md`; `SKILL.md` for skill leaf folders) and enforces the `AGENTS.md` 4 KB token-budget cap.
 
 ## Notes
 - Add new repetitive workflows here and wire them into `Makefile` (`make check`) to save time and AI tokens.

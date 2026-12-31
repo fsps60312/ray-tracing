@@ -2,6 +2,15 @@
 
 A zero-external-dependency **C++23** GPU/CPU path tracer with an OpenGL 4.3 compute backend, a matching pure-C++ CPU debug tracer (`Shift + LMB` pixel inspector), a DIY immediate-mode UI, a multi-scene render gallery, and a self-contained **WebGPU / WebGL 2** browser preview.
 
+### Quick Links
+
+| Preview & Docs | Code & Automation |
+| :--- | :--- |
+| **[Live Web Preview](https://fsps60312.github.io/ray-tracing/)** (WebGPU / WebGL 2) | **[Source (`src/`)](src/README.md)** — C++23 engine & shaders |
+| **[Blogspot Embed](web/blogspot-embed.html)** (source: [`web/index.html`](web/index.html)) | **[Tools (`tools/`)](tools/README.md)** — renderer, PNG, web, version & doc audits |
+| **[Render Gallery](docs/GALLERY.md)** — 512 SPP showcases | **[Workspace Skills](.agents/skills/README.md)** — AI runbooks & learned notes |
+| **[Architecture](docs/ARCHITECTURE.md)** & **[Changelog](CHANGELOG.md)** | **[Releases](https://github.com/fsps60312/ray-tracing/releases)** · **[Pages Deploy](https://github.com/fsps60312/ray-tracing/actions/workflows/pages.yml)** |
+
 ## Example Renders (`v0.1.0`)
 
 | Studio Spheres (`showcase`) | Prism Atrium (`cornell_orbs`) |
@@ -28,8 +37,9 @@ On native Windows (CMD/PowerShell) with **w64devkit**, **MSYS2**, or **Zig**, ru
 
 ## Web Preview (GitHub Pages & Blogspot)
 
+* **Live Demo:** **[https://fsps60312.github.io/ray-tracing/](https://fsps60312.github.io/ray-tracing/)**
 * **GitHub Pages:** [`.github/workflows/pages.yml`](.github/workflows/pages.yml) deploys `web/` automatically on pushes to `main` touching `web/` or `VERSION`. Enable *Settings → Pages → Source: GitHub Actions* once on GitHub.
-* **Blogspot Raw HTML:** Run `make web` and copy-paste the entire contents of `web/blogspot-embed.html` directly into a Blogspot post in *HTML view*. All CSS is strictly scoped under `.rt-app` so it will not affect your blog theme.
+* **Blogspot Raw HTML:** Run `make web` and copy-paste the entire contents of [`web/blogspot-embed.html`](web/blogspot-embed.html) directly into a Blogspot post in *HTML view*. All CSS is strictly scoped under `.rt-app` so it will not affect your blog theme.
 * **Backend:** Uses **WebGPU Compute** (WGSL storage buffers) when available and automatically falls back to **WebGL 2** ping-pong fragment shaders on older browsers.
 
 ## Versioning (SemVer 2.0.0)

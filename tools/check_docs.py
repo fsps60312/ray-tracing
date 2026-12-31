@@ -3,8 +3,10 @@
 
 Rules:
   - Every directory at every depth (excluding build/cache/.git) must contain a
-    non-empty README.md, except skill leaf folders under .agents/skills/<name>/
-    which must contain a non-empty SKILL.md.
+    non-empty README.md, except:
+      * .github/ which must contain ABOUT.md (and must NOT contain README.md,
+        because GitHub displays .github/README.md instead of the root README.md).
+      * skill leaf folders under .agents/skills/<name>/ which must contain SKILL.md.
   - AGENTS.md must stay <= 4096 bytes to protect the always-on AI token budget.
 
 Usage:
@@ -40,6 +42,12 @@ def main() -> int:
 
         if is_skill_leaf(rel):
             expected = current / "SKILL.md"
+        elif rel == pathlib.Path(".github"):
+            expected = current / "ABOUT.md"
+            if (current / "README.md").exists():
+                errors.append(
+                    "Forbidden .github/README.md found (overrides root README.md on GitHub; use .github/ABOUT.md)"
+                )
         else:
             expected = current / "README.md"
 
