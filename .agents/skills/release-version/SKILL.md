@@ -26,7 +26,7 @@ description: >-
    ```bash
    make check
    ```
-6. **Commit, tag, and push (only when requested):**
+6. **Commit, tag, and push (proactively on meaningful milestones/fixes):**
    ```bash
    git add -A
    git commit -m "Release vX.Y.Z"

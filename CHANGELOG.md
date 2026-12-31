@@ -7,6 +7,24 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.3.0] - 2027-01-01
+
+### Added
+- Open-data 12-district Taipei City 3D pipeline (`tools/taipei/`), Mapzen/SRTM `z=12` DEM, 71,389-building full city (`build/taipei/taipei_city.rtb`) + 16,580-building web showcase (`assets/taipei/taipei_city.rtb`), 2-tier OBB urban fabric, 9 bridges, 15 trademark-free landmarks, and `docs/DATA_LICENSES.md`.
+- Compact `RTB1` binary scene format (`src/io/rtb_loader.{h,cpp}`, `tools/pack_rtb.cpp`, `tools/compress_rtb.py`) with prebuilt 8-bin SAH BVH (`stack[64]`, near-child-first traversal) + zlib/PNG compression, plus Web `Load Real OSM` button and `.rtb` drag-and-drop.
+- Compact `RTG1` vector ground/road format (558 KB, 19,344 OSM road ways) with on-the-fly 1K/2K/4K ground texture synthesizers in C++ (`src/io/ground_gen.{h,cpp}`, `--ground-res`) and Web HTML5 `<canvas>` (`Ground 1K/2K/4K` selector).
+- Direct Sun NEE shadows (`u_sun_direct` with MIS sun-disc suppression), golden-hour sky & exponential distance haze (`u_sun_dir_haze`), and Fresnel `Coat` material (`MaterialType::Coat = 4`).
+- Official 512 SPP `taipei_city.png` and `taipei_street_view.png` (Xinyi Rd → Taipei 101, 4K roads) renders in `docs/GALLERY.md` and `README.md`.
+- Zero-dependency local dev progress dashboard (`tools/dev_dashboard.py`, `make dashboard`) with live CPU/RAM/GPU telemetry (`/proc`, `render_cli --gpu-info`, `nvidia-smi`/DRM/WSL2 `typeperf.exe`), process monitor, task log tailing, whitelisted quick actions, render comparison, and local `/web/` hosting.
+- `render_cli` `--cam`, `--out-name`, `--ground-res`, and `--gpu-info` flags.
+
+### Changed
+- Deduplicated GLSL shaders, GL definitions, scene presets, and PNG encoder (`tools/png_util.py`) into single sources of truth.
+- Added parallel incremental `Makefile` builds (`build/obj/{linux,san,win}` with `-MMD -MP`), multi-threaded `CpuTracer`, and parallel Python asset/PNG tools.
+
+### Fixed
+- Mesa D3D12 2 s WDDM TDR and `eglTerminate()` hang on 500k+ triangle street-canyon renders in `tools/render_egl.cpp`.
+
 ## [0.2.0] - 2027-01-01
 
 ### Added

@@ -8,6 +8,7 @@ Zero-dependency **C++23** GPU/CPU path tracer (OpenGL 4.3 compute + pure-C++ deb
 3. **Automate to save tokens:** Favor zero-dep `tools/` scripts, `Makefile` gates, lean `AGENTS.md` pointers, and on-demand skills over prose repeated in prompts.
 4. **Showcase every new feature:** When adding rendering features, materials, lights, or geometry, add/update a `ScenePreset` (C++ & Web), run `make render-examples` (GPU 512 SPP), visually inspect PNGs, and append to `docs/GALLERY.md` + `README.md`.
 5. **Proactive safe commits:** When a change is safe and passes `make check`, commit and push to `origin/main` proactively.
+6. **Proactive SemVer bumps:** Bump `VERSION` via `tools/bump_version.py <patch|minor|major>`, update `CHANGELOG.md` / `README.md` / `docs/GALLERY.md`, tag `vX.Y.Z`, and push whenever shipping meaningful milestones or fixes.
 
 ## Key Paths
 - `VERSION` / `src/version.h` / `CHANGELOG.md` — SemVer 2.0.0 (`tools/bump_version.py`).
