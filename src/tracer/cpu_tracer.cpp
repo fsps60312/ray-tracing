@@ -199,19 +199,98 @@ struct CpuHitInfo {
     return r0 + (1.0f - r0) * std::pow(1.0f - cosine, 5.0f);
 }
 
-[[nodiscard]] Vec3 sample_sky_cpu(const Vec3& rd, float sky_intensity, const Vec3& raw_sun_dir) noexcept {
+[[nodiscard]] bool is_occluded_cpu(const Scene& scene, const Vec3& ro, const Vec3& rd) noexcept {
+    for (size_t i = 0; i < scene.spheres.size(); ++i) {
+        const Vec3 center = scene.spheres[i].center_radius.xyz();
+        const float radius = scene.spheres[i].center_radius.w;
+        const Vec3 oc = ro - center;
+        const float b = dot(oc, rd);
+        const float disc = b * b - (dot(oc, oc) - radius * radius);
+        if (disc > 0.0f) {
+            const float sd = std::sqrt(disc);
+            float t = -b - sd;
+            if (t < 0.001f) t = -b + sd;
+            if (t >= 0.001f) return true;
+        }
+    }
+    if (!scene.bvh_nodes.empty()) {
+        const Vec3 inv_rd{
+            std::fabs(rd.x) > 1e-8f ? (1.0f / rd.x) : (rd.x >= 0.0f ? 1e30f : -1e30f),
+            std::fabs(rd.y) > 1e-8f ? (1.0f / rd.y) : (rd.y >= 0.0f ? 1e30f : -1e30f),
+            std::fabs(rd.z) > 1e-8f ? (1.0f / rd.z) : (rd.z >= 0.0f ? 1e30f : -1e30f),
+        };
+        std::array<int, 64> stack{};
+        int sp = 0;
+        if (hit_aabb_cpu_t(scene.bvh_nodes[0].bmin_left.xyz(),
+                           scene.bvh_nodes[0].bmax_count.xyz(),
+                           ro, inv_rd, 1e30f) < 1e29f) {
+            stack[static_cast<size_t>(sp++)] = 0;
+        }
+        while (sp > 0) {
+            const int nidx = stack[static_cast<size_t>(--sp)];
+            const GpuBvhNode& node = scene.bvh_nodes[static_cast<size_t>(nidx)];
+            const int count = static_cast<int>(node.bmax_count.w + 0.5f);
+            const int offset = static_cast<int>(node.bmin_left.w + 0.5f);
+            if (count > 0) {
+                for (int k = 0; k < count; ++k) {
+                    const GpuTriangle& tri = scene.triangles[static_cast<size_t>(offset + k)];
+                    const Vec3 v0 = tri.v0_u0.xyz();
+                    const Vec3 e1 = tri.e1_v0.xyz();
+                    const Vec3 e2 = tri.e2_u1.xyz();
+                    const Vec3 pvec = cross(rd, e2);
+                    const float det = dot(e1, pvec);
+                    if (std::fabs(det) < 1e-7f) continue;
+                    const float inv_det = 1.0f / det;
+                    const Vec3 tvec = ro - v0;
+                    const float u = dot(tvec, pvec) * inv_det;
+                    if (u < 0.0f || u > 1.0f) continue;
+                    const Vec3 qvec = cross(tvec, e1);
+                    const float v = dot(rd, qvec) * inv_det;
+                    if (v < 0.0f || u + v > 1.0f) continue;
+                    const float t = dot(e2, qvec) * inv_det;
+                    if (t >= 0.001f) return true;
+                }
+            } else {
+                const int li = offset;
+                const int ri = offset + 1;
+                if (hit_aabb_cpu_t(scene.bvh_nodes[static_cast<size_t>(li)].bmin_left.xyz(),
+                                   scene.bvh_nodes[static_cast<size_t>(li)].bmax_count.xyz(),
+                                   ro, inv_rd, 1e30f) < 1e29f && sp + 1 <= 64) {
+                    stack[static_cast<size_t>(sp++)] = li;
+                }
+                if (hit_aabb_cpu_t(scene.bvh_nodes[static_cast<size_t>(ri)].bmin_left.xyz(),
+                                   scene.bvh_nodes[static_cast<size_t>(ri)].bmax_count.xyz(),
+                                   ro, inv_rd, 1e30f) < 1e29f && sp + 1 <= 64) {
+                    stack[static_cast<size_t>(sp++)] = ri;
+                }
+            }
+        }
+    }
+    return false;
+}
+
+[[nodiscard]] Vec3 eval_sun_color_cpu(const Vec3& sun_dir) noexcept {
+    const float warm = clampf((0.55f - sun_dir.y) / 0.35f, 0.0f, 1.0f);
+    return lerp(Vec3(1.0f, 0.93f, 0.82f), Vec3(1.0f, 0.78f, 0.50f), warm);
+}
+
+[[nodiscard]] Vec3 sample_sky_cpu(const Vec3& rd,
+                                  float sky_intensity,
+                                  const Vec3& raw_sun_dir,
+                                  float sun_direct,
+                                  bool allow_sun_disc) noexcept {
     const Vec3 sun_dir = normalize(raw_sun_dir);
     const float warm = clampf((0.55f - sun_dir.y) / 0.35f, 0.0f, 1.0f);
     const float t_def = clampf(0.5f * (rd.y + 1.0f), 0.0f, 1.0f);
-    const float t_warm = std::pow(clampf(rd.y, 0.0f, 1.0f), 0.55f);
+    const float t_warm = std::pow(clampf(rd.y * 3.2f, 0.0f, 1.0f), 0.65f);
     const float t = lerpf(t_def, t_warm, warm);
-    const Vec3 horizon = lerp(Vec3(0.82f, 0.88f, 0.96f), Vec3(0.88f, 0.68f, 0.50f), warm);
-    const Vec3 zenith = lerp(Vec3(0.22f, 0.42f, 0.78f), Vec3(0.09f, 0.22f, 0.56f), warm);
+    const Vec3 horizon = lerp(Vec3(0.82f, 0.88f, 0.96f), Vec3(0.92f, 0.72f, 0.52f), warm);
+    const Vec3 zenith = lerp(Vec3(0.22f, 0.42f, 0.78f), Vec3(0.10f, 0.28f, 0.68f), warm);
     const Vec3 sky = lerp(horizon, zenith, t) * sky_intensity;
     const float sd = std::max(dot(rd, sun_dir), 0.0f);
-    const float sun = std::pow(sd, 128.0f) * 6.0f * sky_intensity;
-    const float halo = std::pow(sd, 16.0f) * 0.32f * warm * sky_intensity;
-    const Vec3 sun_col = lerp(Vec3(1.0f, 0.93f, 0.82f), Vec3(1.0f, 0.70f, 0.38f), warm);
+    const float sun = (allow_sun_disc || sun_direct <= 0.0f) ? (std::pow(sd, 128.0f) * 6.0f * sky_intensity) : 0.0f;
+    const float halo = std::pow(sd, 16.0f) * 0.26f * warm * sky_intensity;
+    const Vec3 sun_col = eval_sun_color_cpu(sun_dir);
     return sky + sun_col * (sun + halo);
 }
 
@@ -219,6 +298,7 @@ struct CpuHitInfo {
                                  std::optional<CpuHitInfo>* out_first_hit = nullptr) noexcept {
     Vec3 throughput(1.0f, 1.0f, 1.0f);
     Vec3 radiance(0.0f, 0.0f, 0.0f);
+    bool allow_sun_disc = true;
 
     for (int bounce = 0; bounce < max_bounces; ++bounce) {
         const auto hit = intersect_scene_cpu(scene, ro, rd);
@@ -226,7 +306,8 @@ struct CpuHitInfo {
             *out_first_hit = hit;
         }
         if (!hit) {
-            radiance += throughput * sample_sky_cpu(rd, scene.sky_intensity, scene.sun_dir);
+            radiance += throughput * sample_sky_cpu(rd, scene.sky_intensity, scene.sun_dir,
+                                                    scene.sun_direct, allow_sun_disc);
             break;
         }
 
@@ -273,11 +354,21 @@ struct CpuHitInfo {
                 break;
 
             case MaterialType::Diffuse: {
+                if (scene.sun_direct > 0.0f) {
+                    const Vec3 sdir = normalize(scene.sun_dir);
+                    const Vec3 ldir = normalize(sdir + rng.random_unit_vector() * 0.012f);
+                    const float ndotl = dot(hit->normal, ldir);
+                    if (ndotl > 0.0f && !is_occluded_cpu(scene, hit->pos + hit->normal * 0.0025f, ldir)) {
+                        radiance += throughput * albedo * (ndotl * 0.318309886f) *
+                                    eval_sun_color_cpu(sdir) * scene.sun_direct;
+                    }
+                }
                 Vec3 scatter = hit->normal + rng.random_unit_vector();
                 if (length_sq(scatter) < 1e-6f) scatter = hit->normal;
                 ro = hit->pos + hit->normal * 0.0015f;
                 rd = normalize(scatter);
                 throughput *= albedo;
+                allow_sun_disc = false;
                 break;
             }
 
@@ -319,11 +410,21 @@ struct CpuHitInfo {
                     rd = normalize(reflected);
                     throughput *= lerp(Vec3(1.0f, 1.0f, 1.0f), albedo, 0.18f);
                 } else {
+                    if (scene.sun_direct > 0.0f) {
+                        const Vec3 sdir = normalize(scene.sun_dir);
+                        const Vec3 ldir = normalize(sdir + rng.random_unit_vector() * 0.012f);
+                        const float ndotl = dot(hit->normal, ldir);
+                        if (ndotl > 0.0f && !is_occluded_cpu(scene, hit->pos + hit->normal * 0.0025f, ldir)) {
+                            radiance += throughput * albedo * (ndotl * 0.318309886f) *
+                                        eval_sun_color_cpu(sdir) * scene.sun_direct;
+                        }
+                    }
                     Vec3 scatter = hit->normal + rng.random_unit_vector();
                     if (length_sq(scatter) < 1e-6f) scatter = hit->normal;
                     ro = hit->pos + hit->normal * 0.0015f;
                     rd = normalize(scatter);
                     throughput *= albedo;
+                    allow_sun_disc = false;
                 }
                 break;
             }

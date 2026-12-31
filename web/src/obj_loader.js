@@ -128,6 +128,7 @@
         roughness: manifestMeta.roughness,
         sun: manifestMeta.sun,
         haze: manifestMeta.haze,
+        sunDirect: manifestMeta.sunDirect || 0.0,
         spheres: [],
         materials,
         tris,
@@ -150,8 +151,128 @@
     };
   }
 
+  async function parseRtbArrayBuffer(buf, name = "RTB Scene") {
+    if (buf.byteLength < 112) throw new Error("RTB file too small");
+    const dv = new DataView(buf);
+    const magic = String.fromCharCode(dv.getUint8(0), dv.getUint8(1), dv.getUint8(2), dv.getUint8(3));
+    if (magic !== "RTB1") throw new Error("Invalid RTB magic: " + magic);
+    const version = dv.getUint32(4, true);
+    if (version !== 1) throw new Error("Unsupported RTB version: " + version);
+    const flags = dv.getUint32(8, true);
+    const compressed = (flags & 1) !== 0;
+    const payloadRawSize = dv.getUint32(12, true);
+
+    const cam = {
+      target: [dv.getFloat32(16, true), dv.getFloat32(20, true), dv.getFloat32(24, true)],
+      yaw: dv.getFloat32(28, true), pitch: dv.getFloat32(32, true),
+      distance: dv.getFloat32(36, true), fov: dv.getFloat32(40, true)
+    };
+    const sky = dv.getFloat32(44, true);
+    const roughness = dv.getFloat32(48, true);
+    const sun = vNorm([dv.getFloat32(52, true), dv.getFloat32(56, true), dv.getFloat32(60, true)]);
+    const haze = dv.getFloat32(64, true);
+    const sunDirect = dv.getFloat32(68, true);
+
+    const sphereCount = dv.getUint32(72, true);
+    const matCount = dv.getUint32(76, true);
+    const vertCount = dv.getUint32(80, true);
+    const triCount = dv.getUint32(84, true);
+    const bvhCount = dv.getUint32(88, true);
+    const atlasW = dv.getUint32(92, true);
+    const atlasH = dv.getUint32(96, true);
+    const atlasPngSize = dv.getUint32(100, true);
+
+    let off = 112;
+    let atlas = { w: 1, h: 1, data: new Uint8Array([255, 255, 255, 255]) };
+    if (compressed) {
+      if (atlasPngSize > 0) {
+        const pngBytes = new Uint8Array(buf, off, atlasPngSize);
+        atlas = await decodePngBlob(new Blob([pngBytes], { type: "image/png" }));
+      }
+      off += atlasPngSize;
+    } else if (atlasW > 0 && atlasH > 0) {
+      const n = atlasW * atlasH * 4;
+      atlas = { w: atlasW, h: atlasH, data: new Uint8Array(buf.slice(off, off + n)) };
+      off += n;
+    }
+
+    let payloadBuf;
+    if (compressed) {
+      if (typeof DecompressionStream === "undefined") {
+        throw new Error("DecompressionStream unavailable in this browser");
+      }
+      const ds = new DecompressionStream("deflate");
+      const stream = new Blob([new Uint8Array(buf, off)]).stream().pipeThrough(ds);
+      payloadBuf = await new Response(stream).arrayBuffer();
+    } else {
+      payloadBuf = buf.slice(off, off + payloadRawSize);
+    }
+
+    let po = 0;
+    const spheres = new Float32Array(Math.max(1, sphereCount) * 12);
+    if (sphereCount > 0) {
+      spheres.set(new Float32Array(payloadBuf, po, sphereCount * 12));
+      po += sphereCount * 48;
+    }
+    const mats = new Float32Array(Math.max(1, matCount) * 12);
+    if (matCount > 0) {
+      mats.set(new Float32Array(payloadBuf, po, matCount * 12));
+      po += matCount * 48;
+    }
+    const vertsF = new Float32Array(payloadBuf, po, vertCount * 8);
+    po += vertCount * 32;
+    const idxsU = new Uint32Array(payloadBuf, po, triCount * 4);
+    po += triCount * 16;
+    const bvh = new Float32Array(Math.max(1, bvhCount) * 8);
+    if (bvhCount > 0) {
+      bvh.set(new Float32Array(payloadBuf, po, bvhCount * 8));
+    }
+
+    const tris = new Float32Array(Math.max(1, triCount) * 28);
+    for (let ti = 0; ti < triCount; ti++) {
+      const ii = ti * 4;
+      const i0 = idxsU[ii] * 8, i1 = idxsU[ii + 1] * 8, i2 = idxsU[ii + 2] * 8;
+      const o = ti * 28;
+      const x0 = vertsF[i0], y0 = vertsF[i0 + 1], z0 = vertsF[i0 + 2];
+      tris[o+0]=x0; tris[o+1]=y0; tris[o+2]=z0; tris[o+3]=vertsF[i0+6];
+      tris[o+4]=vertsF[i1]-x0; tris[o+5]=vertsF[i1+1]-y0; tris[o+6]=vertsF[i1+2]-z0; tris[o+7]=vertsF[i0+7];
+      tris[o+8]=vertsF[i2]-x0; tris[o+9]=vertsF[i2+1]-y0; tris[o+10]=vertsF[i2+2]-z0; tris[o+11]=vertsF[i1+6];
+      tris[o+12]=vertsF[i0+3]; tris[o+13]=vertsF[i0+4]; tris[o+14]=vertsF[i0+5]; tris[o+15]=vertsF[i1+7];
+      tris[o+16]=vertsF[i1+3]; tris[o+17]=vertsF[i1+4]; tris[o+18]=vertsF[i1+5]; tris[o+19]=vertsF[i2+6];
+      tris[o+20]=vertsF[i2+3]; tris[o+21]=vertsF[i2+4]; tris[o+22]=vertsF[i2+5]; tris[o+23]=vertsF[i2+7];
+      tris[o+24]=idxsU[ii + 3];
+    }
+
+    return {
+      name, cam, sky, roughness, sun, haze, sunDirect,
+      prepacked: { spheres, sphereCount, tris, triCount, bvh, bvhCount, mats, matCount, atlas }
+    };
+  }
+
   async function loadUserFiles(fileList) {
     const files = Array.from(fileList);
+    const rtbFile = files.find(f => f.name.toLowerCase().endsWith(".rtb"));
+    if (rtbFile) {
+      statsEl.textContent = `Loading ${rtbFile.name}...`;
+      try {
+        const built = await parseRtbArrayBuffer(await rtbFile.arrayBuffer(), rtbFile.name);
+        customSceneObj = built;
+        let opt = sceneSel.querySelector('option[value="__custom"]');
+        if (!opt) {
+          opt = document.createElement("option");
+          opt.value = "__custom";
+          sceneSel.appendChild(opt);
+        }
+        opt.textContent = "RTB: " + rtbFile.name;
+        sceneSel.value = "__custom";
+        loadScene("__custom");
+      } catch (err) {
+        console.error("RTB load failed:", err);
+        statsEl.textContent = `RTB load failed: ${err.message || err}`;
+      }
+      return;
+    }
+
     const objFiles = files.filter(f => f.name.toLowerCase().endsWith(".obj"));
     if (objFiles.length === 0) return;
 
@@ -194,8 +315,8 @@
 
   function parseManifestMetaAndMeshes(text) {
     const meta = {
-      cam: { target: [33.0, 1.6, 10.0], yaw: 0.48, pitch: 0.21, distance: 40.0, fov: 42.0 },
-      sky: 1.25, roughness: 0.22, sun: DEFAULT_SUN_DIR.slice(), haze: 0.0
+      cam: { target: [35.0, 1.6, 8.0], yaw: 0.44, pitch: 0.19, distance: 36.0, fov: 42.0 },
+      sky: 0.65, roughness: 0.22, sun: DEFAULT_SUN_DIR.slice(), haze: 0.0, sunDirect: 0.0
     };
     const meshes = [];
     for (const raw of text.split(/\r?\n/)) {
@@ -205,6 +326,7 @@
       if (t[0] === "sky") meta.sky = +t[1];
       else if (t[0] === "metal_roughness") meta.roughness = +t[1];
       else if (t[0] === "haze") meta.haze = Math.max(0, +t[1] || 0);
+      else if (t[0] === "sun_direct") meta.sunDirect = Math.max(0, +t[1] || 0);
       else if (t[0] === "sun" && t.length >= 4) meta.sun = vNorm([+t[1]||0, +t[2]||0, +t[3]||0]);
       else if (t[0] === "camera") {
         for (let i = 1; i < t.length; i++) {
@@ -230,6 +352,32 @@
     if (btnRealTaipei) { btnRealTaipei.disabled = true; btnRealTaipei.textContent = "Loading..."; }
     try {
       const assetsBase = resolveRepoAssetsBase();
+      // Fast path: fetch compact prebuilt-BVH RTB1 binary in a single request
+      if (typeof DecompressionStream !== "undefined") {
+        try {
+          const rtbUrl = new URL("taipei/taipei_city.rtb", assetsBase).href;
+          statsEl.textContent = "Fetching taipei_city.rtb...";
+          const rtbResp = await fetch(rtbUrl);
+          if (rtbResp.ok) {
+            const buf = await rtbResp.arrayBuffer();
+            statsEl.textContent = "Unpacking prebuilt SAH BVH...";
+            const builtRtb = await parseRtbArrayBuffer(buf, "Taipei City (Real OSM)");
+            realTaipeiSceneObj = builtRtb;
+            let opt = sceneSel.querySelector('option[value="__real_taipei"]');
+            if (!opt) {
+              opt = document.createElement("option");
+              opt.value = "__real_taipei";
+              sceneSel.appendChild(opt);
+            }
+            opt.textContent = "Taipei City (Real OSM)";
+            sceneSel.value = "__real_taipei";
+            loadScene("__real_taipei");
+            return;
+          }
+        } catch (rtbErr) {
+          console.warn("RTB fast path skipped, falling back to OBJ:", rtbErr);
+        }
+      }
       const sceneUrl = new URL("scenes/taipei_city.scene", assetsBase).href;
       statsEl.textContent = "Fetching taipei_city.scene...";
       const sceneResp = await fetch(sceneUrl);

@@ -46,6 +46,7 @@ uniform int u_material_count;
 uniform int u_max_bounces;
 uniform float u_sky_intensity;
 uniform vec4 u_sun_dir_haze;
+uniform float u_sun_direct;
 uniform vec4 u_cam_origin_fov;
 uniform vec4 u_cam_forward_aspect;
 uniform vec4 u_cam_right;
@@ -146,19 +147,23 @@ float schlick(float cosine, float ref_idx) {
     r0 *= r0;
     return r0 + (1.0 - r0) * pow(1.0 - cosine, 5.0);
 }
-vec3 sample_sky(vec3 rd) {
+vec3 eval_sun_color(vec3 sun_dir) {
+    float warm = clamp((0.55 - sun_dir.y) / 0.35, 0.0, 1.0);
+    return mix(vec3(1.0, 0.93, 0.82), vec3(1.0, 0.78, 0.50), warm);
+}
+vec3 sample_sky(vec3 rd, bool allow_sun_disc) {
     vec3 sun_dir = normalize(u_sun_dir_haze.xyz);
     float warm = clamp((0.55 - sun_dir.y) / 0.35, 0.0, 1.0);
     float t_def = clamp(0.5 * (rd.y + 1.0), 0.0, 1.0);
-    float t_warm = pow(clamp(rd.y, 0.0, 1.0), 0.55);
+    float t_warm = pow(clamp(rd.y * 3.2, 0.0, 1.0), 0.65);
     float t = mix(t_def, t_warm, warm);
-    vec3 horizon = mix(vec3(0.82, 0.88, 0.96), vec3(0.88, 0.68, 0.50), warm);
-    vec3 zenith  = mix(vec3(0.22, 0.42, 0.78), vec3(0.09, 0.22, 0.56), warm);
+    vec3 horizon = mix(vec3(0.82, 0.88, 0.96), vec3(0.92, 0.72, 0.52), warm);
+    vec3 zenith  = mix(vec3(0.22, 0.42, 0.78), vec3(0.10, 0.28, 0.68), warm);
     vec3 sky = mix(horizon, zenith, t) * u_sky_intensity;
     float sd = max(dot(rd, sun_dir), 0.0);
-    float sun = pow(sd, 128.0) * 6.0 * u_sky_intensity;
-    float halo = pow(sd, 16.0) * 0.32 * warm * u_sky_intensity;
-    vec3 sun_col = mix(vec3(1.0, 0.93, 0.82), vec3(1.0, 0.70, 0.38), warm);
+    float sun = (allow_sun_disc || u_sun_direct <= 0.0) ? (pow(sd, 128.0) * 6.0 * u_sky_intensity) : 0.0;
+    float halo = pow(sd, 16.0) * 0.26 * warm * u_sky_intensity;
+    vec3 sun_col = eval_sun_color(sun_dir);
     return sky + sun_col * (sun + halo);
 }
 float hit_aabb_t(vec3 bmin, vec3 bmax, vec3 ro, vec3 inv_rd, float max_t) {
@@ -178,9 +183,74 @@ vec3 rt_primary_ray_dir(vec2 uv) {
                      u_cam_right.xyz * (ndc.x * half_w) +
                      u_cam_up.xyz * (ndc.y * half_h));
 }
+bool is_occluded(vec3 ro, vec3 rd) {
+    for (int i = 0; i < 128; ++i) {
+        if (i >= u_sphere_count) break;
+        vec4 cr = rt_sphere_cr(i);
+        vec3 oc = ro - cr.xyz;
+        float b = dot(oc, rd);
+        float disc = b * b - (dot(oc, oc) - cr.w * cr.w);
+        if (disc > 0.0) {
+            float sd = sqrt(disc);
+            float t = -b - sd;
+            if (t < 0.001) t = -b + sd;
+            if (t >= 0.001) return true;
+        }
+    }
+    if (u_bvh_node_count > 0) {
+        vec3 inv_rd = vec3(
+            abs(rd.x) > 1e-8 ? 1.0 / rd.x : (rd.x >= 0.0 ? 1e30 : -1e30),
+            abs(rd.y) > 1e-8 ? 1.0 / rd.y : (rd.y >= 0.0 ? 1e30 : -1e30),
+            abs(rd.z) > 1e-8 ? 1.0 / rd.z : (rd.z >= 0.0 ? 1e30 : -1e30)
+        );
+        int stack[64];
+        int sp = 0;
+        if (hit_aabb_t(rt_bvh_min_l(0).xyz, rt_bvh_max_c(0).xyz, ro, inv_rd, 1e30) < 1e29) {
+            stack[sp++] = 0;
+        }
+        for (int iter = 0; iter < 1024; ++iter) {
+            if (sp <= 0) break;
+            int nidx = stack[--sp];
+            vec4 bmin_l = rt_bvh_min_l(nidx);
+            vec4 bmax_c = rt_bvh_max_c(nidx);
+            int count = int(bmax_c.w + 0.5);
+            int offset = int(bmin_l.w + 0.5);
+            if (count > 0) {
+                for (int k = 0; k < 16; ++k) {
+                    if (k >= count) break;
+                    int ti = offset + k;
+                    vec4 v0_u0 = rt_tri_w(ti, 0);
+                    vec4 e1_v0 = rt_tri_w(ti, 1);
+                    vec4 e2_u1 = rt_tri_w(ti, 2);
+                    vec3 pvec = cross(rd, e2_u1.xyz);
+                    float det = dot(e1_v0.xyz, pvec);
+                    if (abs(det) < 1e-7) continue;
+                    float inv_det = 1.0 / det;
+                    vec3 tvec = ro - v0_u0.xyz;
+                    float u = dot(tvec, pvec) * inv_det;
+                    if (u < 0.0 || u > 1.0) continue;
+                    vec3 qvec = cross(tvec, e1_v0.xyz);
+                    float v = dot(rd, qvec) * inv_det;
+                    if (v < 0.0 || u + v > 1.0) continue;
+                    float t = dot(e2_u1.xyz, qvec) * inv_det;
+                    if (t >= 0.001) return true;
+                }
+            } else {
+                int li = offset;
+                int ri = offset + 1;
+                float tl = hit_aabb_t(rt_bvh_min_l(li).xyz, rt_bvh_max_c(li).xyz, ro, inv_rd, 1e30);
+                float tr = hit_aabb_t(rt_bvh_min_l(ri).xyz, rt_bvh_max_c(ri).xyz, ro, inv_rd, 1e30);
+                if (tl < 1e29 && sp + 1 <= 64) stack[sp++] = li;
+                if (tr < 1e29 && sp + 1 <= 64) stack[sp++] = ri;
+            }
+        }
+    }
+    return false;
+}
 vec3 trace_ray(vec3 ro, vec3 rd, inout uint rng) {
     vec3 throughput = vec3(1.0);
     vec3 radiance = vec3(0.0);
+    bool allow_sun_disc = true;
 
     for (int bounce = 0; bounce < 32; ++bounce) {
         if (bounce >= u_max_bounces) break;
@@ -292,7 +362,7 @@ vec3 trace_ray(vec3 ro, vec3 rd, inout uint rng) {
         }
 
         if (hit_idx < 0) {
-            radiance += throughput * sample_sky(rd);
+            radiance += throughput * sample_sky(rd, allow_sun_disc);
             break;
         }
 
@@ -342,11 +412,20 @@ vec3 trace_ray(vec3 ro, vec3 rd, inout uint rng) {
             radiance += throughput * albedo * emission;
             break;
         } else if (mat_type == 0) {
+            if (u_sun_direct > 0.0) {
+                vec3 sdir = normalize(u_sun_dir_haze.xyz);
+                vec3 ldir = normalize(sdir + random_unit_vector(rng) * 0.012);
+                float ndotl = dot(hit_n, ldir);
+                if (ndotl > 0.0 && !is_occluded(hit_pos + hit_n * 0.0025, ldir)) {
+                    radiance += throughput * albedo * (ndotl * 0.318309886) * eval_sun_color(sdir) * u_sun_direct;
+                }
+            }
             vec3 scatter = hit_n + random_unit_vector(rng);
             if (dot(scatter, scatter) < 1e-6) scatter = hit_n;
             ro = hit_pos + hit_n * 0.0015;
             rd = normalize(scatter);
             throughput *= albedo;
+            allow_sun_disc = false;
         } else if (mat_type == 1) {
             vec3 reflected = reflect(rd, hit_n) + random_unit_vector(rng) * roughness;
             if (dot(reflected, hit_n) <= 0.0) break;
@@ -376,11 +455,20 @@ vec3 trace_ray(vec3 ro, vec3 rd, inout uint rng) {
                 rd = normalize(reflected);
                 throughput *= mix(vec3(1.0), albedo, 0.18);
             } else {
+                if (u_sun_direct > 0.0) {
+                    vec3 sdir = normalize(u_sun_dir_haze.xyz);
+                    vec3 ldir = normalize(sdir + random_unit_vector(rng) * 0.012);
+                    float ndotl = dot(hit_n, ldir);
+                    if (ndotl > 0.0 && !is_occluded(hit_pos + hit_n * 0.0025, ldir)) {
+                        radiance += throughput * albedo * (ndotl * 0.318309886) * eval_sun_color(sdir) * u_sun_direct;
+                    }
+                }
                 vec3 scatter = hit_n + random_unit_vector(rng);
                 if (dot(scatter, scatter) < 1e-6) scatter = hit_n;
                 ro = hit_pos + hit_n * 0.0015;
                 rd = normalize(scatter);
                 throughput *= albedo;
+                allow_sun_disc = false;
             }
         } else {
             break;

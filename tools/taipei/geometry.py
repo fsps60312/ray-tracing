@@ -57,6 +57,50 @@ def ensure_ccw_xz(pts: list[tuple[float, float]]) -> list[tuple[float, float]]:
     return list(pts)
 
 
+def footprint_to_obb_xz(raw_pts: list[tuple[float, float]]) -> list[tuple[float, float]]:
+    """Compute the minimum-area oriented bounding box (4 CCW corners) for an XZ footprint."""
+    pts = clean_polygon_2d(raw_pts)
+    n = len(pts)
+    if n <= 4:
+        return ensure_ccw_xz(pts)
+    best_area = float("inf")
+    best_quad: list[tuple[float, float]] = []
+    # Sample up to 16 edge angles so very detailed polygons stay fast
+    step = max(1, n // 16)
+    for i in range(0, n, step):
+        ax, az = pts[i]
+        bx, bz = pts[(i + 1) % n]
+        ex, ez = bx - ax, bz - az
+        elen = math.hypot(ex, ez)
+        if elen < 1e-5:
+            continue
+        ux, uz = ex / elen, ez / elen
+        vx, vz = -uz, ux
+        min_u = min_v = float("inf")
+        max_u = max_v = -float("inf")
+        for px, pz in pts:
+            du = px * ux + pz * uz
+            dv = px * vx + pz * vz
+            if du < min_u: min_u = du
+            if du > max_u: max_u = du
+            if dv < min_v: min_v = dv
+            if dv > max_v: max_v = dv
+        area = (max_u - min_u) * (max_v - min_v)
+        if area < best_area:
+            best_area = area
+            best_quad = [
+                (min_u * ux + min_v * vx, min_u * uz + min_v * vz),
+                (max_u * ux + min_v * vx, max_u * uz + min_v * vz),
+                (max_u * ux + max_v * vx, max_u * uz + max_v * vz),
+                (min_u * ux + max_v * vx, min_u * uz + max_v * vz),
+            ]
+    if not best_quad:
+        xs = [p[0] for p in pts]
+        zs = [p[1] for p in pts]
+        best_quad = [(min(xs), min(zs)), (max(xs), min(zs)), (max(xs), max(zs)), (min(xs), max(zs))]
+    return ensure_ccw_xz(best_quad)
+
+
 def _point_in_tri_2d(px: float, pz: float, ax: float, az: float, bx: float, bz: float, cx: float, cz: float) -> bool:
     def sign(x1: float, z1: float, x2: float, z2: float, x3: float, z3: float) -> float:
         return (x1 - x3) * (z2 - z3) - (x2 - x3) * (z1 - z3)
@@ -290,10 +334,15 @@ class ObjBuilder:
         uv_scale_u: float = 0.25,
         uv_scale_v: float = 0.28,
         add_crown: bool = False,
+        simplify_obb: bool = False,
     ) -> int:
         if y_top <= y_base + 0.005:
             return 0
-        pts, tris = triangulate_polygon_xz(raw_pts_xz)
+        if simplify_obb:
+            pts = footprint_to_obb_xz(raw_pts_xz)
+            tris = [(0, 1, 2), (0, 2, 3)] if len(pts) == 4 else []
+        else:
+            pts, tris = triangulate_polygon_xz(raw_pts_xz)
         if len(pts) < 3 or not tris:
             return 0
 
@@ -322,7 +371,7 @@ class ObjBuilder:
             added += 2
 
         rm = roof_mat or wall_mat
-        if roof_shape in ("pyramidal", "hipped", "dome") and n >= 3:
+        if not simplify_obb and roof_shape in ("pyramidal", "hipped", "dome") and n >= 3:
             cx = sum(p[0] for p in pts) / n
             cz = sum(p[1] for p in pts) / n
             peak_h = min(height * 0.25, 0.14) if roof_shape != "dome" else min(height * 0.35, 0.22)
@@ -332,6 +381,17 @@ class ObjBuilder:
                 bx, bz = pts[(i + 1) % n]
                 self.add_tri(rm, (ax, y_top, az), (bx, y_top, bz), apex, (0, 0), (1, 0), (0.5, 1))
                 added += 1
+        elif simplify_obb and n == 4:
+            self.add_quad(
+                rm,
+                (pts[0][0], y_top, pts[0][1]),
+                (pts[1][0], y_top, pts[1][1]),
+                (pts[2][0], y_top, pts[2][1]),
+                (pts[3][0], y_top, pts[3][1]),
+                (0.0, 0.0), (1.0, 0.0), (1.0, 1.0), (0.0, 1.0),
+                (0.0, 1.0, 0.0),
+            )
+            added += 2
         else:
             for ia, ib, ic in tris:
                 ax, az = pts[ia]

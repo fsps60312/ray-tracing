@@ -292,7 +292,8 @@ void gfx_dispatch_compute(const GpuProgram& prog,
                           int frame_index,
                           int max_bounces,
                           float sky_intensity,
-                          const Vec4& sun_dir_haze) {
+                          const Vec4& sun_dir_haze,
+                          float sun_direct) {
     if (!prog || !accum_tex || !sphere_ssbo || !tri_ssbo || !bvh_ssbo || !mat_ssbo || !tex_atlas ||
         width <= 0 || height <= 0) {
         return;
@@ -318,6 +319,7 @@ void gfx_dispatch_compute(const GpuProgram& prog,
     rt_gl::glUniform1f(rt_gl::glGetUniformLocation(pid, "u_sky_intensity"), sky_intensity);
     rt_gl::glUniform4f(rt_gl::glGetUniformLocation(pid, "u_sun_dir_haze"),
                        sun_dir_haze.x, sun_dir_haze.y, sun_dir_haze.z, sun_dir_haze.w);
+    rt_gl::glUniform1f(rt_gl::glGetUniformLocation(pid, "u_sun_direct"), sun_direct);
 
     rt_gl::glUniform4f(rt_gl::glGetUniformLocation(pid, "u_cam_origin_fov"),
                        cam.origin_fov.x, cam.origin_fov.y, cam.origin_fov.z, cam.origin_fov.w);

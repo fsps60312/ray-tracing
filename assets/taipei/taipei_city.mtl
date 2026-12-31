@@ -48,7 +48,13 @@ map_Kd textures/residential_slate.png
 illum 2
 
 newmtl taipei_roof_concrete
-Kd 0.66 0.65 0.62
+Kd 1.0 1.0 1.0
+map_Kd textures/roof_concrete.png
+illum 2
+
+newmtl taipei_roof_green
+Kd 1.0 1.0 1.0
+map_Kd textures/roof_green.png
 illum 2
 
 newmtl taipei_bridge_deck

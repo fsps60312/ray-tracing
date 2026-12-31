@@ -76,6 +76,7 @@ def parse_scene_manifest(text: str) -> dict:
     roughness = 0.08
     sun = list(DEFAULT_SUN_DIR)
     haze = 0.0
+    sun_direct = 0.0
     spheres: list[list[float]] = []
 
     for raw in text.splitlines():
@@ -95,6 +96,8 @@ def parse_scene_manifest(text: str) -> dict:
                 sun = [sx / sl, sy / sl, sz / sl]
         elif cmd == "haze" and len(toks) >= 2:
             haze = max(0.0, float(toks[1]))
+        elif cmd == "sun_direct" and len(toks) >= 2:
+            sun_direct = max(0.0, float(toks[1]))
         elif cmd == "camera":
             i = 1
             while i < len(toks):
@@ -143,7 +146,7 @@ def parse_scene_manifest(text: str) -> dict:
                     i += 1
             spheres.append([*pos, radius, *albedo, float(mat), rough, ior, emission, 0.0])
 
-    return {"cam": cam, "sky": sky, "roughness": roughness, "sun": sun, "haze": haze, "spheres": spheres}
+    return {"cam": cam, "sky": sky, "roughness": roughness, "sun": sun, "haze": haze, "sun_direct": sun_direct, "spheres": spheres}
 
 
 def build_injected_js(version: str) -> str:

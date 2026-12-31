@@ -197,6 +197,23 @@ int main() {
         }
     }
     require(has_coat_mat, "taipei_city uses Fresnel Coat material for glass/water");
+    require(taipei->sun_direct > 0.0f, "taipei_city enables direct sun NEE shadows");
+
+    // 9. Compact RTB1 prebuilt SAH BVH binary round-trip verification
+    const auto taipei_rtb = load_scene_from_file("assets/taipei/taipei_city.rtb");
+    require(taipei_rtb.has_value(), "load taipei_city.rtb");
+    require(taipei_rtb->triangles.size() == taipei->triangles.size(), "rtb triangle count matches .scene");
+    require(taipei_rtb->bvh_nodes.size() == taipei->bvh_nodes.size(), "rtb bvh count matches .scene");
+    require(taipei_rtb->materials.size() == taipei->materials.size(), "rtb material count matches .scene");
+    require(taipei_rtb->atlas_width == taipei->atlas_width && taipei_rtb->atlas_height == taipei->atlas_height,
+            "rtb atlas dimensions match .scene");
+    require(taipei_rtb->sun_direct == taipei->sun_direct, "rtb preserves sun_direct");
+    CpuTracer rtb_tracer;
+    rtb_tracer.resize(32, 18);
+    rtb_tracer.trace_full_frame(*taipei_rtb, 4);
+    for (float v : rtb_tracer.pixels()) {
+        require(std::isfinite(v), "rtb render pixels are finite");
+    }
     CpuTracer city_tracer;
     city_tracer.resize(64, 36);
     city_tracer.trace_full_frame(*taipei, 4);

@@ -32,6 +32,26 @@ def encode_png_rgb(width: int, height: int, rgb: bytes) -> bytes:
     )
 
 
+def encode_png_rgba(width: int, height: int, rgba: bytes) -> bytes:
+    stride = width * 4
+    if len(rgba) < stride * height:
+        raise ValueError(f"Truncated RGBA buffer: got {len(rgba)}, expected {stride * height}")
+    raw = bytearray()
+    for y in range(height):
+        raw.append(0)  # Filter type 0 (None)
+        row_start = y * stride
+        raw.extend(rgba[row_start : row_start + stride])
+
+    ihdr = struct.pack(">IIBBBBB", width, height, 8, 6, 0, 0, 0)  # 8-bit RGBA
+    idat = zlib.compress(bytes(raw), level=6)
+    return (
+        b"\x89PNG\r\n\x1a\n"
+        + _png_chunk(b"IHDR", ihdr)
+        + _png_chunk(b"IDAT", idat)
+        + _png_chunk(b"IEND", b"")
+    )
+
+
 def write_png_rgb(path: pathlib.Path, width: int, height: int, rgb: bytes) -> int:
     data = encode_png_rgb(width, height, rgb)
     path.write_bytes(data)

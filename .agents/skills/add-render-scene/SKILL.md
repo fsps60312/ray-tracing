@@ -35,4 +35,7 @@ description: >-
 - **Compact OBJ exports:** In `tools/taipei/geometry.py`, deduplicate `v`/`vt`/`vn`, emit 4-vertex quad faces, and group `usemtl` blocks once per material — cuts total `assets/taipei/` disk size ~3× (29 MB → 11 MB) with zero geometry loss.
 - **Fresnel `Coat` `.mtl` rule:** Keep conductive metals as `Pm >= 0.5 || illum == 3 || illum == 5` (`Metal`), and use `illum 2` + `Ks > 0.5` + `Pm 0.0` + `Ni 1.33/1.52` for Fresnel-coated glass/water (`MaterialType::Coat = 4`).
 - **GitHub Pages asset URLs:** Resolve `../assets/` in `web/src/obj_loader.js` by stripping `/web`, `/web/`, or `/web/index.html` cleanly, and gate HTTP fetches with `data-rt-mode="standalone"` so `web/blogspot-embed.html` (`embed`) never issues external requests.
+- **Direct Sun NEE MIS rule:** When `u_sun_direct > 0.0`, suppress the sky sun disc (`allow_sun_disc = false`) after diffuse / Coat-diffuse bounces to prevent double-counting & fireflies while keeping `allow_sun_disc = true` on specular/metal/dielectric/Coat-specular paths.
+- **`RTB1` binary scene format:** `make taipei-showcase` / `make taipei-full` pack `.scene` → raw `.rtb` via `build/pack_rtb` then compress atlas (PNG) + payload (zlib level 6) via `tools/compress_rtb.py` (~23% ratio, zero JS BVH build via `DecompressionStream("deflate")`).
+- **2-tier OBB urban fabric:** Use `simplify_obb=True` (`footprint_to_obb_xz`, 5 quads = 10 tris) for low-rise buildings `< 20 m` so even all 71,389 Taipei OSM buildings fit in ~1.3M tris (`23.7 MB` `.rtb`) and render at 512 SPP on Intel Iris Xe EGL GPU in ~54 s.
 

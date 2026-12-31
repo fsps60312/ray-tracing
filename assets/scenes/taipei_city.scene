@@ -2,10 +2,11 @@
 # Data: © OpenStreetMap contributors (ODbL v1.0); Terrain: Mapzen/SRTM. See docs/DATA_LICENSES.md.
 # World scale: 1 unit = 100 m | origin = Taipei Main Station | +X East, +Y Up, -Z North
 camera target 35.0 1.6 8.0 yaw 0.44 pitch 0.19 distance 36.0 fov 42.0
-sky 1.05
+sky 0.65
 metal_roughness 0.22
-sun -0.86 0.36 -0.35
-haze 0.0018
+sun -0.82 0.38 -0.43
+haze 0.0014
+sun_direct 3.2
 
 mesh ../taipei/terrain.obj
 mesh ../taipei/rivers.obj

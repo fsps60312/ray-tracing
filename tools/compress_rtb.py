@@ -1,0 +1,84 @@
+#!/usr/bin/env python3
+"""Compress a raw flags=0 RTB1 scene file (PNG-encode atlas + zlib-compress payload)."""
+
+from __future__ import annotations
+
+import os
+import pathlib
+import struct
+import sys
+import tempfile
+import zlib
+
+_TOOLS_DIR = str(pathlib.Path(__file__).resolve().parent)
+if _TOOLS_DIR not in sys.path:
+    sys.path.insert(0, _TOOLS_DIR)
+
+from png_util import encode_png_rgba
+
+HEADER_FMT = "<4sIII3f4f2f3f2f5I3I2I"
+HEADER_SIZE = struct.calcsize(HEADER_FMT)
+assert HEADER_SIZE == 112
+
+
+def compress_rtb(path: pathlib.Path, level: int = 6) -> None:
+    data = path.read_bytes()
+    if len(data) < HEADER_SIZE:
+        raise ValueError(f"RTB file too small: {path}")
+    fields = list(struct.unpack_from(HEADER_FMT, data, 0))
+    magic, version, flags, payload_raw_size = fields[0], fields[1], fields[2], fields[3]
+    if magic != b"RTB1" or version != 1:
+        raise ValueError(f"Invalid RTB header in {path} (magic={magic!r}, version={version})")
+    if flags & 1:
+        print(f"[compress_rtb] {path} already compressed ({len(data):,} bytes)")
+        return
+
+    atlas_w, atlas_h, _atlas_png_size = fields[23], fields[24], fields[25]
+    atlas_raw_len = atlas_w * atlas_h * 4
+    off = HEADER_SIZE
+    atlas_raw = data[off : off + atlas_raw_len]
+    off += atlas_raw_len
+    payload_raw = data[off:]
+    if len(payload_raw) != payload_raw_size:
+        raise ValueError(f"Payload length mismatch: got {len(payload_raw)}, expected {payload_raw_size}")
+
+    atlas_png = encode_png_rgba(atlas_w, atlas_h, atlas_raw) if (atlas_w > 0 and atlas_h > 0) else b""
+    payload_z = zlib.compress(payload_raw, level=level)
+
+    fields[2] = flags | 1
+    fields[25] = len(atlas_png)
+    new_hdr = struct.pack(HEADER_FMT, *fields)
+
+    tmp_path: pathlib.Path | None = None
+    try:
+        with tempfile.NamedTemporaryFile("wb", dir=path.parent, prefix=f".{path.name}.", delete=False) as tmp:
+            tmp.write(new_hdr)
+            tmp.write(atlas_png)
+            tmp.write(payload_z)
+            tmp.flush()
+            tmp_path = pathlib.Path(tmp.name)
+        os.replace(tmp_path, path)
+        tmp_path = None
+    finally:
+        if tmp_path is not None:
+            tmp_path.unlink(missing_ok=True)
+
+    out_len = HEADER_SIZE + len(atlas_png) + len(payload_z)
+    ratio = (out_len / len(data)) * 100.0 if data else 0.0
+    print(
+        f"[compress_rtb] {path}: {len(data) / (1024*1024):.2f} MB -> {out_len / (1024*1024):.2f} MB "
+        f"({ratio:.1f}% | atlas_png={len(atlas_png)//1024} KB, payload_z={len(payload_z)/(1024*1024):.2f} MB)"
+    )
+
+
+def main(argv: list[str]) -> int:
+    if len(argv) < 2:
+        print("Usage: python3 tools/compress_rtb.py <file.rtb> [level]", file=sys.stderr)
+        return 2
+    level = int(argv[2]) if len(argv) >= 3 else 6
+    compress_rtb(pathlib.Path(argv[1]), level=level)
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main(sys.argv))

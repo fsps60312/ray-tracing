@@ -28,7 +28,7 @@
     sceneId: "showcase",
     target: [0, 0.85, 0], yaw: 0.35, pitch: 0.22, distance: 6.2, fov: 45.0,
     bounces: 6, exposure: 1.0, roughness: 0.08, sky: 1.0,
-    sunDir: DEFAULT_SUN_DIR.slice(), haze: 0.0, frame: 0,
+    sunDir: DEFAULT_SUN_DIR.slice(), haze: 0.0, sunDirect: 0.0, frame: 0,
     spheres: new Float32Array(12), sphereCount: 0,
     tris: new Float32Array(28), triCount: 0,
     bvh: new Float32Array(8), bvhCount: 0,
@@ -72,10 +72,23 @@
     state.sky = sc.sky; state.roughness = sc.roughness;
     state.sunDir = sc.sun ? sc.sun.slice() : DEFAULT_SUN_DIR.slice();
     state.haze = sc.haze || 0.0;
+    state.sunDirect = sc.sunDirect || 0.0;
     state.frame = 0;
     if (btnRealTaipei) {
       btnRealTaipei.style.display = (canFetchAssets && (id === "taipei_city" || id === "__real_taipei")) ? "" : "none";
       btnRealTaipei.textContent = (id === "__real_taipei") ? "Real OSM Loaded" : "Load Real OSM";
+    }
+
+    if (sc.prepacked) {
+      const pp = sc.prepacked;
+      state.spheres = pp.spheres; state.sphereCount = pp.sphereCount;
+      state.tris = pp.tris; state.triCount = pp.triCount;
+      state.bvh = pp.bvh; state.bvhCount = pp.bvhCount;
+      state.mats = pp.mats; state.matCount = pp.matCount;
+      state.atlas = pp.atlas;
+      state.geoDirty = true;
+      syncSliders();
+      return;
     }
 
     const trisCopy = sc.tris.map(t => ({ ...t }));

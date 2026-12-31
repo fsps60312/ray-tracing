@@ -1,5 +1,6 @@
 #include "io/scene_loader.h"
 #include "io/obj_loader.h"
+#include "io/rtb_loader.h"
 
 #include <algorithm>
 #include <cmath>
@@ -127,6 +128,11 @@ std::optional<Scene> load_scene_from_text(std::string_view text,
             if (iss >> h) {
                 scene.haze_density = std::max(0.0f, h);
             }
+        } else if (cmd == "sun_direct") {
+            float sd = 0.0f;
+            if (iss >> sd) {
+                scene.sun_direct = std::max(0.0f, sd);
+            }
         } else if (cmd == "camera") {
             std::string tok;
             while (iss >> tok) {
@@ -227,8 +233,11 @@ std::optional<Scene> load_scene_from_file(const std::filesystem::path& path, std
     if (ext == ".scene") {
         return load_manifest_scene(resolved, out_error);
     }
+    if (ext == ".rtb") {
+        return load_rtb_file(resolved, out_error);
+    }
     if (out_error) {
-        *out_error = "Unsupported scene format '" + ext + "' (expected .obj or .scene)";
+        *out_error = "Unsupported scene format '" + ext + "' (expected .obj, .scene, or .rtb)";
     }
     return std::nullopt;
 }

@@ -115,6 +115,7 @@ struct Scene {
     float metal_roughness = 0.08f;
     Vec3 sun_dir = {-0.460179f, 0.664703f, 0.562441f}; // normalize(-0.45, 0.65, 0.55)
     float haze_density = 0.0f;
+    float sun_direct = 0.0f;
     bool dirty = true;
 
     void sync_material_params() noexcept;

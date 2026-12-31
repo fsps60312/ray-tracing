@@ -109,7 +109,8 @@ void GpuTracer::render_frame(Scene& scene, int max_bounces) {
         impl_->frame_index,
         max_bounces,
         scene.sky_intensity,
-        Vec4(scene.sun_dir, scene.haze_density));
+        Vec4(scene.sun_dir, scene.haze_density),
+        scene.sun_direct);
 
     ++impl_->frame_index;
 }

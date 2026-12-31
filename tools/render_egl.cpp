@@ -97,6 +97,7 @@ void bind_common_scene_uniforms(const EglGlFuncs& gl,
     gl.glUniform1f(gl.glGetUniformLocation(prog, "u_sky_intensity"), scene.sky_intensity);
     gl.glUniform4f(gl.glGetUniformLocation(prog, "u_sun_dir_haze"),
                    scene.sun_dir.x, scene.sun_dir.y, scene.sun_dir.z, scene.haze_density);
+    gl.glUniform1f(gl.glGetUniformLocation(prog, "u_sun_direct"), scene.sun_direct);
     gl.glUniform4f(gl.glGetUniformLocation(prog, "u_cam_origin_fov"),
                    cam.origin_fov.x, cam.origin_fov.y, cam.origin_fov.z, cam.origin_fov.w);
     gl.glUniform4f(gl.glGetUniformLocation(prog, "u_cam_forward_aspect"),
@@ -307,8 +308,10 @@ std::optional<std::vector<Vec3>> render_scene_gpu(
         gl.glUniform1i(gl.glGetUniformLocation(prog, "u_tex_atlas"), 0);
         bind_common_scene_uniforms(gl, prog, scene, cam, max_bounces);
 
-        const int samples_per_pass = (scene.triangles.size() > 50000u) ? 4 : kSamplesPerPass;
-        const int sync_interval = (scene.triangles.size() > 50000u) ? 2 : 8;
+        const int samples_per_pass = (scene.triangles.size() > 300000u) ? 2 :
+                                     (scene.triangles.size() > 50000u) ? 4 : kSamplesPerPass;
+        const int sync_interval = (scene.triangles.size() > 300000u) ? 1 :
+                                  (scene.triangles.size() > 50000u) ? 2 : 8;
         const GLint u_start = gl.glGetUniformLocation(prog, "u_sample_start");
         const GLint u_count = gl.glGetUniformLocation(prog, "u_sample_count");
         const auto gx = static_cast<GLuint>((width + 7) / 8);
@@ -415,8 +418,10 @@ std::optional<std::vector<Vec3>> render_scene_gpu(
         gl.glUniform2f(gl.glGetUniformLocation(prog, "u_res"), static_cast<float>(width), static_cast<float>(height));
         bind_common_scene_uniforms(gl, prog, scene, cam, max_bounces);
 
-        const int samples_per_pass = (scene.triangles.size() > 50000u) ? 4 : kSamplesPerPass;
-        const int sync_interval = (scene.triangles.size() > 50000u) ? 2 : 8;
+        const int samples_per_pass = (scene.triangles.size() > 300000u) ? 2 :
+                                     (scene.triangles.size() > 50000u) ? 4 : kSamplesPerPass;
+        const int sync_interval = (scene.triangles.size() > 300000u) ? 1 :
+                                  (scene.triangles.size() > 50000u) ? 2 : 8;
         const GLint u_start = gl.glGetUniformLocation(prog, "u_sample_start");
         const GLint u_count = gl.glGetUniformLocation(prog, "u_sample_count");
         int pass_idx = 0;

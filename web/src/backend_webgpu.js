@@ -30,20 +30,66 @@ fn rand_unit(s: ptr<function, u32>) -> vec3<f32> {
   return vec3<f32>(r * cos(a), r * sin(a), z);
 }
 fn schlick(ct: f32, ri: f32) -> f32 { var r0 = (1.0 - ri) / (1.0 + ri); r0 *= r0; return r0 + (1.0 - r0) * pow(1.0 - ct, 5.0); }
-fn sky(rd: vec3<f32>, si: f32, raw_sun: vec3<f32>) -> vec3<f32> {
+fn eval_sun_col(sun_dir: vec3<f32>) -> vec3<f32> {
+  let warm = clamp((0.55 - sun_dir.y) / 0.35, 0.0, 1.0);
+  return mix(vec3<f32>(1.0, 0.93, 0.82), vec3<f32>(1.0, 0.78, 0.50), warm);
+}
+fn sky(rd: vec3<f32>, si: f32, raw_sun: vec3<f32>, sun_direct: f32, allow_sun: bool) -> vec3<f32> {
   let sun_dir = normalize(raw_sun);
   let warm = clamp((0.55 - sun_dir.y) / 0.35, 0.0, 1.0);
   let t_def = clamp(0.5 * (rd.y + 1.0), 0.0, 1.0);
-  let t_warm = pow(clamp(rd.y, 0.0, 1.0), 0.55);
+  let t_warm = pow(clamp(rd.y * 3.2, 0.0, 1.0), 0.65);
   let t = mix(t_def, t_warm, warm);
-  let horizon = mix(vec3<f32>(0.82, 0.88, 0.96), vec3<f32>(0.88, 0.68, 0.50), warm);
-  let zenith  = mix(vec3<f32>(0.22, 0.42, 0.78), vec3<f32>(0.09, 0.22, 0.56), warm);
+  let horizon = mix(vec3<f32>(0.82, 0.88, 0.96), vec3<f32>(0.92, 0.72, 0.52), warm);
+  let zenith  = mix(vec3<f32>(0.22, 0.42, 0.78), vec3<f32>(0.10, 0.28, 0.68), warm);
   let s = mix(horizon, zenith, t) * si;
   let sd = max(dot(rd, sun_dir), 0.0);
-  let sun = pow(sd, 128.0) * 6.0 * si;
-  let halo = pow(sd, 16.0) * 0.32 * warm * si;
-  let sun_col = mix(vec3<f32>(1.0, 0.93, 0.82), vec3<f32>(1.0, 0.70, 0.38), warm);
-  return s + sun_col * (sun + halo);
+  let sun = select(0.0, pow(sd, 128.0) * 6.0 * si, allow_sun || sun_direct <= 0.0);
+  let halo = pow(sd, 16.0) * 0.26 * warm * si;
+  return s + eval_sun_col(sun_dir) * (sun + halo);
+}
+fn is_occluded(ro: vec3<f32>, rd: vec3<f32>) -> bool {
+  for (var i = 0u; i < u.dims.z; i++) {
+    let c = spheres[i].cr.xyz; let r = spheres[i].cr.w;
+    let oc = ro - c; let bb = dot(oc, rd); let disc = bb * bb - (dot(oc, oc) - r * r);
+    if (disc > 0.0) {
+      let sd = sqrt(disc); var t = -bb - sd; if (t < 0.001) { t = -bb + sd; }
+      if (t >= 0.001) { return true; }
+    }
+  }
+  if (u.counts.x > 0u) {
+    let inv_rd = vec3<f32>(
+      select(select(-1e30, 1e30, rd.x >= 0.0), 1.0 / rd.x, abs(rd.x) > 1e-8),
+      select(select(-1e30, 1e30, rd.y >= 0.0), 1.0 / rd.y, abs(rd.y) > 1e-8),
+      select(select(-1e30, 1e30, rd.z >= 0.0), 1.0 / rd.z, abs(rd.z) > 1e-8)
+    );
+    var st : array<i32, 64>; var sp = 0;
+    if (hit_aabb_t(bvh[0].bmin_l.xyz, bvh[0].bmax_c.xyz, ro, inv_rd, 1e30) < 1e29) {
+      st[sp] = 0; sp++;
+    }
+    var iters = 0;
+    while (sp > 0 && iters < 1024) {
+      iters++; sp--; let nd = bvh[st[sp]];
+      let cnt = i32(nd.bmax_c.w + 0.5); let off = i32(nd.bmin_l.w + 0.5);
+      if (cnt > 0) {
+        for (var k = 0; k < cnt; k++) {
+          let tr = tris[off + k];
+          let pv = cross(rd, tr.e2.xyz); let det = dot(tr.e1.xyz, pv);
+          if (abs(det) < 1e-7) { continue; }
+          let inv_d = 1.0 / det; let tv = ro - tr.v0.xyz;
+          let bu = dot(tv, pv) * inv_d; if (bu < 0.0 || bu > 1.0) { continue; }
+          let qv = cross(tv, tr.e1.xyz); let bv = dot(rd, qv) * inv_d;
+          if (bv < 0.0 || bu + bv > 1.0) { continue; }
+          let t = dot(tr.e2.xyz, qv) * inv_d;
+          if (t >= 0.001) { return true; }
+        }
+      } else {
+        if (hit_aabb_t(bvh[off].bmin_l.xyz, bvh[off].bmax_c.xyz, ro, inv_rd, 1e30) < 1e29 && sp + 1 <= 64) { st[sp] = off; sp++; }
+        if (hit_aabb_t(bvh[off + 1].bmin_l.xyz, bvh[off + 1].bmax_c.xyz, ro, inv_rd, 1e30) < 1e29 && sp + 1 <= 64) { st[sp] = off + 1; sp++; }
+      }
+    }
+  }
+  return false;
 }
 fn hit_aabb_t(bmin: vec3<f32>, bmax: vec3<f32>, ro: vec3<f32>, inv_rd: vec3<f32>, max_t: f32) -> f32 {
   let t0 = (bmin - ro) * inv_rd; let t1 = (bmax - ro) * inv_rd;
@@ -66,6 +112,7 @@ fn main(@builtin(global_invocation_id) gid: vec3<u32>) {
   var ro = u.cam_o.xyz;
   var rd = normalize(u.cam_f.xyz + u.cam_r.xyz * (ndc.x * hw) + u.cam_u.xyz * (ndc.y * hh));
   var tp = vec3<f32>(1.0); var rad = vec3<f32>(0.0);
+  var allow_sun = true;
   let max_b = i32(u.misc.x);
   for (var b = 0; b < max_b; b++) {
     var best_t = 1e30; var is_tri = false; var idx = -1;
@@ -128,7 +175,7 @@ fn main(@builtin(global_invocation_id) gid: vec3<u32>) {
         }
       }
     }
-    if (idx < 0) { rad += tp * sky(rd, u.misc.y, u.sun_haze.xyz); break; }
+    if (idx < 0) { rad += tp * sky(rd, u.misc.y, u.sun_haze.xyz, u.misc.z, allow_sun); break; }
     if (u.sun_haze.w > 0.0) {
       let trans = exp(-best_t * u.sun_haze.w);
       let sdir = normalize(u.sun_haze.xyz);
@@ -152,8 +199,17 @@ fn main(@builtin(global_invocation_id) gid: vec3<u32>) {
     }
     if (mt == 2) { rad += tp * alb * em; break; }
     else if (mt == 0) {
+      if (u.misc.z > 0.0) {
+        let sdir = normalize(u.sun_haze.xyz);
+        let ldir = normalize(sdir + rand_unit(&rng) * 0.012);
+        let ndotl = dot(hn, ldir);
+        if (ndotl > 0.0 && !is_occluded(hp + hn * 0.0025, ldir)) {
+          rad += tp * alb * (ndotl * 0.318309886) * eval_sun_col(sdir) * u.misc.z;
+        }
+      }
       var sc = hn + rand_unit(&rng); if (dot(sc, sc) < 1e-6) { sc = hn; }
       ro = hp + hn * 0.0015; rd = normalize(sc); tp *= alb;
+      allow_sun = false;
     } else if (mt == 1) {
       let rf = reflect(rd, hn) + rand_unit(&rng) * rgh; if (dot(rf, hn) <= 0.0) { break; }
       ro = hp + hn * 0.0015; rd = normalize(rf); tp *= alb;
@@ -173,8 +229,17 @@ fn main(@builtin(global_invocation_id) gid: vec3<u32>) {
         ro = hp + hn * 0.0015; rd = normalize(rf);
         tp *= mix(vec3<f32>(1.0), alb, 0.18);
       } else {
+        if (u.misc.z > 0.0) {
+          let sdir = normalize(u.sun_haze.xyz);
+          let ldir = normalize(sdir + rand_unit(&rng) * 0.012);
+          let ndotl = dot(hn, ldir);
+          if (ndotl > 0.0 && !is_occluded(hp + hn * 0.0025, ldir)) {
+            rad += tp * alb * (ndotl * 0.318309886) * eval_sun_col(sdir) * u.misc.z;
+          }
+        }
         var sc = hn + rand_unit(&rng); if (dot(sc, sc) < 1e-6) { sc = hn; }
         ro = hp + hn * 0.0015; rd = normalize(sc); tp *= alb;
+        allow_sun = false;
       }
     } else { break; }
   }
@@ -253,7 +318,7 @@ struct DU { w: u32, h: u32, exp: f32, p: f32 };
         uF.set(cam.origin_fov, 0); uF.set(cam.forward_aspect, 4); uF.set(cam.right, 8); uF.set(cam.up, 12);
         uU[16]=w; uU[17]=h; uU[18]=state.sphereCount; uU[19]=state.frame;
         uU[20]=state.bvhCount; uU[21]=state.matCount; uU[22]=0; uU[23]=0;
-        uF[24]=state.bounces; uF[25]=state.sky; uF[26]=0; uF[27]=0;
+        uF[24]=state.bounces; uF[25]=state.sky; uF[26]=state.sunDirect; uF[27]=0;
         uF[28]=state.sunDir[0]; uF[29]=state.sunDir[1]; uF[30]=state.sunDir[2]; uF[31]=state.haze;
         device.queue.writeBuffer(uBuf, 0, uF);
         dU[0]=w; dU[1]=h; dF[2]=state.exposure; dF[3]=0;

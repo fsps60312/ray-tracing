@@ -109,7 +109,8 @@ void gfx_dispatch_compute(const GpuProgram& prog,
                           int frame_index,
                           int max_bounces,
                           float sky_intensity,
-                          const Vec4& sun_dir_haze);
+                          const Vec4& sun_dir_haze,
+                          float sun_direct);
 
 void gfx_blit_tonemapped(GfxContext& ctx,
                          const GpuTexture& accum_tex,

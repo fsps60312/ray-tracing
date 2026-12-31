@@ -28,6 +28,7 @@ SCENE_IO_SRCS := \
 	src/io/deflate.cpp \
 	src/io/png_loader.cpp \
 	src/io/obj_loader.cpp \
+	src/io/rtb_loader.cpp \
 	src/io/scene_loader.cpp
 
 CORE_SRCS := \
@@ -42,14 +43,16 @@ WIN_SRCS := $(CORE_SRCS) src/platform/platform_win32.cpp
 LINUX_SRCS := $(CORE_SRCS) src/platform/platform_linux.cpp
 TEST_SRCS := tests/test_cpu_tracer.cpp $(SCENE_IO_SRCS) src/tracer/cpu_tracer.cpp
 RENDER_CLI_SRCS := tools/render_cli.cpp tools/render_egl.cpp $(SCENE_IO_SRCS) src/tracer/cpu_tracer.cpp
+PACK_RTB_SRCS := tools/pack_rtb.cpp $(SCENE_IO_SRCS)
 
 LINUX_OBJS := $(patsubst %.cpp,$(OBJ_LINUX)/%.o,$(LINUX_SRCS))
 TEST_OBJS := $(patsubst %.cpp,$(OBJ_LINUX)/%.o,$(TEST_SRCS))
 SAN_OBJS := $(patsubst %.cpp,$(OBJ_SAN)/%.o,$(TEST_SRCS))
 RENDER_CLI_OBJS := $(patsubst %.cpp,$(OBJ_LINUX)/%.o,$(RENDER_CLI_SRCS))
+PACK_RTB_OBJS := $(patsubst %.cpp,$(OBJ_LINUX)/%.o,$(PACK_RTB_SRCS))
 WIN_OBJS := $(patsubst %.cpp,$(OBJ_WIN)/%.o,$(WIN_SRCS))
 
-ALL_DEPS := $(sort $(LINUX_OBJS:.o=.d) $(TEST_OBJS:.o=.d) $(SAN_OBJS:.o=.d) $(RENDER_CLI_OBJS:.o=.d) $(WIN_OBJS:.o=.d))
+ALL_DEPS := $(sort $(LINUX_OBJS:.o=.d) $(TEST_OBJS:.o=.d) $(SAN_OBJS:.o=.d) $(RENDER_CLI_OBJS:.o=.d) $(PACK_RTB_OBJS:.o=.d) $(WIN_OBJS:.o=.d))
 
 WIN_LIBS := -lopengl32 -lgdi32 -luser32
 LINUX_LIBS := -lX11 -lGL -lm -pthread
@@ -96,7 +99,7 @@ else
 	WIN_CXX :=
 endif
 
-.PHONY: all win linux test test-san render-cli render-examples taipei-fetch taipei-showcase taipei-full web check-version check-docs check-all check clean
+.PHONY: all win linux test test-san render-cli pack-rtb render-examples taipei-fetch taipei-showcase taipei-full web check-version check-docs check-all check clean
 
 all: win
 
@@ -152,10 +155,16 @@ build/render_cli: $(RENDER_CLI_OBJS)
 	@echo "[render] Linking $@ (EGL=$(if $(HAS_EGL),on,off))..."
 	$(CXX_LINUX) $(RENDER_CLI_OBJS) -o $@ $(RENDER_CLI_LIBS)
 
+build/pack_rtb: $(PACK_RTB_OBJS)
+	@mkdir -p $(dir $@)
+	@echo "[pack_rtb] Linking $@..."
+	$(CXX_LINUX) $(PACK_RTB_OBJS) -o $@ -lm
+
 # --- High-level targets ---
 win: build/raytracer.exe
 linux: build/raytracer
 render-cli: build/render_cli
+pack-rtb: build/pack_rtb
 
 test: build/test_cpu_tracer
 	@echo "[test] Running build/test_cpu_tracer..."
@@ -172,11 +181,15 @@ render-examples: build/render_cli
 taipei-fetch:
 	$(PYTHON) tools/taipei/fetch_open_data.py --districts all --mode summary
 
-taipei-showcase:
+taipei-showcase: pack-rtb
 	$(PYTHON) tools/taipei/build_city.py --profile showcase --out-dir assets/taipei --scene-out assets/scenes/taipei_city.scene
+	./build/pack_rtb assets/scenes/taipei_city.scene assets/taipei/taipei_city.rtb
+	$(PYTHON) tools/compress_rtb.py assets/taipei/taipei_city.rtb
 
-taipei-full:
+taipei-full: pack-rtb
 	$(PYTHON) tools/taipei/build_city.py --profile full --out-dir build/taipei --scene-out build/taipei/taipei_city.scene
+	./build/pack_rtb build/taipei/taipei_city.scene build/taipei/taipei_city.rtb
+	$(PYTHON) tools/compress_rtb.py build/taipei/taipei_city.rtb
 
 web:
 	$(PYTHON) tools/build_web.py
@@ -188,7 +201,7 @@ check-version: web
 check-docs:
 	$(PYTHON) tools/check_docs.py
 
-check-all: check-version check-docs test test-san linux win render-cli web
+check-all: check-version check-docs test test-san linux win render-cli pack-rtb web
 
 check:
 	@$(MAKE) --no-print-directory -j$(JOBS) --output-sync=target check-all

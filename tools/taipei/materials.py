@@ -95,6 +95,35 @@ def _gen_noise_tex(
     write_png_rgb(path, size, size, bytes(buf))
 
 
+def _gen_roof_tex(
+    path: pathlib.Path,
+    size: int,
+    base_rgb: tuple[float, float, float],
+    parapet_rgb: tuple[float, float, float],
+    unit_rgb: tuple[float, float, float],
+) -> None:
+    buf = bytearray(size * size * 3)
+    for y in range(size):
+        v = y / size
+        for x in range(size):
+            u = x / size
+            edge = min(u, 1.0 - u, v, 1.0 - v)
+            h = _hash2(x // 4, y // 4)
+            if edge < 0.06:
+                r, g, b = parapet_rgb
+            elif (0.18 < u < 0.34 and 0.22 < v < 0.38) or (0.62 < u < 0.78 and 0.56 < v < 0.70):
+                r, g, b = unit_rgb
+            else:
+                s = 0.90 + 0.18 * h
+                seam = 0.93 if (x % 16 == 0 or y % 16 == 0) else 1.0
+                r, g, b = base_rgb[0] * s * seam, base_rgb[1] * s * seam, base_rgb[2] * s * seam
+            idx = (y * size + x) * 3
+            buf[idx + 0] = _clamp_b(r)
+            buf[idx + 1] = _clamp_b(g)
+            buf[idx + 2] = _clamp_b(b)
+    write_png_rgb(path, size, size, bytes(buf))
+
+
 def generate_taipei_materials(out_dir: pathlib.Path, tex_size: int = 128) -> None:
     tex_dir = out_dir / "textures"
     tex_dir.mkdir(parents=True, exist_ok=True)
@@ -158,6 +187,8 @@ def generate_taipei_materials(out_dir: pathlib.Path, tex_size: int = 128) -> Non
     )
     _gen_noise_tex(tex_dir / "park_foliage.png", tex_size, (0.22, 0.44, 0.23), (0.30, 0.52, 0.27), 3.0, 4.0)
     _gen_noise_tex(tex_dir / "river_water.png", tex_size, (0.18, 0.42, 0.58), (0.26, 0.52, 0.68), 2.0, 4.0)
+    _gen_roof_tex(tex_dir / "roof_concrete.png", 64, (0.62, 0.61, 0.58), (0.72, 0.71, 0.68), (0.50, 0.50, 0.48))
+    _gen_roof_tex(tex_dir / "roof_green.png", 64, (0.28, 0.48, 0.36), (0.64, 0.64, 0.60), (0.54, 0.56, 0.54))
 
     mtl = """# Procedural zero-trademark materials for Taipei City 3D model
 newmtl taipei_ground
@@ -209,7 +240,13 @@ map_Kd textures/residential_slate.png
 illum 2
 
 newmtl taipei_roof_concrete
-Kd 0.66 0.65 0.62
+Kd 1.0 1.0 1.0
+map_Kd textures/roof_concrete.png
+illum 2
+
+newmtl taipei_roof_green
+Kd 1.0 1.0 1.0
+map_Kd textures/roof_green.png
 illum 2
 
 newmtl taipei_bridge_deck

@@ -99,6 +99,7 @@ def bake_ground_map(
     z1: float,
     park_polys: list[list[tuple[float, float]]],
     roads: list[tuple[str, list[tuple[float, float]]]],
+    river_channels: list[tuple[list[tuple[float, float]], float]] | None = None,
     size: int = 1024,
 ) -> None:
     """Bake a single smooth elevation + slope + parks + roads + runway ground texture."""
@@ -172,10 +173,27 @@ def bake_ground_map(
             col = _lerp3(col, c_mountain, t_mtn)
             col = _lerp3(col, c_peak, t_peak * 0.55)
 
+            # Multi-octave forest canopy variation on wooded hills (zero smooth clay look)
+            if t_veg > 0.15:
+                c1 = math.sin(x * 1.9 + z * 1.3 + math.cos(x * 0.7 - z * 0.9) * 1.8)
+                c2 = math.sin(x * 5.3 - z * 4.7)
+                c3 = math.cos(x * 11.7 + z * 9.3)
+                canopy = 1.0 + t_veg * (0.11 * c1 + 0.06 * c2 + 0.03 * c3)
+                col = (col[0] * canopy, col[1] * (canopy * 1.02), col[2] * (canopy * 0.96))
+
             off = row_off + px * 3
             buf[off] = _clamp_b(col[0] * shade)
             buf[off + 1] = _clamp_b(col[1] * shade)
             buf[off + 2] = _clamp_b(col[2] * shade)
+
+    # Bake green riverside parks (河濱公園) along major Taipei river banks
+    if river_channels:
+        for pts, hw in river_channels:
+            bank_rad = max(2, int(round((hw + 1.45) * inv_dx)))
+            for i in range(len(pts) - 1):
+                p0 = world_to_px(*pts[i])
+                p1 = world_to_px(*pts[i + 1])
+                _draw_line(buf, size, size, p0[0], p0[1], p1[0], p1[1], (74, 122, 62), radius=bank_rad)
 
     # Bake real OSM parks smoothly directly into the ground map
     for poly in park_polys:
@@ -187,11 +205,16 @@ def bake_ground_map(
     rwy_b = wgs84_to_world_xz(25.0684, 121.5648)
     pa = world_to_px(*rwy_a)
     pb = world_to_px(*rwy_b)
-    _draw_line(buf, size, size, pa[0], pa[1], pb[0], pb[1], (58, 60, 64), radius=3)
-    _draw_line(buf, size, size, pa[0], pa[1], pb[0], pb[1], (200, 200, 194), radius=0)
+    _draw_line(buf, size, size, pa[0], pa[1], pb[0], pb[1], (88, 90, 94), radius=2)
+    _draw_line(buf, size, size, pa[0], pa[1], pb[0], pb[1], (208, 208, 202), radius=0)
 
-    # Bake real OSM road network (secondary -> primary -> trunk -> motorway)
-    order = {"secondary": (0, (92, 94, 96)), "primary": (1, (72, 74, 78)), "trunk": (2, (58, 60, 66)), "motorway": (2, (66, 62, 58))}
+    # Bake real OSM road network (lighter asphalt + tighter widths to avoid dark blotches)
+    order = {
+        "secondary": (0, (116, 116, 116)),
+        "primary": (0, (96, 98, 102)),
+        "trunk": (1, (86, 88, 92)),
+        "motorway": (1, (92, 88, 84)),
+    }
     for hw_class in ("secondary", "primary", "trunk", "motorway"):
         radius, rgb = order[hw_class]
         for hw, pts in roads:

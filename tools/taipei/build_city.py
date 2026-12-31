@@ -54,6 +54,12 @@ TERRAIN_X0, TERRAIN_X1 = -72.0, 152.0
 TERRAIN_Z0, TERRAIN_Z1 = -182.0, 102.0
 
 
+def _pick_roof_mat(b: BuildingFootprint) -> str:
+    h_idx = abs(int(round(b.center_xz[0] * 53.0 + b.center_xz[1] * 29.0)))
+    # ~35% of Taipei residential/low-rise rooftops have iconic waterproof green paint
+    if b.kind != "tower" and (h_idx % 20) < 7:
+        return "taipei_roof_green"
+    return "taipei_roof_concrete"
 def _pick_facade_mat(b: BuildingFootprint) -> str:
     h_idx = abs(int(round(b.center_xz[0] * 37.0 + b.center_xz[1] * 91.0)))
     if b.kind == "tower":
@@ -212,11 +218,21 @@ def _build_district_worker(args: tuple[str, str, str]) -> tuple[str, int, int]:
             continue
         filtered.append(b)
 
+    tier_items: list[tuple[BuildingFootprint, bool]] = []
     if profile == "showcase":
-        filtered = _select_showcase_buildings(filtered, d.showcase_cap)
+        hero = _select_showcase_buildings(filtered, d.showcase_cap)
+        hero_ids = {id(b) for b in hero}
+        rest = [b for b in filtered if id(b) not in hero_ids]
+        # Deterministic spatial shuffle so OBB urban fabric spreads evenly across all streets
+        rest.sort(key=lambda b: abs(int(round(b.center_xz[0] * 7919.0 + b.center_xz[1] * 104729.0))) % 999983)
+        fabric = rest[: d.fabric_cap]
+        tier_items = [(b, False) for b in hero] + [(b, True) for b in fabric]
+    else:
+        # Full city: LOD2 exact polygons >= 20m, LOD1 OBB < 20m (fits all 72k+ buildings in <1M tri!)
+        tier_items = [(b, b.height_m < 20.0) for b in filtered]
 
     ob = ObjBuilder("../taipei_city.mtl")
-    for b in filtered:
+    for b, use_obb in tier_items:
         ground_y = terrain.sample_y(b.center_xz[0], b.center_xz[1])
         y_base = ground_y - 0.16 + meters_to_world(b.min_height_m)
         y_top = ground_y + meters_to_world(b.height_m)
@@ -225,18 +241,19 @@ def _build_district_worker(args: tuple[str, str, str]) -> tuple[str, int, int]:
             y_base=y_base,
             y_top=y_top,
             wall_mat=_pick_facade_mat(b),
-            roof_mat="taipei_roof_concrete",
+            roof_mat=_pick_roof_mat(b),
             roof_shape=b.roof_shape,
             uv_scale_u=0.36 if b.kind == "tower" else 0.28,
             uv_scale_v=0.40 if b.kind == "tower" else 0.30,
-            add_crown=(b.height_m >= 26.0),
+            add_crown=(not use_obb and b.height_m >= 26.0),
+            simplify_obb=use_obb,
         )
 
     tris = ob.write(
         out_dir / "districts" / f"{slug}.obj",
-        f"Taipei City — {d.en_name} District ({d.zh_name}) | {len(filtered)} buildings | © OpenStreetMap contributors",
+        f"Taipei City — {d.en_name} District ({d.zh_name}) | {len(tier_items)} buildings | © OpenStreetMap contributors",
     )
-    return slug, len(filtered), tris
+    return slug, len(tier_items), tris
 
 
 def _write_scene_manifest(scene_out: pathlib.Path, out_dir: pathlib.Path, profile: str) -> None:
@@ -246,10 +263,11 @@ def _write_scene_manifest(scene_out: pathlib.Path, out_dir: pathlib.Path, profil
         "# Data: © OpenStreetMap contributors (ODbL v1.0); Terrain: Mapzen/SRTM. See docs/DATA_LICENSES.md.",
         "# World scale: 1 unit = 100 m | origin = Taipei Main Station | +X East, +Y Up, -Z North",
         "camera target 35.0 1.6 8.0 yaw 0.44 pitch 0.19 distance 36.0 fov 42.0",
-        "sky 1.05",
+        "sky 0.65",
         "metal_roughness 0.22",
-        "sun -0.86 0.36 -0.35",
-        "haze 0.0018",
+        "sun -0.82 0.38 -0.43",
+        "haze 0.0014",
+        "sun_direct 3.2",
         "",
         f"mesh {rel}/terrain.obj",
         f"mesh {rel}/rivers.obj",
@@ -289,6 +307,7 @@ def main(argv: list[str] | None = None) -> int:
         TERRAIN_X0, TERRAIN_X1, TERRAIN_Z0, TERRAIN_Z1,
         park_polys=park_polys,
         roads=roads,
+        river_channels=MAJOR_RIVER_CHANNELS,
         size=1024,
     )
 
