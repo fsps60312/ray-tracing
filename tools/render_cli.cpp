@@ -124,20 +124,33 @@ void write_live_meta_atomic(const std::filesystem::path& ppm_path,
     auto last_report = t_start;
     auto last_preview = t_start;
 
+    constexpr int kTileSize = 16;
+    const int tiles_x = (width + kTileSize - 1) / kTileSize;
+    const int tiles_y = (height + kTileSize - 1) / kTileSize;
+    const int total_tiles = tiles_x * tiles_y;
+
     if (on_preview) {
-        // Sample-major progressive passes so halfway previews show the full scene converging.
+        // Sample-major progressive passes with 16x16 tiled work-stealing for cache locality.
         const double safe_interval = std::max(0.3, preview_interval_s);
         std::vector<rt::Vec3> preview_buf(pixel_count);
         for (int s = 0; s < spp; ++s) {
-            std::atomic<int> next_row{0};
+            std::atomic<int> next_tile{0};
             const auto worker = [&]() {
                 while (true) {
-                    const int py = next_row.fetch_add(1, std::memory_order_relaxed);
-                    if (py >= height) break;
-                    const size_t row_off = static_cast<size_t>(py) * static_cast<size_t>(width);
-                    for (int px = 0; px < width; ++px) {
-                        accum[row_off + static_cast<size_t>(px)] +=
-                            rt::cpu_trace_sample(scene, cam, px, py, width, height, s, max_bounces);
+                    const int tid = next_tile.fetch_add(1, std::memory_order_relaxed);
+                    if (tid >= total_tiles) break;
+                    const int tx = tid % tiles_x;
+                    const int ty = tid / tiles_x;
+                    const int x0 = tx * kTileSize;
+                    const int y0 = ty * kTileSize;
+                    const int x1 = std::min(x0 + kTileSize, width);
+                    const int y1 = std::min(y0 + kTileSize, height);
+                    for (int py = y0; py < y1; ++py) {
+                        const size_t row_off = static_cast<size_t>(py) * static_cast<size_t>(width);
+                        for (int px = x0; px < x1; ++px) {
+                            accum[row_off + static_cast<size_t>(px)] +=
+                                rt::cpu_trace_sample(scene, cam, px, py, width, height, s, max_bounces);
+                        }
                     }
                 }
             };
@@ -169,33 +182,42 @@ void write_live_meta_atomic(const std::filesystem::path& ppm_path,
         return accum;
     }
 
-    std::atomic<int> next_row{0};
-    std::atomic<int> rows_done{0};
+    std::atomic<int> next_tile{0};
+    std::atomic<int> tiles_done{0};
     std::atomic<long long> last_report_ms{0};
+    const float inv_spp = 1.0f / static_cast<float>(spp);
     const auto worker = [&]() {
         while (true) {
-            const int py = next_row.fetch_add(1, std::memory_order_relaxed);
-            if (py >= height) break;
-            for (int px = 0; px < width; ++px) {
-                rt::Vec3 sum{0.0f, 0.0f, 0.0f};
-                for (int s = 0; s < spp; ++s) {
-                    sum += rt::cpu_trace_sample(scene, cam, px, py, width, height, s, max_bounces);
+            const int tid = next_tile.fetch_add(1, std::memory_order_relaxed);
+            if (tid >= total_tiles) break;
+            const int tx = tid % tiles_x;
+            const int ty = tid / tiles_x;
+            const int x0 = tx * kTileSize;
+            const int y0 = ty * kTileSize;
+            const int x1 = std::min(x0 + kTileSize, width);
+            const int y1 = std::min(y0 + kTileSize, height);
+            for (int py = y0; py < y1; ++py) {
+                const size_t row_off = static_cast<size_t>(py) * static_cast<size_t>(width);
+                for (int px = x0; px < x1; ++px) {
+                    rt::Vec3 sum{0.0f, 0.0f, 0.0f};
+                    for (int s = 0; s < spp; ++s) {
+                        sum += rt::cpu_trace_sample(scene, cam, px, py, width, height, s, max_bounces);
+                    }
+                    accum[row_off + static_cast<size_t>(px)] = sum * inv_spp;
                 }
-                accum[static_cast<size_t>(py) * static_cast<size_t>(width) + static_cast<size_t>(px)] =
-                    sum / static_cast<float>(spp);
             }
-            const int done = rows_done.fetch_add(1, std::memory_order_relaxed) + 1;
+            const int done = tiles_done.fetch_add(1, std::memory_order_relaxed) + 1;
             const auto now_ms = std::chrono::duration_cast<std::chrono::milliseconds>(
                                     std::chrono::steady_clock::now() - t_start)
                                     .count();
             long long prev = last_report_ms.load(std::memory_order_relaxed);
             if ((now_ms - prev >= 1500 && last_report_ms.compare_exchange_strong(prev, now_ms)) ||
-                done == height) {
+                done == total_tiles) {
                 const double elapsed = static_cast<double>(now_ms) / 1000.0;
-                const double pct = 100.0 * static_cast<double>(done) / static_cast<double>(std::max(height, 1));
-                const double eta = (done > 0) ? elapsed * static_cast<double>(height - done) / static_cast<double>(done) : 0.0;
-                std::printf("[progress] stage=render_cpu done=%d total=%d pct=%.1f elapsed_s=%.1f eta_s=%.1f label=CPU %d/%d rows\n",
-                            done, height, pct, elapsed, eta, done, height);
+                const double pct = 100.0 * static_cast<double>(done) / static_cast<double>(std::max(total_tiles, 1));
+                const double eta = (done > 0) ? elapsed * static_cast<double>(total_tiles - done) / static_cast<double>(done) : 0.0;
+                std::printf("[progress] stage=render_cpu done=%d total=%d pct=%.1f elapsed_s=%.1f eta_s=%.1f label=CPU %d/%d tiles\n",
+                            done, total_tiles, pct, elapsed, eta, done, total_tiles);
                 std::fflush(stdout);
             }
         }

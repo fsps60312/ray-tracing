@@ -4,6 +4,47 @@ Example renders generated headlessly from the exact same `ScenePreset` definitio
 
 ---
 
+## v0.9.0 — 2027-01-01
+
+*Generic **2-level TLAS/BLAS BVH instancing** (`GpuInstance` 32 B, `RTB1` v3 across C++ GPU/CPU, WebGPU & WebGL 2) unlocking **116,057 city-wide reusable street prop instances** across **908 upgraded intersections** in all 12 Taipei districts (`+1.76 MB` compressed over `v0.7.0`!). Switched to `street_config.json` v4 (**zero `focus_intersections` / zero hardcoded prop coordinates**), planar world-space UVs on 24-gon intersection discs (eliminating radial asphalt streaking), generic 20 m road/apron urban-infill exclusion, sloped `arm_road_y`/`arm_sw_y` grounding, **4 composite prop assemblies** (`38` reusable OBJs), **native Windows WGL OpenGL 4.3 Compute `render_cli.exe`**, and **Intel VTune-driven CPU/GPU/loader optimizations** (2.2–2.5× faster 512 SPP street-view renders!). Added 7th official proof view **`taipei_zhongshan_street`** (Nanjing E Rd & Songjiang Rd, Zhongshan District).*
+
+### Taipei City — Basin Panorama (`taipei_city`, Golden Hour)
+![Taipei City](renders/taipei_city.png)
+* **Version:** `v0.9.0` | **Settings:** `800x450`, 512 SPP, 8 bounces, `golden_hour`, `--ground-res 4096`, `build/taipei/taipei_city.rtb` (**80,821 buildings**, **1,741,681 tris**, **1,203,122 SAH BVH nodes**, **116,057 TLAS/BLAS prop instances**, `tlas_root=1,121,451`, **74 deduplicated materials**, `37.72 MB` RTB v3) in `118.06 s` on native Windows Intel Iris Xe GL 4.3 Compute.
+* **Showcases:** City-wide 2-level TLAS/BLAS streetscapes across all 12 districts with zero misplaced infill boxes on arterial roads or upgraded intersections, pixel-exact `map_Ke` emissive windows, and sculpted Xinyi skyline crowns.
+
+### Taipei City — Xinyi & Keelung (`taipei_street_view`, Afternoon Sun)
+![Taipei Street View](renders/taipei_street_view.png)
+* **Version:** `v0.9.0` | **Settings:** `800x450`, 512 SPP, 8 bounces, `afternoon_sun`, `--ground-res 4096`, `62.07 s` on native Windows Intel Iris Xe GL 4.3 Compute (`2.5×` faster than `v0.7.0`'s `154.10 s`!).
+* **Showcases:** Crisp **planar-UV weathered asphalt** (zero radial streaking), watertight 24-gon apron & CCW corner plazas, emerald crosswalk, bollards, cantilever red traffic signals, distant street lamps & organic banyan trees, `map_Ke` curtain walls, and Taipei 101.
+
+### Taipei City — Xinyi Boulevard Twilight (`taipei_street_twilight`, Blue-Hour Twilight)
+![Taipei Boulevard Twilight](renders/taipei_street_twilight.png)
+* **Version:** `v0.9.0` | **Settings:** `800x450`, 512 SPP, 8 bounces, `blue_hour_twilight` (`exposure 1.65`), `--ground-res 4096`, `75.25 s` on native Windows Intel Iris Xe GL 4.3 Compute (`2.1×` faster than `v0.7.0`'s `156.81 s`!).
+* **Showcases:** Deep cobalt-to-apricot analytical twilight sky, pixel-aligned `map_Ke` emissive windows across curved glass curtain walls, glowing red traffic signals, emerald crosswalks, and Taipei 101 shining down the corridor.
+
+### Taipei City — Zhongxiao W & Guanqian / Taipei Main Station (`taipei_main_station_street`, Zhongzheng District)
+![Taipei Main Station Street](renders/taipei_main_station_street.png)
+* **Version:** `v0.9.0` | **Settings:** `800x450`, 512 SPP, 8 bounces, `afternoon_sun`, `--ground-res 4096`, `65.15 s` on native Windows Intel Iris Xe GL 4.3 Compute (`2.1×` faster than `v0.7.0`'s `134.72 s`!).
+* **Showcases:** **Wide-open unobstructed boulevard** after generic road/apron infill exclusion removed the misplaced synthetic infill box — revealing tactile paving, stainless bollards, pedestrian countdown & cantilever red traffic signals, rows of banyan trees & street lamps, blue glass high-rises, and Shin Kong Life Tower.
+
+### Taipei City — Nanjing E & Songjiang (`taipei_zhongshan_street`, New 7th View — Zhongshan District)
+![Taipei Zhongshan Street](renders/taipei_zhongshan_street.png)
+* **Version:** `v0.9.0` | **Settings:** `800x450`, 512 SPP, 8 bounces, `afternoon_sun`, `--ground-res 4096`, `61.82 s` on native Windows Intel Iris Xe GL 4.3 Compute.
+* **Showcases:** **Third independent district with zero hardcoded prop coordinates** — identical generic city-wide quality generated automatically from OSM road data: planar-UV weathered asphalt, interlocking concrete pavers, stainless bollard, red curb line, emerald crosswalk, glowing emerald framed vertical sign + balcony + *qilou* arcade, cantilever red traffic signals, receding rows of street lamps & 18-tuft banyan trees, green low-floor Taipei city bus, and waterproof-green rooftops.
+
+### Taipei City — Keelung River & Dazhi Bridge (`taipei_dazhi_bridge`, Midday Sun)
+![Taipei Dazhi Bridge](renders/taipei_dazhi_bridge.png)
+* **Version:** `v0.9.0` | **Settings:** `800x450`, 512 SPP, 8 bounces, `midday_crisp`, `--ground-res 4096`, `41.06 s` on native Windows Intel Iris Xe GL 4.3 Compute.
+* **Showcases:** Asymmetrical tilted crimson fishhook Dazhi Bridge (`釣竿式斜張橋`) with 22 fan stay cables, rippled smooth-normal Keelung River, concrete floodwall levee, terracotta riverside bikeway, and two-tiered golden Grand Hotel framed under the arch.
+
+### Taipei City — Xiangshan (Elephant Mountain) Dusk (`taipei_xiangshan_twilight`, Dusk Skyline)
+![Taipei Xiangshan Dusk](renders/taipei_xiangshan_twilight.png)
+* **Version:** `v0.9.0` | **Settings:** `800x450`, 512 SPP, 8 bounces, `xiangshan_dusk` (`exposure 1.48`), `--ground-res 4096`, `35.92 s` on native Windows Intel Iris Xe GL 4.3 Compute (`1.9×` faster than `v0.7.0`'s `67.34 s`!).
+* **Showcases:** Iconic dusk skyline with pixel-aligned `map_Ke` emissive windows across Taipei 101, Nan Shan Plaza, Taipei Sky Tower, Fubon A25, and Cathay Landmark over the city-wide 3D road network.
+
+---
+
 ## v0.7.0 — 2027-01-01
 
 *Generic PBR **`map_Ke` emissive texture maps** (`GpuMaterial` 64 B, `RTB1` v2 across C++ GPU/CPU, WebGPU & WebGL 2) replacing ALL floating window-patch quads with pixel-aligned `*_emissive.png` masks matching window mullions across all 82,025 buildings & Xinyi skyscrapers, **plus a 100% generic city-wide OSM road-network & procedural intersection engine** (`tools/taipei/road_network.py`, `2,697` merged intersections, `roads_3d.obj`, `street_config.json` v3, watertight 24-gon aprons + CCW corner sidewalk plazas, zero hardcoded prop coordinates). Added 6th official showcase view **`taipei_main_station_street`** (Zhongxiao W Rd & Guanqian Rd).*

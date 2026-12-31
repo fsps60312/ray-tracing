@@ -34,7 +34,8 @@
     spheres: new Float32Array(12), sphereCount: 0,
     tris: new Float32Array(28), triCount: 0,
     bvh: new Float32Array(8), bvhCount: 0,
-    mats: new Float32Array(12), matCount: 0,
+    mats: new Float32Array(16), matCount: 0,
+    instances: new Float32Array(8), instCount: 0, tlasRoot: -1,
     atlas: { w: 1, h: 1, data: new Uint8Array([255,255,255,255]) },
     geoDirty: true
   };
@@ -91,6 +92,9 @@
       state.tris = pp.tris; state.triCount = pp.triCount;
       state.bvh = pp.bvh; state.bvhCount = pp.bvhCount;
       state.mats = pp.mats; state.matCount = pp.matCount;
+      state.instances = pp.instances || new Float32Array(8);
+      state.instCount = pp.instCount || 0;
+      state.tlasRoot = (typeof pp.tlasRoot === "number") ? pp.tlasRoot : -1;
       state.atlas = pp.atlas;
       state.geoDirty = true;
       syncSliders();
@@ -137,6 +141,9 @@
       state.mats[o+12]=m.emissiveRect[0]; state.mats[o+13]=m.emissiveRect[1]; state.mats[o+14]=m.emissiveRect[2]; state.mats[o+15]=m.emissiveRect[3];
     }
 
+    state.instances = new Float32Array(8);
+    state.instCount = 0;
+    state.tlasRoot = -1;
     state.atlas = atlas;
     state.geoDirty = true;
     syncSliders();

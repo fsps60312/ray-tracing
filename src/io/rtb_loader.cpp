@@ -16,7 +16,8 @@
 namespace rt {
 namespace {
 
-constexpr uint32_t kRtbVersion = 2u;
+constexpr uint32_t kRtbVersion = 3u;
+constexpr uint32_t kRtbHeaderV2Size = 112u;
 constexpr uint32_t kRtbFlagCompressed = 1u;
 
 struct VertKey {
@@ -77,24 +78,35 @@ struct VertKeyHash {
 } // namespace
 
 std::optional<Scene> load_rtb_bytes(std::span<const uint8_t> bytes, std::string* out_error, int ground_res) {
-    if (bytes.size() < sizeof(RtbHeader)) {
+    if (bytes.size() < kRtbHeaderV2Size) {
         if (out_error) *out_error = "RTB file too small for header";
         return std::nullopt;
     }
 
     RtbHeader hdr{};
-    std::memcpy(&hdr, bytes.data(), sizeof(RtbHeader));
+    std::memcpy(&hdr, bytes.data(), kRtbHeaderV2Size);
     if (std::memcmp(hdr.magic, "RTB1", 4) != 0) {
         if (out_error) *out_error = "Invalid RTB magic (expected RTB1)";
         return std::nullopt;
     }
-    if (hdr.version != kRtbVersion) {
+    if (hdr.version != 2u && hdr.version != kRtbVersion) {
         if (out_error) *out_error = "Unsupported RTB version";
         return std::nullopt;
     }
+    size_t pos = kRtbHeaderV2Size;
+    if (hdr.version >= 3u) {
+        if (bytes.size() < sizeof(RtbHeader)) {
+            if (out_error) *out_error = "RTB v3 file too small for header";
+            return std::nullopt;
+        }
+        std::memcpy(&hdr, bytes.data(), sizeof(RtbHeader));
+        pos = sizeof(RtbHeader);
+    } else {
+        hdr.instance_count = 0u;
+        hdr.tlas_root = -1;
+    }
 
     const bool compressed = (hdr.flags & kRtbFlagCompressed) != 0u;
-    size_t pos = sizeof(RtbHeader);
 
     Scene scene;
     scene.dirty = true;
@@ -172,7 +184,8 @@ std::optional<Scene> load_rtb_bytes(std::span<const uint8_t> bytes, std::string*
         checked_mul_add(hdr.material_count, sizeof(GpuMaterial), expected_payload) &&
         checked_mul_add(hdr.vertex_count, sizeof(RtbVertex), expected_payload) &&
         checked_mul_add(hdr.triangle_count, sizeof(RtbTriIdx), expected_payload) &&
-        checked_mul_add(hdr.bvh_node_count, sizeof(GpuBvhNode), expected_payload);
+        checked_mul_add(hdr.bvh_node_count, sizeof(GpuBvhNode), expected_payload) &&
+        checked_mul_add(hdr.instance_count, sizeof(GpuInstance), expected_payload);
     if (!size_ok || expected_payload != hdr.payload_raw_size) {
         if (out_error) *out_error = "RTB payload size mismatch";
         return std::nullopt;
@@ -230,6 +243,14 @@ std::optional<Scene> load_rtb_bytes(std::span<const uint8_t> bytes, std::string*
         std::memcpy(scene.bvh_nodes.data(), payload.data() + off, n);
         off += n;
     }
+
+    scene.instances.resize(hdr.instance_count);
+    if (hdr.instance_count > 0u) {
+        const size_t n = static_cast<size_t>(hdr.instance_count) * sizeof(GpuInstance);
+        std::memcpy(scene.instances.data(), payload.data() + off, n);
+        off += n;
+    }
+    scene.tlas_root = hdr.tlas_root;
 
     // Reconstruct unindexed GpuTriangle array in exact SAH BVH leaf order
     scene.triangles.resize(hdr.triangle_count);
@@ -481,7 +502,8 @@ bool write_rtb_raw(const std::filesystem::path& path, const Scene& scene, std::s
         static_cast<uint64_t>(mats_out.size()) * sizeof(GpuMaterial) +
         static_cast<uint64_t>(verts.size()) * sizeof(RtbVertex) +
         static_cast<uint64_t>(idxs.size()) * sizeof(RtbTriIdx) +
-        static_cast<uint64_t>(scene.bvh_nodes.size()) * sizeof(GpuBvhNode);
+        static_cast<uint64_t>(scene.bvh_nodes.size()) * sizeof(GpuBvhNode) +
+        static_cast<uint64_t>(scene.instances.size()) * sizeof(GpuInstance);
     if (payload_size > std::numeric_limits<uint32_t>::max()) {
         if (out_error) *out_error = "RTB payload exceeds 4 GiB limit";
         return false;
@@ -516,6 +538,8 @@ bool write_rtb_raw(const std::filesystem::path& path, const Scene& scene, std::s
     hdr.atlas_png_size = 0u;
     hdr.ground_rtg_size = has_rtg ? static_cast<uint32_t>(scene.ground_rtg_bytes.size()) : 0u;
     hdr.ground_mat_index = has_rtg ? static_cast<uint32_t>(scene.ground_mat_index) : 0u;
+    hdr.instance_count = static_cast<uint32_t>(scene.instances.size());
+    hdr.tlas_root = scene.tlas_root;
 
     if (const auto parent = path.parent_path(); !parent.empty()) {
         std::filesystem::create_directories(parent);
@@ -540,6 +564,7 @@ bool write_rtb_raw(const std::filesystem::path& path, const Scene& scene, std::s
     write_raw(verts.data(), verts.size() * sizeof(RtbVertex));
     write_raw(idxs.data(), idxs.size() * sizeof(RtbTriIdx));
     write_raw(scene.bvh_nodes.data(), scene.bvh_nodes.size() * sizeof(GpuBvhNode));
+    write_raw(scene.instances.data(), scene.instances.size() * sizeof(GpuInstance));
 
     if (!out.good()) {
         if (out_error) *out_error = "Failed writing RTB output: " + path.string();

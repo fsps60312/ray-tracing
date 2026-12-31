@@ -1,25 +1,53 @@
 {
-  "version": 3,
-  "description": "Generic procedural Taiwanese urban streetscape rules + named (lat, lon) focus intersections (zero hardcoded prop coordinates).",
+  "version": 4,
+  "description": "100% city-wide generic Taiwanese road & intersection population rules (ZERO focus_intersections / ZERO hardcoded prop coordinates).",
   "rules": {
     "curb_h_m": 0.20,
-    "sidewalk_depth_m": 6.5,
+    "sidewalk_depth_m": 6.0,
     "crosswalk_width_m": 4.0,
-    "mark_lift_m": 0.04,
-    "skirt_drop_m": 3.5,
-    "arm_detail_length_m": {
-      "showcase": 135.0,
-      "full": 220.0
+    "mark_lift_m": 0.045,
+    "skirt_drop_m": 4.0,
+    "intersection_min_hw": {
+      "showcase": 4,
+      "full": 3
     },
-    "lamp_spacing_m": 38.0,
-    "median_lamp_spacing_m": 52.0,
-    "tree_spacing_m": 34.0,
-    "median_hedge_spacing_m": 44.0,
+    "max_upgraded_intersections": {
+      "showcase": 400,
+      "full": 1200
+    },
+    "road_prop_min_hw": {
+      "showcase": 4,
+      "full": 3
+    },
+    "lamp_spacing_m": {
+      "showcase": 72.0,
+      "full": 48.0
+    },
+    "tree_spacing_m": {
+      "showcase": 68.0,
+      "full": 44.0
+    },
+    "median_hedge_spacing_m": {
+      "showcase": 90.0,
+      "full": 56.0
+    },
+    "shelter_spacing_m": 320.0,
+    "vehicle_spacing_m": {
+      "showcase": 180.0,
+      "full": 110.0
+    },
+    "utility_spacing_m": 160.0,
     "bollard_spacing_m": 2.4,
-    "zebra_spacing_m": 1.55,
+    "zebra_spacing_m": 1.65,
     "camera_clearance_m": 4.5,
-    "hero_facade_max_per_arm": 3,
-    "water_tank_max_per_intersection": 6,
+    "arcade_max_per_intersection": {
+      "showcase": 2,
+      "full": 4
+    },
+    "water_tank_max_city": {
+      "showcase": 450,
+      "full": 1600
+    },
     "sign_palette": [
       {"albedo": [0.95, 0.16, 0.12], "emission": 1.65},
       {"albedo": [0.14, 0.48, 0.96], "emission": 1.55},
@@ -29,27 +57,10 @@
       {"albedo": [0.96, 0.90, 0.76], "emission": 1.35}
     ]
   },
-  "focus_intersections": [
-    {
-      "id": "xinyi_keelung",
-      "name": "Xinyi Rd Sec. 4 & Keelung Rd",
-      "lat": 25.0332,
-      "lon": 121.5594,
-      "districts": ["xinyi", "daan"],
-      "has_mrt": true,
-      "has_youbike": true,
-      "has_gantry": true
-    },
-    {
-      "id": "taipei_main_station",
-      "name": "Zhongxiao W Rd & Guanqian Rd (Taipei Main Station)",
-      "lat": 25.0468,
-      "lon": 121.5153,
-      "districts": ["zhongzheng", "datong"],
-      "has_mrt": true,
-      "has_youbike": true,
-      "has_gantry": true
-    }
+  "camera_hint_seeds": [
+    {"id": "xinyi_keelung", "lat": 25.0332, "lon": 121.5594},
+    {"id": "taipei_main_station", "lat": 25.0468, "lon": 121.5153},
+    {"id": "zhongshan_nanjing", "lat": 25.0521, "lon": 121.5330}
   ],
   "riverside_promenades": [
     {

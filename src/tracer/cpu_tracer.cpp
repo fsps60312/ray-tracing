@@ -22,9 +22,67 @@ struct CpuHitInfo {
     int idx = -1; // sphere idx or material idx
 };
 
-[[nodiscard]] float hit_aabb_cpu_t(const Vec3& bmin, const Vec3& bmax,
-                                   const Vec3& ro, const Vec3& inv_rd,
-                                   float max_t) noexcept {
+struct BvhStackEntry {
+    int node = 0;
+    float t_min = 0.0f;
+};
+
+static constexpr std::array<float, 256> kSrgbToLinear = {
+    0.0000000f, 0.0000051f, 0.0000233f, 0.0000569f, 0.0001072f, 0.0001751f, 0.0002615f, 0.0003671f,
+    0.0004925f, 0.0006382f, 0.0008047f, 0.0009924f, 0.0012017f, 0.0014331f, 0.0016869f, 0.0019634f,
+    0.0022630f, 0.0025858f, 0.0029323f, 0.0033027f, 0.0036972f, 0.0041162f, 0.0045598f, 0.0050282f,
+    0.0055217f, 0.0060406f, 0.0065850f, 0.0071550f, 0.0077510f, 0.0083731f, 0.0090215f, 0.0096963f,
+    0.0103978f, 0.0111261f, 0.0118813f, 0.0126637f, 0.0134734f, 0.0143105f, 0.0151752f, 0.0160677f,
+    0.0169881f, 0.0179364f, 0.0189130f, 0.0199178f, 0.0209511f, 0.0220130f, 0.0231036f, 0.0242229f,
+    0.0253713f, 0.0265487f, 0.0277553f, 0.0289912f, 0.0302565f, 0.0315514f, 0.0328759f, 0.0342302f,
+    0.0356144f, 0.0370285f, 0.0384727f, 0.0399472f, 0.0414519f, 0.0429870f, 0.0445526f, 0.0461488f,
+    0.0477758f, 0.0494335f, 0.0511221f, 0.0528416f, 0.0545923f, 0.0563741f, 0.0581872f, 0.0600316f,
+    0.0619075f, 0.0638149f, 0.0657539f, 0.0677246f, 0.0697271f, 0.0717614f, 0.0738278f, 0.0759261f,
+    0.0780566f, 0.0802193f, 0.0824142f, 0.0846415f, 0.0869013f, 0.0891935f, 0.0915184f, 0.0938759f,
+    0.0962661f, 0.0986892f, 0.1011452f, 0.1036341f, 0.1061561f, 0.1087111f, 0.1112994f, 0.1139209f,
+    0.1165758f, 0.1192640f, 0.1219857f, 0.1247409f, 0.1275298f, 0.1303523f, 0.1332085f, 0.1360985f,
+    0.1390225f, 0.1419803f, 0.1449721f, 0.1479980f, 0.1510580f, 0.1541523f, 0.1572807f, 0.1604435f,
+    0.1636407f, 0.1668723f, 0.1701384f, 0.1734390f, 0.1767743f, 0.1801443f, 0.1835490f, 0.1869885f,
+    0.1904629f, 0.1939722f, 0.1975164f, 0.2010957f, 0.2047101f, 0.2083597f, 0.2120444f, 0.2157644f,
+    0.2195197f, 0.2233104f, 0.2271365f, 0.2309981f, 0.2348953f, 0.2388280f, 0.2427964f, 0.2468004f,
+    0.2508402f, 0.2549159f, 0.2590273f, 0.2631747f, 0.2673581f, 0.2715774f, 0.2758328f, 0.2801244f,
+    0.2844521f, 0.2888160f, 0.2932161f, 0.2976526f, 0.3021255f, 0.3066348f, 0.3111805f, 0.3157627f,
+    0.3203815f, 0.3250370f, 0.3297290f, 0.3344578f, 0.3392233f, 0.3440257f, 0.3488648f, 0.3537409f,
+    0.3586539f, 0.3636039f, 0.3685909f, 0.3736150f, 0.3786763f, 0.3837746f, 0.3889103f, 0.3940831f,
+    0.3992933f, 0.4045408f, 0.4098257f, 0.4151481f, 0.4205079f, 0.4259053f, 0.4313402f, 0.4368128f,
+    0.4423229f, 0.4478708f, 0.4534565f, 0.4590799f, 0.4647411f, 0.4704402f, 0.4761773f, 0.4819522f,
+    0.4877652f, 0.4936162f, 0.4995053f, 0.5054325f, 0.5113978f, 0.5174014f, 0.5234432f, 0.5295232f,
+    0.5356416f, 0.5417984f, 0.5479935f, 0.5542271f, 0.5604992f, 0.5668097f, 0.5731589f, 0.5795466f,
+    0.5859730f, 0.5924380f, 0.5989418f, 0.6054843f, 0.6120656f, 0.6186857f, 0.6253447f, 0.6320426f,
+    0.6387795f, 0.6455553f, 0.6523701f, 0.6592240f, 0.6661170f, 0.6730491f, 0.6800203f, 0.6870308f,
+    0.6940805f, 0.7011695f, 0.7082978f, 0.7154654f, 0.7226725f, 0.7299189f, 0.7372048f, 0.7445302f,
+    0.7518951f, 0.7592996f, 0.7667436f, 0.7742273f, 0.7817507f, 0.7893137f, 0.7969165f, 0.8045591f,
+    0.8122415f, 0.8199637f, 0.8277258f, 0.8355278f, 0.8433697f, 0.8512516f, 0.8591736f, 0.8671355f,
+    0.8751376f, 0.8831797f, 0.8912620f, 0.8993845f, 0.9075472f, 0.9157501f, 0.9239933f, 0.9322769f,
+    0.9406007f, 0.9489649f, 0.9573696f, 0.9658147f, 0.9743002f, 0.9828263f, 0.9913928f, 1.0000000f,
+};
+
+[[nodiscard]] inline float fast_min(float a, float b) noexcept { return (a < b) ? a : b; }
+[[nodiscard]] inline float fast_max(float a, float b) noexcept { return (a > b) ? a : b; }
+
+[[nodiscard]] inline float fast_fract(float x) noexcept {
+    if (std::fabs(x) > 1e7f) return x - std::floor(x);
+    const int i = static_cast<int>(x);
+    const float f = x - static_cast<float>(i);
+    return (f < 0.0f) ? (f + 1.0f) : f;
+}
+
+[[nodiscard]] inline Vec3 make_inv_dir(const Vec3& rd) noexcept {
+    return {
+        std::fabs(rd.x) > 1e-8f ? (1.0f / rd.x) : (rd.x >= 0.0f ? 1e30f : -1e30f),
+        std::fabs(rd.y) > 1e-8f ? (1.0f / rd.y) : (rd.y >= 0.0f ? 1e30f : -1e30f),
+        std::fabs(rd.z) > 1e-8f ? (1.0f / rd.z) : (rd.z >= 0.0f ? 1e30f : -1e30f),
+    };
+}
+
+[[nodiscard]] inline float hit_aabb_cpu_t(const Vec3& bmin, const Vec3& bmax,
+                                          const Vec3& ro, const Vec3& inv_rd,
+                                          float max_t) noexcept {
     const float t0x = (bmin.x - ro.x) * inv_rd.x;
     const float t1x = (bmax.x - ro.x) * inv_rd.x;
     const float t0y = (bmin.y - ro.y) * inv_rd.y;
@@ -32,52 +90,78 @@ struct CpuHitInfo {
     const float t0z = (bmin.z - ro.z) * inv_rd.z;
     const float t1z = (bmax.z - ro.z) * inv_rd.z;
 
-    const float enter = std::max({std::min(t0x, t1x), std::min(t0y, t1y), std::min(t0z, t1z), 0.001f});
-    const float exit_t = std::min({std::max(t0x, t1x), std::max(t0y, t1y), std::max(t0z, t1z), max_t});
-    return exit_t >= enter ? enter : 1e30f;
+    const float enter = fast_max(fast_max(fast_min(t0x, t1x), fast_min(t0y, t1y)),
+                                 fast_max(fast_min(t0z, t1z), 0.0001f));
+    const float exit_t = fast_min(fast_min(fast_max(t0x, t1x), fast_max(t0y, t1y)),
+                                  fast_min(fast_max(t0z, t1z), max_t));
+    return (exit_t >= enter) ? enter : 1e30f;
 }
 
 [[nodiscard]] Vec3 sample_atlas_linear(const Scene& scene, const Vec4& tex_rect, const Vec2& uv) noexcept {
     if (scene.atlas_width <= 0 || scene.atlas_height <= 0 || scene.atlas_rgba.empty()) {
         return {1.0f, 1.0f, 1.0f};
     }
-    float wu = uv.x - std::floor(uv.x);
-    float wv = uv.y - std::floor(uv.y);
-    wv = 1.0f - wv; // PNG rows are top-down
+    const float wu = fast_fract(uv.x);
+    const float wv = 1.0f - fast_fract(uv.y); // PNG rows are top-down
 
     const float au = clampf(tex_rect.x + wu * tex_rect.z, 0.0f, 1.0f);
     const float av = clampf(tex_rect.y + wv * tex_rect.w, 0.0f, 1.0f);
 
-    const float fx = au * static_cast<float>(scene.atlas_width - 1);
-    const float fy = av * static_cast<float>(scene.atlas_height - 1);
-    const int x0 = clampi(static_cast<int>(std::floor(fx)), 0, scene.atlas_width - 1);
-    const int y0 = clampi(static_cast<int>(std::floor(fy)), 0, scene.atlas_height - 1);
-    const int x1 = std::min(x0 + 1, scene.atlas_width - 1);
-    const int y1 = std::min(y0 + 1, scene.atlas_height - 1);
+    const int max_x = scene.atlas_width - 1;
+    const int max_y = scene.atlas_height - 1;
+    const float fx = au * static_cast<float>(max_x);
+    const float fy = av * static_cast<float>(max_y);
+    const int x0 = static_cast<int>(fx);
+    const int y0 = static_cast<int>(fy);
+    const int x1 = (x0 < max_x) ? (x0 + 1) : max_x;
+    const int y1 = (y0 < max_y) ? (y0 + 1) : max_y;
     const float tx = fx - static_cast<float>(x0);
     const float ty = fy - static_cast<float>(y0);
 
-    auto fetch = [&](int x, int y) noexcept -> Vec3 {
-        const size_t off = (static_cast<size_t>(y) * static_cast<size_t>(scene.atlas_width) + static_cast<size_t>(x)) * 4u;
-        constexpr float kInv = 1.0f / 255.0f;
-        return {
-            std::pow(static_cast<float>(scene.atlas_rgba[off + 0u]) * kInv, 2.2f),
-            std::pow(static_cast<float>(scene.atlas_rgba[off + 1u]) * kInv, 2.2f),
-            std::pow(static_cast<float>(scene.atlas_rgba[off + 2u]) * kInv, 2.2f),
-        };
-    };
+    const auto* rgba = scene.atlas_rgba.data();
+    const size_t w = static_cast<size_t>(scene.atlas_width);
+    const size_t r0 = static_cast<size_t>(y0) * w;
+    const size_t r1 = static_cast<size_t>(y1) * w;
+    const size_t o00 = (r0 + static_cast<size_t>(x0)) * 4u;
+    const size_t o10 = (r0 + static_cast<size_t>(x1)) * 4u;
+    const size_t o01 = (r1 + static_cast<size_t>(x0)) * 4u;
+    const size_t o11 = (r1 + static_cast<size_t>(x1)) * 4u;
 
-    const Vec3 c00 = fetch(x0, y0);
-    const Vec3 c10 = fetch(x1, y0);
-    const Vec3 c01 = fetch(x0, y1);
-    const Vec3 c11 = fetch(x1, y1);
-    return lerp(lerp(c00, c10, tx), lerp(c01, c11, tx), ty);
+    const float r00 = kSrgbToLinear[rgba[o00 + 0u]];
+    const float g00 = kSrgbToLinear[rgba[o00 + 1u]];
+    const float b00 = kSrgbToLinear[rgba[o00 + 2u]];
+    const float r10 = kSrgbToLinear[rgba[o10 + 0u]];
+    const float g10 = kSrgbToLinear[rgba[o10 + 1u]];
+    const float b10 = kSrgbToLinear[rgba[o10 + 2u]];
+    const float r01 = kSrgbToLinear[rgba[o01 + 0u]];
+    const float g01 = kSrgbToLinear[rgba[o01 + 1u]];
+    const float b01 = kSrgbToLinear[rgba[o01 + 2u]];
+    const float r11 = kSrgbToLinear[rgba[o11 + 0u]];
+    const float g11 = kSrgbToLinear[rgba[o11 + 1u]];
+    const float b11 = kSrgbToLinear[rgba[o11 + 2u]];
+
+    const float r_top = r00 + (r10 - r00) * tx;
+    const float g_top = g00 + (g10 - g00) * tx;
+    const float b_top = b00 + (b10 - b00) * tx;
+    const float r_bot = r01 + (r11 - r01) * tx;
+    const float g_bot = g01 + (g11 - g01) * tx;
+    const float b_bot = b01 + (b11 - b01) * tx;
+    return {r_top + (r_bot - r_top) * ty,
+            g_top + (g_bot - g_top) * ty,
+            b_top + (b_bot - b_top) * ty};
 }
 
 [[nodiscard]] std::optional<CpuHitInfo> intersect_scene_cpu(
     const Scene& scene, const Vec3& ro, const Vec3& rd) noexcept {
-    std::optional<CpuHitInfo> closest;
     float best_t = 1e30f;
+    int best_sphere = -1;
+    int best_tri = -1;
+    float best_u = 0.0f;
+    float best_v = 0.0f;
+    bool best_is_inst = false;
+    float best_cy = 1.0f;
+    float best_sy = 0.0f;
+    int best_mat_ov = -1;
 
     for (size_t i = 0; i < scene.spheres.size(); ++i) {
         const Vec3 center = scene.spheres[i].center_radius.xyz();
@@ -92,111 +176,273 @@ struct CpuHitInfo {
             if (t < 0.001f) t = -b + sqrt_d;
             if (t >= 0.001f && t < best_t) {
                 best_t = t;
-                const Vec3 pos = ro + rd * t;
-                const Vec3 outward_n = (pos - center) / radius;
-                const bool front = dot(rd, outward_n) < 0.0f;
-                closest = CpuHitInfo{
-                    .is_tri = false,
-                    .t = t,
-                    .pos = pos,
-                    .normal = front ? outward_n : -outward_n,
-                    .uv = {},
-                    .front_face = front,
-                    .idx = static_cast<int>(i),
-                };
+                best_sphere = static_cast<int>(i);
+                best_tri = -1;
             }
         }
     }
 
-    if (!scene.bvh_nodes.empty()) {
-        const Vec3 inv_rd{
-            std::fabs(rd.x) > 1e-8f ? (1.0f / rd.x) : (rd.x >= 0.0f ? 1e30f : -1e30f),
-            std::fabs(rd.y) > 1e-8f ? (1.0f / rd.y) : (rd.y >= 0.0f ? 1e30f : -1e30f),
-            std::fabs(rd.z) > 1e-8f ? (1.0f / rd.z) : (rd.z >= 0.0f ? 1e30f : -1e30f),
-        };
-        std::array<int, 64> stack{};
-        int sp = 0;
-        if (hit_aabb_cpu_t(scene.bvh_nodes[0].bmin_left.xyz(),
-                           scene.bvh_nodes[0].bmax_count.xyz(),
-                           ro, inv_rd, best_t) < 1e29f) {
-            stack[static_cast<size_t>(sp++)] = 0;
-        }
+    const bool has_static = !scene.bvh_nodes.empty() && scene.tlas_root != 0;
+    const bool has_tlas = scene.tlas_root >= 0 &&
+                          static_cast<size_t>(scene.tlas_root) < scene.bvh_nodes.size() &&
+                          !scene.instances.empty();
+    if (has_static || has_tlas) {
+        const Vec3 inv_rd = make_inv_dir(rd);
+        const auto* nodes = scene.bvh_nodes.data();
+        const auto* tris = scene.triangles.data();
+        std::array<BvhStackEntry, 64> stack{};
 
-        while (sp > 0) {
-            const int nidx = stack[static_cast<size_t>(--sp)];
-            const GpuBvhNode& node = scene.bvh_nodes[static_cast<size_t>(nidx)];
-            const int count = static_cast<int>(node.bmax_count.w + 0.5f);
-            const int offset = static_cast<int>(node.bmin_left.w + 0.5f);
-            if (count > 0) {
-                for (int k = 0; k < count; ++k) {
-                    const GpuTriangle& tri = scene.triangles[static_cast<size_t>(offset + k)];
-                    const Vec3 v0 = tri.v0_u0.xyz();
-                    const Vec3 e1 = tri.e1_v0.xyz();
-                    const Vec3 e2 = tri.e2_u1.xyz();
-                    const Vec3 pvec = cross(rd, e2);
-                    const float det = dot(e1, pvec);
-                    if (std::fabs(det) < 1e-7f) continue;
-                    const float inv_det = 1.0f / det;
-                    const Vec3 tvec = ro - v0;
-                    const float u = dot(tvec, pvec) * inv_det;
-                    if (u < 0.0f || u > 1.0f) continue;
-                    const Vec3 qvec = cross(tvec, e1);
-                    const float v = dot(rd, qvec) * inv_det;
-                    if (v < 0.0f || u + v > 1.0f) continue;
-                    const float t = dot(e2, qvec) * inv_det;
-                    if (t >= 0.001f && t < best_t) {
-                        best_t = t;
-                        const float w = 1.0f - u - v;
-                        const Vec3 out_n = normalize(tri.n0_v1.xyz() * w + tri.n1_u2.xyz() * u + tri.n2_v2.xyz() * v);
-                        const bool front = dot(rd, out_n) < 0.0f;
-                        const Vec2 uv0{tri.v0_u0.w, tri.e1_v0.w};
-                        const Vec2 uv1{tri.e2_u1.w, tri.n0_v1.w};
-                        const Vec2 uv2{tri.n1_u2.w, tri.n2_v2.w};
-                        closest = CpuHitInfo{
-                            .is_tri = true,
-                            .t = t,
-                            .pos = ro + rd * t,
-                            .normal = front ? out_n : -out_n,
-                            .uv = uv0 * w + uv1 * u + uv2 * v,
-                            .front_face = front,
-                            .idx = static_cast<int>(tri.mat_pad.x + 0.5f),
-                        };
-                    }
-                }
-            } else {
-                const int li = offset;
-                const int ri = offset + 1;
-                const float tl = hit_aabb_cpu_t(scene.bvh_nodes[static_cast<size_t>(li)].bmin_left.xyz(),
-                                                scene.bvh_nodes[static_cast<size_t>(li)].bmax_count.xyz(),
+        if (has_static) {
+            int sp = 0;
+            const float root_t = hit_aabb_cpu_t(nodes[0].bmin_left.xyz(),
+                                                nodes[0].bmax_count.xyz(),
                                                 ro, inv_rd, best_t);
-                const float tr = hit_aabb_cpu_t(scene.bvh_nodes[static_cast<size_t>(ri)].bmin_left.xyz(),
-                                                scene.bvh_nodes[static_cast<size_t>(ri)].bmax_count.xyz(),
-                                                ro, inv_rd, best_t);
-                if (tl < 1e29f && tr < 1e29f) {
-                    if (sp + 2 <= 64) {
-                        if (tl < tr) {
-                            stack[static_cast<size_t>(sp++)] = ri;
-                            stack[static_cast<size_t>(sp++)] = li;
-                        } else {
-                            stack[static_cast<size_t>(sp++)] = li;
-                            stack[static_cast<size_t>(sp++)] = ri;
+            if (root_t < best_t) {
+                stack[static_cast<size_t>(sp++)] = {0, root_t};
+            }
+            while (sp > 0) {
+                const BvhStackEntry cur = stack[static_cast<size_t>(--sp)];
+                if (cur.t_min >= best_t) continue;
+                const GpuBvhNode& node = nodes[static_cast<size_t>(cur.node)];
+                const int count = static_cast<int>(node.bmax_count.w + 0.5f);
+                const int offset = static_cast<int>(node.bmin_left.w + 0.5f);
+                if (count > 0) {
+                    for (int k = 0; k < count; ++k) {
+                        const int ti = offset + k;
+                        const GpuTriangle& tri = tris[static_cast<size_t>(ti)];
+                        const Vec3 v0 = tri.v0_u0.xyz();
+                        const Vec3 e1 = tri.e1_v0.xyz();
+                        const Vec3 e2 = tri.e2_u1.xyz();
+                        const Vec3 pvec = cross(rd, e2);
+                        const float det = dot(e1, pvec);
+                        if (std::fabs(det) < 1e-7f) continue;
+                        const float inv_det = 1.0f / det;
+                        const Vec3 tvec = ro - v0;
+                        const float u = dot(tvec, pvec) * inv_det;
+                        if (u < 0.0f || u > 1.0f) continue;
+                        const Vec3 qvec = cross(tvec, e1);
+                        const float v = dot(rd, qvec) * inv_det;
+                        if (v < 0.0f || u + v > 1.0f) continue;
+                        const float t = dot(e2, qvec) * inv_det;
+                        if (t >= 0.001f && t < best_t) {
+                            best_t = t;
+                            best_tri = ti;
+                            best_u = u;
+                            best_v = v;
+                            best_is_inst = false;
+                            best_sphere = -1;
                         }
                     }
-                } else if (tl < 1e29f) {
-                    if (sp + 1 <= 64) stack[static_cast<size_t>(sp++)] = li;
-                } else if (tr < 1e29f) {
-                    if (sp + 1 <= 64) stack[static_cast<size_t>(sp++)] = ri;
+                } else {
+                    const int li = offset;
+                    const int ri = offset + 1;
+                    const float tl = hit_aabb_cpu_t(nodes[static_cast<size_t>(li)].bmin_left.xyz(),
+                                                    nodes[static_cast<size_t>(li)].bmax_count.xyz(),
+                                                    ro, inv_rd, best_t);
+                    const float tr = hit_aabb_cpu_t(nodes[static_cast<size_t>(ri)].bmin_left.xyz(),
+                                                    nodes[static_cast<size_t>(ri)].bmax_count.xyz(),
+                                                    ro, inv_rd, best_t);
+                    const bool hit_l = tl < best_t;
+                    const bool hit_r = tr < best_t;
+                    if (hit_l && hit_r) {
+                        if (sp + 2 <= 64) {
+                            if (tl < tr) {
+                                stack[static_cast<size_t>(sp++)] = {ri, tr};
+                                stack[static_cast<size_t>(sp++)] = {li, tl};
+                            } else {
+                                stack[static_cast<size_t>(sp++)] = {li, tl};
+                                stack[static_cast<size_t>(sp++)] = {ri, tr};
+                            }
+                        }
+                    } else if (hit_l) {
+                        if (sp + 1 <= 64) stack[static_cast<size_t>(sp++)] = {li, tl};
+                    } else if (hit_r) {
+                        if (sp + 1 <= 64) stack[static_cast<size_t>(sp++)] = {ri, tr};
+                    }
+                }
+            }
+        }
+
+        if (has_tlas) {
+            const auto* insts = scene.instances.data();
+            int sp = 0;
+            const float tlas_t = hit_aabb_cpu_t(nodes[static_cast<size_t>(scene.tlas_root)].bmin_left.xyz(),
+                                                nodes[static_cast<size_t>(scene.tlas_root)].bmax_count.xyz(),
+                                                ro, inv_rd, best_t);
+            if (tlas_t < best_t) {
+                stack[static_cast<size_t>(sp++)] = {scene.tlas_root, tlas_t};
+            }
+            while (sp > 0) {
+                const BvhStackEntry cur = stack[static_cast<size_t>(--sp)];
+                if (cur.t_min >= best_t) continue;
+                const GpuBvhNode& node = nodes[static_cast<size_t>(cur.node)];
+                const int count = static_cast<int>(node.bmax_count.w + 0.5f);
+                const int offset = static_cast<int>(node.bmin_left.w + 0.5f);
+                if (count > 0) {
+                    for (int k = 0; k < count; ++k) {
+                        const GpuInstance& inst = insts[static_cast<size_t>(offset + k)];
+                        const float sc = inst.pos_scale.w;
+                        const float inv_s = 1.0f / fast_max(sc, 1e-5f);
+                        const Vec3 d = (ro - inst.pos_scale.xyz()) * inv_s;
+                        const float cy = inst.rot_blas.x;
+                        const float sy = inst.rot_blas.y;
+                        const Vec3 lro{d.x * cy - d.z * sy, d.y, d.x * sy + d.z * cy};
+                        const Vec3 lrd{rd.x * cy - rd.z * sy, rd.y, rd.x * sy + rd.z * cy};
+                        const Vec3 linv = make_inv_dir(lrd);
+                        const int blas_root = static_cast<int>(inst.rot_blas.z + 0.5f);
+                        const int mat_ov = (inst.rot_blas.w >= -0.5f) ? static_cast<int>(inst.rot_blas.w + 0.5f) : -1;
+                        const int base_sp = sp;
+                        float max_lt = best_t * inv_s;
+                        const float blas_t = hit_aabb_cpu_t(nodes[static_cast<size_t>(blas_root)].bmin_left.xyz(),
+                                                            nodes[static_cast<size_t>(blas_root)].bmax_count.xyz(),
+                                                            lro, linv, max_lt);
+                        if (blas_t < max_lt && sp < 64) {
+                            stack[static_cast<size_t>(sp++)] = {blas_root, blas_t};
+                        }
+                        while (sp > base_sp) {
+                            const BvhStackEntry bcur = stack[static_cast<size_t>(--sp)];
+                            max_lt = best_t * inv_s;
+                            if (bcur.t_min >= max_lt) continue;
+                            const GpuBvhNode& bnode = nodes[static_cast<size_t>(bcur.node)];
+                            const int bc = static_cast<int>(bnode.bmax_count.w + 0.5f);
+                            const int bo = static_cast<int>(bnode.bmin_left.w + 0.5f);
+                            if (bc > 0) {
+                                for (int m = 0; m < bc; ++m) {
+                                    const int ti = bo + m;
+                                    const GpuTriangle& tri = tris[static_cast<size_t>(ti)];
+                                    const Vec3 v0 = tri.v0_u0.xyz();
+                                    const Vec3 e1 = tri.e1_v0.xyz();
+                                    const Vec3 e2 = tri.e2_u1.xyz();
+                                    const Vec3 pvec = cross(lrd, e2);
+                                    const float det = dot(e1, pvec);
+                                    if (std::fabs(det) < 1e-7f) continue;
+                                    const float inv_det = 1.0f / det;
+                                    const Vec3 tvec = lro - v0;
+                                    const float u = dot(tvec, pvec) * inv_det;
+                                    if (u < 0.0f || u > 1.0f) continue;
+                                    const Vec3 qvec = cross(tvec, e1);
+                                    const float v = dot(lrd, qvec) * inv_det;
+                                    if (v < 0.0f || u + v > 1.0f) continue;
+                                    const float t = dot(e2, qvec) * inv_det * sc;
+                                    if (t >= 0.001f && t < best_t) {
+                                        best_t = t;
+                                        best_tri = ti;
+                                        best_u = u;
+                                        best_v = v;
+                                        best_is_inst = true;
+                                        best_cy = cy;
+                                        best_sy = sy;
+                                        best_mat_ov = mat_ov;
+                                        best_sphere = -1;
+                                    }
+                                }
+                            } else {
+                                max_lt = best_t * inv_s;
+                                const float tl = hit_aabb_cpu_t(nodes[static_cast<size_t>(bo)].bmin_left.xyz(),
+                                                                nodes[static_cast<size_t>(bo)].bmax_count.xyz(),
+                                                                lro, linv, max_lt);
+                                const float tr = hit_aabb_cpu_t(nodes[static_cast<size_t>(bo + 1)].bmin_left.xyz(),
+                                                                nodes[static_cast<size_t>(bo + 1)].bmax_count.xyz(),
+                                                                lro, linv, max_lt);
+                                const bool hit_l = tl < max_lt;
+                                const bool hit_r = tr < max_lt;
+                                if (hit_l && hit_r) {
+                                    if (sp + 2 <= 64) {
+                                        if (tl < tr) {
+                                            stack[static_cast<size_t>(sp++)] = {bo + 1, tr};
+                                            stack[static_cast<size_t>(sp++)] = {bo, tl};
+                                        } else {
+                                            stack[static_cast<size_t>(sp++)] = {bo, tl};
+                                            stack[static_cast<size_t>(sp++)] = {bo + 1, tr};
+                                        }
+                                    }
+                                } else if (hit_l) {
+                                    if (sp + 1 <= 64) stack[static_cast<size_t>(sp++)] = {bo, tl};
+                                } else if (hit_r) {
+                                    if (sp + 1 <= 64) stack[static_cast<size_t>(sp++)] = {bo + 1, tr};
+                                }
+                            }
+                        }
+                    }
+                } else {
+                    const int li = offset;
+                    const int ri = offset + 1;
+                    const float tl = hit_aabb_cpu_t(nodes[static_cast<size_t>(li)].bmin_left.xyz(),
+                                                    nodes[static_cast<size_t>(li)].bmax_count.xyz(),
+                                                    ro, inv_rd, best_t);
+                    const float tr = hit_aabb_cpu_t(nodes[static_cast<size_t>(ri)].bmin_left.xyz(),
+                                                    nodes[static_cast<size_t>(ri)].bmax_count.xyz(),
+                                                    ro, inv_rd, best_t);
+                    const bool hit_l = tl < best_t;
+                    const bool hit_r = tr < best_t;
+                    if (hit_l && hit_r) {
+                        if (sp + 2 <= 64) {
+                            if (tl < tr) {
+                                stack[static_cast<size_t>(sp++)] = {ri, tr};
+                                stack[static_cast<size_t>(sp++)] = {li, tl};
+                            } else {
+                                stack[static_cast<size_t>(sp++)] = {li, tl};
+                                stack[static_cast<size_t>(sp++)] = {ri, tr};
+                            }
+                        }
+                    } else if (hit_l) {
+                        if (sp + 1 <= 64) stack[static_cast<size_t>(sp++)] = {li, tl};
+                    } else if (hit_r) {
+                        if (sp + 1 <= 64) stack[static_cast<size_t>(sp++)] = {ri, tr};
+                    }
                 }
             }
         }
     }
-    return closest;
+
+    if (best_tri >= 0) {
+        const GpuTriangle& tri = scene.triangles[static_cast<size_t>(best_tri)];
+        const float w = 1.0f - best_u - best_v;
+        Vec3 out_n = tri.n0_v1.xyz() * w + tri.n1_u2.xyz() * best_u + tri.n2_v2.xyz() * best_v;
+        if (best_is_inst) {
+            out_n = Vec3{out_n.x * best_cy + out_n.z * best_sy, out_n.y,
+                         -out_n.x * best_sy + out_n.z * best_cy};
+        }
+        out_n = normalize(out_n);
+        const bool front = dot(rd, out_n) < 0.0f;
+        const Vec2 uv0{tri.v0_u0.w, tri.e1_v0.w};
+        const Vec2 uv1{tri.e2_u1.w, tri.n0_v1.w};
+        const Vec2 uv2{tri.n1_u2.w, tri.n2_v2.w};
+        return CpuHitInfo{
+            .is_tri = true,
+            .t = best_t,
+            .pos = ro + rd * best_t,
+            .normal = front ? out_n : -out_n,
+            .uv = uv0 * w + uv1 * best_u + uv2 * best_v,
+            .front_face = front,
+            .idx = (best_is_inst && best_mat_ov >= 0) ? best_mat_ov : static_cast<int>(tri.mat_pad.x + 0.5f),
+        };
+    }
+    if (best_sphere >= 0) {
+        const Vec3 center = scene.spheres[static_cast<size_t>(best_sphere)].center_radius.xyz();
+        const float radius = scene.spheres[static_cast<size_t>(best_sphere)].center_radius.w;
+        const Vec3 pos = ro + rd * best_t;
+        const Vec3 outward_n = (pos - center) / radius;
+        const bool front = dot(rd, outward_n) < 0.0f;
+        return CpuHitInfo{
+            .is_tri = false,
+            .t = best_t,
+            .pos = pos,
+            .normal = front ? outward_n : -outward_n,
+            .uv = {},
+            .front_face = front,
+            .idx = best_sphere,
+        };
+    }
+    return std::nullopt;
 }
 
-[[nodiscard]] float schlick_cpu(float cosine, float ref_idx) noexcept {
+[[nodiscard]] inline float schlick_cpu(float cosine, float ref_idx) noexcept {
     float r0 = (1.0f - ref_idx) / (1.0f + ref_idx);
     r0 = r0 * r0;
-    return r0 + (1.0f - r0) * std::pow(1.0f - cosine, 5.0f);
+    const float m = 1.0f - cosine;
+    const float m2 = m * m;
+    return r0 + (1.0f - r0) * (m2 * m2 * m);
 }
 
 [[nodiscard]] bool is_occluded_cpu(const Scene& scene, const Vec3& ro, const Vec3& rd) noexcept {
@@ -213,27 +459,31 @@ struct CpuHitInfo {
             if (t >= 0.001f) return true;
         }
     }
-    if (!scene.bvh_nodes.empty()) {
-        const Vec3 inv_rd{
-            std::fabs(rd.x) > 1e-8f ? (1.0f / rd.x) : (rd.x >= 0.0f ? 1e30f : -1e30f),
-            std::fabs(rd.y) > 1e-8f ? (1.0f / rd.y) : (rd.y >= 0.0f ? 1e30f : -1e30f),
-            std::fabs(rd.z) > 1e-8f ? (1.0f / rd.z) : (rd.z >= 0.0f ? 1e30f : -1e30f),
-        };
-        std::array<int, 64> stack{};
+    const bool has_static = !scene.bvh_nodes.empty() && scene.tlas_root != 0;
+    const bool has_tlas = scene.tlas_root >= 0 &&
+                          static_cast<size_t>(scene.tlas_root) < scene.bvh_nodes.size() &&
+                          !scene.instances.empty();
+    if (!has_static && !has_tlas) return false;
+
+    const Vec3 inv_rd = make_inv_dir(rd);
+    const auto* nodes = scene.bvh_nodes.data();
+    const auto* tris = scene.triangles.data();
+    std::array<int, 64> stack{};
+
+    if (has_static) {
         int sp = 0;
-        if (hit_aabb_cpu_t(scene.bvh_nodes[0].bmin_left.xyz(),
-                           scene.bvh_nodes[0].bmax_count.xyz(),
+        if (hit_aabb_cpu_t(nodes[0].bmin_left.xyz(), nodes[0].bmax_count.xyz(),
                            ro, inv_rd, 1e30f) < 1e29f) {
             stack[static_cast<size_t>(sp++)] = 0;
         }
         while (sp > 0) {
             const int nidx = stack[static_cast<size_t>(--sp)];
-            const GpuBvhNode& node = scene.bvh_nodes[static_cast<size_t>(nidx)];
+            const GpuBvhNode& node = nodes[static_cast<size_t>(nidx)];
             const int count = static_cast<int>(node.bmax_count.w + 0.5f);
             const int offset = static_cast<int>(node.bmin_left.w + 0.5f);
             if (count > 0) {
                 for (int k = 0; k < count; ++k) {
-                    const GpuTriangle& tri = scene.triangles[static_cast<size_t>(offset + k)];
+                    const GpuTriangle& tri = tris[static_cast<size_t>(offset + k)];
                     const Vec3 v0 = tri.v0_u0.xyz();
                     const Vec3 e1 = tri.e1_v0.xyz();
                     const Vec3 e2 = tri.e2_u1.xyz();
@@ -253,14 +503,99 @@ struct CpuHitInfo {
             } else {
                 const int li = offset;
                 const int ri = offset + 1;
-                if (hit_aabb_cpu_t(scene.bvh_nodes[static_cast<size_t>(li)].bmin_left.xyz(),
-                                   scene.bvh_nodes[static_cast<size_t>(li)].bmax_count.xyz(),
+                if (hit_aabb_cpu_t(nodes[static_cast<size_t>(li)].bmin_left.xyz(),
+                                   nodes[static_cast<size_t>(li)].bmax_count.xyz(),
                                    ro, inv_rd, 1e30f) < 1e29f && sp + 1 <= 64) {
                     stack[static_cast<size_t>(sp++)] = li;
                 }
-                if (hit_aabb_cpu_t(scene.bvh_nodes[static_cast<size_t>(ri)].bmin_left.xyz(),
-                                   scene.bvh_nodes[static_cast<size_t>(ri)].bmax_count.xyz(),
+                if (hit_aabb_cpu_t(nodes[static_cast<size_t>(ri)].bmin_left.xyz(),
+                                   nodes[static_cast<size_t>(ri)].bmax_count.xyz(),
                                    ro, inv_rd, 1e30f) < 1e29f && sp + 1 <= 64) {
+                    stack[static_cast<size_t>(sp++)] = ri;
+                }
+            }
+        }
+    }
+    if (has_tlas) {
+        const auto* insts = scene.instances.data();
+        int sp = 0;
+        if (hit_aabb_cpu_t(nodes[static_cast<size_t>(scene.tlas_root)].bmin_left.xyz(),
+                           nodes[static_cast<size_t>(scene.tlas_root)].bmax_count.xyz(),
+                           ro, inv_rd, 1e30f) < 1e29f) {
+            stack[static_cast<size_t>(sp++)] = scene.tlas_root;
+        }
+        while (sp > 0) {
+            const int nidx = stack[static_cast<size_t>(--sp)];
+            const GpuBvhNode& node = nodes[static_cast<size_t>(nidx)];
+            const int count = static_cast<int>(node.bmax_count.w + 0.5f);
+            const int offset = static_cast<int>(node.bmin_left.w + 0.5f);
+            if (count > 0) {
+                for (int k = 0; k < count; ++k) {
+                    const GpuInstance& inst = insts[static_cast<size_t>(offset + k)];
+                    const float sc = inst.pos_scale.w;
+                    const float inv_s = 1.0f / fast_max(sc, 1e-5f);
+                    const Vec3 d = (ro - inst.pos_scale.xyz()) * inv_s;
+                    const float cy = inst.rot_blas.x;
+                    const float sy = inst.rot_blas.y;
+                    const Vec3 lro{d.x * cy - d.z * sy, d.y, d.x * sy + d.z * cy};
+                    const Vec3 lrd{rd.x * cy - rd.z * sy, rd.y, rd.x * sy + rd.z * cy};
+                    const Vec3 linv = make_inv_dir(lrd);
+                    const int blas_root = static_cast<int>(inst.rot_blas.z + 0.5f);
+                    const int base_sp = sp;
+                    if (hit_aabb_cpu_t(nodes[static_cast<size_t>(blas_root)].bmin_left.xyz(),
+                                       nodes[static_cast<size_t>(blas_root)].bmax_count.xyz(),
+                                       lro, linv, 1e30f) < 1e29f && sp < 64) {
+                        stack[static_cast<size_t>(sp++)] = blas_root;
+                    }
+                    while (sp > base_sp) {
+                        const int bn = stack[static_cast<size_t>(--sp)];
+                        const GpuBvhNode& bnode = nodes[static_cast<size_t>(bn)];
+                        const int bc = static_cast<int>(bnode.bmax_count.w + 0.5f);
+                        const int bo = static_cast<int>(bnode.bmin_left.w + 0.5f);
+                        if (bc > 0) {
+                            for (int m = 0; m < bc; ++m) {
+                                const GpuTriangle& tri = tris[static_cast<size_t>(bo + m)];
+                                const Vec3 v0 = tri.v0_u0.xyz();
+                                const Vec3 e1 = tri.e1_v0.xyz();
+                                const Vec3 e2 = tri.e2_u1.xyz();
+                                const Vec3 pvec = cross(lrd, e2);
+                                const float det = dot(e1, pvec);
+                                if (std::fabs(det) < 1e-7f) continue;
+                                const float inv_det = 1.0f / det;
+                                const Vec3 tvec = lro - v0;
+                                const float u = dot(tvec, pvec) * inv_det;
+                                if (u < 0.0f || u > 1.0f) continue;
+                                const Vec3 qvec = cross(tvec, e1);
+                                const float v = dot(lrd, qvec) * inv_det;
+                                if (v < 0.0f || u + v > 1.0f) continue;
+                                const float t = dot(e2, qvec) * inv_det * sc;
+                                if (t >= 0.001f) return true;
+                            }
+                        } else {
+                            if (hit_aabb_cpu_t(nodes[static_cast<size_t>(bo)].bmin_left.xyz(),
+                                               nodes[static_cast<size_t>(bo)].bmax_count.xyz(),
+                                               lro, linv, 1e30f) < 1e29f && sp < 64) {
+                                stack[static_cast<size_t>(sp++)] = bo;
+                            }
+                            if (hit_aabb_cpu_t(nodes[static_cast<size_t>(bo + 1)].bmin_left.xyz(),
+                                               nodes[static_cast<size_t>(bo + 1)].bmax_count.xyz(),
+                                               lro, linv, 1e30f) < 1e29f && sp < 64) {
+                                stack[static_cast<size_t>(sp++)] = bo + 1;
+                            }
+                        }
+                    }
+                }
+            } else {
+                const int li = offset;
+                const int ri = offset + 1;
+                if (hit_aabb_cpu_t(nodes[static_cast<size_t>(li)].bmin_left.xyz(),
+                                   nodes[static_cast<size_t>(li)].bmax_count.xyz(),
+                                   ro, inv_rd, 1e30f) < 1e29f && sp < 64) {
+                    stack[static_cast<size_t>(sp++)] = li;
+                }
+                if (hit_aabb_cpu_t(nodes[static_cast<size_t>(ri)].bmin_left.xyz(),
+                                   nodes[static_cast<size_t>(ri)].bmax_count.xyz(),
+                                   ro, inv_rd, 1e30f) < 1e29f && sp < 64) {
                     stack[static_cast<size_t>(sp++)] = ri;
                 }
             }
@@ -276,27 +611,31 @@ struct CpuHitInfo {
 
 [[nodiscard]] Vec3 sample_sky_cpu(const Vec3& rd,
                                   float sky_intensity,
-                                  const Vec3& raw_sun_dir,
+                                  const Vec3& sun_dir,
                                   float sun_direct,
                                   bool allow_sun_disc) noexcept {
-    const Vec3 sun_dir = normalize(raw_sun_dir);
     const float warm = clampf((0.55f - sun_dir.y) / 0.35f, 0.0f, 1.0f);
     const float twilight = clampf((0.24f - sun_dir.y) / 0.18f, 0.0f, 1.0f);
     const float t_def = clampf(0.5f * (rd.y + 1.0f), 0.0f, 1.0f);
     const float t_warm = std::pow(clampf(rd.y * 3.2f, 0.0f, 1.0f), 0.65f);
-    const float t = lerpf(t_def, t_warm, std::max(warm, twilight));
+    const float t = lerpf(t_def, t_warm, fast_max(warm, twilight));
     Vec3 horizon = lerp(Vec3(0.82f, 0.88f, 0.96f), Vec3(0.92f, 0.72f, 0.52f), warm);
     horizon = lerp(horizon, Vec3(0.95f, 0.50f, 0.32f), twilight * 0.78f);
     Vec3 zenith = lerp(Vec3(0.22f, 0.42f, 0.78f), Vec3(0.10f, 0.28f, 0.68f), warm);
     zenith = lerp(zenith, Vec3(0.04f, 0.10f, 0.28f), twilight);
-    const float sd = std::max(dot(rd, sun_dir), 0.0f);
+    const float sd = fast_max(dot(rd, sun_dir), 0.0f);
+    const float sd2 = sd * sd;
+    const float sd4 = sd2 * sd2;
+    const float sd16 = sd4 * sd4 * sd4 * sd4;
     Vec3 sky = lerp(horizon, zenith, t) * sky_intensity;
     if (twilight > 0.0f) {
-        const float band = std::exp(-std::fabs(rd.y) * 9.0f) * (0.28f + 0.72f * std::pow(sd, 3.0f));
+        const float band = std::exp(-std::fabs(rd.y) * 9.0f) * (0.28f + 0.72f * (sd2 * sd));
         sky += Vec3(1.0f, 0.48f, 0.26f) * (band * twilight * 0.55f * sky_intensity);
     }
-    const float sun = (allow_sun_disc || sun_direct <= 0.0f) ? (std::pow(sd, 128.0f) * 6.0f * sky_intensity) : 0.0f;
-    const float halo = std::pow(sd, 16.0f) * 0.26f * warm * sky_intensity;
+    const float sd32 = sd16 * sd16;
+    const float sd64 = sd32 * sd32;
+    const float sun = (allow_sun_disc || sun_direct <= 0.0f) ? (sd64 * sd64 * 6.0f * sky_intensity) : 0.0f;
+    const float halo = sd16 * 0.26f * warm * sky_intensity;
     const Vec3 sun_col = eval_sun_color_cpu(sun_dir);
     return sky + sun_col * (sun + halo);
 }
@@ -306,6 +645,8 @@ struct CpuHitInfo {
     Vec3 throughput(1.0f, 1.0f, 1.0f);
     Vec3 radiance(0.0f, 0.0f, 0.0f);
     bool allow_sun_disc = true;
+    const Vec3 sun_dir_n = normalize(scene.sun_dir);
+    const Vec3 sun_col = eval_sun_color_cpu(sun_dir_n);
 
     for (int bounce = 0; bounce < max_bounces; ++bounce) {
         const auto hit = intersect_scene_cpu(scene, ro, rd);
@@ -313,17 +654,19 @@ struct CpuHitInfo {
             *out_first_hit = hit;
         }
         if (!hit) {
-            radiance += throughput * sample_sky_cpu(rd, scene.sky_intensity, scene.sun_dir,
+            radiance += throughput * sample_sky_cpu(rd, scene.sky_intensity, sun_dir_n,
                                                     scene.sun_direct, allow_sun_disc);
             break;
         }
 
         if (scene.haze_density > 0.0f) {
             const float trans = std::exp(-hit->t * scene.haze_density);
-            const Vec3 sun_dir = normalize(scene.sun_dir);
-            const float warm = clampf((0.55f - sun_dir.y) / 0.35f, 0.0f, 1.0f);
+            const float warm = clampf((0.55f - sun_dir_n.y) / 0.35f, 0.0f, 1.0f);
             const Vec3 fog_base = lerp(Vec3(0.54f, 0.66f, 0.82f), Vec3(0.68f, 0.64f, 0.66f), warm * 0.65f);
-            const float sun_glow = std::pow(std::max(dot(rd, sun_dir), 0.0f), 10.0f) * (0.18f + 0.22f * warm);
+            const float hs = fast_max(dot(rd, sun_dir_n), 0.0f);
+            const float hs2 = hs * hs;
+            const float hs4 = hs2 * hs2;
+            const float sun_glow = (hs4 * hs4 * hs2) * (0.18f + 0.22f * warm);
             const Vec3 fog_col = (fog_base + Vec3(1.0f, 0.78f, 0.52f) * sun_glow) * scene.sky_intensity;
             radiance += throughput * (1.0f - trans) * fog_col;
             throughput *= trans;
@@ -366,12 +709,11 @@ struct CpuHitInfo {
 
             case MaterialType::Diffuse: {
                 if (scene.sun_direct > 0.0f) {
-                    const Vec3 sdir = normalize(scene.sun_dir);
-                    const Vec3 ldir = normalize(sdir + rng.random_unit_vector() * 0.012f);
+                    const Vec3 ldir = normalize(sun_dir_n + rng.random_unit_vector() * 0.012f);
                     const float ndotl = dot(hit->normal, ldir);
                     if (ndotl > 0.0f && !is_occluded_cpu(scene, hit->pos + hit->normal * 0.0025f, ldir)) {
                         radiance += throughput * albedo * (ndotl * 0.318309886f) *
-                                    eval_sun_color_cpu(sdir) * scene.sun_direct;
+                                    sun_col * scene.sun_direct;
                     }
                 }
                 Vec3 scatter = hit->normal + rng.random_unit_vector();
@@ -397,8 +739,8 @@ struct CpuHitInfo {
 
             case MaterialType::Dielectric: {
                 const float refraction_ratio = hit->front_face ? (1.0f / ior) : ior;
-                const float cos_theta = std::min(dot(-rd, hit->normal), 1.0f);
-                const float sin_theta = std::sqrt(std::max(0.0f, 1.0f - cos_theta * cos_theta));
+                const float cos_theta = fast_min(dot(-rd, hit->normal), 1.0f);
+                const float sin_theta = std::sqrt(fast_max(0.0f, 1.0f - cos_theta * cos_theta));
                 if (refraction_ratio * sin_theta > 1.0f || schlick_cpu(cos_theta, refraction_ratio) > rng.next_float()) {
                     rd = normalize(reflect(rd, hit->normal));
                     ro = hit->pos + hit->normal * 0.0015f;
@@ -411,8 +753,8 @@ struct CpuHitInfo {
             }
 
             case MaterialType::Coat: {
-                const float cos_theta = std::min(dot(-rd, hit->normal), 1.0f);
-                const float f = schlick_cpu(cos_theta, 1.0f / std::max(ior, 1.01f));
+                const float cos_theta = fast_min(dot(-rd, hit->normal), 1.0f);
+                const float f = schlick_cpu(cos_theta, 1.0f / fast_max(ior, 1.01f));
                 const float reflect_prob = clampf(f, 0.04f, 0.96f);
                 if (rng.next_float() < reflect_prob) {
                     Vec3 reflected = reflect(rd, hit->normal) + rng.random_unit_vector() * roughness;
@@ -422,12 +764,11 @@ struct CpuHitInfo {
                     throughput *= lerp(Vec3(1.0f, 1.0f, 1.0f), albedo, 0.18f);
                 } else {
                     if (scene.sun_direct > 0.0f) {
-                        const Vec3 sdir = normalize(scene.sun_dir);
-                        const Vec3 ldir = normalize(sdir + rng.random_unit_vector() * 0.012f);
+                        const Vec3 ldir = normalize(sun_dir_n + rng.random_unit_vector() * 0.012f);
                         const float ndotl = dot(hit->normal, ldir);
                         if (ndotl > 0.0f && !is_occluded_cpu(scene, hit->pos + hit->normal * 0.0025f, ldir)) {
                             radiance += throughput * albedo * (ndotl * 0.318309886f) *
-                                        eval_sun_color_cpu(sdir) * scene.sun_direct;
+                                        sun_col * scene.sun_direct;
                         }
                     }
                     Vec3 scatter = hit->normal + rng.random_unit_vector();
@@ -443,6 +784,13 @@ struct CpuHitInfo {
             default:
                 bounce = max_bounces;
                 break;
+        }
+
+        // Unbiased Russian Roulette path termination after 3 bounces.
+        if (bounce >= 3 && bounce + 1 < max_bounces) {
+            const float p = clampf(fast_max(throughput.x, fast_max(throughput.y, throughput.z)), 0.05f, 0.95f);
+            if (rng.next_float() > p) break;
+            throughput *= (1.0f / p);
         }
     }
 
@@ -514,7 +862,7 @@ void CpuTracer::reset_accumulation() noexcept {
     const float fs = static_cast<float>(sample_index);
     const float jx = sx + fs * 0.7548776662f;
     const float jy = sy + fs * 0.5698402910f;
-    return {jx - std::floor(jx), jy - std::floor(jy)};
+    return {fast_fract(jx), fast_fract(jy)};
 }
 
 Vec3 cpu_trace_sample(const Scene& scene,

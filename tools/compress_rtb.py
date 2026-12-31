@@ -27,16 +27,19 @@ def compress_rtb(path: pathlib.Path, level: int = 6) -> None:
         raise ValueError(f"RTB file too small: {path}")
     fields = list(struct.unpack_from(HEADER_FMT, data, 0))
     magic, version, flags, payload_raw_size = fields[0], fields[1], fields[2], fields[3]
-    if magic != b"RTB1" or version not in (1, 2):
+    if magic != b"RTB1" or version not in (1, 2, 3):
         raise ValueError(f"Invalid RTB header in {path} (magic={magic!r}, version={version})")
     if flags & 1:
         print(f"[compress_rtb] {path} already compressed ({len(data):,} bytes)")
         return
 
+    hdr_size = 120 if version >= 3 else HEADER_SIZE
+    hdr_tail = data[HEADER_SIZE:hdr_size]
+
     atlas_w, atlas_h, _atlas_png_size = fields[23], fields[24], fields[25]
     ground_rtg_size = fields[26]
     atlas_raw_len = atlas_w * atlas_h * 4
-    off = HEADER_SIZE
+    off = hdr_size
     atlas_raw = data[off : off + atlas_raw_len]
     off += atlas_raw_len
     ground_rtg = data[off : off + ground_rtg_size]
@@ -50,7 +53,7 @@ def compress_rtb(path: pathlib.Path, level: int = 6) -> None:
 
     fields[2] = flags | 1
     fields[25] = len(atlas_png)
-    new_hdr = struct.pack(HEADER_FMT, *fields)
+    new_hdr = struct.pack(HEADER_FMT, *fields) + hdr_tail
 
     tmp_path: pathlib.Path | None = None
     try:
@@ -68,7 +71,7 @@ def compress_rtb(path: pathlib.Path, level: int = 6) -> None:
         if tmp_path is not None:
             tmp_path.unlink(missing_ok=True)
 
-    out_len = HEADER_SIZE + len(atlas_png) + len(ground_rtg) + len(payload_z)
+    out_len = hdr_size + len(atlas_png) + len(ground_rtg) + len(payload_z)
     ratio = (out_len / len(data)) * 100.0 if data else 0.0
     print(
         f"[compress_rtb] {path}: {len(data) / (1024*1024):.2f} MB -> {out_len / (1024*1024):.2f} MB "

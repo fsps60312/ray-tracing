@@ -79,9 +79,9 @@
       "lighting": "afternoon_sun",
       "camera": {
         "mode": "orbit",
-        "target": [43.6693, 0.5952, 16.2014],
-        "yaw": -1.8335,
-        "pitch": -0.1294,
+        "target": [43.6693, 0.5935, 16.2014],
+        "yaw": -1.8341,
+        "pitch": -0.1299,
         "distance": 0.85,
         "fov": 64.0
       }
@@ -125,10 +125,23 @@
       "lighting": "afternoon_sun",
       "camera": {
         "mode": "orbit",
-        "target": [-1.4155, 0.3108, 1.2523],
-        "yaw": -2.0672,
-        "pitch": -0.1242,
-        "distance": 0.89,
+        "target": [-1.4155, 0.3121, 1.2523],
+        "yaw": -2.0680,
+        "pitch": -0.1246,
+        "distance": 0.88,
+        "fov": 64.0
+      }
+    },
+    {
+      "id": "taipei_zhongshan_street",
+      "title": "Nanjing E & Songjiang (Zhongshan) — City-Wide Generic Intersection",
+      "lighting": "afternoon_sun",
+      "camera": {
+        "mode": "orbit",
+        "target": [16.7226, 0.3210, -4.7375],
+        "yaw": -1.7742,
+        "pitch": -0.1310,
+        "distance": 0.84,
         "fov": 64.0
       }
     }

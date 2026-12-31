@@ -189,8 +189,99 @@ void Scene::finalize() {
         }
     }
 
-    // 2. Build BVH over triangles
+    // 2. Build static BVH over world-space triangles
     build_bvh(triangles, bvh_nodes);
+
+    // 3. Build local BLAS BVHs for unique instanced meshes & append after static BVH
+    instances.clear();
+    tlas_root = -1;
+    if (!pending_instances.empty() && !blas_meshes.empty()) {
+        std::vector<int> blas_roots(blas_meshes.size(), -1);
+        for (size_t bi = 0; bi < blas_meshes.size(); ++bi) {
+            auto& bm = blas_meshes[bi];
+            if (bm.triangles.empty()) continue;
+            std::vector<GpuBvhNode> local_nodes;
+            build_bvh(bm.triangles, local_nodes);
+            const size_t tri_off = triangles.size();
+            const size_t node_off = bvh_nodes.size();
+            triangles.insert(triangles.end(), bm.triangles.begin(), bm.triangles.end());
+            bvh_nodes.reserve(node_off + local_nodes.size());
+            for (auto node : local_nodes) {
+                const int cnt = static_cast<int>(node.bmax_count.w + 0.5f);
+                if (cnt > 0) {
+                    node.bmin_left.w += static_cast<float>(tri_off);
+                } else {
+                    node.bmin_left.w += static_cast<float>(node_off);
+                }
+                bvh_nodes.push_back(node);
+            }
+            blas_roots[bi] = static_cast<int>(node_off);
+        }
+
+        // 4. Build TLAS over all GpuInstances (world AABBs transformed by pos + scale * Ry)
+        std::vector<InstanceBounds> inst_bounds;
+        instances.reserve(pending_instances.size());
+        inst_bounds.reserve(pending_instances.size());
+        for (const auto& pi : pending_instances) {
+            if (pi.blas_index < 0 || static_cast<size_t>(pi.blas_index) >= blas_roots.size()) continue;
+            const int root = blas_roots[static_cast<size_t>(pi.blas_index)];
+            if (root < 0) continue;
+            const float rad = deg_to_rad(pi.rot_y_deg);
+            const float cy = std::cos(rad);
+            const float sy = std::sin(rad);
+            const float sc = pi.scale;
+            instances.push_back(GpuInstance{
+                .pos_scale = Vec4(pi.pos, sc),
+                .rot_blas = Vec4(cy, sy, static_cast<float>(root), static_cast<float>(pi.mat_override)),
+            });
+            const auto& bm = blas_meshes[static_cast<size_t>(pi.blas_index)];
+            Vec3 wmin{1e30f, 1e30f, 1e30f};
+            Vec3 wmax{-1e30f, -1e30f, -1e30f};
+            const float xs[2] = {bm.bmin.x, bm.bmax.x};
+            const float ys[2] = {bm.bmin.y, bm.bmax.y};
+            const float zs[2] = {bm.bmin.z, bm.bmax.z};
+            for (int ix = 0; ix < 2; ++ix) {
+                for (int iy = 0; iy < 2; ++iy) {
+                    for (int iz = 0; iz < 2; ++iz) {
+                        const float lx = xs[ix] * sc;
+                        const float ly = ys[iy] * sc;
+                        const float lz = zs[iz] * sc;
+                        const Vec3 wp{
+                            pi.pos.x + lx * cy + lz * sy,
+                            pi.pos.y + ly,
+                            pi.pos.z - lx * sy + lz * cy,
+                        };
+                        wmin.x = std::min(wmin.x, wp.x);
+                        wmin.y = std::min(wmin.y, wp.y);
+                        wmin.z = std::min(wmin.z, wp.z);
+                        wmax.x = std::max(wmax.x, wp.x);
+                        wmax.y = std::max(wmax.y, wp.y);
+                        wmax.z = std::max(wmax.z, wp.z);
+                    }
+                }
+            }
+            inst_bounds.push_back(InstanceBounds{wmin, wmax});
+        }
+
+        if (!instances.empty()) {
+            std::vector<GpuBvhNode> tlas_nodes;
+            build_tlas_bvh(instances, inst_bounds, tlas_nodes);
+            tlas_root = static_cast<int>(bvh_nodes.size());
+            bvh_nodes.reserve(bvh_nodes.size() + tlas_nodes.size());
+            for (auto node : tlas_nodes) {
+                const int cnt = static_cast<int>(node.bmax_count.w + 0.5f);
+                if (cnt == 0) {
+                    // Only internal node children are offset; leaf indices directly address instances[]
+                    node.bmin_left.w += static_cast<float>(tlas_root);
+                }
+                bvh_nodes.push_back(node);
+            }
+        }
+    }
+    blas_meshes.clear();
+    blas_meshes.shrink_to_fit();
+    pending_instances.clear();
+    pending_instances.shrink_to_fit();
     dirty = true;
 }
 

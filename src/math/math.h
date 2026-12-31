@@ -161,10 +161,17 @@ struct Rng {
     }
 
     [[nodiscard]] inline Vec3 random_unit_vector() noexcept {
-        const float z = next_float() * 2.0f - 1.0f;
-        const float a = next_float() * kTwoPi;
-        const float r = std::sqrt(clampf(1.0f - z * z, 0.0f, 1.0f));
-        return {r * std::cos(a), r * std::sin(a), z};
+        // Marsaglia unit-disk projection: exact uniform sphere distribution, zero trig calls.
+        for (int i = 0; i < 16; ++i) {
+            const float x = next_float() * 2.0f - 1.0f;
+            const float y = next_float() * 2.0f - 1.0f;
+            const float s = x * x + y * y;
+            if (s > 1e-8f && s < 1.0f) {
+                const float k = 2.0f * std::sqrt(1.0f - s);
+                return {x * k, y * k, 1.0f - 2.0f * s};
+            }
+        }
+        return {0.0f, 1.0f, 0.0f};
     }
 };
 

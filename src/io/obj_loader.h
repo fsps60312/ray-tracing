@@ -34,6 +34,8 @@ struct ObjAssetCache {
     std::unordered_map<std::string, int> tex_cache;
     std::unordered_map<std::string, int> mat_cache;
     std::unordered_map<std::string, std::shared_ptr<ParsedObjData>> obj_cache;
+    std::unordered_map<std::string, int> blas_cache;
+    std::unordered_map<std::string, std::string> path_key_cache;
 };
 
 // Loads a Wavefront .obj (plus any referenced .mtl and map_Kd .png textures) into `scene`.
@@ -44,6 +46,15 @@ struct ObjAssetCache {
                                        const MaterialOverride& mat_override = {},
                                        std::string* out_error = nullptr,
                                        ObjAssetCache* asset_cache = nullptr);
+
+// Stages an OBJ as a shared local-space BLAS + PendingInstance (uniform scale + Y rotation).
+// Falls back cleanly to append_obj_to_scene() for non-uniform scale or X/Z rotation.
+[[nodiscard]] bool append_obj_instance_to_scene(Scene& scene,
+                                                const std::filesystem::path& obj_path,
+                                                const MeshTransform& xform = {},
+                                                const MaterialOverride& mat_override = {},
+                                                std::string* out_error = nullptr,
+                                                ObjAssetCache* asset_cache = nullptr);
 
 // Backward-compatible overload accepting a texture-only cache map.
 [[nodiscard]] bool append_obj_to_scene(Scene& scene,

@@ -16,12 +16,13 @@ PYTHON := python3
 JOBS ?= $(shell nproc 2>/dev/null || echo 4)
 
 DEPFLAGS := -MMD -MP
-COMMON_FLAGS := -std=c++23 -O2 -Wall -Wextra -Wshadow -Wconversion -Wsign-conversion -Wnull-dereference -Werror=return-type $(DEPFLAGS) -Isrc
+COMMON_FLAGS := -std=c++23 -O3 -fno-math-errno -Wall -Wextra -Wshadow -Wconversion -Wsign-conversion -Wnull-dereference -Werror=return-type $(DEPFLAGS) -Isrc
 SAN_FLAGS := -std=c++23 -O1 -g -Wall -Wextra -Wshadow -Wconversion -Wsign-conversion -Wnull-dereference -Werror=return-type -fsanitize=address,undefined -fno-omit-frame-pointer $(DEPFLAGS) -Isrc
 
 OBJ_LINUX := build/obj/linux
 OBJ_SAN := build/obj/san
 OBJ_WIN := build/obj/win
+OBJ_WIN_CLI := build/obj/win_cli
 
 SCENE_IO_SRCS := \
 	src/scene/scene.cpp \
@@ -51,10 +52,11 @@ LINUX_OBJS := $(patsubst %.cpp,$(OBJ_LINUX)/%.o,$(LINUX_SRCS))
 TEST_OBJS := $(patsubst %.cpp,$(OBJ_LINUX)/%.o,$(TEST_SRCS))
 SAN_OBJS := $(patsubst %.cpp,$(OBJ_SAN)/%.o,$(TEST_SRCS))
 RENDER_CLI_OBJS := $(patsubst %.cpp,$(OBJ_LINUX)/%.o,$(RENDER_CLI_SRCS))
+WIN_CLI_OBJS := $(patsubst %.cpp,$(OBJ_WIN_CLI)/%.o,$(RENDER_CLI_SRCS))
 PACK_RTB_OBJS := $(patsubst %.cpp,$(OBJ_LINUX)/%.o,$(PACK_RTB_SRCS))
 WIN_OBJS := $(patsubst %.cpp,$(OBJ_WIN)/%.o,$(WIN_SRCS))
 
-ALL_DEPS := $(sort $(LINUX_OBJS:.o=.d) $(TEST_OBJS:.o=.d) $(SAN_OBJS:.o=.d) $(RENDER_CLI_OBJS:.o=.d) $(PACK_RTB_OBJS:.o=.d) $(WIN_OBJS:.o=.d))
+ALL_DEPS := $(sort $(LINUX_OBJS:.o=.d) $(TEST_OBJS:.o=.d) $(SAN_OBJS:.o=.d) $(RENDER_CLI_OBJS:.o=.d) $(WIN_CLI_OBJS:.o=.d) $(PACK_RTB_OBJS:.o=.d) $(WIN_OBJS:.o=.d))
 
 WIN_LIBS := -lopengl32 -lgdi32 -luser32
 LINUX_LIBS := -lX11 -lGL -lm -pthread
@@ -101,7 +103,7 @@ else
 	WIN_CXX :=
 endif
 
-.PHONY: all win linux test test-san render-cli pack-rtb render-examples taipei-fetch taipei-showcase taipei-full web dashboard check-version check-docs check-all check clean
+.PHONY: all win linux test test-san render-cli render-cli-win pack-rtb render-examples taipei-fetch taipei-showcase taipei-full web dashboard check-version check-docs check-all check clean
 
 all: win
 
@@ -128,6 +130,13 @@ ifeq ($(WIN_CXX),)
 endif
 	@mkdir -p $(dir $@)
 	$(WIN_CXX) $(COMMON_FLAGS) -c $< -o $@
+
+$(OBJ_WIN_CLI)/%.o: %.cpp
+ifeq ($(WIN_CXX),)
+	$(error No Windows compiler found. Install zig, place portable zig in /tmp/zig/zig, or install x86_64-w64-mingw32-g++ / g++.exe)
+endif
+	@mkdir -p $(dir $@)
+	$(WIN_CXX) $(COMMON_FLAGS) -g -c $< -o $@
 
 # --- Link targets ---
 build/raytracer: $(LINUX_OBJS)
@@ -157,6 +166,12 @@ build/render_cli: $(RENDER_CLI_OBJS)
 	@echo "[render] Linking $@ (EGL=$(if $(HAS_EGL),on,off))..."
 	$(CXX_LINUX) $(RENDER_CLI_OBJS) -o $@ $(RENDER_CLI_LIBS)
 
+build/render_cli.exe: $(WIN_CLI_OBJS)
+	@mkdir -p $(dir $@)
+	@echo "[render-win] Linking $@..."
+	$(WIN_CXX) $(WIN_CLI_OBJS) -o $@ -Wl,--subsystem,console -static $(WIN_LIBS)
+	@echo "[render-win] Done: $@"
+
 build/pack_rtb: $(PACK_RTB_OBJS)
 	@mkdir -p $(dir $@)
 	@echo "[pack_rtb] Linking $@..."
@@ -166,6 +181,7 @@ build/pack_rtb: $(PACK_RTB_OBJS)
 win: build/raytracer.exe
 linux: build/raytracer
 render-cli: build/render_cli
+render-cli-win: build/render_cli.exe
 pack-rtb: build/pack_rtb
 
 test: build/test_cpu_tracer

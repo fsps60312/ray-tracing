@@ -261,6 +261,49 @@ def _point_near_river(x: float, z: float, pad: float = 0.55) -> bool:
     return False
 
 
+_INFILL_CELL = 0.20  # 20 m spatial exclusion grid for upgraded intersections & arterial roads
+_INFILL_BLOCKED_CELLS: set[tuple[int, int]] = set()
+
+
+def _build_infill_exclusion_cells(roads: list, aprons: list) -> set[tuple[int, int]]:
+    """Build city-wide O(1) exclusion grid covering ALL upgraded intersections & hw_class>=2 roads."""
+    blocked: set[tuple[int, int]] = set()
+    inv_c = 1.0 / _INFILL_CELL
+
+    def mark_circle(cx: float, cz: float, radius: float) -> None:
+        gx0 = int(math.floor((cx - radius) * inv_c))
+        gx1 = int(math.floor((cx + radius) * inv_c))
+        gz0 = int(math.floor((cz - radius) * inv_c))
+        gz1 = int(math.floor((cz + radius) * inv_c))
+        r2 = radius * radius
+        for gz in range(gz0, gz1 + 1):
+            pz = (gz + 0.5) * _INFILL_CELL
+            dz = pz - cz
+            for gx in range(gx0, gx1 + 1):
+                px = (gx + 0.5) * _INFILL_CELL
+                dx = px - cx
+                if dx * dx + dz * dz <= r2:
+                    blocked.add((gx, gz))
+
+    for ap in aprons:
+        mark_circle(ap.cx, ap.cz, ap.apron_r + 0.35)
+
+    for rw in roads:
+        if rw.hw_class < 2 or rw.hw_class >= 6 or (rw.flags & 1) != 0:
+            continue
+        pts = rw.pts_xz
+        pad = 0.22 + (rw.width_m * 0.5) / 100.0
+        for i in range(len(pts) - 1):
+            ax, az = pts[i]
+            bx, bz = pts[i + 1]
+            seg_len = math.hypot(bx - ax, bz - az)
+            steps = max(1, int(math.ceil(seg_len / _INFILL_CELL)))
+            for s_i in range(steps + 1):
+                t = s_i / steps
+                mark_circle(ax + (bx - ax) * t, az + (bz - az) * t, pad)
+    return blocked
+
+
 def _synthesize_urban_infill(
     existing: list[BuildingFootprint],
     bbox_xz: tuple[float, float, float, float],
@@ -268,8 +311,9 @@ def _synthesize_urban_infill(
     park_boxes: list[tuple[float, float, float, float]],
     max_infill: int,
     slug: str,
+    blocked_cells: set[tuple[int, int]] | None = None,
 ) -> list[BuildingFootprint]:
-    """Deterministically fill empty flat Taipei Basin gaps near real OSM buildings (excluding parks/rivers/airports)."""
+    """Deterministically fill empty flat Taipei Basin gaps near real OSM buildings (excluding parks/rivers/airports/roads)."""
     if not existing or max_infill <= 0:
         return []
     bx0, bz0, bx1, bz1 = bbox_xz
@@ -313,8 +357,6 @@ def _synthesize_urban_infill(
         cz = bz0 + (iz + 0.5) * cell
         if ap_x0 <= cx <= ap_x1 and ap_z0 <= cz <= ap_z1:
             continue
-        if 42.0 <= cx <= 46.8 and 15.3 <= cz <= 17.0:
-            continue
         if is_excluded_by_landmark(cx, cz) or is_excluded_by_bridge(cx, cz, extra_pad=0.35):
             continue
         if _point_near_river(cx, cz, pad=0.65):
@@ -329,6 +371,18 @@ def _synthesize_urban_infill(
         height_m = 14.0 + 12.0 * (((h * 31) & 0xFF) / 255.0)
         ox = cx + (((h >> 3) & 15) / 15.0 - 0.5) * 0.12
         oz = cz + (((h >> 7) & 15) / 15.0 - 0.5) * 0.12
+        if blocked_cells:
+            if any(
+                (int(math.floor(qx / _INFILL_CELL)), int(math.floor(qz / _INFILL_CELL))) in blocked_cells
+                for qx, qz in (
+                    (ox, oz),
+                    (ox - hw, oz - hd),
+                    (ox + hw, oz - hd),
+                    (ox + hw, oz + hd),
+                    (ox - hw, oz + hd),
+                )
+            ):
+                continue
         poly = [(ox - hw, oz - hd), (ox + hw, oz - hd), (ox + hw, oz + hd), (ox - hw, oz + hd)]
         out.append(
             BuildingFootprint(
@@ -386,7 +440,9 @@ def _build_district_worker(args: tuple[str, str, str]) -> tuple[str, int, int]:
                 park_boxes.append((px0, pz0, px1, pz1))
 
     infill_cap = 90 if profile == "showcase" else 900
-    infill = _synthesize_urban_infill(filtered, (bx0, bz0, bx1, bz1), terrain, park_boxes, infill_cap, slug)
+    infill = _synthesize_urban_infill(
+        filtered, (bx0, bz0, bx1, bz1), terrain, park_boxes, infill_cap, slug, _INFILL_BLOCKED_CELLS
+    )
 
     tier_items: list[tuple[BuildingFootprint, bool]] = []
     if profile == "showcase":
@@ -496,19 +552,37 @@ def main(argv: list[str] | None = None) -> int:
     l_tris = build_landmarks_obj(out_dir, terrain)
     intersections = build_road_graph(roads, min_hw_class=2)
     print(f"[taipei] Road graph: {len(intersections)} merged surface intersections across 12 districts")
-    s_tris, s_inst, hero_zones, cam_hints = build_street_detail_obj(
-        out_dir, _ROOT / "assets" / "props", terrain, t_nx, t_nz, TERRAIN_X0, TERRAIN_X1, TERRAIN_Z0, TERRAIN_Z1,
-        intersections=intersections, profile=args.profile, config_path=street_cfg,
-    )
+    from tools.taipei.street_detail import load_street_config
+    scfg = load_street_config(street_cfg)
     mesh_y = _make_terrain_mesh_sampler(terrain, t_nx, t_nz, TERRAIN_X0, TERRAIN_X1, TERRAIN_Z0, TERRAIN_Z1)
-    rd_tris = build_city_arterial_roads_obj(out_dir, roads, intersections, hero_zones, mesh_y, args.profile)
-    print(f"[taipei] Context: terrain={t_tris} tri, rivers={r_tris} tri, bridges={b_tris} tri, landmarks={l_tris} tri, roads_3d={rd_tris} tri, street_detail={s_tris} tri (+{s_inst} prop instances)")
+    rd_tris, upgraded_aprons = build_city_arterial_roads_obj(out_dir, roads, intersections, mesh_y, args.profile, scfg.get("rules"))
+
+    # Gather real OSM buildings across all 12 districts for O(1) collision avoidance & street-facing dressing
+    all_osm_blds: list[BuildingFootprint] = []
+    for d_info in DISTRICTS:
+        p_full = OSM_DIR / f"{d_info.slug}_full.json"
+        p_sum = OSM_DIR / f"{d_info.slug}_summary.json"
+        if p_full.exists() and (args.profile == "full" or not p_sum.exists()):
+            all_osm_blds.extend(load_osm_buildings(p_full, d_info.default_height_m))
+        elif p_sum.exists():
+            all_osm_blds.extend(load_osm_buildings(p_sum, d_info.default_height_m))
+
+    s_tris, s_inst, cam_hints = build_street_detail_obj(
+        out_dir, _ROOT / "assets" / "props", terrain, t_nx, t_nz, TERRAIN_X0, TERRAIN_X1, TERRAIN_Z0, TERRAIN_Z1,
+        roads=roads, aprons=upgraded_aprons, all_buildings=all_osm_blds, profile=args.profile, config_path=street_cfg,
+    )
+    print(f"[taipei] Context: terrain={t_tris} tri, rivers={r_tris} tri, bridges={b_tris} tri, landmarks={l_tris} tri, roads_3d={rd_tris} tri ({len(upgraded_aprons)} upgraded intersections), floodwalls={s_tris} tri (+{s_inst} TLAS/BLAS prop instances)")
     for cid, cstr in cam_hints.items():
         print(f"[taipei] Street-view hint ({cid}): --cam {cstr}")
 
     # Export compact real-DEM preview grid for offline Web preview bundling
     dem_preview = export_dem_grid(terrain, 32, 36, TERRAIN_X0, TERRAIN_X1, TERRAIN_Z0, TERRAIN_Z1)
     (out_dir / "dem_preview.json").write_text(json.dumps(dem_preview, separators=(",", ":")), encoding="utf-8")
+
+    # Build city-wide road & upgraded-intersection exclusion set shared via fork before spawning workers
+    global _INFILL_BLOCKED_CELLS
+    _INFILL_BLOCKED_CELLS = _build_infill_exclusion_cells(roads, upgraded_aprons)
+    print(f"[taipei] Infill exclusion grid: {len(_INFILL_BLOCKED_CELLS)} blocked 20 m cells (all hw>=2 roads + {len(upgraded_aprons)} upgraded intersections)")
 
     tasks = [(d.slug, args.profile, str(out_dir)) for d in DISTRICTS]
     workers = min(len(tasks), os.cpu_count() or 4)

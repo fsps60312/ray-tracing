@@ -57,13 +57,22 @@ static_assert(alignof(GpuTriangle) == 16);
 static_assert(sizeof(GpuTriangle) == 112, "GpuTriangle must be 112 bytes (std430 aligned)");
 
 struct alignas(16) GpuBvhNode {
-    Vec4 bmin_left;  // xyz = aabb min, w = float(left_child or tri_offset)
-    Vec4 bmax_count; // xyz = aabb max, w = float(tri_count; 0 => internal node)
+    Vec4 bmin_left;  // xyz = aabb min, w = float(left_child or tri_offset / inst_offset)
+    Vec4 bmax_count; // xyz = aabb max, w = float(tri_count or inst_count; 0 => internal node)
 };
 static_assert(std::is_trivially_copyable_v<GpuBvhNode>);
 static_assert(std::is_standard_layout_v<GpuBvhNode>);
 static_assert(alignof(GpuBvhNode) == 16);
 static_assert(sizeof(GpuBvhNode) == 32, "GpuBvhNode must be 32 bytes (std430 aligned)");
+
+struct alignas(16) GpuInstance {
+    Vec4 pos_scale; // xyz = world translation, w = uniform scale (> 0)
+    Vec4 rot_blas;  // x = cos(ry), y = sin(ry), z = float(blas_root_node_idx), w = float(mat_override_idx; -1 => none)
+};
+static_assert(std::is_trivially_copyable_v<GpuInstance>);
+static_assert(std::is_standard_layout_v<GpuInstance>);
+static_assert(alignof(GpuInstance) == 16);
+static_assert(sizeof(GpuInstance) == 32, "GpuInstance must be 32 bytes (std430 aligned)");
 
 struct alignas(16) GpuCamera {
     Vec4 origin_fov;     // xyz = origin, w = vertical fov in degrees
@@ -102,6 +111,24 @@ struct Scene {
     std::vector<GpuMaterial> materials;
     std::vector<GpuTriangle> triangles;
     std::vector<GpuBvhNode> bvh_nodes;
+    std::vector<GpuInstance> instances;
+    int tlas_root = -1;
+
+    // Host-side BLAS / instance staging buffers consumed and cleared by finalize()
+    struct BlasMesh {
+        std::vector<GpuTriangle> triangles;
+        Vec3 bmin{};
+        Vec3 bmax{};
+    };
+    struct PendingInstance {
+        int blas_index = -1;
+        Vec3 pos{};
+        float scale = 1.0f;
+        float rot_y_deg = 0.0f;
+        int mat_override = -1;
+    };
+    std::vector<BlasMesh> blas_meshes;
+    std::vector<PendingInstance> pending_instances;
 
     // Optional per-material texture references (index -> index in `textures`, -1 = none)
     std::vector<ImageRgba8> textures;

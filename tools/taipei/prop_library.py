@@ -1085,8 +1085,70 @@ def _gen_rooftop_water_tank(out_dir: pathlib.Path) -> int:
     return ob.write(out_dir / "rooftop_water_tank.obj", "Taipei stainless cylindrical rooftop water tank on 4 angled legs")
 
 
+def _merge_obj_parts(
+    out_dir: pathlib.Path,
+    out_name: str,
+    comment: str,
+    parts: list[tuple[str, float, float, float, float, float, str]],
+) -> int:
+    """Merge existing sub-unit .obj files into a single composite assembly OBJ (zero code duplication).
+
+    Each part tuple: (filename, tx, ty, tz, rot_y_deg, scale, mat_override_or_empty).
+    """
+    ob = _new_ob()
+    for fname, tx, ty, tz, rot_y_deg, sc, mat_ov in parts:
+        raw = (out_dir / fname).read_text(encoding="utf-8")
+        verts: list[tuple[float, float, float]] = []
+        norms: list[tuple[float, float, float]] = []
+        uvs: list[tuple[float, float]] = []
+        cur_mat = "prop_steel_dark"
+        rad = math.radians(rot_y_deg)
+        cy, sy = math.cos(rad), math.sin(rad)
+
+        def xform_p(p: tuple[float, float, float]) -> tuple[float, float, float]:
+            lx, ly, lz = p[0] * sc, p[1] * sc, p[2] * sc
+            return (tx + lx * cy + lz * sy, ty + ly, tz - lx * sy + lz * cy)
+
+        def xform_n(n: tuple[float, float, float]) -> tuple[float, float, float]:
+            nx = n[0] * cy + n[2] * sy
+            ny = n[1]
+            nz = -n[0] * sy + n[2] * cy
+            nl = math.sqrt(nx * nx + ny * ny + nz * nz)
+            return (nx / nl, ny / nl, nz / nl) if nl > 1e-6 else (0.0, 1.0, 0.0)
+
+        for line in raw.splitlines():
+            s = line.strip()
+            if not s or s.startswith("#"):
+                continue
+            tok = s.split()
+            cmd = tok[0]
+            if cmd == "v":
+                verts.append((float(tok[1]), float(tok[2]), float(tok[3])))
+            elif cmd == "vt":
+                uvs.append((float(tok[1]), float(tok[2])))
+            elif cmd == "vn":
+                norms.append((float(tok[1]), float(tok[2]), float(tok[3])))
+            elif cmd == "usemtl":
+                cur_mat = tok[1]
+            elif cmd == "f":
+                use_mat = mat_ov if mat_ov else cur_mat
+                face_refs: list[tuple[int, int, int]] = []
+                for ref in tok[1:]:
+                    pieces = ref.split("/")
+                    vi = int(pieces[0]) - 1
+                    ti = int(pieces[1]) - 1 if len(pieces) > 1 and pieces[1] else -1
+                    ni = int(pieces[2]) - 1 if len(pieces) > 2 and pieces[2] else -1
+                    p = xform_p(verts[vi])
+                    uv = uvs[ti] if 0 <= ti < len(uvs) else (0.0, 0.0)
+                    nm = xform_n(norms[ni]) if 0 <= ni < len(norms) else (0.0, 1.0, 0.0)
+                    face_refs.append((ob._add_vert(*p), ob._add_uv(*uv), ob._add_norm(*nm)))
+                if len(face_refs) >= 3:
+                    ob.faces.append((use_mat, face_refs))
+    return ob.write(out_dir / out_name, comment)
+
+
 def generate_prop_library(out_dir: pathlib.Path) -> dict[str, int]:
-    """Generate all 19 reusable street-prop & unit OBJs and return {filename: tri_count}."""
+    """Generate all reusable street-prop units + 4 composite assemblies and return {filename: tri_count}."""
     out_dir.mkdir(parents=True, exist_ok=True)
     _write_props_mtl(out_dir)
     generators = (
@@ -1128,4 +1190,36 @@ def generate_prop_library(out_dir: pathlib.Path) -> dict[str, int]:
     stats: dict[str, int] = {}
     for fname, fn in generators:
         stats[fname] = fn(out_dir)
+
+    # Composite assemblies built verbatim from the modular sub-units above (zero geometry duplication)
+    assemblies = (
+        ("street_lamp_assembly.obj", "Composite sidewalk gooseneck LED street lamp (arm spans local -Z)", [
+            ("pole_base_plinth.obj", 0.0, 0.0, 0.0, 0.0, 0.82, ""),
+            ("street_lamp_pole.obj", 0.0, 0.0, 0.0, 0.0, 1.0, ""),
+            ("street_lamp_arm.obj", 0.0, 0.0695, 0.0, 0.0, 1.0, ""),
+        ]),
+        ("street_lamp_median_assembly.obj", "Composite median dual-arm LED street lamp (arms span local +-Z)", [
+            ("pole_base_plinth.obj", 0.0, 0.0, 0.0, 0.0, 0.78, ""),
+            ("street_lamp_pole.obj", 0.0, 0.0, 0.0, 0.0, 1.0, ""),
+            ("street_lamp_arm.obj", 0.0, 0.0695, 0.0, 0.0, 1.0, ""),
+            ("street_lamp_arm.obj", 0.0, 0.0695, 0.0, 180.0, 1.0, ""),
+        ]),
+        ("tree_banyan_assembly.obj", "Composite Taipei banyan street tree (pit + trunk + 3 multi-tuft canopies)", [
+            ("tree_trunk_unit.obj", 0.0, 0.0, 0.0, 0.0, 1.0, ""),
+            ("tree_canopy_unit.obj", 0.0, 0.030, 0.0, 0.0, 1.05, ""),
+            ("tree_canopy_unit.obj", 0.011, 0.034, 0.006, 115.0, 0.80, ""),
+            ("tree_canopy_unit.obj", -0.010, 0.032, -0.007, 230.0, 0.78, ""),
+        ]),
+        ("traffic_signal_assembly.obj", "Composite cantilever traffic mast + 3-aspect housing + glowing red lens + street sign", [
+            ("pole_base_plinth.obj", 0.0, 0.0, 0.0, 0.0, 1.0, ""),
+            ("traffic_mast_cantilever.obj", 0.0, 0.0, 0.0, 0.0, 1.0, ""),
+            ("traffic_signal_housing_3.obj", 0.0, 0.0528, -0.064, 0.0, 1.0, ""),
+            ("signal_lens.obj", -0.0021, 0.0528, -0.0688, 0.0, 1.0, "prop_signal_red"),
+            ("signal_lens.obj", -0.0021, 0.0528, -0.0640, 0.0, 1.0, ""),
+            ("signal_lens.obj", -0.0021, 0.0528, -0.0592, 0.0, 1.0, ""),
+            ("street_sign_blade.obj", 0.0, 0.0532, -0.030, 0.0, 1.0, ""),
+        ]),
+    )
+    for out_name, comment, parts in assemblies:
+        stats[out_name] = _merge_obj_parts(out_dir, out_name, comment, parts)
     return stats

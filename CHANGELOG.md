@@ -7,6 +7,31 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.9.0] - 2027-01-01
+
+### Added
+- **Generic 2-level TLAS/BLAS BVH instancing (`GpuInstance` 32 B, `RTB1` v3):**
+  - Added `alignas(16)` `GpuInstance` (32 B: `pos_scale`, `rot_blas`), `BlasMesh`, `PendingInstance`, `tlas_root`, and `build_tlas_bvh()` (`src/scene/scene.{h,cpp}`, `src/scene/bvh.{h,cpp}`), keeping `stack[64]` traversal depth bounded across all 5 backends (GLSL 430 Compute, GLSL 330 FBO, WebGL 2, WebGPU WGSL, and pure-C++ CPU).
+  - Added `.scene` `instance <obj> pos ... [rot ...] [scale ...] [mat ...]` parser (`src/io/scene_loader.cpp`), identity-space BLAS caching (`append_obj_instance_to_scene` in `src/io/obj_loader.{h,cpp}`), and `RTB1` v3 packing/compression (`src/io/rtb_loader.{h,cpp}`, `tools/pack_rtb.cpp`, `tools/compress_rtb.py`, `web/src/obj_loader.js`).
+  - Added TLAS/BLAS unit test + RTB v3 round-trip check in `tests/test_cpu_tracer.cpp`.
+- **100% city-wide generic Taipei streetscapes across all 12 districts (zero hardcoded prop coordinates):**
+  - Added 4 composite prop assemblies (`street_lamp_assembly`, `street_lamp_median_assembly`, `tree_banyan_assembly`, `traffic_signal_assembly` with glowing red lens) in `tools/taipei/prop_library.py` (now **38** unique reusable `.obj` units, `9,141` unique tris).
+  - Replaced `street_config.json` with **v4** (zero `focus_intersections`!). Unified `road_network.py` to emit watertight **planar-UV 24-gon intersection aprons** (eliminating radial asphalt streaking), CCW corner sidewalk plazas, skirts, crosswalks, red curbs, and stop lines.
+  - Rewrote `street_detail.py` to populate EVERY upgraded intersection and arterial road city-wide via `O(1)` spatial hashes (`908` upgraded intersections, **116,057 TLAS/BLAS prop instances** in full city `37.72 MB` RTB v3 — only `+1.76 MB` over `v0.7.0`!; `33,358` instances in `11.48 MB` showcase RTB v3).
+  - Added **7th official 512 SPP proof view `taipei_zhongshan_street`** (Nanjing E Rd & Songjiang Rd, Zhongshan District) in `assets/scenes/taipei_views.json`, regenerating all 7 official renders (`docs/renders/*.png`) across Xinyi, Zhongzheng, and Zhongshan.
+- **Native Windows headless WGL OpenGL 4.3 Compute `render_cli.exe`:**
+  - Extended `tools/render_egl.{h,cpp}` with a hidden 1×1 Win32 HWND + WGL 4.3 Core Compute backend (with 3.3 Core fallback) and added `make render-cli-win` (`-g` debug symbols for Intel VTune Profiler, `-Wl,--subsystem,console`), plus `--cli` in `tools/render_views.py`.
+
+### Performance (Intel VTune Profiler 2026.8.1)
+- **CPU tracer (`src/tracer/cpu_tracer.cpp`, `src/math/math.h`, `tools/render_cli.cpp`):** `static constexpr` 256-entry sRGB→linear LUT (eliminating `std::pow(..., 2.2f)` — previously `1.483 s` #1 VTune hotspot), trig-free Marsaglia `Rng::random_unit_vector()`, `fast_fract()`, scalar branchless `hit_aabb_cpu_t()` (`-47.6%` in VTune), single shared `inv_rd`, pop-time BVH distance culling (`BvhStackEntry`), deferred normal/UV interpolation, fast `schlick_cpu()` & integer sky/haze powers, precomputed `sun_dir_n`, unbiased Russian Roulette (`bounce >= 3`), `16×16` tiled work-stealing, and `-O3 -fno-math-errno` (`Makefile`). Windows CPU **1.28× faster** (`2.39 s → 1.87 s`), Linux GCC CPU **1.20× faster** (`7.08 s → 5.89 s`).
+- **GPU & WebGPU shaders (`src/tracer/shader_sources.h`, `web/src/backend_webgpu.js`, `tools/render_egl.cpp`):** Deferred triangle attribute fetch & normal/UV interpolation, single `inv_rd`, fast `schlick()` & integer powers, precomputed `sun_dir_n`, unbiased Russian Roulette (`bounce >= 3`), and adaptive GPU pass batching (`1→16` Compute / `1→8` FBO). Native Windows Iris Xe GL 4.3 Compute renders 512 SPP full-city views **2.0–2.5× faster** than `v0.7.0` WSL2 EGL (`61.8–75.3 s` street views vs `134.7–156.8 s`).
+- **Loader (`src/io/obj_loader.{h,cpp}`):** Added `ObjAssetCache::path_key_cache` to eliminate 116k redundant `weakly_canonical()` 9p `stat()` calls in `pack_rtb`.
+
+### Fixed
+- **Synthetic urban infill blocking intersections (`tools/taipei/build_city.py`):** Removed hardcoded Xinyi box exclusion and added a city-wide 20 m exclusion grid covering ALL `hw_class >= 2` roads and ALL upgraded intersection aprons (`152,135` cells), clearing misplaced 14–26 m infill blocks from Zhongshan (`Nanjing E & Songjiang`), Main Station (`Zhongxiao W & Guanqian`), and intersections across all 12 districts.
+- **Sloped intersection-arm prop grounding (`tools/taipei/street_detail.py`):** Added `arm_road_y()` / `arm_sw_y()` so approach vehicles, scooters, lane arrows, drains, manholes, utilities, gantries, and MRT canopies follow sloped `mesh_y` road strips outside the flat apron disc.
+- **WSL2 `.exe` stdin hangs (`tools/render_views.py`, `tools/dev_dashboard.py`):** Added `stdin=subprocess.DEVNULL` to `render_views.py` and `dev_dashboard.py` (`_run_wsl2_typeperf`, `_maybe_probe_egl`, `_run_nvidia_smi`), replaced permanent `break` on `samples_seen == 0` with 5 s backoff retry, and included `render_cli.exe`/`raytracer.exe` in `gpu_procs` — restoring live **Intel Iris Xe** GPU telemetry (`wsl2-typeperf`).
+
 ## [0.8.1] - 2027-01-01
 
 ### Changed

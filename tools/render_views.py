@@ -66,6 +66,7 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument("--live-ppm", default="build/live_preview.ppm", help="Path for atomic halfway-rendered live PPM.")
     ap.add_argument("--no-live-preview", action="store_true", help="Disable live halfway-rendered preview snapshots.")
     ap.add_argument("--open-window", action="store_true", help="Pop out a separate live preview window via live_preview.py.")
+    ap.add_argument("--cli", default="build/render_cli", help="Path to render_cli binary (e.g. build/render_cli.exe for native WGL GL 4.3 Compute).")
     args = ap.parse_args(argv)
 
     cfg_path = pathlib.Path(args.config)
@@ -94,7 +95,9 @@ def main(argv: list[str] | None = None) -> int:
 
     scene_path = _resolve_scene_file(defaults)
     out_dir = ROOT / prof.get("out_dir", "build/taipei/previews")
-    render_cli = ROOT / "build" / "render_cli"
+    render_cli = pathlib.Path(args.cli)
+    if not render_cli.is_absolute():
+        render_cli = ROOT / render_cli
     manifest_entries: list[dict] = []
     batch_t0 = time.monotonic()
     completed_times: list[float] = []
@@ -177,7 +180,7 @@ def main(argv: list[str] | None = None) -> int:
         if not args.dry_run:
             out_dir.mkdir(parents=True, exist_ok=True)
             t0 = time.monotonic()
-            r = subprocess.run(cmd, cwd=ROOT)
+            r = subprocess.run(cmd, cwd=ROOT, stdin=subprocess.DEVNULL)
             if r.returncode != 0:
                 print(f"[render_views] ERROR: render_cli failed for {vid} (rc={r.returncode})", file=sys.stderr)
                 return r.returncode

@@ -172,7 +172,8 @@ void auto_frame_scene(Scene& scene) noexcept {
             if (!parse_scene_stream(inc_ss.str(), inc_path.parent_path(), scene, cache, has_camera, depth + 1, out_error)) {
                 return false;
             }
-        } else if (cmd == "mesh") {
+        } else if (cmd == "mesh" || cmd == "instance") {
+            const bool is_inst = (cmd == "instance");
             std::string rel;
             if (!(iss >> rel)) continue;
             MeshTransform xf{};
@@ -181,8 +182,20 @@ void auto_frame_scene(Scene& scene) noexcept {
             while (iss >> tok) {
                 if (tok == "pos") iss >> xf.translate.x >> xf.translate.y >> xf.translate.z;
                 else if (tok == "rot") iss >> xf.rotate_deg.x >> xf.rotate_deg.y >> xf.rotate_deg.z;
-                else if (tok == "scale") iss >> xf.scale.x >> xf.scale.y >> xf.scale.z;
-                else if (tok == "mat") {
+                else if (tok == "scale") {
+                    float sx = 1.0f;
+                    if (iss >> sx) {
+                        const auto saved = iss.tellg();
+                        float sy = 1.0f, sz = 1.0f;
+                        if ((iss >> sy >> sz)) {
+                            xf.scale = {sx, sy, sz};
+                        } else {
+                            iss.clear();
+                            iss.seekg(saved);
+                            xf.scale = {sx, sx, sx};
+                        }
+                    }
+                } else if (tok == "mat") {
                     std::string mname;
                     if (iss >> mname) ov.type = parse_mat_type(mname);
                 } else if (tok == "albedo") {
@@ -200,7 +213,10 @@ void auto_frame_scene(Scene& scene) noexcept {
                 }
             }
             const std::filesystem::path obj_path = resolve_asset_path(rel, base_dir);
-            if (!append_obj_to_scene(scene, obj_path, xf, ov, out_error, &cache)) {
+            const bool ok = is_inst
+                                ? append_obj_instance_to_scene(scene, obj_path, xf, ov, out_error, &cache)
+                                : append_obj_to_scene(scene, obj_path, xf, ov, out_error, &cache);
+            if (!ok) {
                 return false;
             }
         }
@@ -236,7 +252,7 @@ std::optional<Scene> load_scene_from_text(std::string_view text,
     if (!parse_scene_stream(text, base_dir, scene, cache, has_camera, 0, out_error)) {
         return std::nullopt;
     }
-    if (scene.spheres.empty() && scene.triangles.empty()) {
+    if (scene.spheres.empty() && scene.triangles.empty() && scene.pending_instances.empty()) {
         if (out_error) *out_error = "Scene manifest contains no geometry";
         return std::nullopt;
     }

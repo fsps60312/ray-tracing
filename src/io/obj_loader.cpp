@@ -349,16 +349,28 @@ struct ParsedRawTri {
     size_t mtl_slot = 0u;
 };
 
-[[nodiscard]] std::string canonical_key(const std::filesystem::path& p) {
+[[nodiscard]] std::string canonical_key(const std::filesystem::path& p,
+                                        std::unordered_map<std::string, std::string>* cache = nullptr) {
+    const std::string raw = p.string();
+    if (cache) {
+        if (const auto it = cache->find(raw); it != cache->end()) {
+            return it->second;
+        }
+    }
     std::error_code ec;
     const auto wc = std::filesystem::weakly_canonical(p, ec);
-    return (ec ? p.lexically_normal() : wc).generic_string();
+    std::string out = (ec ? p.lexically_normal() : wc).generic_string();
+    if (cache) {
+        (*cache)[raw] = out;
+    }
+    return out;
 }
 
 [[nodiscard]] std::string make_material_cache_key(const std::filesystem::path& tex_dir,
                                                   const std::string& mtl_name,
-                                                  const MaterialOverride& ov) {
-    std::string key = canonical_key(tex_dir) + "::" + mtl_name;
+                                                  const MaterialOverride& ov,
+                                                  std::unordered_map<std::string, std::string>* path_cache = nullptr) {
+    std::string key = canonical_key(tex_dir, path_cache) + "::" + mtl_name;
     if (ov.type || ov.albedo || ov.roughness || ov.ior || ov.emission) {
         char buf[160];
         std::snprintf(
@@ -503,7 +515,7 @@ bool append_obj_to_scene(Scene& scene,
     ObjAssetCache local_cache;
     ObjAssetCache& cache = asset_cache ? *asset_cache : local_cache;
 
-    const std::string obj_key = canonical_key(obj_path);
+    const std::string obj_key = canonical_key(obj_path, &cache.path_key_cache);
     std::shared_ptr<ParsedObjData> parsed;
     if (const auto it = cache.obj_cache.find(obj_key); it != cache.obj_cache.end()) {
         parsed = it->second;
@@ -525,7 +537,7 @@ bool append_obj_to_scene(Scene& scene,
             }
         }
         const std::filesystem::path tex_dir = def.source_dir.empty() ? parsed->base_dir : def.source_dir;
-        const std::string mkey = make_material_cache_key(tex_dir, mtl_name, mat_override);
+        const std::string mkey = make_material_cache_key(tex_dir, mtl_name, mat_override, &cache.path_key_cache);
         if (const auto it = cache.mat_cache.find(mkey); it != cache.mat_cache.end()) {
             cached_idx = it->second;
             return cached_idx;
@@ -570,6 +582,129 @@ bool append_obj_to_scene(Scene& scene,
         if (out_error) *out_error = "No valid triangles loaded from: " + obj_path.string();
         return false;
     }
+    scene.dirty = true;
+    return true;
+}
+
+bool append_obj_instance_to_scene(Scene& scene,
+                                  const std::filesystem::path& obj_path,
+                                  const MeshTransform& xform,
+                                  const MaterialOverride& mat_override,
+                                  std::string* out_error,
+                                  ObjAssetCache* asset_cache) {
+    // Non-uniform scale or X/Z rotation falls back to flattened world-space mesh.
+    if (!asset_cache ||
+        std::fabs(xform.rotate_deg.x) > 1e-4f ||
+        std::fabs(xform.rotate_deg.z) > 1e-4f ||
+        std::fabs(xform.scale.x - xform.scale.y) > 1e-4f ||
+        std::fabs(xform.scale.x - xform.scale.z) > 1e-4f ||
+        xform.scale.x <= 1e-5f) {
+        return append_obj_to_scene(scene, obj_path, xform, mat_override, out_error, asset_cache);
+    }
+
+    ObjAssetCache& cache = *asset_cache;
+    const std::string obj_key = canonical_key(obj_path, &cache.path_key_cache);
+    int blas_idx = -1;
+    if (const auto bit = cache.blas_cache.find(obj_key); bit != cache.blas_cache.end()) {
+        blas_idx = bit->second;
+    } else {
+        std::shared_ptr<ParsedObjData> parsed;
+        if (const auto it = cache.obj_cache.find(obj_key); it != cache.obj_cache.end()) {
+            parsed = it->second;
+        } else {
+            parsed = parse_obj_file(obj_path, out_error);
+            if (!parsed) return false;
+            cache.obj_cache[obj_key] = parsed;
+        }
+
+        const MaterialOverride no_ov{};
+        std::vector<int> slot_to_mat(parsed->mtl_names.size(), -1);
+        auto resolve_slot_mat = [&](size_t slot) -> int {
+            int& cached_idx = slot_to_mat[slot];
+            if (cached_idx >= 0) return cached_idx;
+            const std::string& mtl_name = parsed->mtl_names[slot];
+            MtlDef def{};
+            if (!mtl_name.empty()) {
+                if (const auto it = parsed->mtl_defs.find(mtl_name); it != parsed->mtl_defs.end()) {
+                    def = it->second;
+                }
+            }
+            const std::filesystem::path tex_dir = def.source_dir.empty() ? parsed->base_dir : def.source_dir;
+            const std::string mkey = make_material_cache_key(tex_dir, mtl_name, no_ov, &cache.path_key_cache);
+            if (const auto it = cache.mat_cache.find(mkey); it != cache.mat_cache.end()) {
+                cached_idx = it->second;
+                return cached_idx;
+            }
+            cached_idx = register_mtl(scene, tex_dir, def, no_ov, cache.tex_cache);
+            cache.mat_cache[mkey] = cached_idx;
+            return cached_idx;
+        };
+
+        Scene::BlasMesh bm{};
+        bm.bmin = {1e30f, 1e30f, 1e30f};
+        bm.bmax = {-1e30f, -1e30f, -1e30f};
+        bm.triangles.reserve(parsed->tris.size());
+        for (const ParsedRawTri& rt : parsed->tris) {
+            const Vec3 p0 = rt.p0;
+            const Vec3 p1 = rt.p1;
+            const Vec3 p2 = rt.p2;
+            const Vec3 e1 = p1 - p0;
+            const Vec3 e2 = p2 - p0;
+            const Vec3 face_cross = cross(e1, e2);
+            const float area2 = length(face_cross);
+            if (area2 < 1e-11f) continue;
+            const Vec3 flat_n = face_cross * (1.0f / area2);
+            const Vec3 n0 = rt.has_n0 ? normalize(rt.n0) : flat_n;
+            const Vec3 n1 = rt.has_n1 ? normalize(rt.n1) : flat_n;
+            const Vec3 n2 = rt.has_n2 ? normalize(rt.n2) : flat_n;
+            const int mat_idx = resolve_slot_mat(rt.mtl_slot);
+            for (const Vec3& p : {p0, p1, p2}) {
+                bm.bmin.x = std::min(bm.bmin.x, p.x);
+                bm.bmin.y = std::min(bm.bmin.y, p.y);
+                bm.bmin.z = std::min(bm.bmin.z, p.z);
+                bm.bmax.x = std::max(bm.bmax.x, p.x);
+                bm.bmax.y = std::max(bm.bmax.y, p.y);
+                bm.bmax.z = std::max(bm.bmax.z, p.z);
+            }
+            bm.triangles.push_back(GpuTriangle{
+                .v0_u0 = Vec4(p0, rt.uv0.x),
+                .e1_v0 = Vec4(e1, rt.uv0.y),
+                .e2_u1 = Vec4(e2, rt.uv1.x),
+                .n0_v1 = Vec4(n0, rt.uv1.y),
+                .n1_u2 = Vec4(n1, rt.uv2.x),
+                .n2_v2 = Vec4(n2, rt.uv2.y),
+                .mat_pad = Vec4(static_cast<float>(mat_idx), 0.0f, 0.0f, 0.0f),
+            });
+        }
+        if (bm.triangles.empty()) {
+            if (out_error) *out_error = "No valid triangles loaded from: " + obj_path.string();
+            return false;
+        }
+        blas_idx = static_cast<int>(scene.blas_meshes.size());
+        scene.blas_meshes.push_back(std::move(bm));
+        cache.blas_cache[obj_key] = blas_idx;
+    }
+
+    int mat_ov_idx = -1;
+    if (mat_override.type || mat_override.albedo || mat_override.roughness ||
+        mat_override.ior || mat_override.emission) {
+        const std::string ov_key = make_material_cache_key({}, "__inst_ov__", mat_override, &cache.path_key_cache);
+        if (const auto it = cache.mat_cache.find(ov_key); it != cache.mat_cache.end()) {
+            mat_ov_idx = it->second;
+        } else {
+            MtlDef ov_def{};
+            mat_ov_idx = register_mtl(scene, {}, ov_def, mat_override, cache.tex_cache);
+            cache.mat_cache[ov_key] = mat_ov_idx;
+        }
+    }
+
+    scene.pending_instances.push_back(Scene::PendingInstance{
+        .blas_index = blas_idx,
+        .pos = xform.translate,
+        .scale = xform.scale.x,
+        .rot_y_deg = xform.rotate_deg.y,
+        .mat_override = mat_ov_idx,
+    });
     scene.dirty = true;
     return true;
 }

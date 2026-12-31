@@ -1,11 +1,25 @@
 #include "render_egl.h"
 
-#ifdef RT_USE_EGL
+#if defined(RT_USE_EGL) || defined(_WIN32)
+#define RT_HAS_HEADLESS_GL 1
+#endif
+
+#ifdef RT_HAS_HEADLESS_GL
 #include "gfx/gl_defs.h"
 #include "tracer/shader_sources.h"
 
+#if defined(RT_USE_EGL)
 #include <EGL/egl.h>
 #include <EGL/eglext.h>
+#elif defined(_WIN32)
+#ifndef WGL_CONTEXT_MAJOR_VERSION_ARB
+#define WGL_CONTEXT_MAJOR_VERSION_ARB     0x2091
+#define WGL_CONTEXT_MINOR_VERSION_ARB     0x2092
+#define WGL_CONTEXT_PROFILE_MASK_ARB      0x9126
+#define WGL_CONTEXT_CORE_PROFILE_BIT_ARB  0x00000001
+#endif
+typedef HGLRC(WINAPI* RT_PFNWGLCREATECONTEXTATTRIBSARBPROC)(HDC, HGLRC, const int*);
+#endif
 
 #include <algorithm>
 #include <cctype>
@@ -20,7 +34,7 @@
 
 namespace rt::cli {
 
-#ifdef RT_USE_EGL
+#ifdef RT_HAS_HEADLESS_GL
 namespace {
 
 constexpr int kSamplesPerPass = 8;
@@ -35,8 +49,24 @@ constexpr int kDataTexWidth = 1024;
     return lower.find("llvmpipe") != std::string::npos ||
            lower.find("softpipe") != std::string::npos ||
            lower.find("swrast") != std::string::npos ||
-           lower.find("swiftshader") != std::string::npos;
+           lower.find("swiftshader") != std::string::npos ||
+           lower.find("gdi generic") != std::string::npos;
 }
+
+#if defined(_WIN32) && !defined(RT_USE_EGL)
+[[nodiscard]] void* load_gl_proc(const char* name, HMODULE gl_mod) noexcept {
+    PROC p = wglGetProcAddress(name);
+    const uintptr_t pv = reinterpret_cast<uintptr_t>(p);
+    if (pv == 0u || pv == 1u || pv == 2u || pv == 3u || pv == static_cast<uintptr_t>(-1)) {
+        if (gl_mod) {
+            p = GetProcAddress(gl_mod, name);
+        } else {
+            p = nullptr;
+        }
+    }
+    return reinterpret_cast<void*>(p);
+}
+#endif
 
 struct EglGlFuncs {
 #define RT_EGL_DECL(ret, name, args) ret (APIENTRY *name) args = nullptr;
@@ -47,9 +77,16 @@ struct EglGlFuncs {
 
     [[nodiscard]] bool load(bool need_compute) noexcept {
         bool ok = true;
+#if defined(_WIN32) && !defined(RT_USE_EGL)
+        HMODULE gl_mod = GetModuleHandleA("opengl32.dll");
+#endif
         const auto fetch = [&](auto& fn, const char* name, bool required) {
             using FnType = std::remove_reference_t<decltype(fn)>;
+#if defined(RT_USE_EGL)
             fn = reinterpret_cast<FnType>(eglGetProcAddress(name));
+#elif defined(_WIN32)
+            fn = reinterpret_cast<FnType>(load_gl_proc(name, gl_mod));
+#endif
             if (required && !fn) {
                 std::fprintf(stderr, "[render_cli] Missing GL function: %s\n", name);
                 ok = false;
@@ -94,6 +131,7 @@ void bind_common_scene_uniforms(const EglGlFuncs& gl,
     gl.glUniform1i(gl.glGetUniformLocation(prog, "u_sphere_count"), static_cast<GLint>(scene.spheres.size()));
     gl.glUniform1i(gl.glGetUniformLocation(prog, "u_bvh_node_count"), static_cast<GLint>(scene.bvh_nodes.size()));
     gl.glUniform1i(gl.glGetUniformLocation(prog, "u_material_count"), static_cast<GLint>(scene.materials.size()));
+    gl.glUniform1i(gl.glGetUniformLocation(prog, "u_tlas_root"), static_cast<GLint>(scene.tlas_root));
     gl.glUniform1i(gl.glGetUniformLocation(prog, "u_max_bounces"), max_bounces);
     gl.glUniform1f(gl.glGetUniformLocation(prog, "u_sky_intensity"), scene.sky_intensity);
     gl.glUniform4f(gl.glGetUniformLocation(prog, "u_sun_dir_haze"),
@@ -112,9 +150,17 @@ void bind_common_scene_uniforms(const EglGlFuncs& gl,
 } // namespace
 
 struct HeadlessEglContext::Impl {
+#if defined(RT_USE_EGL)
     EGLDisplay dpy = EGL_NO_DISPLAY;
     EGLContext ctx = EGL_NO_CONTEXT;
     EGLSurface surf = EGL_NO_SURFACE;
+#elif defined(_WIN32)
+    HWND hwnd = nullptr;
+    HDC hdc = nullptr;
+    HGLRC hglrc = nullptr;
+    HINSTANCE hinstance = nullptr;
+    bool class_registered = false;
+#endif
     bool has_compute = false;
     bool device_lost = false;
     std::string renderer;
@@ -123,6 +169,7 @@ struct HeadlessEglContext::Impl {
     ~Impl() noexcept { destroy(); }
 
     void destroy() noexcept {
+#if defined(RT_USE_EGL)
         if (device_lost) {
             // Skip Mesa D3D12 teardown after WDDM device reset to avoid hanging in eglTerminate().
             dpy = EGL_NO_DISPLAY;
@@ -139,6 +186,25 @@ struct HeadlessEglContext::Impl {
             ctx = EGL_NO_CONTEXT;
             surf = EGL_NO_SURFACE;
         }
+#elif defined(_WIN32)
+        if (hglrc) {
+            wglMakeCurrent(nullptr, nullptr);
+            wglDeleteContext(hglrc);
+            hglrc = nullptr;
+        }
+        if (hdc && hwnd) {
+            ReleaseDC(hwnd, hdc);
+            hdc = nullptr;
+        }
+        if (hwnd) {
+            DestroyWindow(hwnd);
+            hwnd = nullptr;
+        }
+        if (class_registered && hinstance) {
+            UnregisterClassA("RtHeadlessGlClass", hinstance);
+            class_registered = false;
+        }
+#endif
     }
 };
 
@@ -147,6 +213,7 @@ HeadlessEglContext::~HeadlessEglContext() noexcept = default;
 
 bool HeadlessEglContext::init(bool allow_software) {
     auto impl = std::make_unique<Impl>();
+#if defined(RT_USE_EGL)
     auto get_plat_dpy = reinterpret_cast<PFNEGLGETPLATFORMDISPLAYEXTPROC>(
         eglGetProcAddress("eglGetPlatformDisplayEXT"));
     auto query_devs = reinterpret_cast<PFNEGLQUERYDEVICESEXTPROC>(
@@ -236,6 +303,85 @@ bool HeadlessEglContext::init(bool allow_software) {
         eglTerminate(cand);
     }
     return false;
+#elif defined(_WIN32)
+    impl->hinstance = GetModuleHandleA(nullptr);
+    WNDCLASSA wc{};
+    wc.style = CS_OWNDC;
+    wc.lpfnWndProc = DefWindowProcA;
+    wc.hInstance = impl->hinstance;
+    wc.lpszClassName = "RtHeadlessGlClass";
+    if (!RegisterClassA(&wc) && GetLastError() != ERROR_CLASS_ALREADY_EXISTS) {
+        return false;
+    }
+    impl->class_registered = true;
+    impl->hwnd = CreateWindowExA(
+        0, "RtHeadlessGlClass", "rt_headless_gl",
+        WS_OVERLAPPEDWINDOW, 0, 0, 1, 1,
+        nullptr, nullptr, impl->hinstance, nullptr);
+    if (!impl->hwnd) return false;
+    impl->hdc = GetDC(impl->hwnd);
+    if (!impl->hdc) return false;
+
+    PIXELFORMATDESCRIPTOR pfd{};
+    pfd.nSize = sizeof(pfd);
+    pfd.nVersion = 1;
+    pfd.dwFlags = PFD_DRAW_TO_WINDOW | PFD_SUPPORT_OPENGL | PFD_DOUBLEBUFFER;
+    pfd.iPixelType = PFD_TYPE_RGBA;
+    pfd.cColorBits = 32;
+    pfd.cDepthBits = 24;
+    pfd.cStencilBits = 8;
+    pfd.iLayerType = PFD_MAIN_PLANE;
+
+    const int pf = ChoosePixelFormat(impl->hdc, &pfd);
+    if (pf == 0 || !SetPixelFormat(impl->hdc, pf, &pfd)) return false;
+
+    HGLRC legacy = wglCreateContext(impl->hdc);
+    if (!legacy || !wglMakeCurrent(impl->hdc, legacy)) {
+        if (legacy) wglDeleteContext(legacy);
+        return false;
+    }
+
+    auto create_ctx_attribs = reinterpret_cast<RT_PFNWGLCREATECONTEXTATTRIBSARBPROC>(
+        wglGetProcAddress("wglCreateContextAttribsARB"));
+    HGLRC chosen = nullptr;
+    bool compute = false;
+    if (create_ctx_attribs) {
+        constexpr int kVersions[2][2] = {{4, 3}, {3, 3}};
+        for (const auto& ver : kVersions) {
+            const int attribs[] = {
+                WGL_CONTEXT_MAJOR_VERSION_ARB, ver[0],
+                WGL_CONTEXT_MINOR_VERSION_ARB, ver[1],
+                WGL_CONTEXT_PROFILE_MASK_ARB, WGL_CONTEXT_CORE_PROFILE_BIT_ARB,
+                0
+            };
+            HGLRC c = create_ctx_attribs(impl->hdc, nullptr, attribs);
+            if (c) {
+                chosen = c;
+                compute = (ver[0] > 4) || (ver[0] == 4 && ver[1] >= 3);
+                break;
+            }
+        }
+    }
+    if (!chosen) return false;
+
+    wglMakeCurrent(nullptr, nullptr);
+    wglDeleteContext(legacy);
+    if (!wglMakeCurrent(impl->hdc, chosen)) {
+        wglDeleteContext(chosen);
+        return false;
+    }
+    impl->hglrc = chosen;
+
+    const char* r = reinterpret_cast<const char*>(glGetString(GL_RENDERER));
+    const std::string r_str = r ? r : "unknown";
+    if (!allow_software && is_software_renderer(r_str)) return false;
+    if (!impl->gl.load(compute)) return false;
+
+    impl->has_compute = compute;
+    impl->renderer = r_str;
+    impl_ = std::move(impl);
+    return true;
+#endif
 }
 
 bool HeadlessEglContext::available() const noexcept { return static_cast<bool>(impl_); }
@@ -310,6 +456,7 @@ std::optional<std::vector<Vec3>> render_scene_gpu(
         const GLuint tri_b = make_ssbo(scene.triangles.data(), scene.triangles.size() * sizeof(GpuTriangle), sizeof(GpuTriangle));
         const GLuint bvh_b = make_ssbo(scene.bvh_nodes.data(), scene.bvh_nodes.size() * sizeof(GpuBvhNode), sizeof(GpuBvhNode));
         const GLuint mat_b = make_ssbo(scene.materials.data(), scene.materials.size() * sizeof(GpuMaterial), sizeof(GpuMaterial));
+        const GLuint inst_b = make_ssbo(scene.instances.data(), scene.instances.size() * sizeof(GpuInstance), sizeof(GpuInstance));
 
         GLuint tex = 0;
         glGenTextures(1, &tex);
@@ -329,33 +476,42 @@ std::optional<std::vector<Vec3>> render_scene_gpu(
         gl.glBindBufferBase(GL_SHADER_STORAGE_BUFFER, 2, tri_b);
         gl.glBindBufferBase(GL_SHADER_STORAGE_BUFFER, 3, bvh_b);
         gl.glBindBufferBase(GL_SHADER_STORAGE_BUFFER, 4, mat_b);
+        gl.glBindBufferBase(GL_SHADER_STORAGE_BUFFER, 5, inst_b);
         gl.glActiveTexture(GL_TEXTURE0);
         glBindTexture(GL_TEXTURE_2D, atlas_tex);
         gl.glUniform1i(gl.glGetUniformLocation(prog, "u_tex_atlas"), 0);
         bind_common_scene_uniforms(gl, prog, scene, cam, max_bounces);
 
-        const int samples_per_pass = (scene.triangles.size() > 500000u) ? 1 :
-                                     (scene.triangles.size() > 300000u) ? 2 :
-                                     (scene.triangles.size() > 50000u) ? 4 : kSamplesPerPass;
-        const int sync_interval = (scene.triangles.size() > 300000u) ? 1 :
-                                  (scene.triangles.size() > 50000u) ? 2 : 8;
+        int samples_per_pass = (scene.triangles.size() > 500000u) ? 1 :
+                               (scene.triangles.size() > 300000u) ? 2 :
+                               (scene.triangles.size() > 50000u) ? 4 : kSamplesPerPass;
+        constexpr int kMaxComputePass = 16;
         const GLint u_start = gl.glGetUniformLocation(prog, "u_sample_start");
         const GLint u_count = gl.glGetUniformLocation(prog, "u_sample_count");
         const auto gx = static_cast<GLuint>((width + 7) / 8);
         const auto gy = static_cast<GLuint>((height + 7) / 8);
-        int pass_idx = 0;
         const auto t_start = std::chrono::steady_clock::now();
         auto last_report = t_start;
         auto last_preview = t_start;
-        for (int s = 0; s < spp; s += samples_per_pass) {
+        for (int s = 0; s < spp; ) {
             const int batch = std::min(samples_per_pass, spp - s);
+            const auto pass_t0 = std::chrono::steady_clock::now();
             gl.glUniform1i(u_start, s);
             gl.glUniform1i(u_count, batch);
             gl.glDispatchCompute(gx, gy, 1);
             gl.glMemoryBarrier(GL_SHADER_IMAGE_ACCESS_BARRIER_BIT | GL_TEXTURE_FETCH_BARRIER_BIT);
-            if ((++pass_idx % sync_interval) == 0) glFinish();
-            const int completed = s + batch;
+            glFinish();
             const auto now = std::chrono::steady_clock::now();
+            const double pass_s = std::chrono::duration<double>(now - pass_t0).count();
+            s += batch;
+            if (batch == samples_per_pass) {
+                if (pass_s < 0.15 && samples_per_pass < kMaxComputePass) {
+                    samples_per_pass = std::min(samples_per_pass * 2, kMaxComputePass);
+                } else if (pass_s > 0.45 && samples_per_pass > 1) {
+                    samples_per_pass = std::max(samples_per_pass / 2, 1);
+                }
+            }
+            const int completed = s;
             const double since = std::chrono::duration<double>(now - last_report).count();
             if (since >= 1.5 || (completed == spp && spp >= 32)) {
                 const double elapsed = std::chrono::duration<double>(now - t_start).count();
@@ -383,6 +539,7 @@ std::optional<std::vector<Vec3>> render_scene_gpu(
         gl.glDeleteBuffers(1, &tri_b);
         gl.glDeleteBuffers(1, &bvh_b);
         gl.glDeleteBuffers(1, &mat_b);
+        gl.glDeleteBuffers(1, &inst_b);
         gl.glDeleteProgram(prog);
         if (err != GL_NO_ERROR) {
             std::fprintf(stderr, "[render_cli] WARN: GL error 0x%x after readback; falling back to CPU\n",
@@ -415,6 +572,7 @@ std::optional<std::vector<Vec3>> render_scene_gpu(
         const GLuint tri_t = create_rgba32f_data_tex(scene.triangles.data(), scene.triangles.size() * 7u);
         const GLuint bvh_t = create_rgba32f_data_tex(scene.bvh_nodes.data(), scene.bvh_nodes.size() * 2u);
         const GLuint mat_t = create_rgba32f_data_tex(scene.materials.data(), scene.materials.size() * 4u);
+        const GLuint inst_t = create_rgba32f_data_tex(scene.instances.data(), scene.instances.size() * 2u);
 
         GLuint vao = 0;
         gl.glGenVertexArrays(1, &vao);
@@ -438,6 +596,7 @@ std::optional<std::vector<Vec3>> render_scene_gpu(
             glDeleteTextures(1, &tri_t);
             glDeleteTextures(1, &bvh_t);
             glDeleteTextures(1, &mat_t);
+            glDeleteTextures(1, &inst_t);
             glDeleteTextures(1, &atlas_tex);
             gl.glDeleteVertexArrays(1, &vao);
             gl.glDeleteProgram(prog);
@@ -459,33 +618,43 @@ std::optional<std::vector<Vec3>> render_scene_gpu(
         gl.glActiveTexture(GL_TEXTURE0 + 2u); glBindTexture(GL_TEXTURE_2D, tri_t);
         gl.glActiveTexture(GL_TEXTURE0 + 3u); glBindTexture(GL_TEXTURE_2D, bvh_t);
         gl.glActiveTexture(GL_TEXTURE0 + 4u); glBindTexture(GL_TEXTURE_2D, mat_t);
+        gl.glActiveTexture(GL_TEXTURE0 + 5u); glBindTexture(GL_TEXTURE_2D, inst_t);
         gl.glUniform1i(gl.glGetUniformLocation(prog, "u_tex_atlas"), 0);
         gl.glUniform1i(gl.glGetUniformLocation(prog, "u_sphere_tex"), 1);
         gl.glUniform1i(gl.glGetUniformLocation(prog, "u_tri_tex"), 2);
         gl.glUniform1i(gl.glGetUniformLocation(prog, "u_bvh_tex"), 3);
         gl.glUniform1i(gl.glGetUniformLocation(prog, "u_mat_tex"), 4);
+        gl.glUniform1i(gl.glGetUniformLocation(prog, "u_inst_tex"), 5);
         gl.glUniform2f(gl.glGetUniformLocation(prog, "u_res"), static_cast<float>(width), static_cast<float>(height));
         bind_common_scene_uniforms(gl, prog, scene, cam, max_bounces);
 
-        const int samples_per_pass = (scene.triangles.size() > 500000u) ? 1 :
-                                     (scene.triangles.size() > 300000u) ? 2 :
-                                     (scene.triangles.size() > 50000u) ? 4 : kSamplesPerPass;
-        const int sync_interval = (scene.triangles.size() > 300000u) ? 1 :
-                                  (scene.triangles.size() > 50000u) ? 2 : 8;
+        int samples_per_pass = (scene.triangles.size() > 500000u) ? 1 :
+                               (scene.triangles.size() > 300000u) ? 2 :
+                               (scene.triangles.size() > 50000u) ? 4 : kSamplesPerPass;
+        constexpr int kMaxFboPass = 8;
         const GLint u_start = gl.glGetUniformLocation(prog, "u_sample_start");
         const GLint u_count = gl.glGetUniformLocation(prog, "u_sample_count");
-        int pass_idx = 0;
         const auto t_start = std::chrono::steady_clock::now();
         auto last_report = t_start;
         auto last_preview = t_start;
-        for (int s = 0; s < spp; s += samples_per_pass) {
+        for (int s = 0; s < spp; ) {
             const int batch = std::min(samples_per_pass, spp - s);
+            const auto pass_t0 = std::chrono::steady_clock::now();
             gl.glUniform1i(u_start, s);
             gl.glUniform1i(u_count, batch);
             glDrawArrays(GL_TRIANGLES, 0, 3);
-            if ((++pass_idx % sync_interval) == 0) glFinish();
-            const int completed = s + batch;
+            glFinish();
             const auto now = std::chrono::steady_clock::now();
+            const double pass_s = std::chrono::duration<double>(now - pass_t0).count();
+            s += batch;
+            if (batch == samples_per_pass) {
+                if (pass_s < 0.15 && samples_per_pass < kMaxFboPass) {
+                    samples_per_pass = std::min(samples_per_pass * 2, kMaxFboPass);
+                } else if (pass_s > 0.45 && samples_per_pass > 1) {
+                    samples_per_pass = std::max(samples_per_pass / 2, 1);
+                }
+            }
+            const int completed = s;
             const double since = std::chrono::duration<double>(now - last_report).count();
             if (since >= 1.5 || (completed == spp && spp >= 32)) {
                 const double elapsed = std::chrono::duration<double>(now - t_start).count();
@@ -515,6 +684,7 @@ std::optional<std::vector<Vec3>> render_scene_gpu(
         glDeleteTextures(1, &tri_t);
         glDeleteTextures(1, &bvh_t);
         glDeleteTextures(1, &mat_t);
+        glDeleteTextures(1, &inst_t);
         gl.glDeleteVertexArrays(1, &vao);
         gl.glDeleteProgram(prog);
         if (err != GL_NO_ERROR) {
@@ -554,6 +724,6 @@ std::optional<std::vector<Vec3>> render_scene_gpu(
     HeadlessEglContext&, const Scene&, int, int, int, int, std::string&, const PreviewCallback&, double) {
     return std::nullopt;
 }
-#endif // RT_USE_EGL
+#endif // RT_HAS_HEADLESS_GL
 
 } // namespace rt::cli

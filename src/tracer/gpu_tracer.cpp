@@ -14,6 +14,7 @@ struct GpuTracer::Impl {
     GpuBuffer tri_ssbo;
     GpuBuffer bvh_ssbo;
     GpuBuffer mat_ssbo;
+    GpuBuffer inst_ssbo;
     GpuTexture tex_atlas;
     GpuTexture accum_tex;
     int width = 0;
@@ -79,11 +80,13 @@ void GpuTracer::render_frame(Scene& scene, int max_bounces) {
         static const GpuTriangle kDummyTri{};
         static const GpuBvhNode kDummyNode{};
         static const GpuMaterial kDummyMat{};
+        static const GpuInstance kDummyInst{};
 
         upload_or_create(impl_->sphere_ssbo, std::span<const GpuSphere>{scene.spheres}, kDummySphere);
         upload_or_create(impl_->tri_ssbo, std::span<const GpuTriangle>{scene.triangles}, kDummyTri);
         upload_or_create(impl_->bvh_ssbo, std::span<const GpuBvhNode>{scene.bvh_nodes}, kDummyNode);
         upload_or_create(impl_->mat_ssbo, std::span<const GpuMaterial>{scene.materials}, kDummyMat);
+        upload_or_create(impl_->inst_ssbo, std::span<const GpuInstance>{scene.instances}, kDummyInst);
         impl_->tex_atlas = gfx_create_texture_rgba8(scene.atlas_width, scene.atlas_height, scene.atlas_rgba);
         scene.dirty = false;
         impl_->frame_index = 0;
@@ -102,6 +105,8 @@ void GpuTracer::render_frame(Scene& scene, int max_bounces) {
         static_cast<int>(scene.bvh_nodes.size()),
         impl_->mat_ssbo,
         static_cast<int>(scene.materials.size()),
+        impl_->inst_ssbo,
+        scene.tlas_root,
         impl_->tex_atlas,
         cam,
         impl_->width,

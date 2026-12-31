@@ -373,7 +373,8 @@
     const magic = String.fromCharCode(dv.getUint8(0), dv.getUint8(1), dv.getUint8(2), dv.getUint8(3));
     if (magic !== "RTB1") throw new Error("Invalid RTB magic: " + magic);
     const version = dv.getUint32(4, true);
-    if (version !== 1 && version !== 2) throw new Error("Unsupported RTB version: " + version);
+    if (version !== 1 && version !== 2 && version !== 3) throw new Error("Unsupported RTB version: " + version);
+    if (version >= 3 && buf.byteLength < 120) throw new Error("RTB v3 file too small");
     const flags = dv.getUint32(8, true);
     const compressed = (flags & 1) !== 0;
     const payloadRawSize = dv.getUint32(12, true);
@@ -399,8 +400,10 @@
     const atlasPngSize = dv.getUint32(100, true);
     const groundRtgSize = dv.getUint32(104, true);
     const groundMatIdx = dv.getUint32(108, true);
+    const instCount = version >= 3 ? dv.getUint32(112, true) : 0;
+    const tlasRoot = version >= 3 ? dv.getInt32(116, true) : -1;
 
-    let off = 112;
+    let off = version >= 3 ? 120 : 112;
     let atlas = { w: 1, h: 1, data: new Uint8Array([255, 255, 255, 255]) };
     if (compressed) {
       if (atlasPngSize > 0) {
@@ -456,6 +459,12 @@
     const bvh = new Float32Array(Math.max(1, bvhCount) * 8);
     if (bvhCount > 0) {
       bvh.set(new Float32Array(payloadBuf, po, bvhCount * 8));
+      po += bvhCount * 32;
+    }
+    const instances = new Float32Array(Math.max(1, instCount) * 8);
+    if (instCount > 0) {
+      instances.set(new Float32Array(payloadBuf, po, instCount * 8));
+      po += instCount * 32;
     }
 
     const tris = new Float32Array(Math.max(1, triCount) * 28);
@@ -513,7 +522,7 @@
     return {
       name, cam, sky, roughness, sun, haze, sunDirect,
       rtbBuf: groundRtgBuf ? buf : null,
-      prepacked: { spheres, sphereCount, tris, triCount, bvh, bvhCount, mats, matCount, atlas }
+      prepacked: { spheres, sphereCount, tris, triCount, bvh, bvhCount, mats, matCount, instances, instCount, tlasRoot, atlas }
     };
   }
 

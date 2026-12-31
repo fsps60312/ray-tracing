@@ -8,8 +8,8 @@ A minimal, zero-dependency C++23 path tracer engineered around **1:1 GPU/CPU/Web
 | :--- | :--- |
 | `src/version.h` | Compile-time SemVer 2.0.0 constants synced from `VERSION` via `tools/bump_version.py`. |
 | `src/math/math.h`, `color.h` | `constexpr` `Vec2`/`Vec3`/`Vec4`, `std::numbers::pi_v`, `reflect`/`refract`, PCG hash/RNG, ACES Filmic tonemap + sRGB byte conversion. |
-| `src/io/` | Zero-dep RFC 1950/1951 DEFLATE (`deflate`), `.png` (`png_loader`), `.obj`/`.mtl` (`obj_loader` with `ObjAssetCache` mesh/material/texture deduplication), `.rtg` on-the-fly vector ground synthesizer (`ground_gen`), `.rtb` prebuilt-SAH-BVH binary (`rtb_loader`), and `.scene` parser (`scene_loader` with recursive `include`). |
-| `src/scene/bvh.h/.cpp` | 8-bin SAH BVH builder (max depth 48, leaf <= 4, near-child-first `stack[64]` traversal) for city-scale triangle ray tracing. |
+| `src/io/` | Zero-dep RFC 1950/1951 DEFLATE (`deflate`), `.png` (`png_loader`), `.obj`/`.mtl` (`obj_loader` with `ObjAssetCache` mesh/material/texture/BLAS/path-key deduplication), `.rtg` on-the-fly vector ground synthesizer (`ground_gen`), `.rtb` prebuilt-SAH-BVH binary (`rtb_loader`, v1–v3), and `.scene` parser (`scene_loader` with recursive `include` and `instance`). |
+| `src/scene/bvh.h/.cpp` | 8-bin SAH 2-level BVH builder: static BVH (`max_depth 48`) + per-mesh BLAS + `build_tlas_bvh()` (`max_depth 36`, lockstep reorder, leaf `<= 4`, near-child-first `stack[64]` traversal). |
 | `assets/` | Curated portable showcase assets (`crystal_shrine.scene`, `taipei_city.scene`, reusable `props/*.obj`, `.obj`/`.mtl`, `.png`). |
 | `tools/taipei/` | Modular zero-dep open-data Taipei City pipeline (WGS84↔TWD97, all 12 districts, ear-clipping, DTM/GeoJSON/OSM loaders). |
 | `src/scene/preset_scenes.h`, `scene.h/.cpp` | SSOT preset manifests (`showcase`, `cornell_orbs`), `alignas(16)` GPU structs, atlas packer, and scene registry. |
@@ -22,10 +22,10 @@ A minimal, zero-dependency C++23 path tracer engineered around **1:1 GPU/CPU/Web
 | `src/ui/ui.h/.cpp` | Immediate-mode widgets rendered in a single batched draw call. |
 | `src/tracer/tracer.h`, `shader_sources.h` | `GpuTracer` (Pimpl + RAII), `CpuTracer`, shared `cpu_trace_sample()`, and SSOT GLSL shader library. |
 | `src/tracer/gpu_tracer.cpp` | GLSL 430 compute path tracer built from `shader_sources.h` (`std430` SSBO + `image2D` accumulation). |
-| `src/tracer/cpu_tracer.cpp` | Pure-C++ matching path tracer with progressive row stepping & `inspect_pixel()`. |
-| `tools/render_cli.cpp`, `render_egl.h/.cpp` | Headless CLI + EGL GPU backend (GL 4.3 Compute → GL 3.3+ Fragment FBO → CPU fallback; `--backend auto\|gpu\|cpu`). |
+| `src/tracer/cpu_tracer.cpp` | Pure-C++ matching path tracer with `static constexpr` sRGB LUT, pop-time BVH distance culling, deferred hit interpolation, trig-free Marsaglia RNG, unbiased Russian Roulette, `16×16` tiled CLI stepping & `inspect_pixel()`. |
+| `tools/render_cli.cpp`, `render_egl.h/.cpp` | Headless CLI + GPU backend (Linux EGL: GL 4.3 Compute → GL 3.3 FBO; Windows `render_cli.exe`: native Win32 WGL GL 4.3 Core Compute with adaptive pass batching & `-g` VTune symbols). |
 | `tools/png_util.py`, `ppm_to_png.py` | Zero-dependency stdlib (`zlib`/`struct`) RGB/RGBA PNG encoder/decoder and PPM → PNG converter. |
-| `tools/pack_rtb.cpp`, `compress_rtb.py` | Packs any `.scene`/`.obj` into compact `RTB1` v2 binary (PNG atlas w/ albedo + `map_Ke` emissive maps + zlib-compressed indexed verts + prebuilt 8-bin SAH BVH). |
+| `tools/pack_rtb.cpp`, `compress_rtb.py` | Packs any `.scene`/`.obj` into compact `RTB1` v3 binary (PNG atlas w/ albedo + `map_Ke` emissive maps + zlib-compressed indexed verts + static BVH + BLAS/TLAS + `GpuInstance[]`). |
 | `tools/build_web.py` | Bundles `web/src/` + GLSL (`shader_sources.h`) + presets (`preset_scenes.h`) into self-contained `web/index.html` & `web/blogspot-embed.html`. |
 | `tools/bump_version.py` | SemVer 2.0.0 bumper & drift checker (`--check`). |
 | `tools/check_docs.py` | Verifies every folder has `README.md` (or `SKILL.md`) and `AGENTS.md` stays <= 4 KB. |
@@ -56,6 +56,7 @@ All structs are verified with `static_assert` for `std::is_trivially_copyable_v`
 | `GpuMaterial` | 64 B | `albedo_type` (`rgb`, `MaterialType`), `params` (`roughness`, `ior`, `emission`, `tex_flags`: `1=albedo, 2=emissive`), `tex_rect` (`u0`, `v0`, `uw`, `vh`), `emissive_rect` (`u0`, `v0`, `uw`, `vh` for `map_Ke`) |
 | `GpuTriangle` | 112 B | `v0_u0`, `e1_v0`, `e2_u1`, `n0_v1`, `n1_u2`, `n2_v2`, `mat_pad` (`mat_idx`) |
 | `GpuBvhNode` | 32 B | `bmin_left` (`min`, `left_or_offset`), `bmax_count` (`max`, `count; 0=internal`) |
+| `GpuInstance` | 32 B | `pos_scale` (`xyz` world pos, `w` uniform scale), `rot_blas` (`cos(yaw)`, `sin(yaw)`, `blas_root`, `mat_override` or `-1`) |
 | `GpuCamera` | 64 B | `origin_fov` (`xyz`, `fov_deg`), `forward_aspect` (`xyz`, `w/h`), `right_pad` (`xyz`, `0`), `up_pad` (`xyz`, `0`) |
 
 `MaterialType`: `0 = Diffuse`, `1 = Metal`, `2 = Emissive`, `3 = Dielectric`, `4 = Coat` (Schlick Fresnel clearcoat over diffuse/textured albedo; standard `.mtl` `illum 2` with `max(Ks) > 0.5 && Pm < 0.5`). Scene-level lighting uses `vec4 u_sun_dir_haze` (`xyz` = sun direction, `w` = exponential distance haze density) and `float u_sun_direct` (opt-in 1-shadow-ray NEE direct sunlight; `0.0` preserves bit-exact parity).

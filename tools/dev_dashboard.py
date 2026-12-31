@@ -527,7 +527,7 @@ class SystemMonitor:
         if not cli.exists():
             return
         try:
-            r = subprocess.run([str(cli), "--gpu-info"], cwd=ROOT, capture_output=True, text=True, timeout=5)
+            r = subprocess.run([str(cli), "--gpu-info"], cwd=ROOT, stdin=subprocess.DEVNULL, capture_output=True, text=True, timeout=5)
             if r.returncode == 0 and r.stdout.strip():
                 line = r.stdout.strip().splitlines()[-1]
                 data = json.loads(line)
@@ -606,6 +606,7 @@ class SystemMonitor:
                         "--query-gpu=name,utilization.gpu,memory.used,memory.total,temperature.gpu",
                         "--format=csv,noheader,nounits",
                     ],
+                    stdin=subprocess.DEVNULL,
                     capture_output=True,
                     text=True,
                     timeout=3,
@@ -671,6 +672,7 @@ class SystemMonitor:
             try:
                 proc = subprocess.Popen(
                     cmd,
+                    stdin=subprocess.DEVNULL,
                     stdout=subprocess.PIPE,
                     stderr=subprocess.DEVNULL,
                     text=True,
@@ -784,11 +786,12 @@ class SystemMonitor:
             if self._stop.is_set():
                 break
             if samples_seen == 0:
-                # typeperf failed immediately (e.g. localized counters or blocked); fall back gracefully.
+                # Transient PDH / interop failure — retry with backoff instead of dying permanently.
                 with self._lock:
                     if self.gpu_source == "wsl2-typeperf":
                         self.gpu_source = "egl+proc"
-                break
+                self._stop.wait(5.0)
+                continue
             self._stop.wait(0.2)
 
     def _gpu_loop(self) -> None:
@@ -819,7 +822,7 @@ class SystemMonitor:
         gpu_procs = [
             {"pid": p["pid"], "name": p["name"], "rss_mb": p["rss_mb"]}
             for p in active_procs
-            if p.get("name") in ("render_cli", "raytracer")
+            if p.get("name") in ("render_cli", "render_cli.exe", "raytracer", "raytracer.exe")
         ]
         with self._lock:
             egl = dict(self.egl_info)

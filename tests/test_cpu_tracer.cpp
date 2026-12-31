@@ -1,4 +1,5 @@
 #include "io/png_loader.h"
+#include "io/rtb_loader.h"
 #include "io/scene_loader.h"
 #include "math/math.h"
 #include "platform/platform.h"
@@ -293,6 +294,56 @@ int main() {
             require(std::isfinite(col.x) && std::isfinite(col.y) && std::isfinite(col.z),
                     "R2 sub-pixel jitter sample is finite");
         }
+    }
+
+    // 12. Generic 2-level TLAS/BLAS instancing + RTB v3 round-trip
+    {
+        static_assert(sizeof(GpuInstance) == 32);
+        const std::string inst_text =
+            "sky 1.0\n"
+            "camera target 0 0.4 0 yaw 0.2 pitch 0.25 distance 4.8 fov 45\n"
+            "instance assets/meshes/torus_knot.obj pos -0.9 0.4 0 rot 0 25 0 scale 0.7\n"
+            "instance assets/meshes/torus_knot.obj pos 0.9 0.4 0 rot 0 -40 0 scale 0.7 mat emissive albedo 0.2 0.8 1.0 emission 3.0\n";
+        std::string ierr;
+        auto isc = load_scene_from_text(inst_text, ".", &ierr);
+        require(isc.has_value(), "load instanced .scene");
+        require(isc->instances.size() == 2u, "instanced scene has 2 GpuInstances");
+        require(isc->tlas_root >= 0 && static_cast<size_t>(isc->tlas_root) < isc->bvh_nodes.size(),
+                "instanced scene has valid tlas_root");
+
+        CpuTracer itr;
+        itr.resize(64, 36);
+        itr.trace_full_frame(*isc, 4);
+        double isum = 0.0, isq = 0.0;
+        for (size_t i = 0; i < kCount; ++i) {
+            const float r = itr.pixels()[i * 4u + 0u];
+            const float g = itr.pixels()[i * 4u + 1u];
+            const float b = itr.pixels()[i * 4u + 2u];
+            require(std::isfinite(r) && std::isfinite(g) && std::isfinite(b), "instanced render finite");
+            const double lum = 0.2126 * r + 0.7152 * g + 0.0722 * b;
+            isum += lum;
+            isq += lum * lum;
+        }
+        const double imean = isum / static_cast<double>(kCount);
+        const double ivar = (isq / static_cast<double>(kCount)) - (imean * imean);
+        require(ivar > 0.001, "instanced scene render has non-trivial variance");
+
+        // Hit the left torus instance directly
+        auto left_hit = itr.inspect_pixel(*isc, 18, 18, 4, false);
+        require(left_hit.has_value() && left_hit->hit && left_hit->is_triangle,
+                "inspect_pixel hits TLAS/BLAS instanced triangle");
+
+        // Round-trip RTB v3
+        const std::filesystem::path tmp_rtb = "build/test_inst_v3.rtb";
+        require(write_rtb_raw(tmp_rtb, *isc, &ierr), "write RTB v3 raw");
+        auto reloaded = load_rtb_file(tmp_rtb, &ierr);
+        std::filesystem::remove(tmp_rtb);
+        require(reloaded.has_value(), "reload RTB v3");
+        require(reloaded->instances.size() == isc->instances.size(), "RTB v3 preserves instance count");
+        require(reloaded->tlas_root == isc->tlas_root, "RTB v3 preserves tlas_root");
+        require(reloaded->bvh_nodes.size() == isc->bvh_nodes.size(), "RTB v3 preserves bvh node count");
+        std::printf("[test] instancing TLAS/BLAS (%zu inst, tlas_root=%d, %zu tri, %zu bvh): mean=%.4f var=%.4f\n",
+                    isc->instances.size(), isc->tlas_root, isc->triangles.size(), isc->bvh_nodes.size(), imean, ivar);
     }
 
     std::printf("ALL TESTS PASSED\n");

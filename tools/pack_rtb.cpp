@@ -24,8 +24,9 @@ int main(int argc, char** argv) {
         std::fprintf(stderr, "[pack_rtb] ERROR writing %s: %s\n", argv[2], err.c_str());
         return 1;
     }
-    std::printf("[pack_rtb] Packed %s -> %s (%zu tri, %zu bvh, %zu mat, atlas %dx%d)\n",
+    std::printf("[pack_rtb] Packed %s -> %s (%zu tri, %zu bvh, %zu inst, tlas=%d, %zu mat, atlas %dx%d)\n",
                 argv[1], argv[2], scene->triangles.size(), scene->bvh_nodes.size(),
-                scene->materials.size(), scene->atlas_width, scene->atlas_height);
+                scene->instances.size(), scene->tlas_root, scene->materials.size(),
+                scene->atlas_width, scene->atlas_height);
     return 0;
 }

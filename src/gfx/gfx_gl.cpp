@@ -285,6 +285,8 @@ void gfx_dispatch_compute(const GpuProgram& prog,
                           int bvh_node_count,
                           const GpuBuffer& mat_ssbo,
                           int material_count,
+                          const GpuBuffer& inst_ssbo,
+                          int tlas_root,
                           const GpuTexture& tex_atlas,
                           const GpuCamera& cam,
                           int width,
@@ -294,7 +296,7 @@ void gfx_dispatch_compute(const GpuProgram& prog,
                           float sky_intensity,
                           const Vec4& sun_dir_haze,
                           float sun_direct) {
-    if (!prog || !accum_tex || !sphere_ssbo || !tri_ssbo || !bvh_ssbo || !mat_ssbo || !tex_atlas ||
+    if (!prog || !accum_tex || !sphere_ssbo || !tri_ssbo || !bvh_ssbo || !mat_ssbo || !inst_ssbo || !tex_atlas ||
         width <= 0 || height <= 0) {
         return;
     }
@@ -306,6 +308,7 @@ void gfx_dispatch_compute(const GpuProgram& prog,
     rt_gl::glBindBufferBase(GL_SHADER_STORAGE_BUFFER, 2, tri_ssbo.id());
     rt_gl::glBindBufferBase(GL_SHADER_STORAGE_BUFFER, 3, bvh_ssbo.id());
     rt_gl::glBindBufferBase(GL_SHADER_STORAGE_BUFFER, 4, mat_ssbo.id());
+    rt_gl::glBindBufferBase(GL_SHADER_STORAGE_BUFFER, 5, inst_ssbo.id());
 
     rt_gl::glActiveTexture(GL_TEXTURE0);
     glBindTexture(GL_TEXTURE_2D, tex_atlas.id());
@@ -314,6 +317,7 @@ void gfx_dispatch_compute(const GpuProgram& prog,
     rt_gl::glUniform1i(rt_gl::glGetUniformLocation(pid, "u_sphere_count"), sphere_count);
     rt_gl::glUniform1i(rt_gl::glGetUniformLocation(pid, "u_bvh_node_count"), bvh_node_count);
     rt_gl::glUniform1i(rt_gl::glGetUniformLocation(pid, "u_material_count"), material_count);
+    rt_gl::glUniform1i(rt_gl::glGetUniformLocation(pid, "u_tlas_root"), tlas_root);
     rt_gl::glUniform1i(rt_gl::glGetUniformLocation(pid, "u_frame_index"), frame_index);
     rt_gl::glUniform1i(rt_gl::glGetUniformLocation(pid, "u_max_bounces"), max_bounces);
     rt_gl::glUniform1f(rt_gl::glGetUniformLocation(pid, "u_sky_intensity"), sky_intensity);

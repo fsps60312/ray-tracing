@@ -38,9 +38,11 @@ struct RtbHeader {
     uint32_t atlas_png_size;
     uint32_t ground_rtg_size;   // optional embedded RTG1 bytes (rasterized on the fly)
     uint32_t ground_mat_index;  // material index receiving the synthesized ground texture
+    uint32_t instance_count;    // RTB v3+: GpuInstance count (TLAS leaves)
+    int32_t tlas_root;          // RTB v3+: TLAS root node index in bvh_nodes (-1 if none)
 };
 static_assert(std::is_trivially_copyable_v<RtbHeader>);
-static_assert(sizeof(RtbHeader) == 112, "RtbHeader must be 112 bytes");
+static_assert(sizeof(RtbHeader) == 120, "RtbHeader must be 120 bytes");
 
 struct RtbVertex {
     float px, py, pz;

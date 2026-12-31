@@ -42,7 +42,7 @@ private:
 };
 
 [[nodiscard]] constexpr bool egl_compiled_in() noexcept {
-#ifdef RT_USE_EGL
+#if defined(RT_USE_EGL) || defined(_WIN32)
     return true;
 #else
     return false;

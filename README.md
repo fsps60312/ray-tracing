@@ -1,4 +1,4 @@
-# DIY C++23 Ray Tracer (`v0.8.1`)
+# DIY C++23 Ray Tracer (`v0.9.0`)
 
 A zero-external-dependency **C++23** GPU/CPU path tracer supporting open/portable **`.obj` / `.mtl` / `.png` / `.scene`** assets with BVH acceleration, an OpenGL 4.3 compute backend, a matching pure-C++ CPU debug tracer (`Shift + LMB` / `Space` pixel inspector), a DIY immediate-mode UI, a multi-scene render gallery, and a self-contained **WebGPU / WebGL 2** browser preview.
 
@@ -17,13 +17,17 @@ A zero-external-dependency **C++23** GPU/CPU path tracer supporting open/portabl
 | :---: | :---: | :---: |
 | ![Taipei City](docs/renders/taipei_city.png) | ![Taipei Xiangshan Dusk](docs/renders/taipei_xiangshan_twilight.png) | ![Taipei Street View](docs/renders/taipei_street_view.png) |
 
-| Xinyi Blvd Twilight (`taipei_street_twilight`) | Taipei Main Station (`taipei_main_station_street`) | Dazhi Bridge → Grand Hotel (`taipei_dazhi_bridge`) |
+| Xinyi Blvd Twilight (`taipei_street_twilight`) | Taipei Main Station (`taipei_main_station_street`) | Nanjing E & Songjiang (`taipei_zhongshan_street`) |
 | :---: | :---: | :---: |
-| ![Taipei Boulevard Twilight](docs/renders/taipei_street_twilight.png) | ![Taipei Main Station Street](docs/renders/taipei_main_station_street.png) | ![Taipei Dazhi Bridge](docs/renders/taipei_dazhi_bridge.png) |
+| ![Taipei Boulevard Twilight](docs/renders/taipei_street_twilight.png) | ![Taipei Main Station Street](docs/renders/taipei_main_station_street.png) | ![Taipei Zhongshan Street](docs/renders/taipei_zhongshan_street.png) |
 
-| Crystal Shrine (`crystal_shrine` — OBJ/MTL/PNG/BVH) | Studio Spheres (`showcase`) | Prism Atrium (`cornell_orbs`) |
+| Dazhi Bridge → Grand Hotel (`taipei_dazhi_bridge`) | Crystal Shrine (`crystal_shrine` — OBJ/MTL/PNG/BVH) | Studio Spheres (`showcase`) |
 | :---: | :---: | :---: |
-| ![Crystal Shrine](docs/renders/crystal_shrine.png) | ![Studio Spheres](docs/renders/showcase.png) | ![Prism Atrium](docs/renders/cornell_orbs.png) |
+| ![Taipei Dazhi Bridge](docs/renders/taipei_dazhi_bridge.png) | ![Crystal Shrine](docs/renders/crystal_shrine.png) | ![Studio Spheres](docs/renders/showcase.png) |
+
+| Prism Atrium (`cornell_orbs`) | | |
+| :---: | :---: | :---: |
+| ![Prism Atrium](docs/renders/cornell_orbs.png) | | |
 
 See [docs/GALLERY.md](docs/GALLERY.md) for render specs, [docs/DATA_LICENSES.md](docs/DATA_LICENSES.md) for open-data attributions (ODbL v1.0 / OGDL v1.0), and [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) for architecture & memory layout details.
 
@@ -38,8 +42,8 @@ See [docs/GALLERY.md](docs/GALLERY.md) for render specs, [docs/DATA_LICENSES.md]
 | `make test` | Run CPU tracer unit & `constexpr` layout tests |
 | `make test-san` | Run CPU tracer tests under ASan + UBSan |
 | `make render-examples` | Headlessly render all registered scenes (GPU-accelerated 512 SPP) to `docs/renders/*.png` |
-| `make taipei-fetch` / `make taipei-showcase` / `make taipei-full` | Fetch open-data Taipei OSM & Mapzen/SRTM DEM (`data/taipei/`, gitignored) and build showcase (`assets/taipei/taipei_city.rtb`, ~18k bldgs, 12.5 MB RTB v2) or full city (`build/taipei/taipei_city.rtb`, 82k bldgs, 36.0 MB RTB v2) with **1,320** instanced `assets/props/` units (**34** unique files) & **2,697** OSM intersections |
-| `make preview-taipei-views` / `make render-taipei-views` | Replay JSON-configured Taipei views (`assets/scenes/taipei_views.json`) at 64 SPP preview or 512 SPP official quality |
+| `make taipei-fetch` / `make taipei-showcase` / `make taipei-full` | Fetch open-data Taipei OSM & Mapzen/SRTM DEM (`data/taipei/`, gitignored) and build showcase (`assets/taipei/taipei_city.rtb`, 17,660 bldgs, **33,358** TLAS/BLAS instances, 11.48 MB RTB v3) or full city (`build/taipei/taipei_city.rtb`, 80,821 bldgs, **116,057** instances across **908** upgraded intersections, 37.72 MB RTB v3) reusing **38** `assets/props/` units |
+| `make preview-taipei-views` / `make render-taipei-views` | Replay JSON-configured Taipei views (`assets/scenes/taipei_views.json`, 7 views incl. `taipei_zhongshan_street`) at 64 SPP preview or 512 SPP official quality (`--cli build/render_cli.exe` for native WGL GL 4.3 Compute) |
 | `./build/raytracer path/to/model.{obj,scene,rtb}` | Open any standalone `.obj`, `.scene`, or prebuilt-BVH `.rtb` file directly (also supports `render_cli --file <path>`) |
 | `make web` | Extract and validate `web/blogspot-embed.html` from `web/index.html` |
 | `make dashboard` | Launch local dev progress dashboard at `http://127.0.0.1:8765` (live halfway render preview + `/live` pop-out, CPU/RAM/GPU telemetry, task progress % & ETA, logs, renders + side-by-side compare, local `/web/` preview) |
