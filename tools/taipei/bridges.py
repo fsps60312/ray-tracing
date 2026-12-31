@@ -52,33 +52,64 @@ def build_bridges_obj(out_dir: pathlib.Path, terrain: TerrainSampler) -> int:
             pz = az + ez * f
             ob.add_box("taipei_landmark_stone", px, 0.0, pz, hw * 0.45, deck_y, hw * 0.45)
 
-        # Iconic crimson tilted fishhook arch for Dazhi Bridge
+        # Iconic crimson tilted fishhook arch + 16 taut stay cables for Dazhi Bridge
         if style == "fishhook_red":
-            segs = 10
-            arch_h = 0.72
+            segs = 24
+            arch_h = 0.74
+            tilt_x = -0.05
+            tilt_z = 0.015
+            # Guardrails flanking the deck
+            for side in (-1.0, 1.0):
+                rx0, rz0 = ax + nx * side * 0.96, az + nz * side * 0.96
+                rx1, rz1 = bx + nx * side * 0.96, bz + nz * side * 0.96
+                ob.add_quad("taipei_landmark_stone", (rx0, deck_y, rz0), (rx1, deck_y, rz1), (rx1, deck_y + 0.025, rz1), (rx0, deck_y + 0.025, rz0))
+
+            def arch_pt(t: float) -> tuple[float, float, float]:
+                s = math.sin(math.pi * t)
+                return (
+                    ax + ex * (0.10 + 0.80 * t) + tilt_x * s,
+                    deck_y + arch_h * s,
+                    az + ez * (0.10 + 0.80 * t) + tilt_z * s,
+                )
+
+            # 3D rectangular box-rib arch (4 faces per segment)
+            r_half_w = 0.026
+            r_half_h = 0.032
             for i in range(segs):
-                t0 = i / segs
-                t1 = (i + 1) / segs
-                x0 = ax + ex * (0.12 + 0.76 * t0)
-                z0 = az + ez * (0.12 + 0.76 * t0)
-                x1 = ax + ex * (0.12 + 0.76 * t1)
-                z1 = az + ez * (0.12 + 0.76 * t1)
-                y0 = deck_y + arch_h * math.sin(math.pi * t0)
-                y1 = deck_y + arch_h * math.sin(math.pi * t1)
-                w_a = 0.045
-                ob.add_quad(
-                    "taipei_bridge_arch",
-                    (x0 - w_a, y0, z0),
-                    (x1 - w_a, y1, z1),
-                    (x1 + w_a, y1 + 0.055, z1),
-                    (x0 + w_a, y0 + 0.055, z0),
-                )
-                ob.add_quad(
-                    "taipei_bridge_arch",
-                    (x0 + w_a, y0 + 0.055, z0),
-                    (x1 + w_a, y1 + 0.055, z1),
-                    (x1 - w_a, y1, z1),
-                    (x0 - w_a, y0, z0),
-                )
+                p0 = arch_pt(i / segs)
+                p1 = arch_pt((i + 1) / segs)
+                # Offset cross-section perpendicular along bridge normal (nx, nz) normalized
+                nl = max(math.hypot(nx, nz), 1e-6)
+                ux, uz = nx / nl * r_half_w, nz / nl * r_half_w
+                ob.add_quad("taipei_bridge_arch", (p0[0] - ux, p0[1] - r_half_h, p0[2] - uz), (p1[0] - ux, p1[1] - r_half_h, p1[2] - uz), (p1[0] - ux, p1[1] + r_half_h, p1[2] - uz), (p0[0] - ux, p0[1] + r_half_h, p0[2] - uz))
+                ob.add_quad("taipei_bridge_arch", (p1[0] + ux, p1[1] - r_half_h, p1[2] + uz), (p0[0] + ux, p0[1] - r_half_h, p0[2] + uz), (p0[0] + ux, p0[1] + r_half_h, p0[2] + uz), (p1[0] + ux, p1[1] + r_half_h, p1[2] + uz))
+                ob.add_quad("taipei_bridge_arch", (p0[0] - ux, p0[1] + r_half_h, p0[2] - uz), (p1[0] - ux, p1[1] + r_half_h, p1[2] - uz), (p1[0] + ux, p1[1] + r_half_h, p1[2] + uz), (p0[0] + ux, p0[1] + r_half_h, p0[2] + uz), normal=(0, 1, 0))
+                ob.add_quad("taipei_bridge_arch", (p0[0] + ux, p0[1] - r_half_h, p0[2] + uz), (p1[0] + ux, p1[1] - r_half_h, p1[2] + uz), (p1[0] - ux, p1[1] - r_half_h, p1[2] - uz), (p0[0] - ux, p0[1] - r_half_h, p0[2] - uz), normal=(0, -1, 0))
+
+            # 16 taut white/steel fan stay cables connecting arch to deck
+            cable_w = 0.0065
+            for c_idx in range(1, 17):
+                t = c_idx / 17.0
+                top = arch_pt(t)
+                anchor_t = 0.08 + 0.84 * t
+                bx_a = ax + ex * anchor_t
+                bz_a = az + ez * anchor_t
+                for side in (-1.0, 1.0):
+                    dx_a = bx_a + nx * side * 0.82
+                    dz_a = bz_a + nz * side * 0.82
+                    ob.add_quad(
+                        "taipei_spire",
+                        (dx_a - cable_w, deck_y, dz_a),
+                        (dx_a + cable_w, deck_y, dz_a),
+                        (top[0] + cable_w, top[1], top[2]),
+                        (top[0] - cable_w, top[1], top[2]),
+                    )
+                    ob.add_quad(
+                        "taipei_spire",
+                        (dx_a + cable_w, deck_y, dz_a),
+                        (dx_a - cable_w, deck_y, dz_a),
+                        (top[0] - cable_w, top[1], top[2]),
+                        (top[0] + cable_w, top[1], top[2]),
+                    )
 
     return ob.write(out_dir / "bridges.obj", "Taipei City 3D river bridges (incl. Dazhi Bridge)")

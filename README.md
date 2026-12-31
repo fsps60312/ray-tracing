@@ -1,4 +1,4 @@
-# DIY C++23 Ray Tracer (`v0.4.0`)
+# DIY C++23 Ray Tracer (`v0.5.0`)
 
 A zero-external-dependency **C++23** GPU/CPU path tracer supporting open/portable **`.obj` / `.mtl` / `.png` / `.scene`** assets with BVH acceleration, an OpenGL 4.3 compute backend, a matching pure-C++ CPU debug tracer (`Shift + LMB` / `Space` pixel inspector), a DIY immediate-mode UI, a multi-scene render gallery, and a self-contained **WebGPU / WebGL 2** browser preview.
 
@@ -34,11 +34,11 @@ See [docs/GALLERY.md](docs/GALLERY.md) for render specs, [docs/DATA_LICENSES.md]
 | `make test` | Run CPU tracer unit & `constexpr` layout tests |
 | `make test-san` | Run CPU tracer tests under ASan + UBSan |
 | `make render-examples` | Headlessly render all registered scenes (GPU-accelerated 512 SPP) to `docs/renders/*.png` |
-| `make taipei-fetch` / `make taipei-showcase` / `make taipei-full` | Fetch open-data Taipei OSM & Mapzen/SRTM DEM (`data/taipei/`, gitignored) and build showcase (`assets/taipei/taipei_city.rtb`, 16.6k bldgs, 7.3 MB) or full city (`build/taipei/taipei_city.rtb`, 71.4k bldgs, 22.8 MB) with instanced `assets/props/` units |
+| `make taipei-fetch` / `make taipei-showcase` / `make taipei-full` | Fetch open-data Taipei OSM & Mapzen/SRTM DEM (`data/taipei/`, gitignored) and build showcase (`assets/taipei/taipei_city.rtb`, 16.6k bldgs, 8.0 MB) or full city (`build/taipei/taipei_city.rtb`, 71.4k bldgs, 23.5 MB) with 324 instanced `assets/props/` units |
 | `make preview-taipei-views` / `make render-taipei-views` | Replay JSON-configured Taipei views (`assets/scenes/taipei_views.json`) at 64 SPP preview or 512 SPP official quality |
 | `./build/raytracer path/to/model.{obj,scene,rtb}` | Open any standalone `.obj`, `.scene`, or prebuilt-BVH `.rtb` file directly (also supports `render_cli --file <path>`) |
 | `make web` | Extract and validate `web/blogspot-embed.html` from `web/index.html` |
-| `make dashboard` | Launch local dev progress dashboard at `http://127.0.0.1:8765` (live CPU/RAM/GPU telemetry, tasks, logs, renders + side-by-side compare, local `/web/` preview) |
+| `make dashboard` | Launch local dev progress dashboard at `http://127.0.0.1:8765` (live CPU/RAM/GPU telemetry, task progress % & ETA, logs, renders + side-by-side compare, local `/web/` preview) |
 | `make clean` | Remove `build/` |
 
 On native Windows (CMD/PowerShell) with **w64devkit**, **MSYS2**, or **Zig**, run `build_win.bat`.

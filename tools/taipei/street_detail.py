@@ -80,6 +80,12 @@ def _make_terrain_mesh_sampler(
     return sample
 
 
+# World-space UV tile scales (1.0 unit = 100 m)
+_UV_ASPHALT = 22.2   # 4.5 m tile
+_UV_PAVER = 41.7     # 2.4 m tile (8x8 blocks => 30 cm concrete sidewalk pavers!)
+_UV_CURB = 31.2      # 3.2 m tile (80 cm granite curb stones)
+
+
 def _add_slab(
     ob: ObjBuilder,
     mat: str,
@@ -90,14 +96,23 @@ def _add_slab(
     y_bot: float,
     y_top: float,
     side_mat: str | None = None,
+    top_uv_scale: float = _UV_ASPHALT,
 ) -> None:
-    cx = 0.5 * (x0 + x1)
-    cz = 0.5 * (z0 + z1)
-    hx = 0.5 * (x1 - x0)
-    hz = 0.5 * (z1 - z0)
-    if hx <= 1e-6 or hz <= 1e-6 or y_top <= y_bot:
+    if x1 <= x0 or z1 <= z0 or y_top <= y_bot:
         return
-    ob.add_box(side_mat or mat, cx, y_bot, cz, hx, y_top - y_bot, hz, roof_mat=mat, uv_tile_u=0.05, uv_tile_v=0.05)
+    sm = side_mat or mat
+    s = top_uv_scale
+    ob.add_quad(
+        mat,
+        (x0, y_top, z1), (x1, y_top, z1), (x1, y_top, z0), (x0, y_top, z0),
+        (x0 * s, z1 * s), (x1 * s, z1 * s), (x1 * s, z0 * s), (x0 * s, z0 * s),
+        (0, 1, 0),
+    )
+    cs = _UV_CURB
+    ob.add_quad(sm, (x0, y_bot, z1), (x1, y_bot, z1), (x1, y_top, z1), (x0, y_top, z1), (x0 * cs, 0), (x1 * cs, 0), (x1 * cs, 1), (x0 * cs, 1), (0, 0, 1))
+    ob.add_quad(sm, (x1, y_bot, z0), (x0, y_bot, z0), (x0, y_top, z0), (x1, y_top, z0), (x1 * cs, 0), (x0 * cs, 0), (x0 * cs, 1), (x1 * cs, 1), (0, 0, -1))
+    ob.add_quad(sm, (x1, y_bot, z1), (x1, y_bot, z0), (x1, y_top, z0), (x1, y_top, z1), (z1 * cs, 0), (z0 * cs, 0), (z0 * cs, 1), (z1 * cs, 1), (1, 0, 0))
+    ob.add_quad(sm, (x0, y_bot, z0), (x0, y_bot, z1), (x0, y_top, z1), (x0, y_top, z0), (z0 * cs, 0), (z1 * cs, 0), (z1 * cs, 1), (z0 * cs, 1), (-1, 0, 0))
 
 
 def _add_flat_quad_top(
@@ -131,14 +146,17 @@ def _add_sloped_deck(
     y0_fn,
     y1_fn,
     lift_y: float = 0.0,
+    uv_scale: float = _UV_ASPHALT,
 ) -> None:
     y0l = y0_fn(x0, z1) + lift_y
     y0r = y1_fn(x1, z1) + lift_y
     y1r = y1_fn(x1, z0) + lift_y
     y1l = y0_fn(x0, z0) + lift_y
-    ob.add_quad(mat, (x0, y0l, z1), (x1, y0r, z1), (x1, y1r, z0), (x0, y1l, z0), (0, 0), (1, 0), (1, 1), (0, 1), (0, 1, 0))
-    ob.add_quad(side_mat, (x0, y0l - _SKIRT_DROP, z1), (x1, y0r - _SKIRT_DROP, z1), (x1, y0r, z1), (x0, y0l, z1), normal=(0, 0, 1))
-    ob.add_quad(side_mat, (x1, y1r - _SKIRT_DROP, z0), (x0, y1l - _SKIRT_DROP, z0), (x0, y1l, z0), (x1, y1r, z0), normal=(0, 0, -1))
+    s = uv_scale
+    ob.add_quad(mat, (x0, y0l, z1), (x1, y0r, z1), (x1, y1r, z0), (x0, y1l, z0), (x0 * s, z1 * s), (x1 * s, z1 * s), (x1 * s, z0 * s), (x0 * s, z0 * s), (0, 1, 0))
+    cs = _UV_CURB
+    ob.add_quad(side_mat, (x0, y0l - _SKIRT_DROP, z1), (x1, y0r - _SKIRT_DROP, z1), (x1, y0r, z1), (x0, y0l, z1), (x0 * cs, 0), (x1 * cs, 0), (x1 * cs, 1), (x0 * cs, 1), (0, 0, 1))
+    ob.add_quad(side_mat, (x1, y1r - _SKIRT_DROP, z0), (x0, y1l - _SKIRT_DROP, z0), (x0, y1l, z0), (x1, y1r, z0), (x1 * cs, 0), (x0 * cs, 0), (x0 * cs, 1), (x1 * cs, 1), (0, 0, -1))
 
 
 def _add_sloped_deck_z(
@@ -151,14 +169,17 @@ def _add_sloped_deck_z(
     z1: float,
     y_fn,
     lift_y: float = 0.0,
+    uv_scale: float = _UV_ASPHALT,
 ) -> None:
     y00 = y_fn(x0, z0) + lift_y
     y10 = y_fn(x1, z0) + lift_y
     y11 = y_fn(x1, z1) + lift_y
     y01 = y_fn(x0, z1) + lift_y
-    ob.add_quad(mat, (x0, y01, z1), (x1, y11, z1), (x1, y10, z0), (x0, y00, z0), (0, 0), (1, 0), (1, 1), (0, 1), (0, 1, 0))
-    ob.add_quad(side_mat, (x0, y00 - _SKIRT_DROP, z0), (x0, y01 - _SKIRT_DROP, z1), (x0, y01, z1), (x0, y00, z0), normal=(-1, 0, 0))
-    ob.add_quad(side_mat, (x1, y11 - _SKIRT_DROP, z1), (x1, y10 - _SKIRT_DROP, z0), (x1, y10, z0), (x1, y11, z1), normal=(1, 0, 0))
+    s = uv_scale
+    ob.add_quad(mat, (x0, y01, z1), (x1, y11, z1), (x1, y10, z0), (x0, y00, z0), (x0 * s, z1 * s), (x1 * s, z1 * s), (x1 * s, z0 * s), (x0 * s, z0 * s), (0, 1, 0))
+    cs = _UV_CURB
+    ob.add_quad(side_mat, (x0, y00 - _SKIRT_DROP, z0), (x0, y01 - _SKIRT_DROP, z1), (x0, y01, z1), (x0, y00, z0), (z0 * cs, 0), (z1 * cs, 0), (z1 * cs, 1), (z0 * cs, 1), (-1, 0, 0))
+    ob.add_quad(side_mat, (x1, y11 - _SKIRT_DROP, z1), (x1, y10 - _SKIRT_DROP, z0), (x1, y10, z0), (x1, y11, z1), (z1 * cs, 0), (z0 * cs, 0), (z0 * cs, 1), (z1 * cs, 1), (1, 0, 0))
 
 
 def build_street_detail_obj(
@@ -233,9 +254,9 @@ def build_street_detail_obj(
     cur_x = pad_x1
     while cur_x < east_end_x:
         nxt_x = min(east_end_x, cur_x + seg_len)
-        _add_sloped_deck(ob, "taipei_asphalt", "taipei_curb", cur_x, nxt_x, road_z0, road_z1, road_elev_east, road_elev_east)
-        _add_sloped_deck(ob, "taipei_sidewalk", "taipei_curb", cur_x, nxt_x, road_z1, road_z1 + sw_depth, road_elev_east, road_elev_east, lift_y=curb_h)
-        _add_sloped_deck(ob, "taipei_sidewalk", "taipei_curb", cur_x, nxt_x, road_z0 - sw_depth, road_z0, road_elev_east, road_elev_east, lift_y=curb_h)
+        _add_sloped_deck(ob, "taipei_asphalt", "taipei_curb", cur_x, nxt_x, road_z0, road_z1, road_elev_east, road_elev_east, uv_scale=_UV_ASPHALT)
+        _add_sloped_deck(ob, "taipei_sidewalk", "taipei_curb", cur_x, nxt_x, road_z1, road_z1 + sw_depth, road_elev_east, road_elev_east, lift_y=curb_h, uv_scale=_UV_PAVER)
+        _add_sloped_deck(ob, "taipei_sidewalk", "taipei_curb", cur_x, nxt_x, road_z0 - sw_depth, road_z0, road_elev_east, road_elev_east, lift_y=curb_h, uv_scale=_UV_PAVER)
         _add_sloped_deck(ob, "taipei_road_yellow", "taipei_road_yellow", cur_x, nxt_x, inter_z - 0.0022, inter_z - 0.0008, road_elev_east, road_elev_east, lift_y=mark_lift)
         _add_sloped_deck(ob, "taipei_road_yellow", "taipei_road_yellow", cur_x, nxt_x, inter_z + 0.0008, inter_z + 0.0022, road_elev_east, road_elev_east, lift_y=mark_lift)
         if cur_x >= cross_x1 + 0.14:
@@ -250,9 +271,9 @@ def build_street_detail_obj(
     cur_x = pad_x0 - seg_len
     while cur_x >= west_end_x:
         nxt_x = cur_x + seg_len
-        _add_sloped_deck(ob, "taipei_asphalt", "taipei_curb", cur_x, nxt_x, road_z0, road_z1, road_elev_west, road_elev_west)
-        _add_sloped_deck(ob, "taipei_sidewalk", "taipei_curb", cur_x, nxt_x, road_z1, road_z1 + sw_depth, road_elev_west, road_elev_west, lift_y=curb_h)
-        _add_sloped_deck(ob, "taipei_sidewalk", "taipei_curb", cur_x, nxt_x, road_z0 - sw_depth, road_z0, road_elev_west, road_elev_west, lift_y=curb_h)
+        _add_sloped_deck(ob, "taipei_asphalt", "taipei_curb", cur_x, nxt_x, road_z0, road_z1, road_elev_west, road_elev_west, uv_scale=_UV_ASPHALT)
+        _add_sloped_deck(ob, "taipei_sidewalk", "taipei_curb", cur_x, nxt_x, road_z1, road_z1 + sw_depth, road_elev_west, road_elev_west, lift_y=curb_h, uv_scale=_UV_PAVER)
+        _add_sloped_deck(ob, "taipei_sidewalk", "taipei_curb", cur_x, nxt_x, road_z0 - sw_depth, road_z0, road_elev_west, road_elev_west, lift_y=curb_h, uv_scale=_UV_PAVER)
         cur_x -= seg_len
 
     def cross_elev(x: float, z: float) -> float:
@@ -263,11 +284,23 @@ def build_street_detail_obj(
     _add_sloped_deck_z(ob, "taipei_asphalt", "taipei_curb", cross_x0, cross_x1, 15.45, pad_z0, cross_elev)
     _add_sloped_deck_z(ob, "taipei_asphalt", "taipei_curb", cross_x0, cross_x1, pad_z1, 16.85, cross_elev)
 
-    # 3. Four raised corner sidewalk slabs
-    _add_slab(ob, "taipei_sidewalk", pad_x0, cross_x0, road_z1, pad_z1, y_bot, y_sw, side_mat="taipei_curb")
-    _add_slab(ob, "taipei_sidewalk", cross_x1, pad_x1, road_z1, pad_z1, y_bot, y_sw, side_mat="taipei_curb")
-    _add_slab(ob, "taipei_sidewalk", pad_x0, cross_x0, pad_z0, road_z0, y_bot, y_sw, side_mat="taipei_curb")
-    _add_slab(ob, "taipei_sidewalk", cross_x1, pad_x1, pad_z0, road_z0, y_bot, y_sw, side_mat="taipei_curb")
+    # 3. Four raised corner sidewalk slabs (tiled concrete pavers)
+    _add_slab(ob, "taipei_sidewalk", pad_x0, cross_x0, road_z1, pad_z1, y_bot, y_sw, side_mat="taipei_curb", top_uv_scale=_UV_PAVER)
+    _add_slab(ob, "taipei_sidewalk", cross_x1, pad_x1, road_z1, pad_z1, y_bot, y_sw, side_mat="taipei_curb", top_uv_scale=_UV_PAVER)
+    _add_slab(ob, "taipei_sidewalk", pad_x0, cross_x0, pad_z0, road_z0, y_bot, y_sw, side_mat="taipei_curb", top_uv_scale=_UV_PAVER)
+    _add_slab(ob, "taipei_sidewalk", cross_x1, pad_x1, pad_z0, road_z0, y_bot, y_sw, side_mat="taipei_curb", top_uv_scale=_UV_PAVER)
+
+    # 3b. Taiwanese emerald-green crosswalk backing strips (綠底行穿線) & red no-parking curb stripes (紅線)
+    y_green = y_road + mark_lift * 0.45
+    _add_flat_quad_top(ob, "taipei_road_green", cross_x0 + 0.004, cross_x1 - 0.004, road_z1 - 0.044, road_z1 - 0.004, y_green)
+    _add_flat_quad_top(ob, "taipei_road_green", cross_x0 + 0.004, cross_x1 - 0.004, road_z0 + 0.004, road_z0 + 0.044, y_green)
+    _add_flat_quad_top(ob, "taipei_road_green", cross_x0 - 0.050, cross_x0 - 0.010, road_z0 + 0.004, road_z1 - 0.004, y_green)
+    _add_flat_quad_top(ob, "taipei_road_green", cross_x1 + 0.010, cross_x1 + 0.050, road_z0 + 0.004, road_z1 - 0.004, y_green)
+    # Red no-parking curb lines (紅線) along SW & SE intersection corners
+    _add_flat_quad_top(ob, "taipei_curb_red", pad_x0, cross_x0 - 0.001, road_z1 - 0.0022, road_z1 - 0.0002, y_mark)
+    _add_flat_quad_top(ob, "taipei_curb_red", cross_x1 + 0.001, pad_x1, road_z1 - 0.0022, road_z1 - 0.0002, y_mark)
+    _add_flat_quad_top(ob, "taipei_curb_red", cross_x0 + 0.0002, cross_x0 + 0.0022, road_z1, pad_z1, y_mark)
+    _add_flat_quad_top(ob, "taipei_curb_red", cross_x1 - 0.0022, cross_x1 - 0.0002, road_z1, pad_z1, y_mark)
 
     # 4. Eastbound stop line & scooter waiting box outline (機車停等區)
     _add_flat_quad_top(ob, "taipei_road_white", cross_x0 - 0.062, cross_x0 - 0.056, inter_z + 0.006, road_z1 - 0.004, y_mark)
@@ -459,6 +492,60 @@ def build_street_detail_obj(
     for idx, mx in enumerate(cfg["median_trees_x"]):
         ym = road_elev_east(mx, inter_z) + 0.0022
         place_tree(mx, ym, inter_z, 0.80, idx + 40)
+
+    lines.append("# Central median granite planter shrub hedges")
+    for hx in cfg.get("median_hedges_x", []):
+        yh = road_elev_east(hx, inter_z) + 0.0022
+        place("planter_hedge_unit.obj", hx, yh, inter_z, rot_y=0.0)
+    lines.append("")
+
+    # --- H2. Iconic Taipei vehicles (yellow taxis, commuter sedan, city bus) ---
+    def elev_by_mode(x: float, z: float, mode: str) -> float:
+        if mode == "east":
+            return road_elev_east(x, z)
+        if mode == "sw":
+            return y_sw
+        return y_road
+
+    lines.append("# Taipei street traffic (yellow taxis, silver sedan, low-floor city bus)")
+    for v in cfg.get("vehicles", []):
+        vx, vz = float(v["x"]), float(v["z"])
+        place(v["obj"], vx, elev_by_mode(vx, vz, v.get("mode", "road")), vz, rot_y=float(v.get("rot_y", 0.0)))
+    lines.append("")
+
+    # --- H3. YouBike 2.0 stations, qilou arcades, vertical backlit signs & road details ---
+    lines.append("# Taipei YouBike 2.0 bike-share docks")
+    for yb in cfg.get("youbike_stations", []):
+        yx = float(yb["x"])
+        yz = (road_z1 if yb["side"] == "south" else road_z0) + float(yb["z_offset"])
+        yy = y_sw if yx <= pad_x1 else (road_elev_east(yx, yz) + curb_h)
+        place("youbike_rack_unit.obj", yx, yy, yz, rot_y=float(yb.get("rot_y", 0.0)))
+
+    lines.append("# Taipei qilou (騎樓) ground-floor arcades")
+    for qa in cfg.get("qilou_arcades", []):
+        qx = float(qa["x"])
+        qz = (road_z1 if qa["side"] == "south" else road_z0) + float(qa["z_offset"])
+        qy = y_sw if qa.get("mode") == "sw" else (road_elev_east(qx, qz) + curb_h)
+        place("shopfront_arcade_unit.obj", qx, qy, qz, rot_y=float(qa.get("rot_y", 0.0)))
+
+    lines.append("# Taiwanese vertical projecting backlit signs (直式招牌)")
+    for sg in cfg.get("vertical_signs", []):
+        sx = float(sg["x"])
+        sz = (road_z1 if sg["side"] == "south" else road_z0) + float(sg["z_offset"])
+        base_y = y_sw if sx <= pad_x1 else (road_elev_east(sx, sz) + curb_h)
+        alb = sg.get("albedo", [1.0, 0.25, 0.20])
+        em = float(sg.get("emission", 3.2))
+        extra = f"mat emissive albedo {alb[0]:.2f} {alb[1]:.2f} {alb[2]:.2f} emission {em:.2f}"
+        place("vertical_sign_unit.obj", sx, base_y + float(sg["y_off"]), sz, rot_y=float(sg.get("rot_y", 0.0)), extra=extra)
+
+    lines.append("# Lane direction arrows, roadside storm-drain grates, and manhole covers")
+    for la in cfg.get("lane_arrows", []):
+        ax, az = float(la["x"]), float(la["z"])
+        place("lane_arrow_unit.obj", ax, elev_by_mode(ax, az, la.get("mode", "road")), az, rot_y=float(la.get("rot_y", 0.0)))
+    for dg in cfg.get("drain_grates", []):
+        place("drain_grate_unit.obj", float(dg["x"]), y_road, float(dg["z"]), rot_y=float(dg.get("rot_y", 0.0)))
+    for mh in cfg.get("manhole_covers", []):
+        place("manhole_cover_unit.obj", float(mh["x"]), y_road, float(mh["z"]))
     lines.append("")
 
     # --- I. Rooftop stainless water tanks (白鐵水塔) on real nearby low-rise rooftops ---

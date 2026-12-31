@@ -83,6 +83,7 @@ class JobRecord:
         now = time.time()
         dur = (self.ended_at or now) - self.started_at
         tail = _read_tail_lines(self.log_path, 16)
+        prog = _parse_log_progress(self.log_path, self.status == "running")
         return {
             "id": self.id,
             "label": self.label,
@@ -91,8 +92,142 @@ class JobRecord:
             "returncode": self.returncode,
             "started_at": self.started_at,
             "duration_s": round(dur, 1),
+            "progress": prog,
             "log_tail": tail,
         }
+
+
+_PROGRESS_RE = re.compile(
+    r"\[progress\]\s+stage=(\S+)\s+done=(\d+)\s+total=(\d+)\s+pct=([0-9.]+)\s+"
+    r"elapsed_s=([0-9.]+)\s+eta_s=([0-9.]+)\s+label=(.+)$"
+)
+_DISTRICT_LINE_RE = re.compile(r"^\s*-\s+[a-z]+\s*:\s*\d+\s+buildings", re.MULTILINE)
+
+
+def _parse_log_progress(path: pathlib.Path, active: bool) -> dict | None:
+    """Parse structured [progress] lines (with nested render_views + GPU/CPU rollup)
+    or fall back to heuristic milestones for build_city / render_views / make check."""
+    try:
+        st = path.stat()
+    except OSError:
+        return None
+    raw = _read_tail_bytes(path, 65536)
+    if not raw:
+        return None
+    age_s = max(0.0, time.time() - st.st_mtime) if active else 0.0
+
+    entries: list[dict] = []
+    for line in raw.splitlines():
+        m = _PROGRESS_RE.search(line)
+        if m:
+            entries.append({
+                "stage": m.group(1),
+                "done": int(m.group(2)),
+                "total": int(m.group(3)),
+                "pct": max(0.0, min(100.0, float(m.group(4)))),
+                "elapsed_s": float(m.group(5)),
+                "eta_s": float(m.group(6)),
+                "label": m.group(7).strip(),
+            })
+
+    if entries:
+        latest = entries[-1]
+        # Roll up nested render_views batch + inner render_gpu/render_cpu progress when active.
+        last_rv_idx = -1
+        for i, e in enumerate(entries):
+            if e["stage"] == "render_views":
+                last_rv_idx = i
+        if last_rv_idx >= 0 and last_rv_idx < len(entries) - 1 and latest["stage"] in ("render_gpu", "render_cpu"):
+            rv = entries[last_rv_idx]
+            v_done = rv["done"]
+            v_total = max(rv["total"], 1)
+            s_pct = latest["pct"]
+            s_elapsed = latest["elapsed_s"]
+            s_eta = latest["eta_s"]
+            overall_pct = round(min(100.0, ((v_done + s_pct / 100.0) / v_total) * 100.0), 1)
+            est_per_view = (rv["elapsed_s"] / v_done) if v_done > 0 else (s_elapsed + s_eta)
+            raw_eta = s_eta + max(0, v_total - v_done - 1) * est_per_view
+            eta_s = max(0.0, raw_eta - age_s) if active else 0.0
+            return {
+                "stage": f"{rv['stage']}+{latest['stage']}",
+                "done": v_done,
+                "total": v_total,
+                "pct": overall_pct,
+                "elapsed_s": round(rv["elapsed_s"] + s_elapsed + age_s, 1),
+                "eta_s": round(eta_s, 1) if (active or overall_pct < 99.9) else 0.0,
+                "label": f"{rv['label']} · {latest['label']}",
+                "indeterminate": False,
+                "source": "structured",
+            }
+        eta_s = max(0.0, latest["eta_s"] - age_s) if active else 0.0
+        return {
+            "stage": latest["stage"],
+            "done": latest["done"],
+            "total": latest["total"],
+            "pct": round(latest["pct"], 1),
+            "elapsed_s": round(latest["elapsed_s"] + age_s, 1),
+            "eta_s": round(eta_s, 1) if (active and latest["pct"] < 99.9) else 0.0,
+            "label": latest["label"],
+            "indeterminate": False,
+            "source": "structured",
+        }
+
+    # Heuristic fallbacks when logs predate [progress] instrumentation.
+    rv_starts = raw.count("[render_views]")
+    rv_done = raw.count("[ppm_to_png]")
+    if rv_starts > 0 and "Wrote build/taipei/render_manifest.json" not in raw:
+        total = max(rv_starts, rv_done + 1, 1)
+        pct = round(min(99.0, (rv_done / total) * 100.0), 1)
+        return {
+            "stage": "render_views",
+            "done": rv_done,
+            "total": total,
+            "pct": pct,
+            "elapsed_s": None,
+            "eta_s": None,
+            "label": f"Render batch ({rv_done}/{total} converted)",
+            "indeterminate": rv_done == 0,
+            "source": "heuristic",
+        }
+
+    dist_matches = _DISTRICT_LINE_RE.findall(raw)
+    if dist_matches and "total triangles" not in raw:
+        n = min(12, len(dist_matches))
+        return {
+            "stage": "build_city",
+            "done": n,
+            "total": 12,
+            "pct": round((n / 12.0) * 100.0, 1),
+            "elapsed_s": None,
+            "eta_s": None,
+            "label": f"Building districts ({n}/12)",
+            "indeterminate": False,
+            "source": "heuristic",
+        }
+
+    check_markers = (
+        "build_web.py",
+        "check_docs.py",
+        "bump_version.py",
+        "test_cpu_tracer",
+        "Done: build/raytracer",
+        "Done: build/raytracer.exe",
+        "test_cpu_tracer_san",
+    )
+    if "build_web.py" in raw and "ALL CHECKS PASSED" not in raw:
+        hits = sum(1 for m in check_markers if m in raw)
+        return {
+            "stage": "make_check",
+            "done": hits,
+            "total": len(check_markers),
+            "pct": round(min(95.0, (hits / len(check_markers)) * 100.0), 1),
+            "elapsed_s": None,
+            "eta_s": None,
+            "label": f"make check ({hits}/{len(check_markers)} gates)",
+            "indeterminate": False,
+            "source": "heuristic",
+        }
+    return None
 
 
 def _read_tail_lines(path: pathlib.Path, max_lines: int = 25, max_bytes: int = 65536) -> str:
@@ -783,12 +918,14 @@ class DashboardState:
                 sz = fp.stat().st_size
             except OSError:
                 continue
+            active = (now - mtime) < 15.0
             out.append({
                 "id": key,
                 "name": fp.name,
                 "size_kb": round(sz / 1024.0, 1),
                 "mtime": mtime,
-                "active": (now - mtime) < 15.0,
+                "active": active,
+                "progress": _parse_log_progress(fp, active),
                 "log_tail": _read_tail_lines(fp, 12),
             })
         return out
@@ -875,13 +1012,41 @@ class DashboardState:
         with self.lock:
             jobs_list = [j.to_dict() for j in reversed(list(self.jobs.values()))]
         procs = _scan_processes()
+        ext_logs = self.list_external_logs()
+        active_progress = None
+        for j in jobs_list:
+            if j["status"] == "running" and j.get("progress"):
+                active_progress = {"source_kind": "job", "source_id": j["id"], "title": j["label"], **j["progress"]}
+                break
+        if active_progress is None:
+            for l in ext_logs:
+                if l["active"] and l.get("progress"):
+                    active_progress = {"source_kind": "ext", "source_id": l["id"], "title": l["name"], **l["progress"]}
+                    break
+        if active_progress is None and procs:
+            p0 = procs[0]
+            active_progress = {
+                "source_kind": "proc",
+                "source_id": str(p0["pid"]),
+                "title": p0["name"],
+                "stage": "running",
+                "done": 0,
+                "total": 0,
+                "pct": None,
+                "elapsed_s": None,
+                "eta_s": None,
+                "label": p0["cmdline"][:100],
+                "indeterminate": True,
+                "source": "proc",
+            }
         return {
             "ts": time.time(),
             "repo": self.get_repo_info(),
             "system": self.monitor.snapshot(procs),
+            "active_progress": active_progress,
             "processes": procs,
             "jobs": jobs_list[:20],
-            "external_logs": self.list_external_logs(),
+            "external_logs": ext_logs,
             "renders": _list_renders(),
         }
 
@@ -961,6 +1126,12 @@ DASHBOARD_HTML = r"""<!DOCTYPE html>
   .eng-grid { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 10px; }
   .eng-pill { background: #0d121c; border: 1px solid #223047; border-radius: 6px; padding: 4px 8px; font-size: 11px; min-width: 96px; font-variant-numeric: tabular-nums; }
   .eng-head { display: flex; justify-content: space-between; gap: 6px; margin-bottom: 3px; }
+  .prog-bar-lg { height: 10px; background: #182132; border-radius: 999px; overflow: hidden; margin: 8px 0 6px; }
+  .prog-bar-sm { height: 5px; background: #182132; border-radius: 999px; overflow: hidden; margin: 5px 0 3px; }
+  .prog-fill { height: 100%; border-radius: 999px; background: linear-gradient(90deg, #3b82f6, #34d399); transition: width 0.35s ease; }
+  @keyframes progIndet { 0% { transform: translateX(-100%); } 100% { transform: translateX(250%); } }
+  .prog-fill.indet { width: 40% !important; animation: progIndet 1.4s ease-in-out infinite; }
+  .prog-meta { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 8px; font-size: 11.5px; font-variant-numeric: tabular-nums; }
   @media (max-width: 720px) { .grid2, .compare-grid { grid-template-columns: 1fr; } }
 </style>
 </head>
@@ -973,6 +1144,7 @@ DASHBOARD_HTML = r"""<!DOCTYPE html>
     <span class="pill" id="zigPill">zig</span>
     <span class="pill" id="cpuPill">CPU --%</span>
     <span class="pill" id="gpuPill">GPU --</span>
+    <span class="pill run" id="taskProgPill" style="display:none"></span>
   </div>
   <div class="actions">
     <a class="btn primary" href="/web/" target="_blank">Open Web Preview</a>
@@ -1033,6 +1205,23 @@ DASHBOARD_HTML = r"""<!DOCTYPE html>
         <svg class="spark" id="gpuSpark" viewBox="0 0 300 64" preserveAspectRatio="none"></svg>
         <div class="eng-grid" id="gpuEnginesGrid"></div>
         <div class="tel-sub" id="gpuFootTxt" style="margin-top:8px"></div>
+      </div>
+    </div>
+  </div>
+
+  <div class="card" id="activeProgCard" style="display:none">
+    <h2>
+      <span id="activeProgTitle">Active Task Progress</span>
+      <span class="actions" style="gap:6px">
+        <span class="pill run" id="activeProgPct">—</span>
+        <button type="button" id="activeProgTailBtn" style="padding:3px 9px;font-size:11px;display:none">Tail Log</button>
+      </span>
+    </h2>
+    <div class="body">
+      <div class="prog-bar-lg"><div class="prog-fill" id="activeProgFill" style="width:0%"></div></div>
+      <div class="prog-meta">
+        <span id="activeProgLabel" class="muted">Running...</span>
+        <span id="activeProgTime" class="muted"></span>
       </div>
     </div>
   </div>
@@ -1123,6 +1312,63 @@ function fmtAge(ts) {
   if (s < 60) return s + 's ago';
   if (s < 3600) return Math.round(s / 60) + 'm ago';
   return Math.round(s / 3600) + 'h ago';
+}
+
+function fmtDur(sec) {
+  if (sec == null || !isFinite(sec)) return '—';
+  const s = Math.max(0, Math.round(Number(sec)));
+  if (s < 60) return s + 's';
+  const m = Math.floor(s / 60);
+  if (m < 60) return `${m}m ${String(s % 60).padStart(2, '0')}s`;
+  const h = Math.floor(m / 60);
+  return `${h}h ${String(m % 60).padStart(2, '0')}m`;
+}
+
+function miniProgHtml(p) {
+  if (!p) return '';
+  if (p.indeterminate || p.pct == null) {
+    return `<div class="prog-bar-sm"><div class="prog-fill indet"></div></div><div class="muted">${esc(p.label || 'Running...')}</div>`;
+  }
+  const bits = [`${Number(p.pct).toFixed(1)}%`];
+  if (p.eta_s != null && p.eta_s > 0.4) bits.push(`ETA ${fmtDur(p.eta_s)}`);
+  return `<div class="prog-bar-sm"><div class="prog-fill" style="width:${Math.min(100, Number(p.pct))}%"></div></div><div class="prog-meta"><span class="muted">${esc(p.label || '')}</span><span class="muted">${bits.join(' · ')}</span></div>`;
+}
+
+function updateActiveProgress(ap) {
+  const card = document.getElementById('activeProgCard');
+  const pill = document.getElementById('taskProgPill');
+  if (!ap) {
+    card.style.display = 'none';
+    pill.style.display = 'none';
+    return;
+  }
+  card.style.display = '';
+  pill.style.display = '';
+  const hasPct = !ap.indeterminate && ap.pct != null;
+  const pctTxt = hasPct ? `${Number(ap.pct).toFixed(1)}%` : 'Running';
+  const etaTxt = (ap.eta_s != null && ap.eta_s > 0.4) ? `ETA ${fmtDur(ap.eta_s)}` : (hasPct && ap.pct >= 99.9 ? 'finishing' : '');
+  pill.textContent = etaTxt ? `${pctTxt} · ${etaTxt}` : pctTxt;
+  document.getElementById('activeProgTitle').textContent = `Active Task — ${ap.title || ap.stage || 'Running'}`;
+  document.getElementById('activeProgPct').textContent = pctTxt;
+  const fill = document.getElementById('activeProgFill');
+  if (hasPct) {
+    fill.classList.remove('indet');
+    fill.style.width = `${Math.min(100, Number(ap.pct))}%`;
+  } else {
+    fill.classList.add('indet');
+  }
+  document.getElementById('activeProgLabel').textContent = ap.label || '';
+  const tBits = [];
+  if (ap.elapsed_s != null) tBits.push(`elapsed ${fmtDur(ap.elapsed_s)}`);
+  if (etaTxt) tBits.push(etaTxt);
+  document.getElementById('activeProgTime').textContent = tBits.join(' · ');
+  const btn = document.getElementById('activeProgTailBtn');
+  if (ap.source_kind === 'job' || ap.source_kind === 'ext') {
+    btn.style.display = '';
+    btn.onclick = () => selectLog(ap.source_kind, ap.source_id);
+  } else {
+    btn.style.display = 'none';
+  }
 }
 
 function esc(s) {
@@ -1366,6 +1612,7 @@ async function poll() {
     document.getElementById('updTxt').textContent = new Date().toLocaleTimeString();
 
     updateSystemTelemetry(d.system);
+    updateActiveProgress(d.active_progress);
 
     const badges = [];
     for (const [k, v] of Object.entries(repo.binaries || {})) {
@@ -1394,6 +1641,7 @@ async function poll() {
               <div><span class="pill ${pillClass(j.status)}">${esc(j.status)}</span> <b>${esc(j.label)}</b> <span class="muted">${j.duration_s}s</span></div>
               ${j.status==='running' ? `<button class="danger" onclick="killJob('${esc(j.id)}', event)">Stop</button>` : `<span class="muted">rc=${j.returncode ?? '-'}</span>`}
             </div>
+            ${j.status==='running' ? miniProgHtml(j.progress) : ''}
             <div class="muted" style="font-family:monospace;white-space:nowrap;overflow:hidden;text-overflow:ellipsis">${esc((j.log_tail || '').split('\n').pop() || '')}</div>
           </div>`).join('')
       : '<div class="muted">No jobs launched from dashboard yet.</div>';
@@ -1405,6 +1653,7 @@ async function poll() {
               <div>${l.active ? '<span class="pill run">live</span> ' : ''}<b>${esc(l.name)}</b></div>
               <span class="muted">${l.size_kb} KB · ${fmtAge(l.mtime)}</span>
             </div>
+            ${l.active ? miniProgHtml(l.progress) : ''}
             <div class="muted" style="font-family:monospace;white-space:nowrap;overflow:hidden;text-overflow:ellipsis">${esc((l.log_tail || '').split('\n').pop() || '')}</div>
           </div>`).join('')
       : '<div class="muted">No log files found.</div>';

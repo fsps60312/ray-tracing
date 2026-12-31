@@ -15,12 +15,13 @@ Usage:
 from __future__ import annotations
 
 import argparse
-from concurrent.futures import ProcessPoolExecutor
+from concurrent.futures import ProcessPoolExecutor, as_completed
 import json
 import math
 import os
 import pathlib
 import sys
+import time
 
 _ROOT = pathlib.Path(__file__).resolve().parent.parent.parent
 if str(_ROOT) not in sys.path:
@@ -299,7 +300,7 @@ def main(argv: list[str] | None = None) -> int:
 
     terrain = TerrainSampler(DTM_DIR, DEM_DIR)
     print(f"[taipei] Terrain source: {terrain.mode}")
-    generate_taipei_materials(out_dir, tex_size=128)
+    generate_taipei_materials(out_dir, tex_size=256)
     prop_stats = generate_prop_library(_ROOT / "assets" / "props")
     print(f"[taipei] Prop library: {len(prop_stats)} reusable OBJ units ({sum(prop_stats.values())} unique tri)")
 
@@ -340,11 +341,39 @@ def main(argv: list[str] | None = None) -> int:
     workers = min(len(tasks), os.cpu_count() or 4)
     total_blds = 0
     total_d_tris = 0
+    total_tasks = len(tasks)
+    t_b0 = time.monotonic()
+    results_map: dict[str, tuple[str, int, int]] = {}
     try:
         with ProcessPoolExecutor(max_workers=workers) as pool:
-            results = list(pool.map(_build_district_worker, tasks))
+            fut_map = {pool.submit(_build_district_worker, t): t[0] for t in tasks}
+            done_n = 0
+            for fut in as_completed(fut_map):
+                slug, nb, nt = fut.result()
+                results_map[slug] = (slug, nb, nt)
+                done_n += 1
+                el = time.monotonic() - t_b0
+                eta = el * (total_tasks - done_n) / done_n if done_n > 0 else 0.0
+                pct = 100.0 * done_n / total_tasks
+                print(
+                    f"[progress] stage=build_city done={done_n} total={total_tasks} pct={pct:.1f} "
+                    f"elapsed_s={el:.1f} eta_s={eta:.1f} label=District {slug} ({done_n}/{total_tasks})",
+                    flush=True,
+                )
+        results = [results_map[d.slug] for d in DISTRICTS]
     except (OSError, PermissionError):
-        results = [_build_district_worker(t) for t in tasks]
+        results = []
+        for done_n, t in enumerate(tasks, start=1):
+            res = _build_district_worker(t)
+            results.append(res)
+            el = time.monotonic() - t_b0
+            eta = el * (total_tasks - done_n) / done_n
+            pct = 100.0 * done_n / total_tasks
+            print(
+                f"[progress] stage=build_city done={done_n} total={total_tasks} pct={pct:.1f} "
+                f"elapsed_s={el:.1f} eta_s={eta:.1f} label=District {res[0]} ({done_n}/{total_tasks})",
+                flush=True,
+            )
 
     for slug, nb, nt in results:
         total_blds += nb

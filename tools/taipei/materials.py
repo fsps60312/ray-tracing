@@ -124,7 +124,78 @@ def _gen_roof_tex(
     write_png_rgb(path, size, size, bytes(buf))
 
 
-def generate_taipei_materials(out_dir: pathlib.Path, tex_size: int = 128) -> None:
+def _gen_asphalt_tex(path: pathlib.Path, size: int = 256) -> None:
+    buf = bytearray(size * size * 3)
+    for y in range(size):
+        v = y / size
+        # Subtle longitudinal tire-wear tracks (U along road, V across lane)
+        wear = 0.045 * math.exp(-((v - 0.28) / 0.11) ** 2) + 0.045 * math.exp(-((v - 0.72) / 0.11) ** 2)
+        seam = -0.04 if (y % 128 < 2) else 0.0
+        for x in range(size):
+            u = x / size
+            h1 = _hash2(x, y)
+            h2 = _hash2(x // 2, y // 2)
+            h3 = _hash2(x // 8, y // 8)
+            patch = 0.03 * math.sin(2.0 * math.pi * (u * 2.0 + v * 1.0)) * math.cos(2.0 * math.pi * u * 3.0)
+            grain = (h1 - 0.5) * 0.085 + (h2 - 0.5) * 0.055 + (h3 - 0.5) * 0.040
+            base = 0.145 + grain + wear + seam + patch
+            idx = (y * size + x) * 3
+            buf[idx + 0] = _clamp_b(base * 0.96)
+            buf[idx + 1] = _clamp_b(base * 0.98)
+            buf[idx + 2] = _clamp_b(base * 1.06)
+    write_png_rgb(path, size, size, bytes(buf))
+
+
+def _gen_sidewalk_pavers_tex(path: pathlib.Path, size: int = 256) -> None:
+    buf = bytearray(size * size * 3)
+    cols, rows = 8, 8
+    cw = size // cols
+    rh = size // rows
+    for y in range(size):
+        ry = y // rh
+        ly = y % rh
+        for x in range(size):
+            # Running-bond interlocking Taipei sidewalk block pattern
+            shift = (cw // 2) if (ry % 2 == 1) else 0
+            sx = (x + shift) % size
+            cx = sx // cw
+            lx = sx % cw
+            is_grout = lx < 2 or ly < 2
+            bevel = -0.045 if (lx == 2 or ly == 2 or lx == cw - 1 or ly == rh - 1) else 0.0
+            h_tile = _hash2(cx + ry * 17, ry * 31)
+            h_grit = (_hash2(x, y) - 0.5) * 0.045
+            if is_grout:
+                r, g, b = 0.30, 0.30, 0.29
+            else:
+                tone = 0.50 + (h_tile - 0.5) * 0.11 + bevel + h_grit
+                warm = (h_tile - 0.5) * 0.025
+                r, g, b = tone + warm, tone + warm * 0.4, tone - warm * 0.7
+            idx = (y * size + x) * 3
+            buf[idx + 0] = _clamp_b(r)
+            buf[idx + 1] = _clamp_b(g)
+            buf[idx + 2] = _clamp_b(b)
+    write_png_rgb(path, size, size, bytes(buf))
+
+
+def _gen_curb_granite_tex(path: pathlib.Path, size: int = 128) -> None:
+    buf = bytearray(size * size * 3)
+    for y in range(size):
+        for x in range(size):
+            is_joint = (x % 32 < 2) or (y < 2) or (y > size - 3)
+            h = _hash2(x, y)
+            blk = _hash2(x // 32, 7)
+            if is_joint:
+                v = 0.22
+            else:
+                v = 0.42 + (blk - 0.5) * 0.08 + (h - 0.5) * 0.09
+            idx = (y * size + x) * 3
+            buf[idx + 0] = _clamp_b(v * 0.99)
+            buf[idx + 1] = _clamp_b(v * 0.99)
+            buf[idx + 2] = _clamp_b(v * 0.96)
+    write_png_rgb(path, size, size, bytes(buf))
+
+
+def generate_taipei_materials(out_dir: pathlib.Path, tex_size: int = 256) -> None:
     tex_dir = out_dir / "textures"
     tex_dir.mkdir(parents=True, exist_ok=True)
 
@@ -189,6 +260,9 @@ def generate_taipei_materials(out_dir: pathlib.Path, tex_size: int = 128) -> Non
     _gen_noise_tex(tex_dir / "river_water.png", tex_size, (0.18, 0.42, 0.58), (0.26, 0.52, 0.68), 2.0, 4.0)
     _gen_roof_tex(tex_dir / "roof_concrete.png", 64, (0.62, 0.61, 0.58), (0.72, 0.71, 0.68), (0.50, 0.50, 0.48))
     _gen_roof_tex(tex_dir / "roof_green.png", 64, (0.28, 0.48, 0.36), (0.64, 0.64, 0.60), (0.54, 0.56, 0.54))
+    _gen_asphalt_tex(tex_dir / "asphalt_road.png", 256)
+    _gen_sidewalk_pavers_tex(tex_dir / "sidewalk_pavers.png", 256)
+    _gen_curb_granite_tex(tex_dir / "curb_granite.png", 128)
 
     mtl = """# Procedural zero-trademark materials for Taipei City 3D model
 newmtl taipei_ground
@@ -314,7 +388,8 @@ Pr 0.12
 illum 3
 
 newmtl taipei_asphalt
-Kd 0.14 0.15 0.17
+Kd 1.0 1.0 1.0
+map_Kd textures/asphalt_road.png
 illum 2
 
 newmtl taipei_road_white
@@ -325,12 +400,22 @@ newmtl taipei_road_yellow
 Kd 0.88 0.68 0.12
 illum 2
 
+newmtl taipei_road_green
+Kd 0.14 0.44 0.24
+illum 2
+
+newmtl taipei_curb_red
+Kd 0.78 0.14 0.12
+illum 2
+
 newmtl taipei_sidewalk
-Kd 0.56 0.55 0.52
+Kd 1.0 1.0 1.0
+map_Kd textures/sidewalk_pavers.png
 illum 2
 
 newmtl taipei_curb
-Kd 0.42 0.42 0.41
+Kd 1.0 1.0 1.0
+map_Kd textures/curb_granite.png
 illum 2
 
 newmtl taipei_pole_metal

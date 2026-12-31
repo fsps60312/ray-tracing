@@ -4,27 +4,33 @@ Example renders generated headlessly from the exact same `ScenePreset` definitio
 
 ---
 
-## v0.4.0 — 2027-01-01
+## v0.5.0 — 2027-01-01
 
-*Modular reusable 1 cm-precision prop library (`assets/props/`, 19 units / `2,948` unique tris instanced `290×` via `ObjAssetCache` + `.scene` `include`, cutting deduplicated materials `137 → 52`), replayable JSON configs (`assets/scenes/taipei_views.json`, `tools/taipei/street_config.json`, `tools/render_views.py`), and CLI lighting overrides (`--sun/--sky/--haze/--sun-direct`).*
+*Real-reference Taipei streetscape overhaul: `256×256` procedural granular asphalt, interlocking `30 cm` concrete sidewalk pavers & granite curbs; **29 reusable 1 cm-precision prop units** (`5,955` unique tris, `324` instances, `69` deduplicated materials); iconic vehicles (yellow taxis, silver sedan, low-floor city bus), *qilou* (`騎樓`) arcades, backlit vertical projecting signs, YouBike 2.0 dock, emerald-green crosswalk backing strips, red curb lines, storm drains, manhole covers, lane arrows, digital countdown timer, organic 3-tone banyan trees, median hedges, and a **24-segment cable-stayed Dazhi Bridge**.*
 
 ### Taipei City — Pedestrian Red-Light View (`taipei_street_view`, Afternoon Sun)
 ![Taipei Street View](renders/taipei_street_view.png)
-* **Version:** `v0.4.0` | **Settings:** `800x450`, 512 SPP, 8 bounces, `afternoon_sun`, `--ground-res 4096`, full **71,389-building** `build/taipei/taipei_city.rtb` (**1,335,950 tris**, **834,377 SAH BVH nodes**, **52 deduplicated materials**, `22.79 MB`) in `98.74 s` on Intel Iris Xe EGL GPU.
-* **Showcases:** True `1.70 m` SW sidewalk corner view at Xinyi Rd Sec. 4 & Keelung Rd with brushed stainless bollards, yellow tactile paving ribs, dual-compartment recycling bin, crimson fire hydrant, northbound commuter scooter, zebra crosswalks, Taiwanese cantilever traffic light (white-edged backplate, arched visors, vivid emissive **RED** lens, emerald street-name sign), dual red pedestrian signals, rooftop water tanks, and Taipei 101 framed to its spire.
+* **Version:** `v0.5.0` | **Settings:** `800x450`, 512 SPP, 8 bounces, `afternoon_sun`, `--ground-res 4096`, full **71,389-building** `build/taipei/taipei_city.rtb` (**1,352,814 tris**, **845,809 SAH BVH nodes**, **69 deduplicated materials**, `23.49 MB`) in `101.68 s` on Intel Iris Xe EGL GPU.
+* **Showcases:** True `1.70 m` SW sidewalk corner view at Xinyi Rd Sec. 4 & Keelung Rd with interlocking concrete pavers, granular asphalt, emerald-green crosswalk backing strips (`綠底行穿線`), yellow taxi (`小黃`), commuter scooter, crimson hydrant, stainless bollards, tactile ribs, recycling bin, cantilever traffic light with digital countdown timer + glowing red lens + emerald street sign, *qilou* arcades & backlit vertical signs, organic 3-tone banyan trees, and Taipei 101 framed to its spire.
 
 ### Taipei City — Xinyi Boulevard Twilight (`taipei_street_twilight`, Blue-Hour Twilight)
 ![Taipei Boulevard Twilight](renders/taipei_street_twilight.png)
-* **Version:** `v0.4.0` | **Settings:** `800x450`, 512 SPP, 8 bounces, `blue_hour_twilight` (`exposure 1.65`), `--ground-res 4096`, `114.72 s` on Intel Iris Xe EGL GPU.
-* **Showcases:** Reused arterial gooseneck LED streetlamp (`pole_base_plinth` + `street_lamp_pole` + `street_lamp_arm`) & double-arm median lamps, backlit Taipei bus shelters on both sidewalks, branching tree pit + 3-cluster canopy, and full Taipei 101 silhouette against a cobalt twilight sky.
+* **Version:** `v0.5.0` | **Settings:** `800x450`, 512 SPP, 8 bounces, `blue_hour_twilight` (`exposure 1.65`), `--ground-res 4096`, `111.94 s` on Intel Iris Xe EGL GPU.
+* **Showcases:** Warm glowing ***qilou* (`騎樓`) arcade ceiling** & tinted glass storefront, interlocking sidewalk pavers, yellow taxi with glowing red taillights, low-floor Taipei city bus with amber route display, backlit vertical projecting signs, curved gooseneck LED streetlamp, 3-tone banyan tree, and full Taipei 101 silhouette against blue-hour twilight.
 
 ### Taipei City — Keelung River & Dazhi Bridge (`taipei_dazhi_bridge`, Midday Sun)
 ![Taipei Dazhi Bridge](renders/taipei_dazhi_bridge.png)
-* **Version:** `v0.4.0` | **Settings:** `800x450`, 512 SPP, 8 bounces, `midday_crisp`, `--ground-res 4096`, `25.80 s` on Intel Iris Xe EGL GPU.
-* **Showcases:** Waterfront angle across the Fresnel-reflective Keelung River framing the crimson tilted arch of **Dazhi Bridge (`大直橋`)**, **Grand Hotel (`圓山大飯店`)** directly under the arch, forested foothills, Songshan Airport, and cross-district reused riverside promenade props.
+* **Version:** `v0.5.0` | **Settings:** `800x450`, 512 SPP, 8 bounces, `midday_crisp`, `--ground-res 4096`, `26.58 s` on Intel Iris Xe EGL GPU.
+* **Showcases:** Waterfront angle across the Fresnel-reflective Keelung River framing the smooth **24-segment crimson 3D box-rib arch + 16 taut white fan stay cables (`斜張鋼索`)** of **Dazhi Bridge (`大直橋`)**, **Grand Hotel (`圓山大飯店`)** directly under the arch, forested foothills, Songshan Airport, and cross-district reused promenade props.
 
 * **Replay all shots:** `python3 tools/render_views.py --config assets/scenes/taipei_views.json --profile official --all` (or `make render-taipei-views`).
 * **Data License:** © OpenStreetMap contributors (**ODbL v1.0**) · Terrain: Mapzen / Tilezen (NASA/USGS SRTM, GMTED2010, ETOPO1). See [DATA_LICENSES.md](DATA_LICENSES.md).
+
+---
+
+## v0.4.0 — 2027-01-01
+
+*Modular reusable 1 cm-precision prop library (`assets/props/`, 19 units / `2,948` unique tris instanced `290×` via `ObjAssetCache` + `.scene` `include`, cutting deduplicated materials `137 → 52`), replayable JSON configs (`assets/scenes/taipei_views.json`, `tools/taipei/street_config.json`, `tools/render_views.py`), and CLI lighting overrides (`--sun/--sky/--haze/--sun-direct`).*
 
 ---
 

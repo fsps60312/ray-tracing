@@ -68,6 +68,9 @@ bool write_ppm_rgb(const std::filesystem::path& out_path,
     std::vector<rt::Vec3> accum(pixel_count, rt::Vec3{0.0f, 0.0f, 0.0f});
 
     std::atomic<int> next_row{0};
+    std::atomic<int> rows_done{0};
+    std::atomic<long long> last_report_ms{0};
+    const auto t_start = std::chrono::steady_clock::now();
     unsigned int num_threads = std::thread::hardware_concurrency();
     if (num_threads == 0u) num_threads = 4u;
     num_threads = std::min(num_threads, static_cast<unsigned int>(std::max(height, 1)));
@@ -84,6 +87,20 @@ bool write_ppm_rgb(const std::filesystem::path& out_path,
                 }
                 accum[static_cast<size_t>(py) * static_cast<size_t>(width) + static_cast<size_t>(px)] =
                     sum / static_cast<float>(spp);
+            }
+            const int done = rows_done.fetch_add(1, std::memory_order_relaxed) + 1;
+            const auto now_ms = std::chrono::duration_cast<std::chrono::milliseconds>(
+                                    std::chrono::steady_clock::now() - t_start)
+                                    .count();
+            long long prev = last_report_ms.load(std::memory_order_relaxed);
+            if ((now_ms - prev >= 1500 && last_report_ms.compare_exchange_strong(prev, now_ms)) ||
+                done == height) {
+                const double elapsed = static_cast<double>(now_ms) / 1000.0;
+                const double pct = 100.0 * static_cast<double>(done) / static_cast<double>(std::max(height, 1));
+                const double eta = (done > 0) ? elapsed * static_cast<double>(height - done) / static_cast<double>(done) : 0.0;
+                std::printf("[progress] stage=render_cpu done=%d total=%d pct=%.1f elapsed_s=%.1f eta_s=%.1f label=CPU %d/%d rows\n",
+                            done, height, pct, elapsed, eta, done, height);
+                std::fflush(stdout);
             }
         }
     };

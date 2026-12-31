@@ -7,6 +7,20 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.5.0] - 2027-01-01
+
+### Added
+- Procedural `256×256` street PBR textures (`tools/taipei/materials.py`): `asphalt_road.png` (mineral aggregate + tire-wear tracks), `sidewalk_pavers.png` (interlocking `30 cm` Taipei concrete blocks), and `curb_granite.png`, plus `taipei_road_green` (`綠底行穿線`) and `taipei_curb_red` (`紅線`).
+- Expanded modular prop library (`assets/props/`, **29 reusable 1 cm-precision units**, `5,955` unique tris / `324` instances / `69` deduplicated materials): added `sedan_taxi_taipei` (`小黃`), `sedan_car_taipei`, `city_bus_taipei`, `shopfront_arcade_unit` (`騎樓`), `vertical_sign_unit` (`直式招牌`), `youbike_rack_unit` (YouBike 2.0), `planter_hedge_unit`, `drain_grate_unit`, `manhole_cover_unit`, and `lane_arrow_unit`.
+- Digital countdown timer module on `traffic_signal_housing_3.obj`, organic 8-lobe 3-tone subtropical banyan `tree_canopy_unit.obj`, and brighter warm-white LED luminaires (`prop_lamp_glow` `Ke 7.5 6.4 4.6`).
+- Smooth **24-segment crimson 3D box-rib fishhook arch + 16 taut white fan stay cables (`斜張鋼索`) + guardrails** for Dazhi Bridge (`tools/taipei/bridges.py`).
+- Live **task progress % and ETA** on `tools/dev_dashboard.py`: throttled `[progress]` emission across `tools/render_egl.cpp`, `tools/render_cli.cpp`, `tools/render_views.py`, and `tools/taipei/build_city.py`, nested `render_views` + GPU/CPU rollup, heuristic fallbacks, header pill, Active Task Progress card, and inline job/log bars.
+
+### Changed
+- Re-rendered official 512 SPP `docs/renders/taipei_street_view.png`, `taipei_street_twilight.png`, and `taipei_dazhi_bridge.png` with the upgraded streetscape and Dazhi Bridge.
+- Upgraded `generate_taipei_materials()` default texture size to `256` in `tools/taipei/build_city.py`, emitting meter-tiled UVs on all street/sidewalk/curb slabs in `tools/taipei/street_detail.py`.
+- Rebuilt `assets/taipei/taipei_city.rtb` (`7.97 MB`, 358,836 tris, 69 mats) and `build/taipei/taipei_city.rtb` (`23.49 MB`, 1,352,814 tris, 69 mats).
+
 ## [0.4.0] - 2027-01-01
 
 ### Added

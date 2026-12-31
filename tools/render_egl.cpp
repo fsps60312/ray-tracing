@@ -9,6 +9,7 @@
 
 #include <algorithm>
 #include <cctype>
+#include <chrono>
 #include <cstdint>
 #include <cstdio>
 #include <cstring>
@@ -326,12 +327,27 @@ std::optional<std::vector<Vec3>> render_scene_gpu(
         const auto gx = static_cast<GLuint>((width + 7) / 8);
         const auto gy = static_cast<GLuint>((height + 7) / 8);
         int pass_idx = 0;
+        const auto t_start = std::chrono::steady_clock::now();
+        auto last_report = t_start;
         for (int s = 0; s < spp; s += samples_per_pass) {
+            const int batch = std::min(samples_per_pass, spp - s);
             gl.glUniform1i(u_start, s);
-            gl.glUniform1i(u_count, std::min(samples_per_pass, spp - s));
+            gl.glUniform1i(u_count, batch);
             gl.glDispatchCompute(gx, gy, 1);
             gl.glMemoryBarrier(GL_SHADER_IMAGE_ACCESS_BARRIER_BIT | GL_TEXTURE_FETCH_BARRIER_BIT);
             if ((++pass_idx % sync_interval) == 0) glFinish();
+            const int completed = s + batch;
+            const auto now = std::chrono::steady_clock::now();
+            const double since = std::chrono::duration<double>(now - last_report).count();
+            if (since >= 1.5 || (completed == spp && spp >= 32)) {
+                const double elapsed = std::chrono::duration<double>(now - t_start).count();
+                const double pct = 100.0 * static_cast<double>(completed) / static_cast<double>(spp);
+                const double eta = (completed > 0) ? elapsed * static_cast<double>(spp - completed) / static_cast<double>(completed) : 0.0;
+                std::printf("[progress] stage=render_gpu done=%d total=%d pct=%.1f elapsed_s=%.1f eta_s=%.1f label=GPU %d/%d spp\n",
+                            completed, spp, pct, elapsed, eta, completed, spp);
+                std::fflush(stdout);
+                last_report = now;
+            }
         }
         glFinish();
         glReadPixels(0, 0, width, height, GL_RGBA, GL_FLOAT, rgba.data());
@@ -436,11 +452,26 @@ std::optional<std::vector<Vec3>> render_scene_gpu(
         const GLint u_start = gl.glGetUniformLocation(prog, "u_sample_start");
         const GLint u_count = gl.glGetUniformLocation(prog, "u_sample_count");
         int pass_idx = 0;
+        const auto t_start = std::chrono::steady_clock::now();
+        auto last_report = t_start;
         for (int s = 0; s < spp; s += samples_per_pass) {
+            const int batch = std::min(samples_per_pass, spp - s);
             gl.glUniform1i(u_start, s);
-            gl.glUniform1i(u_count, std::min(samples_per_pass, spp - s));
+            gl.glUniform1i(u_count, batch);
             glDrawArrays(GL_TRIANGLES, 0, 3);
             if ((++pass_idx % sync_interval) == 0) glFinish();
+            const int completed = s + batch;
+            const auto now = std::chrono::steady_clock::now();
+            const double since = std::chrono::duration<double>(now - last_report).count();
+            if (since >= 1.5 || (completed == spp && spp >= 32)) {
+                const double elapsed = std::chrono::duration<double>(now - t_start).count();
+                const double pct = 100.0 * static_cast<double>(completed) / static_cast<double>(spp);
+                const double eta = (completed > 0) ? elapsed * static_cast<double>(spp - completed) / static_cast<double>(completed) : 0.0;
+                std::printf("[progress] stage=render_gpu done=%d total=%d pct=%.1f elapsed_s=%.1f eta_s=%.1f label=GPU %d/%d spp\n",
+                            completed, spp, pct, elapsed, eta, completed, spp);
+                std::fflush(stdout);
+                last_report = now;
+            }
         }
         glFinish();
         glReadPixels(0, 0, width, height, GL_RGBA, GL_FLOAT, rgba.data());

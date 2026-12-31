@@ -93,8 +93,11 @@ def main(argv: list[str] | None = None) -> int:
     out_dir = ROOT / prof.get("out_dir", "build/taipei/previews")
     render_cli = ROOT / "build" / "render_cli"
     manifest_entries: list[dict] = []
+    batch_t0 = time.monotonic()
+    completed_times: list[float] = []
+    total_views = len(selected)
 
-    for view in selected:
+    for idx, view in enumerate(selected):
         vid = view["id"]
         merged = dict(defaults)
         merged.update(prof)
@@ -134,6 +137,15 @@ def main(argv: list[str] | None = None) -> int:
             cmd += ["--sun-direct", f"{float(merged['sun_direct']):.3f}"]
 
         rel_cmd = [cmd[0].replace(str(ROOT) + "/", "./"), *cmd[1:]]
+        elapsed_b = time.monotonic() - batch_t0
+        avg_v = (sum(completed_times) / len(completed_times)) if completed_times else 0.0
+        eta_b = avg_v * (total_views - idx)
+        pct_b = (100.0 * idx / total_views) if total_views > 0 else 100.0
+        print(
+            f"[progress] stage=render_views done={idx} total={total_views} pct={pct_b:.1f} "
+            f"elapsed_s={elapsed_b:.1f} eta_s={eta_b:.1f} label=View {idx+1}/{total_views}: {vid}",
+            flush=True,
+        )
         print(f"[render_views] {vid} ({args.profile} | {lname or 'default'}): {' '.join(rel_cmd)}", flush=True)
         elapsed = 0.0
         if not args.dry_run:
@@ -144,11 +156,21 @@ def main(argv: list[str] | None = None) -> int:
                 print(f"[render_views] ERROR: render_cli failed for {vid} (rc={r.returncode})", file=sys.stderr)
                 return r.returncode
             elapsed = round(time.monotonic() - t0, 2)
+            completed_times.append(elapsed)
             if not args.skip_png:
                 p_cmd = [sys.executable, str(ROOT / "tools" / "ppm_to_png.py"), "--remove-ppm", str(out_dir)]
                 rp = subprocess.run(p_cmd, cwd=ROOT)
                 if rp.returncode != 0:
                     return rp.returncode
+            elapsed_after = time.monotonic() - batch_t0
+            rem = total_views - (idx + 1)
+            eta_after = (sum(completed_times) / len(completed_times)) * rem if rem > 0 else 0.0
+            pct_after = (100.0 * (idx + 1) / total_views) if total_views > 0 else 100.0
+            print(
+                f"[progress] stage=render_views done={idx+1} total={total_views} pct={pct_after:.1f} "
+                f"elapsed_s={elapsed_after:.1f} eta_s={eta_after:.1f} label=Done {idx+1}/{total_views}: {vid}",
+                flush=True,
+            )
 
         manifest_entries.append({
             "id": vid,

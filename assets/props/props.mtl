@@ -65,13 +65,71 @@ Ni 1.48
 illum 2
 
 newmtl prop_lamp_glow
-Kd 1.0 0.96 0.88
+Kd 1.0 0.94 0.82
+Ke 7.5 6.4 4.6
+illum 2
+
+newmtl prop_amber_emissive
+Kd 1.0 0.62 0.08
+Ke 6.5 3.6 0.4
+illum 2
+
+newmtl prop_taxi_yellow
+Kd 0.96 0.76 0.06
+Ks 0.92 0.90 0.78
+Pm 0.0
+Pr 0.14
+Ni 1.52
+illum 2
+
+newmtl prop_car_silver
+Kd 0.64 0.67 0.71
+Ks 0.92 0.94 0.96
+Pm 0.55
+Pr 0.20
+illum 3
+
+newmtl prop_bus_emerald
+Kd 0.08 0.46 0.30
+Ks 0.85 0.90 0.86
+Pm 0.0
+Pr 0.18
+Ni 1.50
+illum 2
+
+newmtl prop_arcade_warm
+Kd 1.0 0.92 0.76
 Ke 2.8 2.4 1.8
 illum 2
 
+newmtl prop_shop_interior
+Kd 0.95 0.84 0.64
+Ke 1.8 1.4 0.9
+illum 2
+
+newmtl prop_sign_panel
+Kd 0.95 0.22 0.18
+Ke 3.6 0.7 0.5
+illum 2
+
+newmtl prop_youbike_yellow
+Kd 0.96 0.72 0.08
+Ks 0.75 0.70 0.50
+Pm 0.0
+Pr 0.22
+Ni 1.48
+illum 2
+
+newmtl prop_iron_dark
+Kd 0.12 0.13 0.14
+Ks 0.45 0.45 0.48
+Pm 0.70
+Pr 0.48
+illum 3
+
 newmtl prop_panel_glow
 Kd 0.96 0.98 1.0
-Ke 1.6 1.8 2.1
+Ke 1.9 2.1 2.4
 illum 2
 
 newmtl prop_utility_sage
@@ -138,9 +196,13 @@ Kd 0.28 0.21 0.15
 illum 2
 
 newmtl prop_leaf_dark
-Kd 0.12 0.31 0.13
+Kd 0.10 0.23 0.11
 illum 2
 
 newmtl prop_leaf_bright
-Kd 0.20 0.43 0.18
+Kd 0.17 0.33 0.15
+illum 2
+
+newmtl prop_leaf_sun
+Kd 0.23 0.38 0.17
 illum 2

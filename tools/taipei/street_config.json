@@ -1,6 +1,6 @@
 {
-  "version": 1,
-  "description": "Version-controlled streetscape geometry, camera, and prop-instance layout for Xinyi Rd Sec. 4 & Keelung Rd.",
+  "version": 2,
+  "description": "Version-controlled real-reference Taipei streetscape config (Xinyi Rd Sec. 4 & Keelung Rd + Dazhi Bridge promenade).",
   "intersection": {
     "x": 43.04,
     "z": 16.165,
@@ -26,6 +26,7 @@
   },
   "boulevard_lamps_x": [43.46, 43.86, 44.28, 44.72, 45.16, 45.60, 46.06],
   "median_lamps_x": [44.08, 44.62, 45.16, 45.72],
+  "median_hedges_x": [43.62, 44.20, 44.78, 45.34, 45.92],
   "south_trees_x": [43.54, 43.94, 44.36, 44.80, 45.26, 45.74, 46.20],
   "north_trees_x": [43.48, 43.88, 44.30, 44.74, 45.20, 45.68, 46.16],
   "median_trees_x": [43.82, 44.34, 44.88, 45.44, 46.02],
@@ -35,9 +36,52 @@
   ],
   "scooters": [
     {"kind": "road", "dx_from_cross_x0": 0.055, "dz_from_road_z1": -0.095, "rot_y": 90.0},
+    {"kind": "road", "dx_from_cross_x0": 0.285, "dz_from_road_z1": -0.036, "rot_y": 0.0},
     {"kind": "sidewalk", "x": 43.235, "dz_from_road_z1": 0.052, "rot_y": -82.0},
     {"kind": "sidewalk", "x": 43.255, "dz_from_road_z1": 0.052, "rot_y": -78.0},
     {"kind": "sidewalk", "x": 43.275, "dz_from_road_z1": 0.052, "rot_y": -74.0}
+  ],
+  "vehicles": [
+    {"obj": "sedan_taxi_taipei.obj", "x": 43.092, "z": 16.178, "rot_y": 90.0, "mode": "road"},
+    {"obj": "sedan_taxi_taipei.obj", "x": 43.470, "z": 16.246, "rot_y": 0.0, "mode": "east"},
+    {"obj": "sedan_car_taipei.obj", "x": 43.640, "z": 16.086, "rot_y": 180.0, "mode": "east"},
+    {"obj": "city_bus_taipei.obj", "x": 43.820, "z": 16.272, "rot_y": 0.0, "mode": "east"}
+  ],
+  "youbike_stations": [
+    {"x": 43.330, "side": "south", "z_offset": 0.044, "rot_y": 0.0}
+  ],
+  "qilou_arcades": [
+    {"x": 43.380, "side": "south", "z_offset": 0.068, "rot_y": 0.0, "mode": "sw"},
+    {"x": 43.490, "side": "south", "z_offset": 0.068, "rot_y": 0.0, "mode": "east"},
+    {"x": 43.460, "side": "north", "z_offset": -0.068, "rot_y": 180.0, "mode": "east"},
+    {"x": 43.580, "side": "north", "z_offset": -0.068, "rot_y": 180.0, "mode": "east"},
+    {"x": 43.700, "side": "north", "z_offset": -0.068, "rot_y": 180.0, "mode": "east"}
+  ],
+  "vertical_signs": [
+    {"x": 43.330, "side": "south", "z_offset": 0.048, "y_off": 0.056, "rot_y": 0.0, "albedo": [1.0, 0.20, 0.16], "emission": 3.4},
+    {"x": 43.445, "side": "south", "z_offset": 0.048, "y_off": 0.070, "rot_y": 0.0, "albedo": [0.16, 0.56, 1.0], "emission": 3.2},
+    {"x": 43.555, "side": "south", "z_offset": 0.048, "y_off": 0.058, "rot_y": 0.0, "albedo": [0.16, 0.86, 0.44], "emission": 3.0},
+    {"x": 43.415, "side": "north", "z_offset": -0.048, "y_off": 0.060, "rot_y": 0.0, "albedo": [1.0, 0.72, 0.12], "emission": 3.4},
+    {"x": 43.540, "side": "north", "z_offset": -0.048, "y_off": 0.076, "rot_y": 0.0, "albedo": [1.0, 0.24, 0.22], "emission": 3.2},
+    {"x": 43.670, "side": "north", "z_offset": -0.048, "y_off": 0.058, "rot_y": 0.0, "albedo": [0.98, 0.94, 0.86], "emission": 2.8}
+  ],
+  "lane_arrows": [
+    {"x": 43.310, "z": 16.245, "rot_y": 0.0, "mode": "road"},
+    {"x": 43.310, "z": 16.292, "rot_y": 0.0, "mode": "road"},
+    {"x": 43.560, "z": 16.245, "rot_y": 0.0, "mode": "east"},
+    {"x": 43.092, "z": 16.250, "rot_y": 90.0, "mode": "road"}
+  ],
+  "drain_grates": [
+    {"x": 42.965, "z": 16.316, "rot_y": 0.0},
+    {"x": 43.055, "z": 16.316, "rot_y": 0.0},
+    {"x": 43.135, "z": 16.316, "rot_y": 0.0},
+    {"x": 43.260, "z": 16.316, "rot_y": 0.0},
+    {"x": 43.360, "z": 16.316, "rot_y": 0.0}
+  ],
+  "manhole_covers": [
+    {"x": 42.995, "z": 16.270},
+    {"x": 43.155, "z": 16.235},
+    {"x": 43.285, "z": 16.210}
   ],
   "water_tank_bounds": {
     "x_min": 43.3,

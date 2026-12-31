@@ -188,6 +188,7 @@ mesh ../props/bus_shelter_unit.obj pos 43.6200 0.6194 16.3760
 mesh ../props/bus_shelter_unit.obj pos 43.7800 0.6101 15.9540 rot 0 180.0 0
 # Taipei commuter scooters (waiting near intersection & parked on sidewalk bay)
 mesh ../props/scooter_taipei.obj pos 42.9650 0.6211 16.2250 rot 0 90.0 0
+mesh ../props/scooter_taipei.obj pos 43.1950 0.6211 16.2840
 mesh ../props/scooter_taipei.obj pos 43.2350 0.6231 16.3720 rot 0 -82.0 0
 mesh ../props/scooter_taipei.obj pos 43.2550 0.6231 16.3720 rot 0 -78.0 0
 mesh ../props/scooter_taipei.obj pos 43.2750 0.6231 16.3720 rot 0 -74.0 0
@@ -269,6 +270,47 @@ mesh ../props/tree_trunk_unit.obj pos 46.0200 0.2457 16.1650 rot 0 172.0 0 scale
 mesh ../props/tree_canopy_unit.obj pos 46.0200 0.2697 16.1650 rot 0 172.0 0 scale 0.840 0.840 0.840
 mesh ../props/tree_canopy_unit.obj pos 46.0288 0.2729 16.1698 rot 0 287.0 0 scale 0.640 0.640 0.640
 mesh ../props/tree_canopy_unit.obj pos 46.0120 0.2713 16.1594 rot 0 42.0 0 scale 0.624 0.624 0.624
+# Central median granite planter shrub hedges
+mesh ../props/planter_hedge_unit.obj pos 43.6200 0.6195 16.1650
+mesh ../props/planter_hedge_unit.obj pos 44.2000 0.5566 16.1650
+mesh ../props/planter_hedge_unit.obj pos 44.7800 0.4171 16.1650
+mesh ../props/planter_hedge_unit.obj pos 45.3400 0.3057 16.1650
+mesh ../props/planter_hedge_unit.obj pos 45.9200 0.2496 16.1650
+
+# Taipei street traffic (yellow taxis, silver sedan, low-floor city bus)
+mesh ../props/sedan_taxi_taipei.obj pos 43.0920 0.6211 16.1780 rot 0 90.0 0
+mesh ../props/sedan_taxi_taipei.obj pos 43.4700 0.6208 16.2460
+mesh ../props/sedan_car_taipei.obj pos 43.6400 0.6165 16.0860 rot 0 180.0 0
+mesh ../props/city_bus_taipei.obj pos 43.8200 0.6056 16.2720
+
+# Taipei YouBike 2.0 bike-share docks
+mesh ../props/youbike_rack_unit.obj pos 43.3300 0.6231 16.3640
+# Taipei qilou (騎樓) ground-floor arcades
+mesh ../props/shopfront_arcade_unit.obj pos 43.3800 0.6231 16.3880
+mesh ../props/shopfront_arcade_unit.obj pos 43.4900 0.6226 16.3880
+mesh ../props/shopfront_arcade_unit.obj pos 43.4600 0.6229 15.9420 rot 0 180.0 0
+mesh ../props/shopfront_arcade_unit.obj pos 43.5800 0.6205 15.9420 rot 0 180.0 0
+mesh ../props/shopfront_arcade_unit.obj pos 43.7000 0.6154 15.9420 rot 0 180.0 0
+# Taiwanese vertical projecting backlit signs (直式招牌)
+mesh ../props/vertical_sign_unit.obj pos 43.3300 0.6791 16.3680 mat emissive albedo 1.00 0.20 0.16 emission 3.40
+mesh ../props/vertical_sign_unit.obj pos 43.4450 0.6930 16.3680 mat emissive albedo 0.16 0.56 1.00 emission 3.20
+mesh ../props/vertical_sign_unit.obj pos 43.5550 0.6794 16.3680 mat emissive albedo 0.16 0.86 0.44 emission 3.00
+mesh ../props/vertical_sign_unit.obj pos 43.4150 0.6831 15.9620 mat emissive albedo 1.00 0.72 0.12 emission 3.40
+mesh ../props/vertical_sign_unit.obj pos 43.5400 0.6976 15.9620 mat emissive albedo 1.00 0.24 0.22 emission 3.20
+mesh ../props/vertical_sign_unit.obj pos 43.6700 0.6750 15.9620 mat emissive albedo 0.98 0.94 0.86 emission 2.80
+# Lane direction arrows, roadside storm-drain grates, and manhole covers
+mesh ../props/lane_arrow_unit.obj pos 43.3100 0.6211 16.2450
+mesh ../props/lane_arrow_unit.obj pos 43.3100 0.6211 16.2920
+mesh ../props/lane_arrow_unit.obj pos 43.5600 0.6192 16.2450
+mesh ../props/lane_arrow_unit.obj pos 43.0920 0.6211 16.2500 rot 0 90.0 0
+mesh ../props/drain_grate_unit.obj pos 42.9650 0.6211 16.3160
+mesh ../props/drain_grate_unit.obj pos 43.0550 0.6211 16.3160
+mesh ../props/drain_grate_unit.obj pos 43.1350 0.6211 16.3160
+mesh ../props/drain_grate_unit.obj pos 43.2600 0.6211 16.3160
+mesh ../props/drain_grate_unit.obj pos 43.3600 0.6211 16.3160
+mesh ../props/manhole_cover_unit.obj pos 42.9950 0.6211 16.2700
+mesh ../props/manhole_cover_unit.obj pos 43.1550 0.6211 16.2350
+mesh ../props/manhole_cover_unit.obj pos 43.2850 0.6211 16.2100
 
 # Iconic Taipei stainless rooftop water tanks (白鐵水塔)
 mesh ../props/rooftop_water_tank.obj pos 44.8952 0.4266 15.0221

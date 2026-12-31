@@ -263,13 +263,71 @@ Ni 1.48
 illum 2
 
 newmtl prop_lamp_glow
-Kd 1.0 0.96 0.88
+Kd 1.0 0.94 0.82
+Ke 7.5 6.4 4.6
+illum 2
+
+newmtl prop_amber_emissive
+Kd 1.0 0.62 0.08
+Ke 6.5 3.6 0.4
+illum 2
+
+newmtl prop_taxi_yellow
+Kd 0.96 0.76 0.06
+Ks 0.92 0.90 0.78
+Pm 0.0
+Pr 0.14
+Ni 1.52
+illum 2
+
+newmtl prop_car_silver
+Kd 0.64 0.67 0.71
+Ks 0.92 0.94 0.96
+Pm 0.55
+Pr 0.20
+illum 3
+
+newmtl prop_bus_emerald
+Kd 0.08 0.46 0.30
+Ks 0.85 0.90 0.86
+Pm 0.0
+Pr 0.18
+Ni 1.50
+illum 2
+
+newmtl prop_arcade_warm
+Kd 1.0 0.92 0.76
 Ke 2.8 2.4 1.8
 illum 2
 
+newmtl prop_shop_interior
+Kd 0.95 0.84 0.64
+Ke 1.8 1.4 0.9
+illum 2
+
+newmtl prop_sign_panel
+Kd 0.95 0.22 0.18
+Ke 3.6 0.7 0.5
+illum 2
+
+newmtl prop_youbike_yellow
+Kd 0.96 0.72 0.08
+Ks 0.75 0.70 0.50
+Pm 0.0
+Pr 0.22
+Ni 1.48
+illum 2
+
+newmtl prop_iron_dark
+Kd 0.12 0.13 0.14
+Ks 0.45 0.45 0.48
+Pm 0.70
+Pr 0.48
+illum 3
+
 newmtl prop_panel_glow
 Kd 0.96 0.98 1.0
-Ke 1.6 1.8 2.1
+Ke 1.9 2.1 2.4
 illum 2
 
 newmtl prop_utility_sage
@@ -336,11 +394,15 @@ Kd 0.28 0.21 0.15
 illum 2
 
 newmtl prop_leaf_dark
-Kd 0.12 0.31 0.13
+Kd 0.10 0.23 0.11
 illum 2
 
 newmtl prop_leaf_bright
-Kd 0.20 0.43 0.18
+Kd 0.17 0.33 0.15
+illum 2
+
+newmtl prop_leaf_sun
+Kd 0.23 0.38 0.17
 illum 2
 """
     (out_dir / "props.mtl").write_text(mtl, encoding="utf-8")
@@ -389,6 +451,10 @@ def _gen_traffic_signal_housing_3(out_dir: pathlib.Path) -> int:
     _add_box_bounds(ob, "prop_signal_body", -0.0007, 0.0004, -0.0032, 0.0032, -0.0085, 0.0085)
     # Main dark aluminum 3-aspect housing body
     _add_box_bounds(ob, "prop_signal_body", -0.0020, 0.0018, -0.0024, 0.0024, -0.0076, 0.0076)
+    # Adjacent Taiwanese digital countdown timer module (+Z right edge of housing)
+    _add_box_bounds(ob, "prop_signal_body", -0.0018, 0.0012, -0.0024, 0.0024, 0.0080, 0.0114)
+    ob.add_quad("prop_amber_emissive", (-0.0019, -0.0015, 0.0086), (-0.0019, -0.0015, 0.0094), (-0.0019, 0.0015, 0.0094), (-0.0019, 0.0015, 0.0086), normal=(-1, 0, 0))
+    ob.add_quad("prop_amber_emissive", (-0.0019, -0.0015, 0.0100), (-0.0019, -0.0015, 0.0108), (-0.0019, 0.0015, 0.0108), (-0.0019, 0.0015, 0.0100), normal=(-1, 0, 0))
     # Top mounting clamp brackets reaching up to mast arm centerline
     for cz in (-0.0040, 0.0040):
         _add_box_bounds(ob, "prop_galvanized", -0.0008, 0.0008, 0.0024, 0.0044, cz - 0.0006, cz + 0.0006)
@@ -665,12 +731,184 @@ def _gen_tree_trunk_unit(out_dir: pathlib.Path) -> int:
 
 def _gen_tree_canopy_unit(out_dir: pathlib.Path) -> int:
     ob = _new_ob()
-    # Multi-lobe organic foliage cluster anchored near lower center (0, 0, 0)
-    _add_ellipsoid(ob, "prop_leaf_dark", 0.0, 0.0120, 0.0, 0.0200, 0.0140, 0.0195, segs=9, rings=5)
-    _add_ellipsoid(ob, "prop_leaf_bright", 0.0105, 0.0155, 0.0080, 0.0145, 0.0115, 0.0140, segs=8, rings=4)
-    _add_ellipsoid(ob, "prop_leaf_dark", -0.0110, 0.0105, -0.0075, 0.0150, 0.0110, 0.0145, segs=8, rings=4)
-    _add_ellipsoid(ob, "prop_leaf_bright", -0.0040, 0.0205, 0.0065, 0.0135, 0.0100, 0.0125, segs=7, rings=4)
-    return ob.write(out_dir / "tree_canopy_unit.obj", "Composable multi-lobe tree foliage cluster (2 green tones)")
+    # Organic 8-lobe layered subtropical banyan/camphor foliage cluster in 3 natural greens
+    lobes = (
+        ("prop_leaf_dark",   0.0000, 0.0110,  0.0000, 0.0195, 0.0125, 0.0185),
+        ("prop_leaf_dark",  -0.0125, 0.0095, -0.0085, 0.0140, 0.0095, 0.0135),
+        ("prop_leaf_dark",   0.0110, 0.0088, -0.0095, 0.0135, 0.0090, 0.0130),
+        ("prop_leaf_bright", 0.0115, 0.0155,  0.0085, 0.0145, 0.0105, 0.0140),
+        ("prop_leaf_bright",-0.0095, 0.0165,  0.0090, 0.0130, 0.0100, 0.0125),
+        ("prop_leaf_bright", 0.0035, 0.0190, -0.0070, 0.0125, 0.0095, 0.0120),
+        ("prop_leaf_sun",   -0.0035, 0.0225,  0.0055, 0.0115, 0.0085, 0.0110),
+        ("prop_leaf_sun",    0.0080, 0.0210,  0.0010, 0.0105, 0.0078, 0.0100),
+    )
+    for mat, cx, cy, cz, rx, ry, rz in lobes:
+        _add_ellipsoid(ob, mat, cx, cy, cz, rx, ry, rz, segs=8, rings=4)
+    return ob.write(out_dir / "tree_canopy_unit.obj", "Organic 8-lobe subtropical tree foliage cluster (3 natural greens)")
+
+
+def _build_sedan(out_dir: pathlib.Path, fname: str, body_mat: str, is_taxi: bool) -> int:
+    ob = _new_ob()
+    # 4.4 m long along local +X (front +X, glowing red taillights -X)
+    # 4 tires + alloy rims
+    for wx in (-0.0135, 0.0135):
+        for wz in (-0.0078, 0.0078):
+            _add_wheel_x(ob, "prop_rubber", "prop_steel_bright", wx, 0.0031, wz, 0.0031, 0.0018, 0.0010, segs=12)
+    # Lower chassis skirt & bumpers
+    _add_box_bounds(ob, "prop_signal_body", -0.0220, 0.0220, 0.0028, 0.0046, -0.0088, 0.0088)
+    # Main sculpted sedan lower body
+    _add_box_bounds(ob, body_mat, -0.0216, 0.0216, 0.0044, 0.0088, -0.0086, 0.0086)
+    # Hood & trunk tapers
+    _add_box_bounds(ob, body_mat, 0.0090, 0.0212, 0.0084, 0.0094, -0.0082, 0.0082)
+    _add_box_bounds(ob, body_mat, -0.0212, -0.0115, 0.0084, 0.0094, -0.0082, 0.0082)
+    # Greenhouse cabin + tinted Coat windows
+    _add_box_bounds(ob, "prop_glass_tint", -0.0120, 0.0102, 0.0088, 0.0138, -0.0074, 0.0074)
+    # Roof panel + A/B/C pillars
+    _add_box_bounds(ob, body_mat, -0.0108, 0.0082, 0.0136, 0.0145, -0.0073, 0.0073)
+    for px in (-0.0114, -0.0008, 0.0092):
+        _add_box_bounds(ob, body_mat, px - 0.0006, px + 0.0006, 0.0088, 0.0140, -0.0075, -0.0070)
+        _add_box_bounds(ob, body_mat, px - 0.0006, px + 0.0006, 0.0088, 0.0140, 0.0070, 0.0075)
+    # Side mirrors
+    _add_box_bounds(ob, body_mat, 0.0068, 0.0084, 0.0092, 0.0104, -0.0096, -0.0078)
+    _add_box_bounds(ob, body_mat, 0.0068, 0.0084, 0.0092, 0.0104, 0.0078, 0.0096)
+    # Headlights (+X) & glowing red taillight bars (-X)
+    for lz in (-0.0064, 0.0064):
+        ob.add_quad("prop_lamp_glow", (0.0218, 0.0062, lz + 0.0016), (0.0218, 0.0062, lz - 0.0016), (0.0218, 0.0076, lz - 0.0016), (0.0218, 0.0076, lz + 0.0016), normal=(1, 0, 0))
+        ob.add_quad("prop_signal_red", (-0.0218, 0.0062, lz - 0.0018), (-0.0218, 0.0062, lz + 0.0018), (-0.0218, 0.0078, lz + 0.0018), (-0.0218, 0.0078, lz - 0.0018), normal=(-1, 0, 0))
+    # Rear & front license plates
+    _add_box_bounds(ob, "prop_white", -0.0221, -0.0216, 0.0046, 0.0058, -0.0020, 0.0020)
+    _add_box_bounds(ob, "prop_white", 0.0216, 0.0221, 0.0046, 0.0058, -0.0020, 0.0020)
+    # Roof illuminated taxi sign box for Taipei yellow taxi (小黃)
+    if is_taxi:
+        _add_box_bounds(ob, "prop_signal_body", -0.0022, 0.0022, 0.0145, 0.0151, -0.0028, 0.0028)
+        _add_box_bounds(ob, "prop_lamp_glow", -0.0018, 0.0018, 0.0151, 0.0168, -0.0026, 0.0026)
+        _add_box_bounds(ob, "prop_signal_body", -0.0018, 0.0018, 0.0168, 0.0172, -0.0026, 0.0026)
+    label = "Taipei yellow taxi (小黃, faces +X)" if is_taxi else "Taipei commuter sedan (faces +X)"
+    return ob.write(out_dir / fname, label)
+
+
+def _gen_sedan_taxi_taipei(out_dir: pathlib.Path) -> int:
+    return _build_sedan(out_dir, "sedan_taxi_taipei.obj", "prop_taxi_yellow", is_taxi=True)
+
+
+def _gen_sedan_car_taipei(out_dir: pathlib.Path) -> int:
+    return _build_sedan(out_dir, "sedan_car_taipei.obj", "prop_car_silver", is_taxi=False)
+
+
+def _gen_city_bus_taipei(out_dir: pathlib.Path) -> int:
+    ob = _new_ob()
+    # 11.2 m modern Taipei low-floor city bus facing +X (taillights -X)
+    for wx in (-0.0320, 0.0320):
+        for wz in (-0.0112, 0.0112):
+            _add_wheel_x(ob, "prop_rubber", "prop_steel_bright", wx, 0.0048, wz, 0.0048, 0.0028, 0.0015, segs=12)
+    # Lower body skirt (emerald livery band)
+    _add_box_bounds(ob, "prop_bus_emerald", -0.0560, 0.0560, 0.0036, 0.0124, -0.0122, 0.0122)
+    # Upper white body framing panoramic tinted windows
+    _add_box_bounds(ob, "prop_white", -0.0556, 0.0556, 0.0124, 0.0308, -0.0120, 0.0120)
+    # Panoramic tinted side & front/rear windows
+    _add_box_bounds(ob, "prop_glass_tint", -0.0500, 0.0510, 0.0138, 0.0258, -0.0122, 0.0122)
+    ob.add_quad("prop_glass_tint", (0.0558, 0.0132, 0.0110), (0.0558, 0.0132, -0.0110), (0.0558, 0.0276, -0.0110), (0.0558, 0.0276, 0.0110), normal=(1, 0, 0))
+    ob.add_quad("prop_glass_tint", (-0.0558, 0.0160, -0.0102), (-0.0558, 0.0160, 0.0102), (-0.0558, 0.0250, 0.0102), (-0.0558, 0.0250, -0.0102), normal=(-1, 0, 0))
+    # Emerald roof stripe + HVAC pod
+    _add_box_bounds(ob, "prop_bus_emerald", -0.0550, 0.0550, 0.0308, 0.0320, -0.0118, 0.0118)
+    _add_box_bounds(ob, "prop_white", -0.0220, 0.0180, 0.0320, 0.0352, -0.0085, 0.0085)
+    # Glowing amber LED route displays (front & rear)
+    ob.add_quad("prop_amber_emissive", (0.0559, 0.0278, 0.0068), (0.0559, 0.0278, -0.0068), (0.0559, 0.0298, -0.0068), (0.0559, 0.0298, 0.0068), normal=(1, 0, 0))
+    ob.add_quad("prop_amber_emissive", (-0.0559, 0.0268, -0.0052), (-0.0559, 0.0268, 0.0052), (-0.0559, 0.0288, 0.0052), (-0.0559, 0.0288, -0.0052), normal=(-1, 0, 0))
+    # Headlights & glowing red taillights
+    for lz in (-0.0086, 0.0086):
+        ob.add_quad("prop_lamp_glow", (0.0562, 0.0068, lz + 0.0020), (0.0562, 0.0068, lz - 0.0020), (0.0562, 0.0086, lz - 0.0020), (0.0562, 0.0086, lz + 0.0020), normal=(1, 0, 0))
+        ob.add_quad("prop_signal_red", (-0.0562, 0.0072, lz - 0.0018), (-0.0562, 0.0072, lz + 0.0018), (-0.0562, 0.0112, lz + 0.0018), (-0.0562, 0.0112, lz - 0.0018), normal=(-1, 0, 0))
+    # Wide bus wing mirrors
+    _add_box_bounds(ob, "prop_signal_body", 0.0560, 0.0586, 0.0210, 0.0246, -0.0138, -0.0124)
+    _add_box_bounds(ob, "prop_signal_body", 0.0560, 0.0586, 0.0210, 0.0246, 0.0124, 0.0138)
+    return ob.write(out_dir / "city_bus_taipei.obj", "Taipei low-floor city bus (11.2 m, faces +X)")
+
+
+def _gen_shopfront_arcade_unit(out_dir: pathlib.Path) -> int:
+    ob = _new_ob()
+    # Authentic Taipei qilou (騎樓) ground-floor bay: 10.0 m wide (X), 4.0 m deep (Z), 3.6 m tall
+    # Open front faces local -Z (toward street).
+    # Arcade floor slab
+    _add_box_bounds(ob, "prop_concrete", -0.0500, 0.0500, 0.0, 0.0010, -0.0200, 0.0200)
+    # 3 square tiled arcade pillars along the front edge (-Z)
+    for px in (-0.0450, 0.0, 0.0450):
+        _add_box_bounds(ob, "prop_concrete", px - 0.0036, px + 0.0036, 0.0010, 0.0320, -0.0195, -0.0125)
+        _add_box_bounds(ob, "prop_curb_dark", px - 0.0038, px + 0.0038, 0.0010, 0.0070, -0.0197, -0.0123)
+    # Upper overhanging fascia beam + dark transom
+    _add_box_bounds(ob, "prop_curb_dark", -0.0500, 0.0500, 0.0310, 0.0385, -0.0205, 0.0200)
+    # Warm recessed illuminated qilou arcade ceiling
+    ob.add_quad("prop_arcade_warm", (-0.0480, 0.0308, -0.0160), (0.0480, 0.0308, -0.0160), (0.0480, 0.0308, 0.0180), (-0.0480, 0.0308, 0.0180), normal=(0, -1, 0))
+    # Rear warm-lit shop interior backdrop behind tinted glass storefront
+    _add_box_bounds(ob, "prop_shop_interior", -0.0480, 0.0480, 0.0010, 0.0300, 0.0145, 0.0185)
+    # Storefront mullion dividers + tinted glass display front
+    _add_box_bounds(ob, "prop_glass_tint", -0.0460, 0.0460, 0.0030, 0.0275, 0.0122, 0.0128)
+    for mx in (-0.0460, -0.0230, 0.0, 0.0230, 0.0460):
+        _add_box_bounds(ob, "prop_signal_body", mx - 0.0008, mx + 0.0008, 0.0010, 0.0300, 0.0118, 0.0136)
+    return ob.write(out_dir / "shopfront_arcade_unit.obj", "Taipei qilou (騎樓) ground-floor shopfront arcade bay (open -Z)")
+
+
+def _gen_vertical_sign_unit(out_dir: pathlib.Path) -> int:
+    ob = _new_ob()
+    # Single-material glowing panel lightbox (0.72 x 2.80 m) so .scene overrides paint crimson/cobalt/emerald/amber/white!
+    _add_box_bounds(ob, "prop_sign_panel", -0.0016, 0.0016, -0.0140, 0.0140, -0.0036, 0.0036)
+    return ob.write(out_dir / "vertical_sign_unit.obj", "Taiwanese vertical projecting backlit signboard (single-material overrideable)")
+
+
+def _gen_youbike_rack_unit(out_dir: pathlib.Path) -> int:
+    ob = _new_ob()
+    # Compact Taipei YouBike 2.0 sidewalk station (3 docking posts + 3 stylized yellow/white bikes along X)
+    _add_box_bounds(ob, "prop_concrete", -0.0160, 0.0160, 0.0, 0.0008, -0.0045, 0.0045)
+    for bx in (-0.0110, 0.0, 0.0110):
+        # Docking post + white kiosk screen
+        _add_box_bounds(ob, "prop_steel_dark", bx - 0.0008, bx + 0.0008, 0.0008, 0.0092, -0.0038, -0.0024)
+        _add_box_bounds(ob, "prop_white", bx - 0.0011, bx + 0.0011, 0.0072, 0.0096, -0.0040, -0.0022)
+        # Stylized parked bike extending along +Z
+        _add_wheel_x(ob, "prop_rubber", "prop_steel_bright", bx, 0.0030, -0.0008, 0.0030, 0.0019, 0.0004, segs=10)
+        _add_wheel_x(ob, "prop_rubber", "prop_steel_bright", bx, 0.0030, 0.0095, 0.0030, 0.0019, 0.0004, segs=10)
+        _add_tube_segment(ob, "prop_youbike_yellow", (bx, 0.0030, 0.0095), (bx, 0.0072, 0.0068), 0.00032, 0.00032, segs=6)
+        _add_tube_segment(ob, "prop_youbike_yellow", (bx, 0.0030, -0.0008), (bx, 0.0085, 0.0008), 0.00032, 0.00032, segs=6)
+        _add_tube_segment(ob, "prop_white", (bx, 0.0062, 0.0068), (bx, 0.0065, 0.0005), 0.00034, 0.00034, segs=6)
+        # Front basket + saddle + handlebars
+        _add_box_bounds(ob, "prop_steel_dark", bx - 0.0014, bx + 0.0014, 0.0066, 0.0084, -0.0030, -0.0010)
+        _add_box_bounds(ob, "prop_rubber", bx - 0.0010, bx + 0.0010, 0.0074, 0.0081, 0.0058, 0.0078)
+        _add_tube_segment(ob, "prop_steel_dark", (bx - 0.0028, 0.0088, 0.0005), (bx + 0.0028, 0.0088, 0.0005), 0.00024, 0.00024, segs=5)
+    return ob.write(out_dir / "youbike_rack_unit.obj", "Taipei YouBike 2.0 sidewalk bike-share dock (3 bikes)")
+
+
+def _gen_planter_hedge_unit(out_dir: pathlib.Path) -> int:
+    ob = _new_ob()
+    # 4.5 m granite median/sidewalk planter box + trimmed multi-tone shrub hedge
+    _add_box_bounds(ob, "prop_concrete", -0.0225, 0.0225, 0.0, 0.0040, -0.0065, 0.0065)
+    _add_box_bounds(ob, "prop_soil", -0.0208, 0.0208, 0.0038, 0.0044, -0.0050, 0.0050)
+    _add_box_bounds(ob, "prop_leaf_dark", -0.0205, 0.0205, 0.0042, 0.0092, -0.0052, 0.0052)
+    for hx in (-0.014, -0.005, 0.005, 0.014):
+        _add_ellipsoid(ob, "prop_leaf_bright", hx, 0.0088, 0.0, 0.0070, 0.0042, 0.0062, segs=7, rings=3)
+    return ob.write(out_dir / "planter_hedge_unit.obj", "Granite median/sidewalk planter with trimmed shrub hedge (4.5 m)")
+
+
+def _gen_drain_grate_unit(out_dir: pathlib.Path) -> int:
+    ob = _new_ob()
+    # Slotted cast-iron gutter storm-drain grate (1.2 m x 0.44 m)
+    _add_box_bounds(ob, "prop_iron_dark", -0.0060, 0.0060, 0.0, 0.0004, -0.0022, 0.0022)
+    for sx in (-0.0048, -0.0032, -0.0016, 0.0, 0.0016, 0.0032, 0.0048):
+        _add_box_bounds(ob, "prop_signal_body", sx - 0.0004, sx + 0.0004, 0.0004, 0.00055, -0.0018, 0.0018)
+    return ob.write(out_dir / "drain_grate_unit.obj", "Roadside slotted cast-iron storm-drain gutter grate (1.2 x 0.44 m)")
+
+
+def _gen_manhole_cover_unit(out_dir: pathlib.Path) -> int:
+    ob = _new_ob()
+    _add_prism(ob, "prop_iron_dark", 0, 0, 0.0, 0.00038, 0.0040, 0.0040, segs=12, cap_top=True)
+    _add_prism(ob, "prop_curb_dark", 0, 0, 0.00038, 0.00048, 0.0032, 0.0032, segs=12, cap_top=True)
+    return ob.write(out_dir / "manhole_cover_unit.obj", "Cast-iron circular street manhole cover (0.80 m dia)")
+
+
+def _gen_lane_arrow_unit(out_dir: pathlib.Path) -> int:
+    ob = _new_ob()
+    # White thermoplastic straight arrow pointing +X (3.6 m long)
+    _add_box_bounds(ob, "prop_white", -0.0180, 0.0040, 0.0, 0.00042, -0.0018, 0.0018)
+    ob.add_tri("prop_white", (0.0040, 0.00042, -0.0052), (0.0180, 0.00042, 0.0), (0.0040, 0.00042, 0.0052), normal=(0, 1, 0))
+    return ob.write(out_dir / "lane_arrow_unit.obj", "White thermoplastic straight lane-direction arrow (points +X)")
 
 
 def _gen_rooftop_water_tank(out_dir: pathlib.Path) -> int:
@@ -713,6 +951,16 @@ def generate_prop_library(out_dir: pathlib.Path) -> dict[str, int]:
         ("tree_trunk_unit.obj", _gen_tree_trunk_unit),
         ("tree_canopy_unit.obj", _gen_tree_canopy_unit),
         ("rooftop_water_tank.obj", _gen_rooftop_water_tank),
+        ("sedan_taxi_taipei.obj", _gen_sedan_taxi_taipei),
+        ("sedan_car_taipei.obj", _gen_sedan_car_taipei),
+        ("city_bus_taipei.obj", _gen_city_bus_taipei),
+        ("shopfront_arcade_unit.obj", _gen_shopfront_arcade_unit),
+        ("vertical_sign_unit.obj", _gen_vertical_sign_unit),
+        ("youbike_rack_unit.obj", _gen_youbike_rack_unit),
+        ("planter_hedge_unit.obj", _gen_planter_hedge_unit),
+        ("drain_grate_unit.obj", _gen_drain_grate_unit),
+        ("manhole_cover_unit.obj", _gen_manhole_cover_unit),
+        ("lane_arrow_unit.obj", _gen_lane_arrow_unit),
     )
     stats: dict[str, int] = {}
     for fname, fn in generators:

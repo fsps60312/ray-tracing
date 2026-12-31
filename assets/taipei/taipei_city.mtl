@@ -122,7 +122,8 @@ Pr 0.12
 illum 3
 
 newmtl taipei_asphalt
-Kd 0.14 0.15 0.17
+Kd 1.0 1.0 1.0
+map_Kd textures/asphalt_road.png
 illum 2
 
 newmtl taipei_road_white
@@ -133,12 +134,22 @@ newmtl taipei_road_yellow
 Kd 0.88 0.68 0.12
 illum 2
 
+newmtl taipei_road_green
+Kd 0.14 0.44 0.24
+illum 2
+
+newmtl taipei_curb_red
+Kd 0.78 0.14 0.12
+illum 2
+
 newmtl taipei_sidewalk
-Kd 0.56 0.55 0.52
+Kd 1.0 1.0 1.0
+map_Kd textures/sidewalk_pavers.png
 illum 2
 
 newmtl taipei_curb
-Kd 0.42 0.42 0.41
+Kd 1.0 1.0 1.0
+map_Kd textures/curb_granite.png
 illum 2
 
 newmtl taipei_pole_metal
