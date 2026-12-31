@@ -1,6 +1,6 @@
 # `web/`
 
-Zero-CDN, self-contained interactive browser path tracer for GitHub Pages and Blogspot raw HTML embedding.
+Zero-CDN, self-contained interactive browser path tracer for GitHub Pages (`https://fsps60312.github.io/ray-tracing/web/`) and Blogspot raw HTML embedding.
 
 ## Files
 - `index.html` — source page with **WebGPU Compute** (WGSL storage buffers) primary backend and automatic **WebGL 2** ping-pong fragment-shader fallback.
