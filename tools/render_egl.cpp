@@ -252,7 +252,9 @@ std::optional<std::vector<Vec3>> render_scene_gpu(
     int height,
     int spp,
     int max_bounces,
-    std::string& out_mode_label) {
+    std::string& out_mode_label,
+    const PreviewCallback& on_preview,
+    double preview_interval_s) {
     if (!egl.impl_) return std::nullopt;
     const auto& gl = egl.impl_->gl;
     const float aspect = static_cast<float>(width) / static_cast<float>(height);
@@ -260,6 +262,21 @@ std::optional<std::vector<Vec3>> render_scene_gpu(
 
     const size_t pixel_count = static_cast<size_t>(width) * static_cast<size_t>(height);
     std::vector<float> rgba(pixel_count * 4u, 0.0f);
+    std::vector<Vec3> preview_buf;
+    if (on_preview) preview_buf.resize(pixel_count);
+    const double safe_interval = std::max(0.3, preview_interval_s);
+    const auto emit_preview = [&](int completed) {
+        if (!on_preview || completed <= 0) return;
+        glFinish();
+        glReadPixels(0, 0, width, height, GL_RGBA, GL_FLOAT, rgba.data());
+        const float inv = 1.0f / static_cast<float>(completed);
+        for (size_t i = 0; i < pixel_count; ++i) {
+            preview_buf[i] = Vec3{rgba[i * 4u + 0u] * inv,
+                                  rgba[i * 4u + 1u] * inv,
+                                  rgba[i * 4u + 2u] * inv};
+        }
+        on_preview(completed, spp, preview_buf);
+    };
     const GLuint atlas_tex = gl_util::create_rgba8_texture(scene.atlas_width, scene.atlas_height, scene.atlas_rgba);
 
     if (egl.impl_->has_compute) {
@@ -329,6 +346,7 @@ std::optional<std::vector<Vec3>> render_scene_gpu(
         int pass_idx = 0;
         const auto t_start = std::chrono::steady_clock::now();
         auto last_report = t_start;
+        auto last_preview = t_start;
         for (int s = 0; s < spp; s += samples_per_pass) {
             const int batch = std::min(samples_per_pass, spp - s);
             gl.glUniform1i(u_start, s);
@@ -347,6 +365,11 @@ std::optional<std::vector<Vec3>> render_scene_gpu(
                             completed, spp, pct, elapsed, eta, completed, spp);
                 std::fflush(stdout);
                 last_report = now;
+            }
+            if (on_preview && completed < spp &&
+                std::chrono::duration<double>(now - last_preview).count() >= safe_interval) {
+                emit_preview(completed);
+                last_preview = now;
             }
         }
         glFinish();
@@ -454,6 +477,7 @@ std::optional<std::vector<Vec3>> render_scene_gpu(
         int pass_idx = 0;
         const auto t_start = std::chrono::steady_clock::now();
         auto last_report = t_start;
+        auto last_preview = t_start;
         for (int s = 0; s < spp; s += samples_per_pass) {
             const int batch = std::min(samples_per_pass, spp - s);
             gl.glUniform1i(u_start, s);
@@ -471,6 +495,11 @@ std::optional<std::vector<Vec3>> render_scene_gpu(
                             completed, spp, pct, elapsed, eta, completed, spp);
                 std::fflush(stdout);
                 last_report = now;
+            }
+            if (on_preview && completed < spp &&
+                std::chrono::duration<double>(now - last_preview).count() >= safe_interval) {
+                emit_preview(completed);
+                last_preview = now;
             }
         }
         glFinish();
@@ -522,7 +551,7 @@ const std::string& HeadlessEglContext::renderer() const noexcept {
 }
 
 std::optional<std::vector<Vec3>> render_scene_gpu(
-    HeadlessEglContext&, const Scene&, int, int, int, int, std::string&) {
+    HeadlessEglContext&, const Scene&, int, int, int, int, std::string&, const PreviewCallback&, double) {
     return std::nullopt;
 }
 #endif // RT_USE_EGL

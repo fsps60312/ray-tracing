@@ -87,6 +87,8 @@ void platform_show_error(std::string_view title, std::string_view message) {
         case XK_minus:
         case XK_underscore:
         case XK_KP_Subtract: return Key::Minus;
+        case XK_bracketleft: return Key::BracketLeft;
+        case XK_bracketright: return Key::BracketRight;
         case XK_space: return Key::Space;
         case XK_Shift_L:
         case XK_Shift_R: return Key::Shift;

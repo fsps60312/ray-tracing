@@ -28,6 +28,7 @@
   const state = {
     sceneId: "showcase",
     target: [0, 0.85, 0], yaw: 0.35, pitch: 0.22, distance: 6.2, fov: 45.0,
+    moveSpeed: 3.5,
     bounces: 6, exposure: 1.0, roughness: 0.08, sky: 1.0,
     sunDir: DEFAULT_SUN_DIR.slice(), haze: 0.0, sunDirect: 0.0, frame: 0,
     spheres: new Float32Array(12), sphereCount: 0,
@@ -48,6 +49,7 @@
     set("bounces", state.bounces, v => String(v));
     set("exposure", state.exposure, v => Number(v).toFixed(2));
     set("fov", state.fov, v => String(Math.round(v)));
+    set("move-speed", state.moveSpeed, v => Number(v).toFixed(2));
     set("roughness", state.roughness, v => Number(v).toFixed(2));
     set("sky", state.sky, v => Number(v).toFixed(2));
   }

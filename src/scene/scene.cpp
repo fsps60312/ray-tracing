@@ -18,6 +18,20 @@ void OrbitCamera::reset() noexcept {
     fov_deg = 45.0f;
 }
 
+void OrbitCamera::look(float dx, float dy) noexcept {
+    constexpr float kSensitivity = 0.0065f;
+    const Vec3 eye = position();
+    yaw -= dx * kSensitivity;
+    pitch = clampf(pitch + dy * kSensitivity, -1.45f, 1.45f);
+    const float cp = std::cos(pitch);
+    const Vec3 offset(
+        std::sin(yaw) * cp * distance,
+        std::sin(pitch) * distance,
+        std::cos(yaw) * cp * distance
+    );
+    target = eye - offset;
+}
+
 void OrbitCamera::orbit(float dx, float dy) noexcept {
     constexpr float kSensitivity = 0.0065f;
     yaw -= dx * kSensitivity;
@@ -60,7 +74,10 @@ void OrbitCamera::zoom(float delta) noexcept {
 
 void OrbitCamera::move_target(float forward_amt, float right_amt, float up_amt) noexcept {
     const Vec3 f = forward();
-    const Vec3 flat_f = normalize({f.x, 0.0f, f.z});
+    const Vec3 flat_raw{f.x, 0.0f, f.z};
+    const Vec3 flat_f = (length_sq(flat_raw) > 1e-6f)
+                            ? normalize(flat_raw)
+                            : Vec3{-std::sin(yaw), 0.0f, -std::cos(yaw)};
     const Vec3 r = right();
     target += flat_f * forward_amt + r * right_amt + Vec3(0.0f, up_amt, 0.0f);
 }

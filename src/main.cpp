@@ -78,11 +78,12 @@ int main(int argc, char** argv) {
     bool prev_vsync = settings.vsync;
     TracerMode prev_mode = settings.mode;
 
-    enum class DragMode : uint8_t { Orbit = 0, Pan = 1, Zoom = 2, Inspect = 3 };
-    DragMode drag_mode = DragMode::Orbit;
-    constexpr std::array<std::string_view, 4> kDragLabels = {{
-        "Drag: Orbit", "Drag: Pan", "Drag: Zoom", "Drag: Inspect"
+    enum class DragMode : uint8_t { Look = 0, Orbit = 1, Pan = 2, Zoom = 3, Inspect = 4 };
+    DragMode drag_mode = DragMode::Look;
+    constexpr std::array<std::string_view, 5> kDragLabels = {{
+        "Drag: Look", "Drag: Orbit", "Drag: Pan", "Drag: Zoom", "Drag: Inspect"
     }};
+    float move_speed = 3.5f;
 
     const auto inspect_screen_pixel = [&](float sx, float sy) {
         const int gl_x = static_cast<int>(sx * static_cast<float>(cpu_tracer.width()) /
@@ -142,6 +143,10 @@ int main(int argc, char** argv) {
                     cam_changed = true;
                 } else if (input.mouse_down(MouseButton::Left) && has_delta) {
                     switch (drag_mode) {
+                        case DragMode::Look:
+                            scene.camera.look(input.mouse_dx, input.mouse_dy);
+                            cam_changed = true;
+                            break;
                         case DragMode::Orbit:
                             scene.camera.orbit(input.mouse_dx, input.mouse_dy);
                             cam_changed = true;
@@ -170,21 +175,28 @@ int main(int argc, char** argv) {
             }
         }
 
+        if (input.key_pressed(Key::BracketLeft)) {
+            move_speed = clampf(move_speed / 1.5f, 0.02f, 50.0f);
+        }
+        if (input.key_pressed(Key::BracketRight)) {
+            move_speed = clampf(move_speed * 1.5f, 0.02f, 50.0f);
+        }
+
         const float speed_mul = input.key_down(Key::Shift) ? 2.0f : 1.0f;
-        const float move_speed = 3.5f * dt * speed_mul;
+        const float step_dist = move_speed * dt * speed_mul;
         const float fwd = (input.key_down(Key::W) ? 1.0f : 0.0f) - (input.key_down(Key::S) ? 1.0f : 0.0f);
         const float rgt = (input.key_down(Key::D) ? 1.0f : 0.0f) - (input.key_down(Key::A) ? 1.0f : 0.0f);
         const float up  = (input.key_down(Key::E) ? 1.0f : 0.0f) - (input.key_down(Key::Q) ? 1.0f : 0.0f);
         if (fwd != 0.0f || rgt != 0.0f || up != 0.0f) {
-            scene.camera.move_target(fwd * move_speed, rgt * move_speed, up * move_speed);
+            scene.camera.move_target(fwd * step_dist, rgt * step_dist, up * step_dist);
             cam_changed = true;
         }
 
-        const float orbit_px = 220.0f * dt * speed_mul;
+        const float look_px = 220.0f * dt * speed_mul;
         const float o_x = (input.key_down(Key::Right) ? 1.0f : 0.0f) - (input.key_down(Key::Left) ? 1.0f : 0.0f);
         const float o_y = (input.key_down(Key::Down) ? 1.0f : 0.0f) - (input.key_down(Key::Up) ? 1.0f : 0.0f);
         if (o_x != 0.0f || o_y != 0.0f) {
-            scene.camera.orbit(o_x * orbit_px, o_y * orbit_px);
+            scene.camera.look(o_x * look_px, o_y * look_px);
             cam_changed = true;
         }
 
@@ -250,7 +262,7 @@ int main(int argc, char** argv) {
         std::snprintf(panel_title.data(), panel_title.size(),
                       "Ray Tracer v%.*s",
                       static_cast<int>(kVersionString.size()), kVersionString.data());
-        ui_begin_panel(ui, panel_title.data(), 16.0f, 16.0f, 320.0f, 628.0f);
+        ui_begin_panel(ui, panel_title.data(), 16.0f, 16.0f, 320.0f, 664.0f);
 
         ui_labelf(ui, "FPS: %.1f (%.2f ms)", static_cast<double>(display_fps), static_cast<double>(display_ms));
         ui_labelf(ui, "Res: %dx%d",
@@ -296,6 +308,7 @@ int main(int argc, char** argv) {
         if (ui_slider_float(ui, "Sky Intensity", scene.sky_intensity, 0.0f, 2.5f)) {
             reset_all_accum();
         }
+        ui_slider_float(ui, "Move Speed", move_speed, 0.05f, 25.0f);
 
         ui_checkbox(ui, "VSync", settings.vsync);
 

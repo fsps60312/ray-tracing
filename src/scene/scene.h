@@ -84,6 +84,7 @@ struct OrbitCamera {
     float fov_deg = 45.0f;
 
     void reset() noexcept;
+    void look(float dx, float dy) noexcept;
     void orbit(float dx, float dy) noexcept;
     void pan(float dx, float dy) noexcept;
     void zoom(float delta) noexcept;

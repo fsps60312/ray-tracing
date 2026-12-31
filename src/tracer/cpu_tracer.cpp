@@ -490,6 +490,33 @@ void CpuTracer::reset_accumulation() noexcept {
     std::ranges::fill(buffer_, 0.0f);
 }
 
+[[nodiscard]] inline uint32_t rt_hash_u32(uint32_t x) noexcept {
+    x ^= x >> 16u;
+    x *= 0x7feb352du;
+    x ^= x >> 15u;
+    x *= 0x846ca68bu;
+    x ^= x >> 16u;
+    return x;
+}
+
+[[nodiscard]] inline uint32_t rt_init_rng(int px, int py, int sample_index) noexcept {
+    return rt_hash_u32(static_cast<uint32_t>(px) * 1973u ^
+                       static_cast<uint32_t>(py) * 9277u ^
+                       static_cast<uint32_t>(sample_index + 1) * 26699u);
+}
+
+[[nodiscard]] inline Vec2 rt_subpixel_jitter(int px, int py, int sample_index) noexcept {
+    const uint32_t h = rt_hash_u32(static_cast<uint32_t>(px) * 0x27d4eb2du ^
+                                   static_cast<uint32_t>(py) * 0x165667b1u ^
+                                   0x9e3779b9u);
+    const float sx = static_cast<float>(h & 0xffffu) * (1.0f / 65536.0f);
+    const float sy = static_cast<float>(h >> 16u) * (1.0f / 65536.0f);
+    const float fs = static_cast<float>(sample_index);
+    const float jx = sx + fs * 0.7548776662f;
+    const float jy = sy + fs * 0.5698402910f;
+    return {jx - std::floor(jx), jy - std::floor(jy)};
+}
+
 Vec3 cpu_trace_sample(const Scene& scene,
                       const GpuCamera& cam,
                       int px,
@@ -498,16 +525,10 @@ Vec3 cpu_trace_sample(const Scene& scene,
                       int height,
                       int sample_index,
                       int max_bounces) noexcept {
-    const uint32_t seed = static_cast<uint32_t>(px) * 1973u +
-                          static_cast<uint32_t>(py) * 9277u +
-                          static_cast<uint32_t>(sample_index + 1) * 26699u;
-    Rng rng(seed);
-    (void)rng.next_u32();
-
-    const float jx = rng.next_float();
-    const float jy = rng.next_float();
+    Rng rng(rt_init_rng(px, py, sample_index));
+    const Vec2 jitter = rt_subpixel_jitter(px, py, sample_index);
     Vec3 ro, rd;
-    generate_primary_ray(cam, px, py, width, height, jx, jy, ro, rd);
+    generate_primary_ray(cam, px, py, width, height, jitter.x, jitter.y, ro, rd);
     return trace_ray_cpu(scene, ro, rd, max_bounces, rng);
 }
 

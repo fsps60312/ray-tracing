@@ -24,6 +24,8 @@ enum class Key : size_t {
     Right,
     Plus,
     Minus,
+    BracketLeft,
+    BracketRight,
     Space,
     Shift,
     Escape,

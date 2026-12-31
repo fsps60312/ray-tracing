@@ -7,6 +7,20 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.8.0] - 2027-01-01
+
+### Added
+- **Live halfway-rendered preview on the local dashboard** (`http://127.0.0.1:8765/`) + pop-out `/live` window:
+  - Added optional `PreviewCallback` + intermediate readback in `tools/render_egl.{h,cpp}` across both GL 4.3 Compute and GL 3.3+ Fragment FBO paths.
+  - Added `--live-ppm <path>` and `--live-interval <sec>` atomic snapshot output (`.ppm.tmp` → rename + `.ppm.json` metadata) and sample-major progressive CPU preview passes to `tools/render_cli.cpp`.
+  - Added zero-dep `tools/live_preview.py` (PPM parser, live metadata helper, `LIVE_HTML`, standalone server & optional desktop app-window opener).
+  - Wired `/live`, `/api/live-preview`, `/live-preview.png` (cached PPM→PNG via `png_util.encode_png_rgb`), inline **Live Halfway Render Preview** card (double-buffered auto-refresh), and `preview-taipei` quick action into `tools/dev_dashboard.py`.
+  - Wired `--live-ppm` (default `build/live_preview.ppm`), `--no-live-preview`, and optional `--open-window` into `tools/render_views.py`.
+- **Eye-fixed in-place camera rotation (`OrbitCamera::look` / `lookCamera`)**: rotating the view keeps camera eye position completely stationary across native (`src/scene/scene.{h,cpp}`, `src/main.cpp`) and Web (`web/src/controls.js`, `web/src/markup.html`); made `Look` the default drag/arrow-key mode while keeping `Orbit` selectable.
+- **Adjustable `WASDQE` movement speed**: added `Move Speed` slider (`0.05–25.0`) and `[` / `]` speed-scaling keys (`÷1.5` / `×1.5`, clamped `[0.02, 50.0]`) across native (`src/main.cpp`, `src/platform/`) and Web (`web/src/app.js`, `web/src/controls.js`, `web/src/markup.html`), plus steep-pitch horizontal forward fallback preventing `NaN`.
+- **Cranley-Patterson + R2 plastic-constant sub-pixel jitter** (`vec2(0.7548776662, 0.5698402910)`) and decorrelated 3-stage RNG hash across GLSL 430/330/ES 300 (`src/tracer/shader_sources.h`), WebGPU (`web/src/backend_webgpu.js`), WebGL 2 (`web/src/backend_webgl2.js`), and CPU (`src/tracer/cpu_tracer.cpp`) to eliminate moiré patterns at zero extra ray cost.
+- Unit tests in `tests/test_cpu_tracer.cpp` for eye-fixed `look()`, steep-pitch `move_target()`, and finite R2 jitter samples.
+
 ## [0.7.0] - 2027-01-01
 
 ### Added

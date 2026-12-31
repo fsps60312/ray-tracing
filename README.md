@@ -42,7 +42,7 @@ See [docs/GALLERY.md](docs/GALLERY.md) for render specs, [docs/DATA_LICENSES.md]
 | `make preview-taipei-views` / `make render-taipei-views` | Replay JSON-configured Taipei views (`assets/scenes/taipei_views.json`) at 64 SPP preview or 512 SPP official quality |
 | `./build/raytracer path/to/model.{obj,scene,rtb}` | Open any standalone `.obj`, `.scene`, or prebuilt-BVH `.rtb` file directly (also supports `render_cli --file <path>`) |
 | `make web` | Extract and validate `web/blogspot-embed.html` from `web/index.html` |
-| `make dashboard` | Launch local dev progress dashboard at `http://127.0.0.1:8765` (live CPU/RAM/GPU telemetry, task progress % & ETA, logs, renders + side-by-side compare, local `/web/` preview) |
+| `make dashboard` | Launch local dev progress dashboard at `http://127.0.0.1:8765` (live halfway render preview + `/live` pop-out, CPU/RAM/GPU telemetry, task progress % & ETA, logs, renders + side-by-side compare, local `/web/` preview) |
 | `make clean` | Remove `build/` |
 
 On native Windows (CMD/PowerShell) with **w64devkit**, **MSYS2**, or **Zig**, run `build_win.bat`.
@@ -64,12 +64,14 @@ On native Windows (CMD/PowerShell) with **w64devkit**, **MSYS2**, or **Zig**, ru
 
 | Action | Mouse-Only | Keyboard-Only | Touchscreen-Only *(Web)* | Touchpad-Only |
 | :--- | :--- | :--- | :--- | :--- |
-| **Orbit** | Left-drag (`Drag: Orbit`) | Arrow keys (`↑ ↓ ← →`) | 1-finger drag (`Orbit` tool) | 1-finger click/tap-drag (`Orbit`) |
-| **Pan** | Right-drag / Middle-drag (or `Drag: Pan`) | `W`/`A`/`S`/`D` + `Q`/`E` | 2-finger drag (or `Pan` tool) | 2-finger horizontal swipe / `2F: Pan` / `Drag: Pan` |
+| **Look (In-Place)** *(default)* | Left-drag (`Drag: Look`; eye stays fixed) | Arrow keys (`↑ ↓ ← →`) | 1-finger drag (`Look` tool) | 1-finger click/tap-drag (`Look`) |
+| **Orbit** *(optional)* | Switch to `Drag: Orbit` | — | Switch to `Orbit` tool | Switch to `Orbit` |
+| **Move / Pan** | Right-drag / Middle-drag (or `Drag: Pan`) | `W`/`A`/`S`/`D` + `Q`/`E` | 2-finger drag (or `Pan` tool) | 2-finger horizontal swipe / `2F: Pan` / `Drag: Pan` |
+| **Move Speed** | `Move Speed` slider (`0.05–25.0`) | `[` (slower ÷1.5) / `]` (faster ×1.5) | `Move Speed` slider | `Move Speed` slider |
 | **Zoom** | Mouse wheel (or `Drag: Zoom`) | `+`/`=` and `-`/`_` | 2-finger pinch (or `Zoom` tool) | 2-finger pinch or vertical scroll (or `Drag: Zoom`) |
 | **Reset Camera** | `Reset Cam` button / double-click *(Web)* | `R` | `Reset Cam` / double-tap | `Reset Cam` / double-click *(Web)* |
-| **Switch Scene** | Scene selector / `Next Scene` button | `N` (`1`/`2` on Web) | Scene selector | Scene selector / `Next Scene` |
+| **Switch Scene** | Scene selector / `Next Scene` button | `N` (`1`–`4` on Web) | Scene selector | Scene selector / `Next Scene` |
 | **Inspect Pixel *(Native)*** | `Drag: Inspect` + Left-click (`Shift+LMB`) | `Space` (center pixel) | — | `Drag: Inspect` + Tap |
 | **GPU / CPU Toggle *(Native)*** | UI panel button | `M` | — | UI panel button |
 
-Hold `Shift` with keyboard movement/orbit/zoom for 2× speed. All sliders/buttons also work with standard mouse, touch, or keyboard tabbing. On Web, click the viewport to focus it for keyboard navigation.
+Hold `Shift` with keyboard movement/look/zoom for 2× speed. All sliders/buttons also work with standard mouse, touch, or keyboard tabbing. On Web, click the viewport to focus it for keyboard navigation.

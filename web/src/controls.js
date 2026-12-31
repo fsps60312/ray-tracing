@@ -41,6 +41,7 @@
   bindRange("bounces", v => state.bounces = v | 0, v => String(v | 0), true);
   bindRange("exposure", v => state.exposure = v, v => v.toFixed(2), false);
   bindRange("fov", v => state.fov = v, v => String(Math.round(v)), true);
+  bindRange("move-speed", v => state.moveSpeed = v, v => v.toFixed(2), false);
   bindRange("roughness", v => { state.roughness = v; packRoughness(); }, v => v.toFixed(2), true);
   bindRange("sky", v => state.sky = v, v => v.toFixed(2), true);
 
@@ -48,6 +49,16 @@
     const cam = computeCamera(canvas.width / canvas.height);
     const scale = state.distance * 0.0022;
     for (let i = 0; i < 3; i++) state.target[i] += cam.right[i] * (-dx * scale) + cam.up[i] * (dy * scale);
+    state.frame = 0;
+  }
+  function lookCamera(dx, dy) {
+    const eye = computeCamera(canvas.width / canvas.height).origin_fov;
+    state.yaw -= dx * 0.007;
+    state.pitch = Math.max(-1.45, Math.min(1.45, state.pitch + dy * 0.007));
+    const cp = Math.cos(state.pitch);
+    state.target[0] = eye[0] - Math.sin(state.yaw) * cp * state.distance;
+    state.target[1] = eye[1] - Math.sin(state.pitch) * state.distance;
+    state.target[2] = eye[2] - Math.cos(state.yaw) * cp * state.distance;
     state.frame = 0;
   }
   function orbitCamera(dx, dy) {
@@ -107,7 +118,8 @@
       if (pointerButtonPan) panCamera(dx, dy);
       else if (dragSel.value === "pan") panCamera(dx, dy);
       else if (dragSel.value === "zoom") zoomCamera(-dy * 0.05);
-      else orbitCamera(dx, dy);
+      else if (dragSel.value === "orbit") orbitCamera(dx, dy);
+      else lookCamera(dx, dy);
     }
   });
   const endPointer = e => {
@@ -140,9 +152,17 @@
   root.addEventListener("keydown", e => {
     shiftHeld = e.shiftKey; if (isTyping(e.target)) return;
     const k = e.key.toLowerCase();
-    const ok = ["arrowup","arrowdown","arrowleft","arrowright","w","a","s","d","q","e","+","=","-","_","r","n","1","2","3","4","0"].includes(k);
+    const ok = ["arrowup","arrowdown","arrowleft","arrowright","w","a","s","d","q","e","+","=","-","_","[","]","r","n","1","2","3","4","0"].includes(k);
     if (!ok) return;
-    if (k.startsWith("arrow") || k === "+" || k === "=" || k === "-") e.preventDefault();
+    if (k.startsWith("arrow") || k === "+" || k === "=" || k === "-" || k === "[" || k === "]") e.preventDefault();
+    if (k === "[" || k === "]") {
+      state.moveSpeed = Math.max(0.02, Math.min(50.0, k === "[" ? state.moveSpeed / 1.5 : state.moveSpeed * 1.5));
+      const el = root.querySelector('input[data-role="move-speed"]');
+      const vl = root.querySelector('[data-val="move-speed"]');
+      if (el) el.value = String(Math.min(25.0, Math.max(0.05, state.moveSpeed)));
+      if (vl) vl.textContent = state.moveSpeed.toFixed(2);
+      return;
+    }
     if (k === "r") { loadScene(state.sceneId); return; }
     if (k === "n") { cycleScene(); return; }
     if (k === "1") { sceneSel.value = "showcase"; loadScene("showcase"); return; }
@@ -160,17 +180,19 @@
     const mul = shiftHeld ? 2.0 : 1.0;
     const ox = (heldKeys.has("arrowright")?1:0) - (heldKeys.has("arrowleft")?1:0);
     const oy = (heldKeys.has("arrowdown")?1:0) - (heldKeys.has("arrowup")?1:0);
-    if (ox || oy) orbitCamera(ox * 220 * dt * mul, oy * 220 * dt * mul);
+    if (ox || oy) lookCamera(ox * 220 * dt * mul, oy * 220 * dt * mul);
     const fwd = (heldKeys.has("w")?1:0) - (heldKeys.has("s")?1:0);
     const rgt = (heldKeys.has("d")?1:0) - (heldKeys.has("a")?1:0);
     const up  = (heldKeys.has("e")?1:0) - (heldKeys.has("q")?1:0);
     if (fwd || rgt || up) {
       const cam = computeCamera(canvas.width / canvas.height);
-      const fx = cam.forward_aspect[0], fz = cam.forward_aspect[2], fl = Math.hypot(fx, fz) || 1;
-      const spd = 3.5 * dt * mul;
-      state.target[0] += (fx/fl)*fwd*spd + cam.right[0]*rgt*spd;
-      state.target[1] += up*spd;
-      state.target[2] += (fz/fl)*fwd*spd + cam.right[2]*rgt*spd;
+      const fx = cam.forward_aspect[0], fz = cam.forward_aspect[2], fl = Math.hypot(fx, fz);
+      const dfx = fl > 1e-4 ? fx / fl : -Math.sin(state.yaw);
+      const dfz = fl > 1e-4 ? fz / fl : -Math.cos(state.yaw);
+      const spd = state.moveSpeed * dt * mul;
+      state.target[0] += dfx * fwd * spd + cam.right[0] * rgt * spd;
+      state.target[1] += up * spd;
+      state.target[2] += dfz * fwd * spd + cam.right[2] * rgt * spd;
       state.frame = 0;
     }
     const zd = ((heldKeys.has("+")||heldKeys.has("="))?1:0) - ((heldKeys.has("-")||heldKeys.has("_"))?1:0);

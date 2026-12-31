@@ -63,6 +63,9 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument("--all", action="store_true", help="Render every view in the config.")
     ap.add_argument("--dry-run", action="store_true", help="Print commands without executing.")
     ap.add_argument("--skip-png", action="store_true", help="Skip PPM->PNG conversion.")
+    ap.add_argument("--live-ppm", default="build/live_preview.ppm", help="Path for atomic halfway-rendered live PPM.")
+    ap.add_argument("--no-live-preview", action="store_true", help="Disable live halfway-rendered preview snapshots.")
+    ap.add_argument("--open-window", action="store_true", help="Pop out a separate live preview window via live_preview.py.")
     args = ap.parse_args(argv)
 
     cfg_path = pathlib.Path(args.config)
@@ -96,6 +99,27 @@ def main(argv: list[str] | None = None) -> int:
     batch_t0 = time.monotonic()
     completed_times: list[float] = []
     total_views = len(selected)
+    use_live = not args.no_live_preview and bool(args.live_ppm)
+    live_ppm_path = pathlib.Path(args.live_ppm)
+    if not live_ppm_path.is_absolute():
+        live_ppm_rel = args.live_ppm
+    else:
+        try:
+            live_ppm_rel = str(live_ppm_path.relative_to(ROOT))
+        except ValueError:
+            live_ppm_rel = str(live_ppm_path)
+    if use_live and not args.dry_run:
+        print("[render_views] Live halfway preview available on dashboard: http://127.0.0.1:8765/ (pop-out: /live)", flush=True)
+        if args.open_window:
+            try:
+                subprocess.Popen(
+                    [sys.executable, str(ROOT / "tools" / "live_preview.py"), "--open-only"],
+                    cwd=ROOT,
+                    stdout=subprocess.DEVNULL,
+                    stderr=subprocess.DEVNULL,
+                )
+            except OSError:
+                pass
 
     for idx, view in enumerate(selected):
         vid = view["id"]
@@ -135,6 +159,8 @@ def main(argv: list[str] | None = None) -> int:
             cmd += ["--haze", f"{float(merged['haze']):.5f}"]
         if "sun_direct" in merged:
             cmd += ["--sun-direct", f"{float(merged['sun_direct']):.3f}"]
+        if use_live:
+            cmd += ["--live-ppm", live_ppm_rel]
 
         rel_cmd = [cmd[0].replace(str(ROOT) + "/", "./"), *cmd[1:]]
         elapsed_b = time.monotonic() - batch_t0

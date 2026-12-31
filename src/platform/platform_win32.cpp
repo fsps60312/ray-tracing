@@ -99,6 +99,8 @@ void platform_show_error(std::string_view title, std::string_view message) {
         case VK_ADD: return Key::Plus;
         case VK_OEM_MINUS:
         case VK_SUBTRACT: return Key::Minus;
+        case VK_OEM_4: return Key::BracketLeft;
+        case VK_OEM_6: return Key::BracketRight;
         case VK_SPACE: return Key::Space;
         case VK_SHIFT:
         case VK_LSHIFT:

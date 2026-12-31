@@ -30,6 +30,13 @@ import urllib.parse
 
 ROOT = pathlib.Path(__file__).resolve().parent.parent
 BUILD_LOG_DIR = ROOT / "build" / "logs"
+LIVE_PREVIEW_PPM = ROOT / "build" / "live_preview.ppm"
+
+if str(ROOT / "tools") not in sys.path:
+    sys.path.insert(0, str(ROOT / "tools"))
+
+from live_preview import LIVE_HTML, read_live_meta, read_ppm_rgb  # noqa: E402
+from png_util import encode_png_rgb  # noqa: E402
 
 DEV_PROC_KEYWORDS = (
     "render_cli",
@@ -52,6 +59,7 @@ WHITELISTED_ACTIONS: dict[str, tuple[str, list[str]]] = {
     "test": ("make test", ["make", "test"]),
     "taipei-showcase": ("make taipei-showcase", ["make", "taipei-showcase"]),
     "taipei-full": ("make taipei-full", ["make", "taipei-full"]),
+    "preview-taipei": ("make preview-taipei-views", ["make", "preview-taipei-views"]),
     "render-taipei": (
         "render taipei (128 spp)",
         [
@@ -858,8 +866,30 @@ class DashboardState:
         self.lock = threading.Lock()
         self.repo_cache: dict = {}
         self.repo_cache_at = 0.0
+        self._live_png_lock = threading.Lock()
+        self._live_png_mtime_ns = -1
+        self._live_png_bytes = b""
         BUILD_LOG_DIR.mkdir(parents=True, exist_ok=True)
         self.monitor = SystemMonitor()
+
+    def get_live_preview_png(self) -> bytes | None:
+        try:
+            st = LIVE_PREVIEW_PPM.stat()
+        except OSError:
+            return None
+        with self._live_png_lock:
+            if self._live_png_mtime_ns == st.st_mtime_ns and self._live_png_bytes:
+                return self._live_png_bytes
+        parsed = read_ppm_rgb(LIVE_PREVIEW_PPM)
+        if parsed is None:
+            with self._live_png_lock:
+                return self._live_png_bytes or None
+        w, h, rgb = parsed
+        png = encode_png_rgb(w, h, rgb)
+        with self._live_png_lock:
+            self._live_png_mtime_ns = st.st_mtime_ns
+            self._live_png_bytes = png
+        return png
 
     def shutdown(self) -> None:
         self.monitor.stop()
@@ -1044,6 +1074,7 @@ class DashboardState:
             "repo": self.get_repo_info(),
             "system": self.monitor.snapshot(procs),
             "active_progress": active_progress,
+            "live_preview": read_live_meta(LIVE_PREVIEW_PPM),
             "processes": procs,
             "jobs": jobs_list[:20],
             "external_logs": ext_logs,
@@ -1147,6 +1178,7 @@ DASHBOARD_HTML = r"""<!DOCTYPE html>
     <span class="pill run" id="taskProgPill" style="display:none"></span>
   </div>
   <div class="actions">
+    <a class="btn" href="/live" target="_blank">Pop Out Live</a>
     <a class="btn primary" href="/web/" target="_blank">Open Web Preview</a>
     <button id="pauseBtn" type="button">Pause Auto-Refresh</button>
     <span class="muted" id="updTxt">—</span>
@@ -1226,6 +1258,33 @@ DASHBOARD_HTML = r"""<!DOCTYPE html>
     </div>
   </div>
 
+  <div class="card" id="livePreviewCard">
+    <h2>
+      <span>Live Halfway Render Preview</span>
+      <span class="actions" style="gap:6px">
+        <span class="pill" id="livePill">WAITING</span>
+        <span class="muted" id="liveSceneTxt"></span>
+        <a class="btn" href="/live" target="_blank" style="padding:3px 9px;font-size:11px">Pop Out Live Window</a>
+      </span>
+    </h2>
+    <div class="body">
+      <div style="display:flex;flex-wrap:wrap;gap:14px;align-items:center">
+        <div style="flex:1 1 360px;max-width:640px;background:#06090f;border:1px solid var(--border);border-radius:8px;overflow:hidden;aspect-ratio:16/9;display:flex;align-items:center;justify-content:center">
+          <img id="liveImg" alt="Live render preview" style="width:100%;height:100%;object-fit:contain;display:none;cursor:pointer" onclick="openModal(this.src, document.getElementById('liveSceneTxt').textContent || 'Live Preview')">
+          <span id="liveEmpty" class="muted" style="padding:12px;text-align:center">No live preview yet — run <code>make preview-taipei-views</code> or <code>render_cli --live-ppm build/live_preview.ppm</code></span>
+        </div>
+        <div style="flex:1 1 220px;min-width:210px">
+          <div class="muted" id="liveMetaTxt">—</div>
+          <div class="prog-bar-lg"><div class="prog-fill" id="liveFill" style="width:0%"></div></div>
+          <div class="prog-meta">
+            <span id="liveSppTxt" class="muted">0 / 0 SPP (0.0%)</span>
+            <span id="liveTimeTxt" class="muted">Elapsed 0.0s · ETA —</span>
+          </div>
+        </div>
+      </div>
+    </div>
+  </div>
+
   <div class="card">
     <h2>
       <span>Quick Actions &amp; Build Artifacts</span>
@@ -1237,7 +1296,8 @@ DASHBOARD_HTML = r"""<!DOCTYPE html>
         <button type="button" onclick="runAction('test')">make test</button>
         <button type="button" onclick="runAction('web')">make web</button>
         <button type="button" onclick="runAction('taipei-showcase')">taipei-showcase</button>
-        <button type="button" onclick="runAction('taipei-full')">taipei-full (71k)</button>
+        <button type="button" onclick="runAction('taipei-full')">taipei-full (82k)</button>
+        <button type="button" onclick="runAction('preview-taipei')">Preview Taipei (64 SPP)</button>
         <button type="button" onclick="runAction('render-taipei')">Render Taipei (128 SPP)</button>
         <button type="button" onclick="runAction('render-examples')">render-examples</button>
       </div>
@@ -1306,6 +1366,43 @@ DASHBOARD_HTML = r"""<!DOCTYPE html>
 let paused = false;
 let selectedLog = null; // { kind: 'job'|'ext', id: string }
 let lastRenders = [];
+let lastLiveKey = 0;
+let liveLoading = false;
+
+function fmtSecShort(s) {
+  if (!isFinite(s) || s < 0) return '—';
+  if (s >= 60) return `${Math.floor(s/60)}m ${Math.round(s%60)}s`;
+  return `${s.toFixed(1)}s`;
+}
+
+function updateLivePreview(lv) {
+  if (!lv) return;
+  const pill = document.getElementById('livePill');
+  if (lv.active) { pill.textContent = 'LIVE'; pill.className = 'pill run'; }
+  else if (lv.available) { pill.textContent = 'DONE'; pill.className = 'pill ok'; }
+  else { pill.textContent = 'WAITING'; pill.className = 'pill'; }
+  document.getElementById('liveSceneTxt').textContent = lv.scene || '';
+  document.getElementById('liveMetaTxt').textContent = lv.width ? `${lv.width}x${lv.height} · ${lv.backend || '—'}` : '—';
+  const pct = Number(lv.pct || 0);
+  document.getElementById('liveFill').style.width = `${Math.max(0, Math.min(100, pct))}%`;
+  document.getElementById('liveSppTxt').textContent = `${lv.done || 0} / ${lv.total || 0} SPP (${pct.toFixed(1)}%)`;
+  document.getElementById('liveTimeTxt').textContent = `Elapsed ${fmtSecShort(Number(lv.elapsed_s || 0))} · ETA ${lv.active ? fmtSecShort(Number(lv.eta_s || 0)) : '0.0s'}`;
+  const key = lv.mtime_ns || lv.mtime || 0;
+  if (lv.available && !liveLoading && key !== lastLiveKey) {
+    liveLoading = true;
+    const im = new Image();
+    im.onload = () => {
+      const el = document.getElementById('liveImg');
+      el.src = im.src;
+      el.style.display = 'block';
+      document.getElementById('liveEmpty').style.display = 'none';
+      lastLiveKey = key;
+      liveLoading = false;
+    };
+    im.onerror = () => { liveLoading = false; };
+    im.src = `/live-preview.png?t=${key}`;
+  }
+}
 
 function fmtAge(ts) {
   const s = Math.max(0, Math.round(Date.now() / 1000 - ts));
@@ -1613,6 +1710,7 @@ async function poll() {
 
     updateSystemTelemetry(d.system);
     updateActiveProgress(d.active_progress);
+    updateLivePreview(d.live_preview);
 
     const badges = [];
     for (const [k, v] of Object.entries(repo.binaries || {})) {
@@ -1731,6 +1829,16 @@ def make_handler(state: DashboardState):
 
             if path == "/" or path == "/index.html":
                 self._send_bytes(200, DASHBOARD_HTML.encode("utf-8"), "text/html; charset=utf-8")
+            elif path == "/live":
+                self._send_bytes(200, LIVE_HTML.encode("utf-8"), "text/html; charset=utf-8")
+            elif path == "/api/live-preview":
+                self._send_json(200, read_live_meta(LIVE_PREVIEW_PPM))
+            elif path == "/live-preview.png":
+                png = state.get_live_preview_png()
+                if not png:
+                    self._send_bytes(404, b"No live preview yet", "text/plain")
+                    return
+                self._send_bytes(200, png, "image/png")
             elif path == "/api/status":
                 self._send_json(200, state.status_payload())
             elif path == "/api/log":

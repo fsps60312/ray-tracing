@@ -133,6 +133,23 @@ vec4 rt_mat_er(int i) { return rt_fetch_vec4(u_mat_tex, i * 4 + 3); }
 // RT_GLSL_BEGIN:pathtrace_core
 inline constexpr std::string_view kGlslPathTraceCore = R"(const float TWO_PI = 6.28318530718;
 
+uint rt_hash_u32(uint x) {
+    x ^= x >> 16u;
+    x *= 0x7feb352du;
+    x ^= x >> 15u;
+    x *= 0x846ca68bu;
+    x ^= x >> 16u;
+    return x;
+}
+uint rt_init_rng(ivec2 px, int sample_idx) {
+    return rt_hash_u32(uint(px.x) * 1973u ^ uint(px.y) * 9277u ^ uint(sample_idx + 1) * 26699u);
+}
+vec2 rt_subpixel_jitter(ivec2 px, int sample_idx) {
+    // Per-pixel Cranley-Patterson shift + R2 plastic-constant low-discrepancy sequence
+    uint h = rt_hash_u32(uint(px.x) * 0x27d4eb2du ^ uint(px.y) * 0x165667b1u ^ 0x9e3779b9u);
+    vec2 shift = vec2(float(h & 0xffffu), float(h >> 16u)) * (1.0 / 65536.0);
+    return fract(shift + float(sample_idx) * vec2(0.7548776662, 0.5698402910));
+}
 uint pcg_next(inout uint state) {
     state = state * 747796405u + 2891336453u;
     uint word = ((state >> ((state >> 28u) + 4u)) ^ state) * 277803737u;
@@ -513,9 +530,8 @@ vec3 trace_ray(vec3 ro, vec3 rd, inout uint rng) {
     ivec2 size = imageSize(u_accum);
     if (px.x >= size.x || px.y >= size.y) return;
 
-    uint rng = uint(px.x) * 1973u + uint(px.y) * 9277u + uint(u_frame_index + 1) * 26699u;
-    pcg_next(rng);
-    vec2 uv = (vec2(px) + vec2(rand01(rng), rand01(rng))) / vec2(size);
+    uint rng = rt_init_rng(px, u_frame_index);
+    vec2 uv = (vec2(px) + rt_subpixel_jitter(px, u_frame_index)) / vec2(size);
     vec3 ro = u_cam_origin_fov.xyz;
     vec3 rd = rt_primary_ray_dir(uv);
     vec3 sample_color = trace_ray(ro, rd, rng);
@@ -551,9 +567,8 @@ vec3 trace_ray(vec3 ro, vec3 rd, inout uint rng) {
     vec3 sum = vec3(0.0);
     for (int s = 0; s < u_sample_count; ++s) {
         int sidx = u_sample_start + s;
-        uint rng = uint(px.x) * 1973u + uint(px.y) * 9277u + uint(sidx + 1) * 26699u;
-        pcg_next(rng);
-        vec2 uv = (vec2(px) + vec2(rand01(rng), rand01(rng))) / vec2(size);
+        uint rng = rt_init_rng(px, sidx);
+        vec2 uv = (vec2(px) + rt_subpixel_jitter(px, sidx)) / vec2(size);
         sum += trace_ray(ro, rt_primary_ray_dir(uv), rng);
     }
     vec3 prev = (u_sample_start > 0) ? imageLoad(u_accum, px).rgb : vec3(0.0);
@@ -580,9 +595,8 @@ vec3 trace_ray(vec3 ro, vec3 rd, inout uint rng) {
     vec3 sum = vec3(0.0);
     for (int s = 0; s < u_sample_count; ++s) {
         int sidx = u_sample_start + s;
-        uint rng = uint(px.x) * 1973u + uint(px.y) * 9277u + uint(sidx + 1) * 26699u;
-        pcg_next(rng);
-        vec2 uv = (vec2(px) + vec2(rand01(rng), rand01(rng))) / u_res;
+        uint rng = rt_init_rng(px, sidx);
+        vec2 uv = (vec2(px) + rt_subpixel_jitter(px, sidx)) / u_res;
         sum += trace_ray(ro, rt_primary_ray_dir(uv), rng);
     }
     frag_color = vec4(sum, 1.0);

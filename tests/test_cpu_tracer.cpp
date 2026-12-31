@@ -247,6 +247,38 @@ int main() {
     }
     require(has_emissive_map, "taipei_city uses generic map_Ke emissive textures");
 
+    // 11. Eye-fixed camera look() + steep-pitch move_target() + R2 sub-pixel jitter
+    {
+        OrbitCamera cam;
+        cam.target = {1.0f, 1.5f, 2.0f};
+        cam.yaw = 0.4f;
+        cam.pitch = 0.2f;
+        cam.distance = 8.0f;
+        const Vec3 eye_before = cam.position();
+        const Vec3 fwd_before = cam.forward();
+        cam.look(120.0f, -60.0f);
+        const Vec3 eye_after = cam.position();
+        const Vec3 fwd_after = cam.forward();
+        require(length(eye_after - eye_before) < 1e-4f, "camera look() keeps eye position fixed");
+        require(length(fwd_after - fwd_before) > 0.05f, "camera look() rotates view direction");
+
+        cam.pitch = 1.44f;
+        cam.move_target(2.0f, -1.0f, 0.5f);
+        require(std::isfinite(cam.target.x) && std::isfinite(cam.target.y) && std::isfinite(cam.target.z),
+                "steep-pitch move_target() stays finite");
+        const Vec3 pos_steep = cam.position();
+        require(std::isfinite(pos_steep.x) && std::isfinite(pos_steep.y) && std::isfinite(pos_steep.z),
+                "steep-pitch camera position stays finite");
+
+        const Scene def_sc = create_default_scene();
+        const GpuCamera gcam = def_sc.camera.compute_gpu_camera(16.0f / 9.0f);
+        for (int s = 0; s < 8; ++s) {
+            const Vec3 col = cpu_trace_sample(def_sc, gcam, 32, 18, 64, 36, s, 4);
+            require(std::isfinite(col.x) && std::isfinite(col.y) && std::isfinite(col.z),
+                    "R2 sub-pixel jitter sample is finite");
+        }
+    }
+
     std::printf("ALL TESTS PASSED\n");
     return 0;
 }

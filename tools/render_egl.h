@@ -3,12 +3,16 @@
 #include "math/math.h"
 #include "scene/scene.h"
 
+#include <functional>
 #include <memory>
 #include <optional>
+#include <span>
 #include <string>
 #include <vector>
 
 namespace rt::cli {
+
+using PreviewCallback = std::function<void(int completed_spp, int total_spp, std::span<const Vec3> linear_rgb)>;
 
 class HeadlessEglContext {
 public:
@@ -32,7 +36,9 @@ private:
         int height,
         int spp,
         int max_bounces,
-        std::string& out_mode_label);
+        std::string& out_mode_label,
+        const PreviewCallback& on_preview,
+        double preview_interval_s);
 };
 
 [[nodiscard]] constexpr bool egl_compiled_in() noexcept {
@@ -50,6 +56,8 @@ private:
     int height,
     int spp,
     int max_bounces,
-    std::string& out_mode_label);
+    std::string& out_mode_label,
+    const PreviewCallback& on_preview = {},
+    double preview_interval_s = 1.5);
 
 } // namespace rt::cli

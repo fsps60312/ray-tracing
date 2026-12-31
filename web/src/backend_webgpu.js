@@ -18,6 +18,23 @@ struct U {
 @group(0) @binding(7) var<storage, read_write> accum : array<vec4<f32>>;
 
 const TWO_PI : f32 = 6.28318530718;
+fn rt_hash_u32(v: u32) -> u32 {
+  var x = v;
+  x = x ^ (x >> 16u);
+  x = x * 0x7feb352du;
+  x = x ^ (x >> 15u);
+  x = x * 0x846ca68bu;
+  x = x ^ (x >> 16u);
+  return x;
+}
+fn rt_init_rng(px: u32, py: u32, sidx: u32) -> u32 {
+  return rt_hash_u32((px * 1973u) ^ (py * 9277u) ^ ((sidx + 1u) * 26699u));
+}
+fn rt_subpixel_jitter(px: u32, py: u32, sidx: u32) -> vec2<f32> {
+  let h = rt_hash_u32((px * 0x27d4eb2du) ^ (py * 0x165667b1u) ^ 0x9e3779b9u);
+  let shift = vec2<f32>(f32(h & 0xffffu), f32(h >> 16u)) * (1.0 / 65536.0);
+  return fract(shift + f32(sidx) * vec2<f32>(0.7548776662, 0.5698402910));
+}
 fn pcg_next(s: ptr<function, u32>) -> u32 {
   *s = (*s) * 747796405u + 2891336453u;
   let x = *s;
@@ -110,9 +127,10 @@ fn main(@builtin(global_invocation_id) gid: vec3<u32>) {
   let w = u.dims.x; let h = u.dims.y;
   if (gid.x >= w || gid.y >= h) { return; }
   let frame = u.dims.w;
-  var rng = gid.x * 1973u + (h - 1u - gid.y) * 9277u + (frame + 1u) * 26699u;
-  _ = pcg_next(&rng);
-  let uv = vec2<f32>((f32(gid.x) + rand01(&rng)) / f32(w), 1.0 - (f32(gid.y) + rand01(&rng)) / f32(h));
+  let py_bl = h - 1u - gid.y;
+  var rng = rt_init_rng(gid.x, py_bl, frame);
+  let jit = rt_subpixel_jitter(gid.x, py_bl, frame);
+  let uv = vec2<f32>((f32(gid.x) + jit.x) / f32(w), 1.0 - (f32(gid.y) + jit.y) / f32(h));
   let ndc = uv * 2.0 - 1.0;
   let hh = tan(u.cam_o.w * (3.14159265359 / 360.0));
   let hw = hh * u.cam_f.w;

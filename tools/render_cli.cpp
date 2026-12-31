@@ -55,27 +55,123 @@ bool write_ppm_rgb(const std::filesystem::path& out_path,
     return true;
 }
 
+bool write_ppm_rgb_atomic(const std::filesystem::path& out_path,
+                          int width,
+                          int height,
+                          std::span<const rt::Vec3> accum,
+                          float exposure) {
+    std::error_code ec;
+    if (out_path.has_parent_path()) {
+        std::filesystem::create_directories(out_path.parent_path(), ec);
+    }
+    const std::filesystem::path tmp_path = out_path.string() + ".tmp";
+    if (!write_ppm_rgb(tmp_path, width, height, accum, exposure)) return false;
+    std::filesystem::rename(tmp_path, out_path, ec);
+    if (ec) {
+        std::filesystem::remove(tmp_path, ec);
+        return false;
+    }
+    return true;
+}
+
+void write_live_meta_atomic(const std::filesystem::path& ppm_path,
+                            const std::string& scene_id,
+                            int width,
+                            int height,
+                            int done_spp,
+                            int total_spp,
+                            double elapsed_s,
+                            const std::string& backend,
+                            bool active) {
+    const std::filesystem::path meta_path = ppm_path.string() + ".json";
+    const std::filesystem::path tmp_path = meta_path.string() + ".tmp";
+    const double pct = (total_spp > 0) ? (100.0 * static_cast<double>(done_spp) / static_cast<double>(total_spp)) : 0.0;
+    const double eta_s = (done_spp > 0 && active && done_spp < total_spp)
+                             ? elapsed_s * static_cast<double>(total_spp - done_spp) / static_cast<double>(done_spp)
+                             : 0.0;
+    FILE* fp = std::fopen(tmp_path.string().c_str(), "wb");
+    if (!fp) return;
+    std::fprintf(fp,
+                 "{\"scene\":\"%s\",\"width\":%d,\"height\":%d,\"done\":%d,\"total\":%d,"
+                 "\"pct\":%.1f,\"elapsed_s\":%.2f,\"eta_s\":%.2f,\"backend\":\"%s\",\"active\":%s}\n",
+                 scene_id.c_str(), width, height, done_spp, total_spp,
+                 pct, elapsed_s, eta_s, backend.c_str(), active ? "true" : "false");
+    std::fclose(fp);
+    std::error_code ec;
+    std::filesystem::rename(tmp_path, meta_path, ec);
+    if (ec) std::filesystem::remove(tmp_path, ec);
+}
+
 [[nodiscard]] std::vector<rt::Vec3> render_scene_cpu(
     const rt::Scene& scene,
     int width,
     int height,
     int spp,
     int max_bounces,
-    unsigned int& out_threads) {
+    unsigned int& out_threads,
+    const rt::cli::PreviewCallback& on_preview = {},
+    double preview_interval_s = 1.5) {
     const float aspect = static_cast<float>(width) / static_cast<float>(height);
     const rt::GpuCamera cam = scene.camera.compute_gpu_camera(aspect);
     const size_t pixel_count = static_cast<size_t>(width) * static_cast<size_t>(height);
     std::vector<rt::Vec3> accum(pixel_count, rt::Vec3{0.0f, 0.0f, 0.0f});
 
-    std::atomic<int> next_row{0};
-    std::atomic<int> rows_done{0};
-    std::atomic<long long> last_report_ms{0};
-    const auto t_start = std::chrono::steady_clock::now();
     unsigned int num_threads = std::thread::hardware_concurrency();
     if (num_threads == 0u) num_threads = 4u;
     num_threads = std::min(num_threads, static_cast<unsigned int>(std::max(height, 1)));
     out_threads = num_threads;
+    const auto t_start = std::chrono::steady_clock::now();
+    auto last_report = t_start;
+    auto last_preview = t_start;
 
+    if (on_preview) {
+        // Sample-major progressive passes so halfway previews show the full scene converging.
+        const double safe_interval = std::max(0.3, preview_interval_s);
+        std::vector<rt::Vec3> preview_buf(pixel_count);
+        for (int s = 0; s < spp; ++s) {
+            std::atomic<int> next_row{0};
+            const auto worker = [&]() {
+                while (true) {
+                    const int py = next_row.fetch_add(1, std::memory_order_relaxed);
+                    if (py >= height) break;
+                    const size_t row_off = static_cast<size_t>(py) * static_cast<size_t>(width);
+                    for (int px = 0; px < width; ++px) {
+                        accum[row_off + static_cast<size_t>(px)] +=
+                            rt::cpu_trace_sample(scene, cam, px, py, width, height, s, max_bounces);
+                    }
+                }
+            };
+            std::vector<std::thread> threads;
+            threads.reserve(num_threads);
+            for (unsigned int i = 0; i < num_threads; ++i) threads.emplace_back(worker);
+            for (auto& t : threads) t.join();
+
+            const int completed = s + 1;
+            const auto now = std::chrono::steady_clock::now();
+            if (std::chrono::duration<double>(now - last_report).count() >= 1.5 || completed == spp) {
+                const double elapsed = std::chrono::duration<double>(now - t_start).count();
+                const double pct = 100.0 * static_cast<double>(completed) / static_cast<double>(spp);
+                const double eta = (completed > 0) ? elapsed * static_cast<double>(spp - completed) / static_cast<double>(completed) : 0.0;
+                std::printf("[progress] stage=render_cpu done=%d total=%d pct=%.1f elapsed_s=%.1f eta_s=%.1f label=CPU %d/%d spp\n",
+                            completed, spp, pct, elapsed, eta, completed, spp);
+                std::fflush(stdout);
+                last_report = now;
+            }
+            if (completed < spp && std::chrono::duration<double>(now - last_preview).count() >= safe_interval) {
+                const float inv = 1.0f / static_cast<float>(completed);
+                for (size_t i = 0; i < pixel_count; ++i) preview_buf[i] = accum[i] * inv;
+                on_preview(completed, spp, preview_buf);
+                last_preview = now;
+            }
+        }
+        const float inv_spp = 1.0f / static_cast<float>(spp);
+        for (size_t i = 0; i < pixel_count; ++i) accum[i] *= inv_spp;
+        return accum;
+    }
+
+    std::atomic<int> next_row{0};
+    std::atomic<int> rows_done{0};
+    std::atomic<long long> last_report_ms{0};
     const auto worker = [&]() {
         while (true) {
             const int py = next_row.fetch_add(1, std::memory_order_relaxed);
@@ -130,6 +226,8 @@ int main(int argc, char** argv) {
     std::optional<float> sky_override;
     std::optional<float> haze_override;
     std::optional<float> sun_direct_override;
+    std::string live_ppm_arg;
+    double live_interval_s = 1.5;
     bool gpu_info_only = false;
     std::string out_dir = "docs/renders";
 
@@ -169,6 +267,8 @@ int main(int argc, char** argv) {
         else if (arg == "--sky") sky_override = static_cast<float>(std::atof(next_val()));
         else if (arg == "--haze") haze_override = static_cast<float>(std::atof(next_val()));
         else if (arg == "--sun-direct") sun_direct_override = static_cast<float>(std::atof(next_val()));
+        else if (arg == "--live-ppm") live_ppm_arg = next_val();
+        else if (arg == "--live-interval") live_interval_s = std::max(0.3, std::atof(next_val()));
         else if (arg == "--gpu-info") gpu_info_only = true;
         else if (arg == "--out-dir") out_dir = next_val();
         else {
@@ -177,7 +277,7 @@ int main(int argc, char** argv) {
                          "[--backend <auto|gpu|cpu>] [--width W] [--height H] [--spp N] "
                          "[--bounces B] [--ground-res N] [--exposure E] [--cam tx,ty,tz,yaw,pitch,dist,fov] "
                          "[--sun x,y,z] [--sky S] [--haze H] [--sun-direct D] "
-                         "[--out-name NAME] [--out-dir DIR] [--gpu-info]\n");
+                         "[--live-ppm PATH] [--live-interval SEC] [--out-name NAME] [--out-dir DIR] [--gpu-info]\n");
             return 2;
         }
     }
@@ -229,26 +329,49 @@ int main(int argc, char** argv) {
 
     auto render_one = [&](const std::string& id, const rt::Scene& scene) -> bool {
         const std::filesystem::path out_path = std::filesystem::path(out_dir) / (id + ".ppm");
+        const std::filesystem::path live_path(live_ppm_arg);
+        const bool use_live = !live_ppm_arg.empty();
         const auto t0 = std::chrono::steady_clock::now();
+
+        auto make_preview_cb = [&](const std::string& backend_name) -> rt::cli::PreviewCallback {
+            if (!use_live) return {};
+            return [&, backend_name](int done_spp, int total_spp, std::span<const rt::Vec3> linear_rgb) {
+                if (write_ppm_rgb_atomic(live_path, width, height, linear_rgb, exposure)) {
+                    const double el = std::chrono::duration<double>(std::chrono::steady_clock::now() - t0).count();
+                    write_live_meta_atomic(live_path, id, width, height, done_spp, total_spp, el, backend_name, true);
+                }
+            };
+        };
 
         std::optional<std::vector<rt::Vec3>> gpu_pixels;
         std::string gpu_label;
         if (use_gpu) {
-            gpu_pixels = rt::cli::render_scene_gpu(egl, scene, width, height, spp, max_bounces, gpu_label);
+            const std::string bname = egl.has_compute() ? "GPU Compute" : "GPU FBO";
+            gpu_pixels = rt::cli::render_scene_gpu(
+                egl, scene, width, height, spp, max_bounces, gpu_label,
+                make_preview_cb(bname), live_interval_s);
             if (!gpu_pixels && backend_pref == BackendPref::Gpu) return false;
         }
 
         if (gpu_pixels) {
             const double sec = std::chrono::duration<double>(std::chrono::steady_clock::now() - t0).count();
             if (!write_ppm_rgb(out_path, width, height, *gpu_pixels, exposure)) return false;
+            if (use_live && write_ppm_rgb_atomic(live_path, width, height, *gpu_pixels, exposure)) {
+                write_live_meta_atomic(live_path, id, width, height, spp, spp, sec, gpu_label, false);
+            }
             std::printf("[render_cli] GPU (%s | %s): wrote %s (%dx%d, %d spp, %d bounces, %zu tri) in %.2fs\n",
                         gpu_label.c_str(), egl.renderer().c_str(), out_path.string().c_str(),
                         width, height, spp, max_bounces, scene.triangles.size(), sec);
         } else {
             unsigned int nthreads = 0u;
-            const auto cpu_pixels = render_scene_cpu(scene, width, height, spp, max_bounces, nthreads);
+            const auto cpu_pixels = render_scene_cpu(
+                scene, width, height, spp, max_bounces, nthreads,
+                make_preview_cb("CPU"), live_interval_s);
             const double sec = std::chrono::duration<double>(std::chrono::steady_clock::now() - t0).count();
             if (!write_ppm_rgb(out_path, width, height, cpu_pixels, exposure)) return false;
+            if (use_live && write_ppm_rgb_atomic(live_path, width, height, cpu_pixels, exposure)) {
+                write_live_meta_atomic(live_path, id, width, height, spp, spp, sec, "CPU", false);
+            }
             std::printf("[render_cli] CPU (%u threads): wrote %s (%dx%d, %d spp, %d bounces, %zu tri) in %.2fs\n",
                         nthreads, out_path.string().c_str(), width, height, spp, max_bounces,
                         scene.triangles.size(), sec);

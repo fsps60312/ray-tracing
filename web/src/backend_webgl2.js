@@ -20,9 +20,8 @@
       GLSL_PATHTRACE_CORE +
       "void main() {\n" +
       "  ivec2 px = ivec2(gl_FragCoord.xy);\n" +
-      "  uint rng = uint(px.x) * 1973u + uint(px.y) * 9277u + uint(u_frame + 1) * 26699u;\n" +
-      "  pcg_next(rng);\n" +
-      "  vec2 uv = (vec2(px) + vec2(rand01(rng), rand01(rng))) / u_res;\n" +
+      "  uint rng = rt_init_rng(px, u_frame);\n" +
+      "  vec2 uv = (vec2(px) + rt_subpixel_jitter(px, u_frame)) / u_res;\n" +
       "  vec3 col = trace_ray(u_cam_origin_fov.xyz, rt_primary_ray_dir(uv), rng);\n" +
       "  if (u_frame > 0) col = mix(texelFetch(u_prev, px, 0).rgb, col, 1.0 / float(u_frame + 1));\n" +
       "  frag_color = vec4(col, 1.0);\n" +
