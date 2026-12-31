@@ -29,8 +29,8 @@ Do **NOT** commit, import, scrape, or trace any of the following:
 * **Attribution:** **Terrain tiles by Mapzen / Tilezen**, over Taiwan derived from public-domain **NASA/USGS SRTM**, **USGS GMTED2010**, and **NOAA ETOPO1**.
 * **Key terms:** Free, commercial/open-source redistribution permitted with attribution.
 
-### 3. OpenStreetMap Major Roads — **ODbL v1.0**
-* **Used in:** Baked `1024×1024` ground map (`assets/taipei/textures/taipei_ground.png`) from cached `data/taipei/osm/taipei_roads.json` (gitignored).
+### 3. OpenStreetMap Detailed Road Network — **ODbL v1.0**
+* **Used in:** On-the-fly vector ground map (`assets/taipei/taipei_ground.rtg` and embedded inside `taipei_city.rtb`) built from cached `data/taipei/osm/taipei_roads_major.json` + 12 per-district `roads_*.json` (19,344 deduplicated motorways, ramps, arterials, tertiary streets, residential streets & alleys; gitignored).
 * **Attribution:** **© OpenStreetMap contributors** (**ODbL v1.0**).
 
 ### 4. Taipei City Open Data (`data.taipei`) & Taiwan MOI/NLSC (`data.gov.tw`) — **OGDL v1.0**

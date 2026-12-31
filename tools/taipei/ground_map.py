@@ -4,7 +4,9 @@ from __future__ import annotations
 
 import math
 import pathlib
+import struct
 import sys
+import zlib
 
 _TOOLS_DIR = str(pathlib.Path(__file__).resolve().parent.parent)
 if _TOOLS_DIR not in sys.path:
@@ -12,7 +14,7 @@ if _TOOLS_DIR not in sys.path:
 
 from png_util import write_png_rgb
 from .coords import wgs84_to_world_xz
-from .loaders import TerrainSampler
+from .loaders import RoadWay, TerrainSampler
 
 
 def _clamp_b(v: float) -> int:
@@ -227,3 +229,145 @@ def bake_ground_map(
 
     out_path.parent.mkdir(parents=True, exist_ok=True)
     write_png_rgb(out_path, size, size, bytes(buf))
+
+
+def _simplify_dp(pts: list[tuple[float, float]], eps: float) -> list[tuple[float, float]]:
+    """Iterative Douglas-Peucker polyline simplification."""
+    n = len(pts)
+    if n <= 2:
+        return pts
+    keep = [False] * n
+    keep[0] = True
+    keep[-1] = True
+    stack: list[tuple[int, int]] = [(0, n - 1)]
+    eps2 = eps * eps
+    while stack:
+        a, b = stack.pop()
+        if b - a <= 1:
+            continue
+        ax, az = pts[a]
+        bx, bz = pts[b]
+        dx, dz = bx - ax, bz - az
+        l2 = dx * dx + dz * dz
+        best_d2 = -1.0
+        best_i = -1
+        for i in range(a + 1, b):
+            px, pz = pts[i]
+            if l2 < 1e-12:
+                d2 = (px - ax) ** 2 + (pz - az) ** 2
+            else:
+                t = max(0.0, min(1.0, ((px - ax) * dx + (pz - az) * dz) / l2))
+                cx = ax + t * dx
+                cz = az + t * dz
+                d2 = (px - cx) ** 2 + (pz - cz) ** 2
+            if d2 > best_d2:
+                best_d2 = d2
+                best_i = i
+        if best_d2 > eps2 and best_i > a:
+            keep[best_i] = True
+            stack.append((a, best_i))
+            stack.append((best_i, b))
+    return [pts[i] for i in range(n) if keep[i]]
+
+
+def write_rtg_ground_map(
+    out_path: pathlib.Path,
+    terrain: TerrainSampler,
+    x0: float,
+    x1: float,
+    z0: float,
+    z1: float,
+    park_polys: list[list[tuple[float, float]]],
+    roads: list[RoadWay],
+    river_channels: list[tuple[list[tuple[float, float]], float]],
+    dem_size: int = 256,
+) -> int:
+    """Pack DEM + parks + river strips + detailed OSM vector roads into compact RTG1 binary."""
+    inv_span_x = 65535.0 / (x1 - x0)
+    inv_span_z = 65535.0 / (z1 - z0)
+
+    def qpt(x: float, z: float) -> tuple[int, int]:
+        qx = max(0, min(65535, int(round((x - x0) * inv_span_x))))
+        qz = max(0, min(65535, int(round((z - z0) * inv_span_z))))
+        return qx, qz
+
+    points = bytearray()
+    pt_count = 0
+
+    def append_pts(pts: list[tuple[float, float]]) -> tuple[int, int]:
+        nonlocal pt_count
+        off = pt_count
+        for x, z in pts:
+            qx, qz = qpt(x, z)
+            points.extend(struct.pack("<HH", qx, qz))
+        pt_count += len(pts)
+        return off, len(pts)
+
+    # 1. Decimeter DEM (row 0 = North z0)
+    dem_bytes = bytearray(dem_size * dem_size * 2)
+    for j in range(dem_size):
+        z = z0 + (j / (dem_size - 1)) * (z1 - z0)
+        for i in range(dem_size):
+            x = x0 + (i / (dem_size - 1)) * (x1 - x0)
+            dm = max(0, min(65535, int(round(terrain.sample_y(x, z) * 1000.0))))
+            struct.pack_into("<H", dem_bytes, (j * dem_size + i) * 2, dm)
+
+    # 2. Parks
+    park_rec = bytearray()
+    park_n = 0
+    for poly in park_polys:
+        simp = _simplify_dp(poly, 0.015)
+        if len(simp) >= 3:
+            off, cnt = append_pts(simp)
+            park_rec.extend(struct.pack("<II", off, cnt))
+            park_n += 1
+
+    # 3. River park corridors
+    river_rec = bytearray()
+    river_n = 0
+    for pts, hw in river_channels:
+        if len(pts) >= 2:
+            off, cnt = append_pts(pts)
+            river_rec.extend(struct.pack("<IIf", off, cnt, float(hw)))
+            river_n += 1
+
+    # 4. Detailed OSM roads + Songshan Airport RWY 10/28 (hw_class=7)
+    all_roads = list(roads)
+    rwy_a = wgs84_to_world_xz(25.0708, 121.5390)
+    rwy_b = wgs84_to_world_xz(25.0684, 121.5648)
+    all_roads.append(RoadWay(hw_class=7, flags=0, width_m=60.0, pts_xz=[rwy_a, rwy_b]))
+
+    road_rec = bytearray()
+    road_n = 0
+    for r in all_roads:
+        # Clamp strictly to terrain bbox? Keep points that overlap bbox.
+        if not any(x0 - 2.0 <= x <= x1 + 2.0 and z0 - 2.0 <= z <= z1 + 2.0 for x, z in r.pts_xz):
+            continue
+        simp = _simplify_dp(r.pts_xz, 0.008)
+        if len(simp) < 2:
+            continue
+        if len(simp) > 65535:
+            simp = simp[:65535]
+        off, cnt = append_pts(simp)
+        road_rec.extend(struct.pack("<IHBBf", off, cnt, r.hw_class & 0xFF, r.flags & 0xFF, float(r.width_m)))
+        road_n += 1
+
+    payload_raw = bytes(dem_bytes) + bytes(park_rec) + bytes(river_rec) + bytes(road_rec) + bytes(points)
+    payload_z = zlib.compress(payload_raw, level=6)
+    header = struct.pack(
+        "<4sIII4f2I4I2I",
+        b"RTG1", 1, 1, len(payload_raw),
+        float(x0), float(x1), float(z0), float(z1),
+        dem_size, dem_size,
+        park_n, river_n, road_n, pt_count,
+        0, 0,
+    )
+    assert len(header) == 64
+    out_path.parent.mkdir(parents=True, exist_ok=True)
+    out_bytes = header + payload_z
+    out_path.write_bytes(out_bytes)
+    print(
+        f"[rtg] Wrote {out_path.name}: {len(payload_raw)/(1024*1024):.2f} MB raw -> "
+        f"{len(out_bytes)/(1024*1024):.2f} MB ({road_n} roads, {park_n} parks, {pt_count} pts)"
+    )
+    return len(out_bytes)

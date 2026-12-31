@@ -59,8 +59,13 @@
     </div>
     <div class="rt-actions">
       <button type="button" class="rt-btn rt-btn-accent" data-role="load-real-taipei" style="display:none">Load Real OSM</button>
+      <select data-role="ground-res" style="display:none" title="On-the-fly ground road texture resolution">
+        <option value="1024">Ground 1K</option>
+        <option value="2048" selected>Ground 2K</option>
+        <option value="4096">Ground 4K</option>
+      </select>
       <button type="button" class="rt-btn" data-role="load-files">Load .OBJ/.RTB</button>
-      <input type="file" class="rt-file-hidden" data-role="file-input" multiple accept=".obj,.mtl,.png,.rtb">
+      <input type="file" class="rt-file-hidden" data-role="file-input" multiple accept=".obj,.mtl,.png,.rtb,.rtg">
       <button type="button" class="rt-btn" data-role="reset-cam">Reset Cam</button>
       <button type="button" class="rt-btn" data-role="reset-accum">Reset SPP</button>
     </div>

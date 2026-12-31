@@ -30,17 +30,17 @@ from tools.taipei.bridges import build_bridges_obj
 from tools.taipei.coords import meters_to_world, wgs84_to_world_xz
 from tools.taipei.districts import DISTRICTS, DistrictInfo
 from tools.taipei.geometry import ObjBuilder, signed_area_2d
-from tools.taipei.ground_map import bake_ground_map
+from tools.taipei.ground_map import write_rtg_ground_map
 from tools.taipei.landmarks import build_landmarks_obj, is_excluded_by_landmark
 from tools.taipei.loaders import (
     MAJOR_RIVER_CHANNELS,
     BuildingFootprint,
     TerrainSampler,
     export_dem_grid,
+    load_detailed_osm_roads,
     load_geojson_buildings,
     load_osm_buildings,
     load_osm_polygons,
-    load_osm_roads,
 )
 from tools.taipei.materials import generate_taipei_materials
 
@@ -299,16 +299,16 @@ def main(argv: list[str] | None = None) -> int:
     park_path = OSM_DIR / "taipei_parks.json"
     if park_path.exists():
         park_polys = load_osm_polygons(park_path, lambda t: t.get("leisure") == "park")
-    roads = load_osm_roads(OSM_DIR / "taipei_roads.json")
-    print(f"[taipei] Baking ground map (1024x1024): {len(park_polys)} parks, {len(roads)} roads...")
-    bake_ground_map(
-        out_dir / "textures" / "taipei_ground.png",
+    roads = load_detailed_osm_roads(OSM_DIR)
+    print(f"[taipei] Packing RTG1 vector ground map: {len(park_polys)} parks, {len(roads)} detailed roads...")
+    write_rtg_ground_map(
+        out_dir / "taipei_ground.rtg",
         terrain,
         TERRAIN_X0, TERRAIN_X1, TERRAIN_Z0, TERRAIN_Z1,
         park_polys=park_polys,
         roads=roads,
         river_channels=MAJOR_RIVER_CHANNELS,
-        size=1024,
+        dem_size=256,
     )
 
     t_tris = _build_terrain(out_dir, terrain, nx=96 if args.profile == "showcase" else 160, nz=120 if args.profile == "showcase" else 200)

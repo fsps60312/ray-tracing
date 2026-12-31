@@ -1,6 +1,9 @@
 #include "io/rtb_loader.h"
 #include "io/deflate.h"
+#include "io/ground_gen.h"
 #include "io/png_loader.h"
+
+#include <algorithm>
 
 #include <cmath>
 #include <cstdint>
@@ -73,7 +76,7 @@ struct VertKeyHash {
 
 } // namespace
 
-std::optional<Scene> load_rtb_bytes(std::span<const uint8_t> bytes, std::string* out_error) {
+std::optional<Scene> load_rtb_bytes(std::span<const uint8_t> bytes, std::string* out_error, int ground_res) {
     if (bytes.size() < sizeof(RtbHeader)) {
         if (out_error) *out_error = "RTB file too small for header";
         return std::nullopt;
@@ -149,6 +152,17 @@ std::optional<Scene> load_rtb_bytes(std::span<const uint8_t> bytes, std::string*
             scene.atlas_height = 1;
             scene.atlas_rgba = {255u, 255u, 255u, 255u};
         }
+    }
+
+    // 1b. Optional embedded RTG1 vector ground map
+    std::vector<uint8_t> rtg_raw;
+    if (hdr.ground_rtg_size > 0u) {
+        if (hdr.ground_rtg_size > bytes.size() - pos) {
+            if (out_error) *out_error = "Truncated RTB embedded RTG1 ground map";
+            return std::nullopt;
+        }
+        rtg_raw.assign(bytes.data() + pos, bytes.data() + pos + hdr.ground_rtg_size);
+        pos += hdr.ground_rtg_size;
     }
 
     // 2. Payload section
@@ -242,12 +256,70 @@ std::optional<Scene> load_rtb_bytes(std::span<const uint8_t> bytes, std::string*
         };
     }
 
+    // 3. On-the-fly RTG1 ground rasterization & atlas compositing
+    if (!rtg_raw.empty()) {
+        std::string rerr;
+        auto ground_img = rasterize_rtg_bytes(rtg_raw, ground_res, &rerr);
+        if (!ground_img) {
+            if (out_error) *out_error = "Failed to rasterize embedded RTG1 ground map: " + rerr;
+            return std::nullopt;
+        }
+        const int gw = ground_img->width;
+        const int gh = ground_img->height;
+        const int sw = scene.atlas_width;
+        const int sh = scene.atlas_height;
+        const int cw = std::max(gw + 2, sw);
+        const int ch = gh + sh + 4;
+        const int small_y0 = gh + 3;
+
+        std::vector<uint8_t> combined(static_cast<size_t>(cw) * static_cast<size_t>(ch) * 4u, 255u);
+        for (int y = 0; y < gh; ++y) {
+            const size_t src_row = static_cast<size_t>(y) * static_cast<size_t>(gw) * 4u;
+            const size_t dst_row = (static_cast<size_t>(y + 1) * static_cast<size_t>(cw) + 1u) * 4u;
+            std::memcpy(combined.data() + dst_row, ground_img->pixels.data() + src_row,
+                        static_cast<size_t>(gw) * 4u);
+        }
+        if (sw > 0 && sh > 0) {
+            for (int y = 0; y < sh; ++y) {
+                const size_t src_row = static_cast<size_t>(y) * static_cast<size_t>(sw) * 4u;
+                const size_t dst_row = static_cast<size_t>(small_y0 + y) * static_cast<size_t>(cw) * 4u;
+                std::memcpy(combined.data() + dst_row, scene.atlas_rgba.data() + src_row,
+                            static_cast<size_t>(sw) * 4u);
+            }
+        }
+
+        const float inv_cw = 1.0f / static_cast<float>(cw);
+        const float inv_ch = 1.0f / static_cast<float>(ch);
+        for (size_t m = 0u; m < scene.materials.size(); ++m) {
+            auto& mat = scene.materials[m];
+            if (static_cast<uint32_t>(m) == hdr.ground_mat_index) {
+                mat.tex_rect = Vec4(1.5f * inv_cw, 1.5f * inv_ch,
+                                    static_cast<float>(std::max(gw - 1, 1)) * inv_cw,
+                                    static_cast<float>(std::max(gh - 1, 1)) * inv_ch);
+                mat.params.w = 1.0f;
+            } else if (mat.params.w > 0.5f) {
+                const float ox = mat.tex_rect.x * static_cast<float>(sw);
+                const float oy = mat.tex_rect.y * static_cast<float>(sh);
+                const float ow = mat.tex_rect.z * static_cast<float>(sw);
+                const float oh = mat.tex_rect.w * static_cast<float>(sh);
+                mat.tex_rect = Vec4(ox * inv_cw, (static_cast<float>(small_y0) + oy) * inv_ch,
+                                    ow * inv_cw, oh * inv_ch);
+            }
+        }
+        scene.atlas_width = cw;
+        scene.atlas_height = ch;
+        scene.atlas_rgba = std::move(combined);
+        scene.ground_rtg_bytes = std::move(rtg_raw);
+        scene.ground_mat_index = static_cast<int>(hdr.ground_mat_index);
+        scene.ground_tex_res = std::clamp(ground_res, 256, 4096);
+    }
+
     // BVH and texture atlas are prebuilt; do NOT call scene.finalize().
     scene.material_tex_index.assign(hdr.material_count, -1);
     return scene;
 }
 
-std::optional<Scene> load_rtb_file(const std::filesystem::path& path, std::string* out_error) {
+std::optional<Scene> load_rtb_file(const std::filesystem::path& path, std::string* out_error, int ground_res) {
     std::ifstream in(path, std::ios::binary | std::ios::ate);
     if (!in) {
         if (out_error) *out_error = "Failed to open RTB file: " + path.string();
@@ -264,7 +336,7 @@ std::optional<Scene> load_rtb_file(const std::filesystem::path& path, std::strin
         if (out_error) *out_error = "Failed to read RTB file: " + path.string();
         return std::nullopt;
     }
-    return load_rtb_bytes(buf, out_error);
+    return load_rtb_bytes(buf, out_error, ground_res);
 }
 
 bool write_rtb_raw(const std::filesystem::path& path, const Scene& scene, std::string* out_error) {
@@ -299,9 +371,86 @@ bool write_rtb_raw(const std::filesystem::path& path, const Scene& scene, std::s
         idxs.push_back(RtbTriIdx{i0, i1, i2, midx});
     }
 
+    // If scene has an embedded RTG1 vector ground map, pack ONLY non-ground textures into the small atlas.
+    std::vector<GpuMaterial> mats_out = scene.materials;
+    int out_atlas_w = scene.atlas_width > 0 ? scene.atlas_width : 0;
+    int out_atlas_h = scene.atlas_height > 0 ? scene.atlas_height : 0;
+    std::vector<uint8_t> out_atlas_rgba = scene.atlas_rgba;
+    const bool has_rtg = scene.ground_mat_index >= 0 && !scene.ground_rtg_bytes.empty();
+    if (has_rtg) {
+        int ground_tex_id = -1;
+        if (static_cast<size_t>(scene.ground_mat_index) < scene.material_tex_index.size()) {
+            ground_tex_id = scene.material_tex_index[static_cast<size_t>(scene.ground_mat_index)];
+        }
+        struct Placement { int x, y, w, h; };
+        constexpr int kPad = 2;
+        std::vector<size_t> keep_ids;
+        int max_w = 0;
+        int area = 0;
+        for (size_t i = 0u; i < scene.textures.size(); ++i) {
+            if (static_cast<int>(i) == ground_tex_id) continue;
+            keep_ids.push_back(i);
+            max_w = std::max(max_w, scene.textures[i].width + kPad);
+            area += (scene.textures[i].width + kPad) * (scene.textures[i].height + kPad);
+        }
+        if (keep_ids.empty()) {
+            out_atlas_w = 1;
+            out_atlas_h = 1;
+            out_atlas_rgba.assign({255u, 255u, 255u, 255u});
+        } else {
+            int aw = 64;
+            const int need = std::max(max_w, static_cast<int>(std::sqrt(static_cast<double>(area))) + 1);
+            while (aw < need && aw < 4096) aw *= 2;
+            std::vector<Placement> pls(scene.textures.size(), Placement{0, 0, 0, 0});
+            int cx = kPad / 2, cy = kPad / 2, sh = 0;
+            for (const size_t ti : keep_ids) {
+                const auto& img = scene.textures[ti];
+                if (cx + img.width + kPad > aw && cx > kPad / 2) {
+                    cx = kPad / 2;
+                    cy += sh + kPad;
+                    sh = 0;
+                }
+                pls[ti] = Placement{cx, cy, img.width, img.height};
+                cx += img.width + kPad;
+                sh = std::max(sh, img.height);
+            }
+            const int ah = std::max(1, cy + sh + kPad);
+            out_atlas_w = aw;
+            out_atlas_h = ah;
+            out_atlas_rgba.assign(static_cast<size_t>(aw) * static_cast<size_t>(ah) * 4u, 255u);
+            for (const size_t ti : keep_ids) {
+                const auto& img = scene.textures[ti];
+                const auto& pl = pls[ti];
+                for (int y = 0; y < img.height; ++y) {
+                    const size_t sr = static_cast<size_t>(y) * static_cast<size_t>(img.width) * 4u;
+                    const size_t dr = (static_cast<size_t>(pl.y + y) * static_cast<size_t>(aw) +
+                                       static_cast<size_t>(pl.x)) * 4u;
+                    std::copy_n(img.pixels.data() + sr, static_cast<size_t>(img.width) * 4u,
+                                out_atlas_rgba.data() + dr);
+                }
+            }
+            const float inv_w = 1.0f / static_cast<float>(aw);
+            const float inv_h = 1.0f / static_cast<float>(ah);
+            for (size_t m = 0u; m < mats_out.size() && m < scene.material_tex_index.size(); ++m) {
+                const int ti = scene.material_tex_index[m];
+                if (static_cast<int>(m) == scene.ground_mat_index) {
+                    mats_out[m].tex_rect = Vec4(0.0f, 0.0f, 1.0f, 1.0f);
+                    mats_out[m].params.w = 1.0f;
+                } else if (ti >= 0 && ti != ground_tex_id && static_cast<size_t>(ti) < pls.size()) {
+                    const auto& pl = pls[static_cast<size_t>(ti)];
+                    mats_out[m].tex_rect = Vec4((static_cast<float>(pl.x) + 0.5f) * inv_w,
+                                                (static_cast<float>(pl.y) + 0.5f) * inv_h,
+                                                static_cast<float>(std::max(pl.w - 1, 1)) * inv_w,
+                                                static_cast<float>(std::max(pl.h - 1, 1)) * inv_h);
+                    mats_out[m].params.w = 1.0f;
+                }
+            }
+        }
+    }
+
     const uint64_t payload_size =
         static_cast<uint64_t>(scene.spheres.size()) * sizeof(GpuSphere) +
-        static_cast<uint64_t>(scene.materials.size()) * sizeof(GpuMaterial) +
+        static_cast<uint64_t>(mats_out.size()) * sizeof(GpuMaterial) +
         static_cast<uint64_t>(verts.size()) * sizeof(RtbVertex) +
         static_cast<uint64_t>(idxs.size()) * sizeof(RtbTriIdx) +
         static_cast<uint64_t>(scene.bvh_nodes.size()) * sizeof(GpuBvhNode);
@@ -330,13 +479,15 @@ bool write_rtb_raw(const std::filesystem::path& path, const Scene& scene, std::s
     hdr.haze_density = scene.haze_density;
     hdr.sun_direct = scene.sun_direct;
     hdr.sphere_count = static_cast<uint32_t>(scene.spheres.size());
-    hdr.material_count = static_cast<uint32_t>(scene.materials.size());
+    hdr.material_count = static_cast<uint32_t>(mats_out.size());
     hdr.vertex_count = static_cast<uint32_t>(verts.size());
     hdr.triangle_count = static_cast<uint32_t>(idxs.size());
     hdr.bvh_node_count = static_cast<uint32_t>(scene.bvh_nodes.size());
-    hdr.atlas_width = static_cast<uint32_t>(scene.atlas_width > 0 ? scene.atlas_width : 0);
-    hdr.atlas_height = static_cast<uint32_t>(scene.atlas_height > 0 ? scene.atlas_height : 0);
+    hdr.atlas_width = static_cast<uint32_t>(out_atlas_w);
+    hdr.atlas_height = static_cast<uint32_t>(out_atlas_h);
     hdr.atlas_png_size = 0u;
+    hdr.ground_rtg_size = has_rtg ? static_cast<uint32_t>(scene.ground_rtg_bytes.size()) : 0u;
+    hdr.ground_mat_index = has_rtg ? static_cast<uint32_t>(scene.ground_mat_index) : 0u;
 
     if (const auto parent = path.parent_path(); !parent.empty()) {
         std::filesystem::create_directories(parent);
@@ -351,10 +502,13 @@ bool write_rtb_raw(const std::filesystem::path& path, const Scene& scene, std::s
         if (n > 0u) out.write(reinterpret_cast<const char*>(ptr), static_cast<std::streamsize>(n));
     };
     write_raw(&hdr, sizeof(hdr));
-    write_raw(scene.atlas_rgba.data(),
+    write_raw(out_atlas_rgba.data(),
               static_cast<size_t>(hdr.atlas_width) * static_cast<size_t>(hdr.atlas_height) * 4u);
+    if (has_rtg) {
+        write_raw(scene.ground_rtg_bytes.data(), scene.ground_rtg_bytes.size());
+    }
     write_raw(scene.spheres.data(), scene.spheres.size() * sizeof(GpuSphere));
-    write_raw(scene.materials.data(), scene.materials.size() * sizeof(GpuMaterial));
+    write_raw(mats_out.data(), mats_out.size() * sizeof(GpuMaterial));
     write_raw(verts.data(), verts.size() * sizeof(RtbVertex));
     write_raw(idxs.data(), idxs.size() * sizeof(RtbTriIdx));
     write_raw(scene.bvh_nodes.data(), scene.bvh_nodes.size() * sizeof(GpuBvhNode));

@@ -12,6 +12,7 @@
   const dragSel = root.querySelector('[data-role="drag-mode"]');
   const scrollSel = root.querySelector('[data-role="scroll-mode"]');
   const btnRealTaipei = root.querySelector('[data-role="load-real-taipei"]');
+  const groundResSel = root.querySelector('[data-role="ground-res"]');
   const btnLoad = root.querySelector('[data-role="load-files"]');
   const fileInput = root.querySelector('[data-role="file-input"]');
   const btnResetCam = root.querySelector('[data-role="reset-cam"]');
@@ -77,6 +78,9 @@
     if (btnRealTaipei) {
       btnRealTaipei.style.display = (canFetchAssets && (id === "taipei_city" || id === "__real_taipei")) ? "" : "none";
       btnRealTaipei.textContent = (id === "__real_taipei") ? "Real OSM Loaded" : "Load Real OSM";
+    }
+    if (groundResSel) {
+      groundResSel.style.display = sc.rtbBuf ? "" : "none";
     }
 
     if (sc.prepacked) {

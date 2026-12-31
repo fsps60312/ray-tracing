@@ -199,14 +199,16 @@ int main() {
     require(has_coat_mat, "taipei_city uses Fresnel Coat material for glass/water");
     require(taipei->sun_direct > 0.0f, "taipei_city enables direct sun NEE shadows");
 
-    // 9. Compact RTB1 prebuilt SAH BVH binary round-trip verification
+    // 9. Compact RTB1 prebuilt SAH BVH binary + on-the-fly RTG1 ground synthesis verification
     const auto taipei_rtb = load_scene_from_file("assets/taipei/taipei_city.rtb");
     require(taipei_rtb.has_value(), "load taipei_city.rtb");
+    require(!taipei->ground_rtg_bytes.empty() && !taipei_rtb->ground_rtg_bytes.empty(),
+            "taipei_city embeds RTG1 vector ground map");
     require(taipei_rtb->triangles.size() == taipei->triangles.size(), "rtb triangle count matches .scene");
     require(taipei_rtb->bvh_nodes.size() == taipei->bvh_nodes.size(), "rtb bvh count matches .scene");
     require(taipei_rtb->materials.size() == taipei->materials.size(), "rtb material count matches .scene");
-    require(taipei_rtb->atlas_width == taipei->atlas_width && taipei_rtb->atlas_height == taipei->atlas_height,
-            "rtb atlas dimensions match .scene");
+    require(taipei_rtb->atlas_width >= 2048 && taipei_rtb->atlas_height >= 2048,
+            "rtb synthesizes 2048px ground atlas on the fly");
     require(taipei_rtb->sun_direct == taipei->sun_direct, "rtb preserves sun_direct");
     CpuTracer rtb_tracer;
     rtb_tracer.resize(32, 18);

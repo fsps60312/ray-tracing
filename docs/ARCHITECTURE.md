@@ -8,7 +8,7 @@ A minimal, zero-dependency C++23 path tracer engineered around **1:1 GPU/CPU/Web
 | :--- | :--- |
 | `src/version.h` | Compile-time SemVer 2.0.0 constants synced from `VERSION` via `tools/bump_version.py`. |
 | `src/math/math.h`, `color.h` | `constexpr` `Vec2`/`Vec3`/`Vec4`, `std::numbers::pi_v`, `reflect`/`refract`, PCG hash/RNG, ACES Filmic tonemap + sRGB byte conversion. |
-| `src/io/` | Zero-dep RFC 1950/1951 DEFLATE (`deflate.h/.cpp`), `.png` (`png_loader`), `.obj`/`.mtl` (`obj_loader`), `.rtb` prebuilt-SAH-BVH binary (`rtb_loader`), and `.scene` parser (`scene_loader`). |
+| `src/io/` | Zero-dep RFC 1950/1951 DEFLATE (`deflate`), `.png` (`png_loader`), `.obj`/`.mtl` (`obj_loader`), `.rtg` on-the-fly vector ground synthesizer (`ground_gen`), `.rtb` prebuilt-SAH-BVH binary (`rtb_loader`), and `.scene` parser (`scene_loader`). |
 | `src/scene/bvh.h/.cpp` | 8-bin SAH BVH builder (max depth 48, leaf <= 4, near-child-first `stack[64]` traversal) for city-scale triangle ray tracing. |
 | `assets/` | Curated portable showcase assets (`crystal_shrine.scene`, `taipei_city.scene`, `.obj`/`.mtl`, `.png`). |
 | `tools/taipei/` | Modular zero-dep open-data Taipei City pipeline (WGS84↔TWD97, all 12 districts, ear-clipping, DTM/GeoJSON/OSM loaders). |

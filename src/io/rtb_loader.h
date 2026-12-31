@@ -36,7 +36,8 @@ struct RtbHeader {
     uint32_t atlas_width;
     uint32_t atlas_height;
     uint32_t atlas_png_size;
-    uint32_t reserved[2];
+    uint32_t ground_rtg_size;   // optional embedded RTG1 bytes (rasterized on the fly)
+    uint32_t ground_mat_index;  // material index receiving the synthesized ground texture
 };
 static_assert(std::is_trivially_copyable_v<RtbHeader>);
 static_assert(sizeof(RtbHeader) == 112, "RtbHeader must be 112 bytes");
@@ -56,10 +57,12 @@ static_assert(std::is_trivially_copyable_v<RtbTriIdx>);
 static_assert(sizeof(RtbTriIdx) == 16, "RtbTriIdx must be 16 bytes");
 
 [[nodiscard]] std::optional<Scene> load_rtb_bytes(std::span<const uint8_t> bytes,
-                                                  std::string* out_error = nullptr);
+                                                  std::string* out_error = nullptr,
+                                                  int ground_res = 2048);
 
 [[nodiscard]] std::optional<Scene> load_rtb_file(const std::filesystem::path& path,
-                                                 std::string* out_error = nullptr);
+                                                 std::string* out_error = nullptr,
+                                                 int ground_res = 2048);
 
 [[nodiscard]] bool write_rtb_raw(const std::filesystem::path& path,
                                  const Scene& scene,

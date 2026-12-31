@@ -193,7 +193,7 @@ def generate_taipei_materials(out_dir: pathlib.Path, tex_size: int = 128) -> Non
     mtl = """# Procedural zero-trademark materials for Taipei City 3D model
 newmtl taipei_ground
 Kd 1.0 1.0 1.0
-map_Kd textures/taipei_ground.png
+map_Kd taipei_ground.rtg
 illum 2
 
 newmtl taipei_glass_blue

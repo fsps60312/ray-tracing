@@ -26,6 +26,7 @@ SCENE_IO_SRCS := \
 	src/scene/scene.cpp \
 	src/scene/bvh.cpp \
 	src/io/deflate.cpp \
+	src/io/ground_gen.cpp \
 	src/io/png_loader.cpp \
 	src/io/obj_loader.cpp \
 	src/io/rtb_loader.cpp \
@@ -158,7 +159,7 @@ build/render_cli: $(RENDER_CLI_OBJS)
 build/pack_rtb: $(PACK_RTB_OBJS)
 	@mkdir -p $(dir $@)
 	@echo "[pack_rtb] Linking $@..."
-	$(CXX_LINUX) $(PACK_RTB_OBJS) -o $@ -lm
+	$(CXX_LINUX) $(PACK_RTB_OBJS) -o $@ -lm -pthread
 
 # --- High-level targets ---
 win: build/raytracer.exe

@@ -83,7 +83,8 @@ void auto_frame_scene(Scene& scene) noexcept {
 }
 
 [[nodiscard]] std::optional<Scene> load_manifest_scene(const std::filesystem::path& path,
-                                                       std::string* out_error) {
+                                                       std::string* out_error,
+                                                       int ground_res) {
     std::ifstream in(path);
     if (!in) {
         if (out_error) *out_error = "Failed to open scene file: " + path.string();
@@ -91,17 +92,19 @@ void auto_frame_scene(Scene& scene) noexcept {
     }
     std::ostringstream ss;
     ss << in.rdbuf();
-    return load_scene_from_text(ss.str(), path.parent_path(), out_error);
+    return load_scene_from_text(ss.str(), path.parent_path(), out_error, ground_res);
 }
 
 } // namespace
 
 std::optional<Scene> load_scene_from_text(std::string_view text,
                                           const std::filesystem::path& base_dir,
-                                          std::string* out_error) {
+                                          std::string* out_error,
+                                          int ground_res) {
     std::istringstream in{std::string(text)};
     Scene scene;
     scene.dirty = true;
+    scene.ground_tex_res = std::clamp(ground_res, 256, 4096);
     bool has_camera = false;
     std::unordered_map<std::string, int> tex_cache;
 
@@ -213,7 +216,9 @@ std::optional<Scene> load_scene_from_text(std::string_view text,
     return scene;
 }
 
-std::optional<Scene> load_scene_from_file(const std::filesystem::path& path, std::string* out_error) {
+std::optional<Scene> load_scene_from_file(const std::filesystem::path& path,
+                                          std::string* out_error,
+                                          int ground_res) {
     const std::filesystem::path resolved = resolve_asset_path(path, {});
     std::string ext = resolved.extension().string();
     std::transform(ext.begin(), ext.end(), ext.begin(),
@@ -223,6 +228,7 @@ std::optional<Scene> load_scene_from_file(const std::filesystem::path& path, std
         Scene scene;
         scene.sky_intensity = 1.0f;
         scene.metal_roughness = 0.08f;
+        scene.ground_tex_res = std::clamp(ground_res, 256, 4096);
         if (!append_obj_to_scene(scene, resolved, {}, {}, out_error)) {
             return std::nullopt;
         }
@@ -231,10 +237,10 @@ std::optional<Scene> load_scene_from_file(const std::filesystem::path& path, std
         return scene;
     }
     if (ext == ".scene") {
-        return load_manifest_scene(resolved, out_error);
+        return load_manifest_scene(resolved, out_error, ground_res);
     }
     if (ext == ".rtb") {
-        return load_rtb_file(resolved, out_error);
+        return load_rtb_file(resolved, out_error, ground_res);
     }
     if (out_error) {
         *out_error = "Unsupported scene format '" + ext + "' (expected .obj, .scene, or .rtb)";

@@ -1,4 +1,5 @@
 #include "io/obj_loader.h"
+#include "io/ground_gen.h"
 #include "io/png_loader.h"
 
 #include <algorithm>
@@ -253,22 +254,52 @@ void parse_mtl_file(const std::filesystem::path& mtl_path,
     if (ov.emission) emission_strength = *ov.emission;
 
     int tex_idx = -1;
+    const int mat_idx = static_cast<int>(scene.materials.size());
     if (!def.map_kd.empty() && !ov.albedo) {
         const std::filesystem::path tex_path = (mtl_dir / def.map_kd).lexically_normal();
         const std::string key = tex_path.string();
         if (const auto it = tex_cache.find(key); it != tex_cache.end()) {
             tex_idx = it->second;
-        } else if (auto img = load_png_rgba(tex_path)) {
-            tex_idx = static_cast<int>(scene.textures.size());
-            scene.textures.push_back(std::move(*img));
-            tex_cache[key] = tex_idx;
         } else {
-            std::fprintf(stderr, "[obj_loader] WARN: failed to load PNG texture: %s\n", key.c_str());
-            tex_cache[key] = -1;
+            std::string ext = tex_path.extension().string();
+            std::transform(ext.begin(), ext.end(), ext.begin(),
+                           [](unsigned char ch) { return static_cast<char>(std::tolower(ch)); });
+            if (ext == ".rtg") {
+                std::ifstream rf(tex_path, std::ios::binary | std::ios::ate);
+                if (rf) {
+                    const std::streamsize rsz = rf.tellg();
+                    if (rsz > 0) {
+                        rf.seekg(0, std::ios::beg);
+                        scene.ground_rtg_bytes.resize(static_cast<size_t>(rsz));
+                        if (rf.read(reinterpret_cast<char*>(scene.ground_rtg_bytes.data()), rsz)) {
+                            std::string rerr;
+                            if (auto img = rasterize_rtg_bytes(scene.ground_rtg_bytes, scene.ground_tex_res, &rerr)) {
+                                tex_idx = static_cast<int>(scene.textures.size());
+                                scene.textures.push_back(std::move(*img));
+                                scene.ground_mat_index = mat_idx;
+                                tex_cache[key] = tex_idx;
+                            } else {
+                                std::fprintf(stderr, "[obj_loader] WARN: failed to rasterize RTG %s: %s\n",
+                                             key.c_str(), rerr.c_str());
+                                tex_cache[key] = -1;
+                            }
+                        }
+                    }
+                } else {
+                    std::fprintf(stderr, "[obj_loader] WARN: failed to open RTG: %s\n", key.c_str());
+                    tex_cache[key] = -1;
+                }
+            } else if (auto img = load_png_rgba(tex_path)) {
+                tex_idx = static_cast<int>(scene.textures.size());
+                scene.textures.push_back(std::move(*img));
+                tex_cache[key] = tex_idx;
+            } else {
+                std::fprintf(stderr, "[obj_loader] WARN: failed to load PNG texture: %s\n", key.c_str());
+                tex_cache[key] = -1;
+            }
         }
     }
 
-    const int mat_idx = static_cast<int>(scene.materials.size());
     scene.materials.push_back(GpuMaterial{
         .albedo_type = Vec4(albedo, static_cast<float>(std::to_underlying(mtype))),
         .params = Vec4(roughness, ior, emission_strength, (tex_idx >= 0) ? 1.0f : 0.0f),

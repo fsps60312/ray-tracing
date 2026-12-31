@@ -6,7 +6,8 @@ Zero-dependency loaders for open/portable 3D scene formats (`.png`, `.obj`, `.mt
 - `deflate.h/.cpp` — pure-C++23 RFC 1950/1951 zlib/DEFLATE stream inflater (`inflate_zlib`) with fixed & dynamic Huffman tables and safety bounds.
 - `png_loader.h/.cpp` — PNG chunk parser, 5 scanline unfilters, and RGBA8 converter backed by `deflate.h`.
 - `obj_loader.h/.cpp` — Wavefront `.obj` + `.mtl` importer (fan-triangulation, negative indices, auto flat normals, `MeshTransform`, shared `tex_cache`, `map_Kd` PNG textures).
-- `rtb_loader.h/.cpp` — compact `RTB1` binary scene reader/writer (embedded PNG atlas, zlib payload via `deflate.h`, indexed vertices, prebuilt 8-bin SAH BVH; skips `finalize()`).
+- `rtb_loader.h/.cpp` — compact `RTB1` binary scene reader/writer (embedded PNG atlas, optional `RTG1` vector ground, zlib payload via `deflate.h`, indexed vertices, prebuilt 8-bin SAH BVH; skips `finalize()`).
+- `ground_gen.h/.cpp` — on-the-fly `RTG1` vector ground synthesizer (multi-threaded DEM + canopy hillshade, parks, AA SDF roads, curbs, medians, dashed lane markings) at any `[256, 4096]` resolution.
 - `scene_loader.h/.cpp` — `load_scene_from_text()` (in-memory `.scene` manifest parser) and `load_scene_from_file()` (standalone `.obj`, `.scene`, or `.rtb` files).
 
 ## Invariants

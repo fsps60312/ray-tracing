@@ -4,6 +4,22 @@
   btnResetAccum.addEventListener("click", () => { state.frame = 0; });
   btnLoad.addEventListener("click", () => fileInput.click());
   if (btnRealTaipei) btnRealTaipei.addEventListener("click", () => loadRealTaipeiCity());
+  if (groundResSel) groundResSel.addEventListener("change", async () => {
+    const res = parseInt(groundResSel.value, 10) || 2048;
+    const active = (state.sceneId === "__real_taipei" && realTaipeiSceneObj) ? realTaipeiSceneObj
+      : (state.sceneId === "__custom" && customSceneObj) ? customSceneObj : null;
+    if (!active || !active.rtbBuf) return;
+    statsEl.textContent = `Synthesizing ${res}px ground...`;
+    try {
+      const rebuilt = await parseRtbArrayBuffer(active.rtbBuf, active.name, res);
+      if (state.sceneId === "__real_taipei") realTaipeiSceneObj = rebuilt;
+      else customSceneObj = rebuilt;
+      loadScene(state.sceneId);
+    } catch (err) {
+      console.error("Ground resynth failed:", err);
+      statsEl.textContent = `Ground synth failed: ${err.message || err}`;
+    }
+  });
   fileInput.addEventListener("change", () => { if (fileInput.files.length) loadUserFiles(fileInput.files); });
   stage.addEventListener("dragover", e => { e.preventDefault(); stage.classList.add("rt-drop-active"); });
   stage.addEventListener("dragleave", () => stage.classList.remove("rt-drop-active"));

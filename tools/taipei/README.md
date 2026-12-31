@@ -16,7 +16,7 @@ See [docs/DATA_LICENSES.md](../../docs/DATA_LICENSES.md) for ODbL v1.0 / OGDL v1
 | `coords.py` | WGS84 ↔ TWD97/TM2 ↔ local world coordinate math |
 | `districts.py` | All 12 Taipei City district definitions & bboxes |
 | `geometry.py` | Pure-Python ear-clipping triangulator, prism/crown extruder, minimum-area OBB simplifier, vertex/UV-deduped quad OBJ writer |
-| `ground_map.py` | Bakes `1024×1024` `taipei_ground.png` (DEM + canopy hillshade + riverside parks + OSM parks/roads + Songshan runway) |
+| `ground_map.py` | Packs compact `RTG1` vector ground map (`taipei_ground.rtg`: DEM + parks + rivers + simplified detailed OSM roads) |
 | `bridges.py` | Generates 9 real 3D Taipei bridges (Dazhi crimson arch, Taipei, Zhongxiao, Chenggong, etc.) |
 | `materials.py` | Procedural zero-trademark 7-palette facade, rooftop (concrete + green waterproof) & water PNGs + MTL writer |
 | `loaders.py` | OSM JSON (buildings/water/parks/roads), GeoJSON, MOI/NLSC 20m DTM, Mapzen Terrarium `z=12` PNG DEM & fallback |

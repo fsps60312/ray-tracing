@@ -105,6 +105,7 @@ int main(int argc, char** argv) {
     int height = 450;
     int spp = 512;
     int max_bounces = 8;
+    int ground_res = 2048;
     float exposure = 1.0f;
     std::string out_dir = "docs/renders";
 
@@ -136,6 +137,7 @@ int main(int argc, char** argv) {
         else if (arg == "--height") height = std::atoi(next_val());
         else if (arg == "--spp") spp = std::atoi(next_val());
         else if (arg == "--bounces") max_bounces = std::atoi(next_val());
+        else if (arg == "--ground-res") ground_res = std::atoi(next_val());
         else if (arg == "--exposure") exposure = static_cast<float>(std::atof(next_val()));
         else if (arg == "--out-dir") out_dir = next_val();
         else {
@@ -202,7 +204,7 @@ int main(int argc, char** argv) {
 
     if (!file_arg.empty()) {
         std::string err;
-        auto scene = rt::load_scene_from_file(file_arg, &err);
+        auto scene = rt::load_scene_from_file(file_arg, &err, ground_res);
         if (!scene) {
             std::fprintf(stderr, "[render_cli] ERROR: %s\n", err.c_str());
             return 1;

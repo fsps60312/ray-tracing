@@ -109,22 +109,41 @@ def fetch_rivers_and_parks(force: bool) -> None:
         print(f"[fetch] Saved {park_path.relative_to(_ROOT)} ({len(data.get('elements', []))} elements)")
 
 
-def fetch_roads(force: bool) -> None:
+def fetch_roads(force: bool, district_slugs: list[str] | None = None) -> None:
     s, w, n, e = TAIPEI_CITY_BBOX
-    roads_path = OSM_DIR / "taipei_roads.json"
-    if roads_path.exists() and not force:
-        print(f"[fetch] Cached: {roads_path.relative_to(_ROOT)}")
-        return
-    ql = (
-        f'[out:json][timeout:60];('
-        f'way["highway"~"^(motorway|trunk|primary|secondary)$"]({s},{w},{n},{e});'
-        f');out geom;'
-    )
-    print("[fetch] Downloading Taipei major roads...")
-    data = overpass_query(ql)
-    roads_path.write_text(json.dumps(data, separators=(",", ":")), encoding="utf-8")
-    print(f"[fetch] Saved {roads_path.relative_to(_ROOT)} ({len(data.get('elements', []))} elements, {roads_path.stat().st_size} bytes)")
-    time.sleep(1.0)
+    major_path = OSM_DIR / "taipei_roads_major.json"
+    if not major_path.exists() or force:
+        ql = (
+            f'[out:json][timeout:90];('
+            f'way["highway"~"^(motorway|motorway_link|trunk|trunk_link|primary|primary_link|secondary|secondary_link|tertiary|tertiary_link)$"]({s},{w},{n},{e});'
+            f');out geom;'
+        )
+        print("[fetch] Downloading Taipei major + tertiary roads...")
+        data = overpass_query(ql)
+        major_path.write_text(json.dumps(data, separators=(",", ":")), encoding="utf-8")
+        print(f"[fetch] Saved {major_path.relative_to(_ROOT)} ({len(data.get('elements', []))} elements, {major_path.stat().st_size} bytes)")
+        time.sleep(1.0)
+    else:
+        print(f"[fetch] Cached: {major_path.relative_to(_ROOT)}")
+
+    targets = district_slugs if district_slugs is not None else [d.slug for d in DISTRICTS]
+    for slug in targets:
+        d = DISTRICT_MAP[slug]
+        out_path = OSM_DIR / f"roads_{slug}.json"
+        if out_path.exists() and not force:
+            print(f"[fetch] Cached: {out_path.relative_to(_ROOT)}")
+            continue
+        ds, dw, dn, de = d.bbox_wgs84
+        ql = (
+            f'[out:json][timeout:60];('
+            f'way["highway"~"^(residential|unclassified|living_street)$"]({ds},{dw},{dn},{de});'
+            f');out geom;'
+        )
+        print(f"[fetch] Downloading {d.en_name} local streets & alleys...")
+        data = overpass_query(ql)
+        out_path.write_text(json.dumps(data, separators=(",", ":")), encoding="utf-8")
+        print(f"[fetch] Saved {out_path.relative_to(_ROOT)} ({len(data.get('elements', []))} elements, {out_path.stat().st_size} bytes)")
+        time.sleep(1.0)
 
 
 def _latlon_to_tile(lat: float, lon: float, z: int) -> tuple[int, int]:
@@ -163,6 +182,7 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument("--mode", choices=("summary", "full"), default="summary")
     ap.add_argument("--force", action="store_true", help="Re-download even if cached.")
     ap.add_argument("--skip-context", action="store_true", help="Skip rivers & parks.")
+    ap.add_argument("--roads-only", action="store_true", help="Download detailed roads only.")
     args = ap.parse_args(argv)
 
     OSM_DIR.mkdir(parents=True, exist_ok=True)
@@ -175,9 +195,13 @@ def main(argv: list[str] | None = None) -> int:
                 print(f"[fetch] Unknown district slug: {s}", file=sys.stderr)
                 return 2
 
+    if args.roads_only:
+        fetch_roads(args.force, targets)
+        return 0
+
     if not args.skip_context:
         fetch_rivers_and_parks(args.force)
-        fetch_roads(args.force)
+        fetch_roads(args.force, targets)
         fetch_dem_tiles(args.force)
     for slug in targets:
         fetch_district(slug, args.mode, args.force)

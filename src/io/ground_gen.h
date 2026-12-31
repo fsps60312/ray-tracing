@@ -1,0 +1,63 @@
+#pragma once
+
+#include "io/png_loader.h"
+
+#include <cstdint>
+#include <filesystem>
+#include <optional>
+#include <span>
+#include <string>
+#include <type_traits>
+
+namespace rt {
+
+// Compact little-endian vector ground format ("RTG1") storing decimeter DEM,
+// OSM park polygons, river park corridors, and detailed OSM roads (with widths,
+// bridges, oneways, medians) for on-the-fly rasterization at any resolution.
+struct RtgHeader {
+    char magic[4];              // "RTG1"
+    uint32_t version;           // 1
+    uint32_t flags;             // bit 0 = RFC 1950 zlib payload
+    uint32_t payload_raw_size;  // uncompressed payload bytes
+    float x0, x1, z0, z1;       // world XZ bounds
+    uint32_t dem_nx, dem_nz;    // e.g. 256, 256
+    uint32_t park_count;
+    uint32_t river_count;
+    uint32_t road_count;
+    uint32_t total_points;
+    uint32_t reserved[2];
+};
+static_assert(std::is_trivially_copyable_v<RtgHeader>);
+static_assert(sizeof(RtgHeader) == 64, "RtgHeader must be 64 bytes");
+
+struct RtgPoly {
+    uint32_t pt_offset;
+    uint32_t pt_count;
+};
+static_assert(sizeof(RtgPoly) == 8);
+
+struct RtgRiver {
+    uint32_t pt_offset;
+    uint32_t pt_count;
+    float half_width;
+};
+static_assert(sizeof(RtgRiver) == 12);
+
+struct RtgRoad {
+    uint32_t pt_offset;
+    uint16_t pt_count;
+    uint8_t hw_class; // 0=living/alley, 1=res, 2=tertiary, 3=secondary, 4=primary, 5=trunk, 6=motorway, 7=runway
+    uint8_t flags;    // bit0=bridge, bit1=oneway, bit2=has_median
+    float width_m;
+};
+static_assert(sizeof(RtgRoad) == 12);
+
+[[nodiscard]] std::optional<ImageRgba8> rasterize_rtg_bytes(std::span<const uint8_t> bytes,
+                                                            int resolution,
+                                                            std::string* out_error = nullptr);
+
+[[nodiscard]] std::optional<ImageRgba8> rasterize_rtg_file(const std::filesystem::path& path,
+                                                           int resolution,
+                                                           std::string* out_error = nullptr);
+
+} // namespace rt

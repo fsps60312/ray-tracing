@@ -110,6 +110,11 @@ struct Scene {
     int atlas_height = 1;
     std::vector<uint8_t> atlas_rgba{255u, 255u, 255u, 255u};
 
+    // Optional vector ground map (RTG1) for on-the-fly ground texture synthesis
+    std::vector<uint8_t> ground_rtg_bytes;
+    int ground_mat_index = -1;
+    int ground_tex_res = 2048;
+
     OrbitCamera camera;
     float sky_intensity = 1.0f;
     float metal_roughness = 0.08f;

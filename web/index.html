@@ -253,8 +253,13 @@
     </div>
     <div class="rt-actions">
       <button type="button" class="rt-btn rt-btn-accent" data-role="load-real-taipei" style="display:none">Load Real OSM</button>
+      <select data-role="ground-res" style="display:none" title="On-the-fly ground road texture resolution">
+        <option value="1024">Ground 1K</option>
+        <option value="2048" selected>Ground 2K</option>
+        <option value="4096">Ground 4K</option>
+      </select>
       <button type="button" class="rt-btn" data-role="load-files">Load .OBJ/.RTB</button>
-      <input type="file" class="rt-file-hidden" data-role="file-input" multiple accept=".obj,.mtl,.png,.rtb">
+      <input type="file" class="rt-file-hidden" data-role="file-input" multiple accept=".obj,.mtl,.png,.rtb,.rtg">
       <button type="button" class="rt-btn" data-role="reset-cam">Reset Cam</button>
       <button type="button" class="rt-btn" data-role="reset-accum">Reset SPP</button>
     </div>
@@ -774,6 +779,7 @@
   const dragSel = root.querySelector('[data-role="drag-mode"]');
   const scrollSel = root.querySelector('[data-role="scroll-mode"]');
   const btnRealTaipei = root.querySelector('[data-role="load-real-taipei"]');
+  const groundResSel = root.querySelector('[data-role="ground-res"]');
   const btnLoad = root.querySelector('[data-role="load-files"]');
   const fileInput = root.querySelector('[data-role="file-input"]');
   const btnResetCam = root.querySelector('[data-role="reset-cam"]');
@@ -839,6 +845,9 @@
     if (btnRealTaipei) {
       btnRealTaipei.style.display = (canFetchAssets && (id === "taipei_city" || id === "__real_taipei")) ? "" : "none";
       btnRealTaipei.textContent = (id === "__real_taipei") ? "Real OSM Loaded" : "Load Real OSM";
+    }
+    if (groundResSel) {
+      groundResSel.style.display = sc.rtbBuf ? "" : "none";
     }
 
     if (sc.prepacked) {
@@ -1069,7 +1078,183 @@
     };
   }
 
-  async function parseRtbArrayBuffer(buf, name = "RTB Scene") {
+  async function rasterizeRtgArrayBuffer(rtgBuf, size = 2048) {
+    if (rtgBuf.byteLength < 64) throw new Error("RTG buffer too small");
+    const dv = new DataView(rtgBuf);
+    const magic = String.fromCharCode(dv.getUint8(0), dv.getUint8(1), dv.getUint8(2), dv.getUint8(3));
+    if (magic !== "RTG1") throw new Error("Invalid RTG magic: " + magic);
+    const version = dv.getUint32(4, true);
+    if (version !== 1) throw new Error("Unsupported RTG version: " + version);
+    const flags = dv.getUint32(8, true);
+    const x0 = dv.getFloat32(16, true), x1 = dv.getFloat32(20, true);
+    const z0 = dv.getFloat32(24, true), z1 = dv.getFloat32(28, true);
+    const dnx = dv.getUint32(32, true), dnz = dv.getUint32(36, true);
+    const parkCount = dv.getUint32(40, true), riverCount = dv.getUint32(44, true);
+    const roadCount = dv.getUint32(48, true), totalPts = dv.getUint32(52, true);
+
+    let payloadBuf;
+    if ((flags & 1) !== 0) {
+      if (typeof DecompressionStream === "undefined") throw new Error("DecompressionStream unavailable");
+      const ds = new DecompressionStream("deflate");
+      const stream = new Blob([new Uint8Array(rtgBuf, 64)]).stream().pipeThrough(ds);
+      payloadBuf = await new Response(stream).arrayBuffer();
+    } else {
+      payloadBuf = rtgBuf.slice(64);
+    }
+
+    const pdv = new DataView(payloadBuf);
+    let po = 0;
+    const demCells = dnx * dnz;
+    const demDm = new Uint16Array(payloadBuf, po, demCells);
+    po += demCells * 2;
+    const parksOff = po; po += parkCount * 8;
+    const riversOff = po; po += riverCount * 12;
+    const roadsOff = po; po += roadCount * 12;
+    const ptsQ = new Uint16Array(payloadBuf, po, totalPts * 2);
+
+    // Pass 1: Render 256x256 DEM + slope + NW hillshade + forest canopy noise, upscale smoothly
+    const demCanvas = document.createElement("canvas");
+    demCanvas.width = dnx; demCanvas.height = dnz;
+    const dg = demCanvas.getContext("2d");
+    const idata = dg.createImageData(dnx, dnz);
+    const out = idata.data;
+    const spanX = x1 - x0, spanZ = z1 - z0;
+    const sstep = (e0, e1, v) => { const t = Math.max(0, Math.min(1, (v - e0) / (e1 - e0))); return t * t * (3 - 2 * t); };
+    const sampleHm = (ix, iz) => demDm[Math.max(0, Math.min(dnz - 1, iz)) * dnx + Math.max(0, Math.min(dnx - 1, ix))] * 0.1;
+
+    for (let j = 0; j < dnz; j++) {
+      const z = z0 + (j / (dnz - 1)) * spanZ;
+      for (let i = 0; i < dnx; i++) {
+        const x = x0 + (i / (dnx - 1)) * spanX;
+        const hM = sampleHm(i, j);
+        const hx = sampleHm(i + 1, j) - sampleHm(i - 1, j);
+        const hz = sampleHm(i, j + 1) - sampleHm(i, j - 1);
+        const slope = Math.hypot(hx, hz) * 0.01;
+        const nx = -hx * 0.015, ny = 1.0, nz = -hz * 0.015;
+        const nl = Math.sqrt(nx * nx + ny * ny + nz * nz);
+        const shade = 0.80 + 0.28 * Math.max(0, (nx * -0.5 + ny * 0.72 + nz * 0.48) / nl);
+        const tVeg = Math.max(sstep(18, 48, hM), sstep(0.08, 0.28, slope) * 0.92);
+        const tMtn = sstep(55, 180, hM);
+        const tPeak = sstep(420, 980, hM);
+        let r = 144 + (80 - 144) * tVeg;
+        let g = 142 + (110 - 142) * tVeg;
+        let b = 137 + (66 - 137) * tVeg;
+        r += (46 - r) * tMtn; g += (82 - g) * tMtn; b += (44 - b) * tMtn;
+        r += (64 - r) * (tPeak * 0.55); g += (94 - g) * (tPeak * 0.55); b += (56 - b) * (tPeak * 0.55);
+        if (tVeg > 0.15) {
+          const can = 1 + tVeg * (0.11 * Math.sin(x * 1.9 + z * 1.3 + Math.cos(x * 0.7 - z * 0.9) * 1.8) + 0.06 * Math.sin(x * 5.3 - z * 4.7));
+          r *= can; g *= can * 1.02; b *= can * 0.96;
+        }
+        const o = (j * dnx + i) * 4;
+        out[o] = Math.max(0, Math.min(255, r * shade));
+        out[o+1] = Math.max(0, Math.min(255, g * shade));
+        out[o+2] = Math.max(0, Math.min(255, b * shade));
+        out[o+3] = 255;
+      }
+    }
+    dg.putImageData(idata, 0, 0);
+
+    const sz = Math.max(256, Math.min(4096, size | 0));
+    const canvas = document.createElement("canvas");
+    canvas.width = sz; canvas.height = sz;
+    const ctx = canvas.getContext("2d");
+    ctx.imageSmoothingEnabled = true;
+    ctx.imageSmoothingQuality = "high";
+    ctx.drawImage(demCanvas, 0, 0, sz, sz);
+
+    const qToPx = sz / 65535.0;
+    const pxPerM = sz / (spanX * 100.0);
+    const tracePath = (ptOff, ptCnt, close = false) => {
+      ctx.beginPath();
+      ctx.moveTo(ptsQ[ptOff * 2] * qToPx, ptsQ[ptOff * 2 + 1] * qToPx);
+      for (let i = 1; i < ptCnt; i++) ctx.lineTo(ptsQ[(ptOff + i) * 2] * qToPx, ptsQ[(ptOff + i) * 2 + 1] * qToPx);
+      if (close) ctx.closePath();
+    };
+
+    // Pass 2: Riverside parks & OSM parks
+    ctx.lineCap = "round"; ctx.lineJoin = "round";
+    ctx.strokeStyle = "rgba(74, 122, 62, 0.90)";
+    for (let i = 0; i < riverCount; i++) {
+      const o = riversOff + i * 12;
+      const pOff = pdv.getUint32(o, true), pCnt = pdv.getUint32(o + 4, true), hw = pdv.getFloat32(o + 8, true);
+      if (pCnt < 2) continue;
+      ctx.lineWidth = (hw + 1.45) * 2 * sz / spanX;
+      tracePath(pOff, pCnt, false);
+      ctx.stroke();
+    }
+    ctx.fillStyle = "rgba(68, 118, 60, 0.84)";
+    for (let i = 0; i < parkCount; i++) {
+      const o = parksOff + i * 8;
+      const pOff = pdv.getUint32(o, true), pCnt = pdv.getUint32(o + 4, true);
+      if (pCnt < 3) continue;
+      tracePath(pOff, pCnt, true);
+      ctx.fill();
+    }
+
+    // Pass 3: Detailed layered OSM roads (curbs/guardrails -> asphalt -> medians/markings)
+    const roadCols = ["#82807c", "#787774", "#6c6c6c", "#606164", "#56585c", "#505256", "#585652", "#4e5054"];
+    for (let cls = 0; cls <= 7; cls++) {
+      if (cls >= 2 && cls <= 6) {
+        for (let i = 0; i < roadCount; i++) {
+          const o = roadsOff + i * 12;
+          if (pdv.getUint8(o + 6) !== cls) continue;
+          const pOff = pdv.getUint32(o, true), pCnt = pdv.getUint16(o + 4, true);
+          const fl = pdv.getUint8(o + 7), wM = pdv.getFloat32(o + 8, true);
+          const lw = Math.max(1.1, wM * pxPerM);
+          if (lw < 2.3 || pCnt < 2) continue;
+          ctx.strokeStyle = (fl & 1) ? "rgba(186,184,178,0.88)" : "rgba(172,170,164,0.88)";
+          ctx.lineWidth = lw + ((fl & 1) ? 1.7 : 1.3);
+          tracePath(pOff, pCnt, false);
+          ctx.stroke();
+        }
+      }
+      ctx.strokeStyle = roadCols[cls];
+      ctx.globalAlpha = cls <= 1 ? 0.72 : 0.96;
+      for (let i = 0; i < roadCount; i++) {
+        const o = roadsOff + i * 12;
+        if (pdv.getUint8(o + 6) !== cls) continue;
+        const pOff = pdv.getUint32(o, true), pCnt = pdv.getUint16(o + 4, true);
+        const wM = pdv.getFloat32(o + 8, true);
+        if (pCnt < 2) continue;
+        ctx.lineWidth = Math.max(cls <= 1 ? 0.75 : 1.1, wM * pxPerM);
+        tracePath(pOff, pCnt, false);
+        ctx.stroke();
+      }
+      ctx.globalAlpha = 1.0;
+      if (cls >= 3) {
+        for (let i = 0; i < roadCount; i++) {
+          const o = roadsOff + i * 12;
+          if (pdv.getUint8(o + 6) !== cls) continue;
+          const pOff = pdv.getUint32(o, true), pCnt = pdv.getUint16(o + 4, true);
+          const fl = pdv.getUint8(o + 7), wM = pdv.getFloat32(o + 8, true);
+          const lw = Math.max(1.1, wM * pxPerM);
+          if (pCnt < 2) continue;
+          if (cls === 7) {
+            ctx.setLineDash([Math.max(4, 16 * pxPerM), Math.max(3, 14 * pxPerM)]);
+            ctx.strokeStyle = "rgba(236,236,230,0.95)";
+            ctx.lineWidth = Math.max(1.1, 1.8 * pxPerM);
+            tracePath(pOff, pCnt, false); ctx.stroke();
+            ctx.setLineDash([]);
+          } else if ((fl & 4) && lw >= 4.4) {
+            ctx.strokeStyle = "rgba(76,126,66,0.92)";
+            ctx.lineWidth = Math.max(1.3, lw * 0.16);
+            tracePath(pOff, pCnt, false); ctx.stroke();
+          } else if (lw >= 3.2) {
+            ctx.setLineDash([Math.max(2.5, 6 * pxPerM), Math.max(2.5, 7 * pxPerM)]);
+            ctx.strokeStyle = (cls >= 4 && !(fl & 2)) ? "rgba(216,190,98,0.80)" : "rgba(226,226,222,0.78)";
+            ctx.lineWidth = 0.85;
+            tracePath(pOff, pCnt, false); ctx.stroke();
+            ctx.setLineDash([]);
+          }
+        }
+      }
+    }
+
+    const finalData = ctx.getImageData(0, 0, sz, sz);
+    return { w: sz, h: sz, data: new Uint8Array(finalData.data.buffer) };
+  }
+
+  async function parseRtbArrayBuffer(buf, name = "RTB Scene", groundRes = 2048) {
     if (buf.byteLength < 112) throw new Error("RTB file too small");
     const dv = new DataView(buf);
     const magic = String.fromCharCode(dv.getUint8(0), dv.getUint8(1), dv.getUint8(2), dv.getUint8(3));
@@ -1099,6 +1284,8 @@
     const atlasW = dv.getUint32(92, true);
     const atlasH = dv.getUint32(96, true);
     const atlasPngSize = dv.getUint32(100, true);
+    const groundRtgSize = dv.getUint32(104, true);
+    const groundMatIdx = dv.getUint32(108, true);
 
     let off = 112;
     let atlas = { w: 1, h: 1, data: new Uint8Array([255, 255, 255, 255]) };
@@ -1112,6 +1299,12 @@
       const n = atlasW * atlasH * 4;
       atlas = { w: atlasW, h: atlasH, data: new Uint8Array(buf.slice(off, off + n)) };
       off += n;
+    }
+
+    let groundRtgBuf = null;
+    if (groundRtgSize > 0) {
+      groundRtgBuf = buf.slice(off, off + groundRtgSize);
+      off += groundRtgSize;
     }
 
     let payloadBuf;
@@ -1161,8 +1354,37 @@
       tris[o+24]=idxsU[ii + 3];
     }
 
+    if (groundRtgBuf) {
+      const gImg = await rasterizeRtgArrayBuffer(groundRtgBuf, groundRes);
+      const gw = gImg.w, gh = gImg.h, sw = atlas.w, sh = atlas.h;
+      const cw = Math.max(gw + 2, sw), ch = gh + sh + 4, smallY0 = gh + 3;
+      const comb = new Uint8Array(cw * ch * 4);
+      comb.fill(255);
+      for (let y = 0; y < gh; y++) {
+        comb.set(gImg.data.subarray(y * gw * 4, (y + 1) * gw * 4), ((y + 1) * cw + 1) * 4);
+      }
+      for (let y = 0; y < sh; y++) {
+        comb.set(atlas.data.subarray(y * sw * 4, (y + 1) * sw * 4), (smallY0 + y) * cw * 4);
+      }
+      for (let m = 0; m < matCount; m++) {
+        const mo = m * 12;
+        if (m === groundMatIdx) {
+          mats[mo + 7] = 1.0;
+          mats[mo + 8] = 1.5 / cw; mats[mo + 9] = 1.5 / ch;
+          mats[mo + 10] = Math.max(gw - 1, 1) / cw; mats[mo + 11] = Math.max(gh - 1, 1) / ch;
+        } else if (mats[mo + 7] > 0.5) {
+          mats[mo + 8] = (mats[mo + 8] * sw) / cw;
+          mats[mo + 9] = (smallY0 + mats[mo + 9] * sh) / ch;
+          mats[mo + 10] = (mats[mo + 10] * sw) / cw;
+          mats[mo + 11] = (mats[mo + 11] * sh) / ch;
+        }
+      }
+      atlas = { w: cw, h: ch, data: comb };
+    }
+
     return {
       name, cam, sky, roughness, sun, haze, sunDirect,
+      rtbBuf: groundRtgBuf ? buf : null,
       prepacked: { spheres, sphereCount, tris, triCount, bvh, bvhCount, mats, matCount, atlas }
     };
   }
@@ -1173,7 +1395,8 @@
     if (rtbFile) {
       statsEl.textContent = `Loading ${rtbFile.name}...`;
       try {
-        const built = await parseRtbArrayBuffer(await rtbFile.arrayBuffer(), rtbFile.name);
+        const gRes = groundResSel ? (parseInt(groundResSel.value, 10) || 2048) : 2048;
+        const built = await parseRtbArrayBuffer(await rtbFile.arrayBuffer(), rtbFile.name, gRes);
         customSceneObj = built;
         let opt = sceneSel.querySelector('option[value="__custom"]');
         if (!opt) {
@@ -1278,8 +1501,9 @@
           const rtbResp = await fetch(rtbUrl);
           if (rtbResp.ok) {
             const buf = await rtbResp.arrayBuffer();
-            statsEl.textContent = "Unpacking prebuilt SAH BVH...";
-            const builtRtb = await parseRtbArrayBuffer(buf, "Taipei City (Real OSM)");
+            const gRes = groundResSel ? (parseInt(groundResSel.value, 10) || 2048) : 2048;
+            statsEl.textContent = `Synthesizing ${gRes}px roads & SAH BVH...`;
+            const builtRtb = await parseRtbArrayBuffer(buf, "Taipei City (Real OSM)", gRes);
             realTaipeiSceneObj = builtRtb;
             let opt = sceneSel.querySelector('option[value="__real_taipei"]');
             if (!opt) {
@@ -1387,6 +1611,22 @@
   btnResetAccum.addEventListener("click", () => { state.frame = 0; });
   btnLoad.addEventListener("click", () => fileInput.click());
   if (btnRealTaipei) btnRealTaipei.addEventListener("click", () => loadRealTaipeiCity());
+  if (groundResSel) groundResSel.addEventListener("change", async () => {
+    const res = parseInt(groundResSel.value, 10) || 2048;
+    const active = (state.sceneId === "__real_taipei" && realTaipeiSceneObj) ? realTaipeiSceneObj
+      : (state.sceneId === "__custom" && customSceneObj) ? customSceneObj : null;
+    if (!active || !active.rtbBuf) return;
+    statsEl.textContent = `Synthesizing ${res}px ground...`;
+    try {
+      const rebuilt = await parseRtbArrayBuffer(active.rtbBuf, active.name, res);
+      if (state.sceneId === "__real_taipei") realTaipeiSceneObj = rebuilt;
+      else customSceneObj = rebuilt;
+      loadScene(state.sceneId);
+    } catch (err) {
+      console.error("Ground resynth failed:", err);
+      statsEl.textContent = `Ground synth failed: ${err.message || err}`;
+    }
+  });
   fileInput.addEventListener("change", () => { if (fileInput.files.length) loadUserFiles(fileInput.files); });
   stage.addEventListener("dragover", e => { e.preventDefault(); stage.classList.add("rt-drop-active"); });
   stage.addEventListener("dragleave", () => stage.classList.remove("rt-drop-active"));

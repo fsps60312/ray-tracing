@@ -34,10 +34,13 @@ def compress_rtb(path: pathlib.Path, level: int = 6) -> None:
         return
 
     atlas_w, atlas_h, _atlas_png_size = fields[23], fields[24], fields[25]
+    ground_rtg_size = fields[26]
     atlas_raw_len = atlas_w * atlas_h * 4
     off = HEADER_SIZE
     atlas_raw = data[off : off + atlas_raw_len]
     off += atlas_raw_len
+    ground_rtg = data[off : off + ground_rtg_size]
+    off += ground_rtg_size
     payload_raw = data[off:]
     if len(payload_raw) != payload_raw_size:
         raise ValueError(f"Payload length mismatch: got {len(payload_raw)}, expected {payload_raw_size}")
@@ -54,6 +57,8 @@ def compress_rtb(path: pathlib.Path, level: int = 6) -> None:
         with tempfile.NamedTemporaryFile("wb", dir=path.parent, prefix=f".{path.name}.", delete=False) as tmp:
             tmp.write(new_hdr)
             tmp.write(atlas_png)
+            if ground_rtg:
+                tmp.write(ground_rtg)
             tmp.write(payload_z)
             tmp.flush()
             tmp_path = pathlib.Path(tmp.name)
@@ -63,11 +68,12 @@ def compress_rtb(path: pathlib.Path, level: int = 6) -> None:
         if tmp_path is not None:
             tmp_path.unlink(missing_ok=True)
 
-    out_len = HEADER_SIZE + len(atlas_png) + len(payload_z)
+    out_len = HEADER_SIZE + len(atlas_png) + len(ground_rtg) + len(payload_z)
     ratio = (out_len / len(data)) * 100.0 if data else 0.0
     print(
         f"[compress_rtb] {path}: {len(data) / (1024*1024):.2f} MB -> {out_len / (1024*1024):.2f} MB "
-        f"({ratio:.1f}% | atlas_png={len(atlas_png)//1024} KB, payload_z={len(payload_z)/(1024*1024):.2f} MB)"
+        f"({ratio:.1f}% | atlas_png={len(atlas_png)//1024} KB, rtg={len(ground_rtg)//1024} KB, "
+        f"payload_z={len(payload_z)/(1024*1024):.2f} MB)"
     )
 
 

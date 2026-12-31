@@ -214,6 +214,98 @@ def load_osm_polygons(path: pathlib.Path, filter_fn) -> list[list[tuple[float, f
     return polys
 
 
+@dataclass
+class RoadWay:
+    hw_class: int  # 0=living/alley, 1=res/unclass, 2=tertiary, 3=secondary, 4=primary, 5=trunk, 6=motorway, 7=runway
+    flags: int     # bit0=bridge, bit1=oneway, bit2=has_median
+    width_m: float
+    pts_xz: list[tuple[float, float]]
+
+
+_HW_CLASS_MAP: dict[str, tuple[int, float]] = {
+    "living_street": (0, 5.0),
+    "residential": (1, 7.5),
+    "unclassified": (1, 8.0),
+    "tertiary_link": (2, 8.0),
+    "tertiary": (2, 12.0),
+    "secondary_link": (3, 9.0),
+    "secondary": (3, 18.0),
+    "primary_link": (4, 10.0),
+    "primary": (4, 24.0),
+    "trunk_link": (5, 10.0),
+    "trunk": (5, 22.0),
+    "motorway_link": (6, 9.0),
+    "motorway": (6, 20.0),
+}
+
+
+def load_detailed_osm_roads(osm_dir: pathlib.Path) -> list[RoadWay]:
+    """Load deduplicated detailed OSM road ways (major + all local districts) with widths & flags."""
+    files: list[pathlib.Path] = []
+    major = osm_dir / "taipei_roads_major.json"
+    if major.exists():
+        files.append(major)
+    files.extend(sorted(osm_dir.glob("roads_*.json")))
+    if not files:
+        legacy = osm_dir / "taipei_roads.json"
+        if legacy.exists():
+            files.append(legacy)
+
+    seen_ids: set[int] = set()
+    out: list[RoadWay] = []
+    for fp in files:
+        data = json.loads(fp.read_text(encoding="utf-8"))
+        for el in data.get("elements", []):
+            if el.get("type") != "way":
+                continue
+            wid = int(el.get("id", -1))
+            if wid >= 0:
+                if wid in seen_ids:
+                    continue
+                seen_ids.add(wid)
+            tags = el.get("tags") or {}
+            hw = str(tags.get("highway", ""))
+            spec = _HW_CLASS_MAP.get(hw)
+            if spec is None:
+                continue
+            geom = el.get("geometry")
+            if not geom or len(geom) < 2:
+                continue
+            hw_class, default_w = spec
+            width_m = default_w
+            raw_w = tags.get("width")
+            if raw_w is not None:
+                m = _NUM_RE.search(str(raw_w))
+                if m:
+                    wv = float(m.group(1))
+                    if 2.0 <= wv <= 80.0:
+                        width_m = wv
+            lanes = 0
+            raw_l = tags.get("lanes")
+            if raw_l is not None:
+                m = _NUM_RE.search(str(raw_l))
+                if m:
+                    lanes = int(round(float(m.group(1))))
+                    if raw_w is None and 1 <= lanes <= 14:
+                        lane_w = 3.5 if hw_class >= 4 else 3.1
+                        width_m = max(width_m * 0.65, lanes * lane_w + 1.5)
+            flags = 0
+            br = str(tags.get("bridge", "")).lower()
+            if br in ("yes", "viaduct", "true", "1") or str(tags.get("layer", "0")) not in ("0", "-1", "-2", ""):
+                flags |= 1
+            if str(tags.get("oneway", "")).lower() in ("yes", "1", "true"):
+                flags |= 2
+            if not hw.endswith("_link") and (
+                (hw_class in (3, 4, 5) and lanes >= 6)
+                or (hw_class in (4, 5) and width_m >= 24.0)
+                or (hw_class == 4 and lanes >= 4 and str(tags.get("dual_carriageway", "")) == "yes")
+            ):
+                flags |= 4
+            pts = [wgs84_to_world_xz(g["lat"], g["lon"]) for g in geom]
+            out.append(RoadWay(hw_class=hw_class, flags=flags, width_m=width_m, pts_xz=pts))
+    return out
+
+
 def load_osm_roads(path: pathlib.Path) -> list[tuple[str, list[tuple[float, float]]]]:
     """Return list of (highway_class, world_xz_polyline) from Overpass JSON."""
     if not path.exists():
