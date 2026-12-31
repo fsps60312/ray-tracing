@@ -1,4 +1,5 @@
 #include "gfx/gfx.h"
+#include "io/scene_loader.h"
 #include "platform/platform.h"
 #include "scene/scene.h"
 #include "tracer/tracer.h"
@@ -8,9 +9,10 @@
 #include <array>
 #include <cstdio>
 #include <optional>
+#include <string>
 #include <string_view>
 
-int main() {
+int main(int argc, char** argv) {
     using namespace rt;
 
     constexpr int kInitWidth = 1280;
@@ -37,7 +39,20 @@ int main() {
 
     const auto presets = get_scene_presets();
     size_t preset_idx = 0;
-    Scene scene = presets[preset_idx].build();
+    std::string custom_scene_path;
+    Scene scene;
+    if (argc > 1) {
+        std::string err;
+        if (auto loaded = load_scene_from_file(argv[1], &err)) {
+            custom_scene_path = argv[1];
+            scene = std::move(*loaded);
+        } else {
+            std::fprintf(stderr, "[main] Failed to load '%s': %s\n", argv[1], err.c_str());
+            scene = presets[preset_idx].build();
+        }
+    } else {
+        scene = presets[preset_idx].build();
+    }
     TraceSettings settings{};
 
     GpuTracer gpu_tracer;
@@ -180,6 +195,7 @@ int main() {
         }
 
         if (input.key_pressed(Key::N)) {
+            custom_scene_path.clear();
             preset_idx = (preset_idx + 1u) % presets.size();
             scene = presets[preset_idx].build();
             cam_changed = true;
@@ -195,7 +211,13 @@ int main() {
         }
 
         if (input.key_pressed(Key::R)) {
-            scene = presets[preset_idx].build();
+            if (!custom_scene_path.empty()) {
+                if (auto reloaded = load_scene_from_file(custom_scene_path)) {
+                    scene = std::move(*reloaded);
+                }
+            } else {
+                scene = presets[preset_idx].build();
+            }
             cam_changed = true;
         }
 
@@ -228,7 +250,7 @@ int main() {
         std::snprintf(panel_title.data(), panel_title.size(),
                       "Ray Tracer v%.*s",
                       static_cast<int>(kVersionString.size()), kVersionString.data());
-        ui_begin_panel(ui, panel_title.data(), 16.0f, 16.0f, 320.0f, 608.0f);
+        ui_begin_panel(ui, panel_title.data(), 16.0f, 16.0f, 320.0f, 628.0f);
 
         ui_labelf(ui, "FPS: %.1f (%.2f ms)", static_cast<double>(display_fps), static_cast<double>(display_ms));
         ui_labelf(ui, "Res: %dx%d",
@@ -237,11 +259,17 @@ int main() {
         ui_labelf(ui, "SPP: %d  (%s)",
                   settings.mode == TracerMode::GPU ? gpu_tracer.frame_index() : cpu_tracer.frame_index(),
                   settings.mode == TracerMode::GPU ? "GPU Compute" : "CPU Debug");
-        ui_labelf(ui, "Scene: %.*s",
-                  static_cast<int>(presets[preset_idx].name.size()), presets[preset_idx].name.data());
+        if (!custom_scene_path.empty()) {
+            ui_label(ui, "Scene: Custom File", 0.72f, 0.90f, 0.78f);
+        } else {
+            ui_labelf(ui, "Scene: %.*s",
+                      static_cast<int>(presets[preset_idx].name.size()), presets[preset_idx].name.data());
+        }
+        ui_labelf(ui, "Geo: %zu sph | %zu tri", scene.spheres.size(), scene.triangles.size());
 
         ui_spacer(ui, 6.0f);
         if (ui_button(ui, "Next Scene")) {
+            custom_scene_path.clear();
             preset_idx = (preset_idx + 1u) % presets.size();
             scene = presets[preset_idx].build();
             reset_all_accum();
@@ -273,7 +301,13 @@ int main() {
 
         ui_spacer(ui, 4.0f);
         if (ui_button(ui, "Reset Camera (R)")) {
-            scene = presets[preset_idx].build();
+            if (!custom_scene_path.empty()) {
+                if (auto reloaded = load_scene_from_file(custom_scene_path)) {
+                    scene = std::move(*reloaded);
+                }
+            } else {
+                scene = presets[preset_idx].build();
+            }
             reset_all_accum();
         }
         if (ui_button(ui, "Reset Accumulation")) {
@@ -284,7 +318,9 @@ int main() {
         ui_label(ui, "Inspect (Shift+LMB / Space):", 0.65f, 0.82f, 1.0f);
         if (inspect.has_value()) {
             if (inspect->hit) {
-                ui_labelf(ui, "px=(%d,%d) sphere=%d", inspect->px, inspect->py, inspect->sphere_idx);
+                ui_labelf(ui, "px=(%d,%d) %s=%d",
+                          inspect->px, inspect->py,
+                          inspect->is_triangle ? "mat" : "sph", inspect->sphere_idx);
                 ui_labelf(ui, "dist=%.2f rgb=%.2f,%.2f,%.2f",
                           static_cast<double>(inspect->dist),
                           static_cast<double>(inspect->color.x),

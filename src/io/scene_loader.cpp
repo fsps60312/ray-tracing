@@ -1,0 +1,216 @@
+#include "io/scene_loader.h"
+#include "io/obj_loader.h"
+
+#include <algorithm>
+#include <cmath>
+#include <fstream>
+#include <limits>
+#include <sstream>
+#include <string>
+#include <utility>
+
+namespace rt {
+namespace {
+
+[[nodiscard]] std::filesystem::path resolve_asset_path(const std::filesystem::path& path,
+                                                       const std::filesystem::path& base_dir) {
+    if (std::filesystem::exists(path)) return path;
+    if (!base_dir.empty() && std::filesystem::exists(base_dir / path)) return (base_dir / path).lexically_normal();
+    if (std::filesystem::exists(std::filesystem::path("assets") / path)) {
+        return (std::filesystem::path("assets") / path).lexically_normal();
+    }
+    if (std::filesystem::exists(std::filesystem::path("..") / path)) {
+        return (std::filesystem::path("..") / path).lexically_normal();
+    }
+    return base_dir.empty() ? path : (base_dir / path).lexically_normal();
+}
+
+[[nodiscard]] std::optional<MaterialType> parse_mat_type(std::string_view name) noexcept {
+    if (name == "diffuse") return MaterialType::Diffuse;
+    if (name == "metal") return MaterialType::Metal;
+    if (name == "emissive") return MaterialType::Emissive;
+    if (name == "dielectric" || name == "glass") return MaterialType::Dielectric;
+    return std::nullopt;
+}
+
+void auto_frame_scene(Scene& scene) noexcept {
+    Vec3 bmin{std::numeric_limits<float>::max(), std::numeric_limits<float>::max(), std::numeric_limits<float>::max()};
+    Vec3 bmax{-std::numeric_limits<float>::max(), -std::numeric_limits<float>::max(), -std::numeric_limits<float>::max()};
+    bool any = false;
+
+    for (const auto& tri : scene.triangles) {
+        const Vec3 v0 = tri.v0_u0.xyz();
+        const Vec3 v1 = v0 + tri.e1_v0.xyz();
+        const Vec3 v2 = v0 + tri.e2_u1.xyz();
+        for (const Vec3& p : {v0, v1, v2}) {
+            bmin.x = std::min(bmin.x, p.x);
+            bmin.y = std::min(bmin.y, p.y);
+            bmin.z = std::min(bmin.z, p.z);
+            bmax.x = std::max(bmax.x, p.x);
+            bmax.y = std::max(bmax.y, p.y);
+            bmax.z = std::max(bmax.z, p.z);
+            any = true;
+        }
+    }
+    if (!any) return;
+
+    const Vec3 center = (bmin + bmax) * 0.5f;
+    const Vec3 ext = bmax - bmin;
+    const float radius = std::max(0.5f * length(ext), 0.25f);
+    scene.camera.target = center;
+    scene.camera.yaw = 0.45f;
+    scene.camera.pitch = 0.30f;
+    scene.camera.distance = clampf(radius * 2.8f, 1.5f, 35.0f);
+    scene.camera.fov_deg = 45.0f;
+
+    // Add a subtle ground plane and warm key light if loading a standalone mesh
+    if (scene.spheres.empty()) {
+        const float ground_r = 80.0f;
+        scene.spheres.push_back(GpuSphere{
+            .center_radius = Vec4(center.x, bmin.y - ground_r, center.z, ground_r),
+            .albedo_type = Vec4(0.45f, 0.47f, 0.52f, static_cast<float>(std::to_underlying(MaterialType::Diffuse))),
+            .params = Vec4(0.0f, 1.0f, 0.0f, 0.0f),
+        });
+        scene.spheres.push_back(GpuSphere{
+            .center_radius = Vec4(center.x - radius * 1.4f, center.y + radius * 2.6f, center.z + radius * 1.6f, radius * 0.7f),
+            .albedo_type = Vec4(1.0f, 0.90f, 0.74f, static_cast<float>(std::to_underlying(MaterialType::Emissive))),
+            .params = Vec4(0.0f, 1.0f, 6.0f, 0.0f),
+        });
+    }
+}
+
+[[nodiscard]] std::optional<Scene> load_manifest_scene(const std::filesystem::path& path,
+                                                       std::string* out_error) {
+    std::ifstream in(path);
+    if (!in) {
+        if (out_error) *out_error = "Failed to open scene file: " + path.string();
+        return std::nullopt;
+    }
+
+    const std::filesystem::path base_dir = path.parent_path();
+    Scene scene;
+    scene.dirty = true;
+    bool has_camera = false;
+
+    std::string line;
+    while (std::getline(in, line)) {
+        if (const size_t hash = line.find('#'); hash != std::string::npos) {
+            line.resize(hash);
+        }
+        std::istringstream iss(line);
+        std::string cmd;
+        if (!(iss >> cmd)) continue;
+
+        if (cmd == "sky") {
+            iss >> scene.sky_intensity;
+        } else if (cmd == "metal_roughness") {
+            iss >> scene.metal_roughness;
+        } else if (cmd == "camera") {
+            std::string tok;
+            while (iss >> tok) {
+                if (tok == "target") iss >> scene.camera.target.x >> scene.camera.target.y >> scene.camera.target.z;
+                else if (tok == "yaw") iss >> scene.camera.yaw;
+                else if (tok == "pitch") iss >> scene.camera.pitch;
+                else if (tok == "distance") iss >> scene.camera.distance;
+                else if (tok == "fov") iss >> scene.camera.fov_deg;
+            }
+            has_camera = true;
+        } else if (cmd == "sphere") {
+            Vec3 c{0.0f, 0.0f, 0.0f};
+            float r = 0.5f;
+            Vec3 albedo{0.8f, 0.8f, 0.8f};
+            MaterialType mtype = MaterialType::Diffuse;
+            float rough = 0.05f, ior = 1.5f, emission = 0.0f;
+            std::string tok;
+            while (iss >> tok) {
+                if (tok == "pos") iss >> c.x >> c.y >> c.z;
+                else if (tok == "radius") iss >> r;
+                else if (tok == "albedo") iss >> albedo.x >> albedo.y >> albedo.z;
+                else if (tok == "mat") {
+                    std::string mname;
+                    if (iss >> mname) {
+                        if (const auto mt = parse_mat_type(mname)) mtype = *mt;
+                    }
+                } else if (tok == "rough") iss >> rough;
+                else if (tok == "ior") iss >> ior;
+                else if (tok == "emission") iss >> emission;
+            }
+            scene.spheres.push_back(GpuSphere{
+                .center_radius = Vec4(c, r),
+                .albedo_type = Vec4(albedo, static_cast<float>(std::to_underlying(mtype))),
+                .params = Vec4(rough, ior, emission, 0.0f),
+            });
+        } else if (cmd == "mesh") {
+            std::string rel;
+            if (!(iss >> rel)) continue;
+            MeshTransform xf{};
+            MaterialOverride ov{};
+            std::string tok;
+            while (iss >> tok) {
+                if (tok == "pos") iss >> xf.translate.x >> xf.translate.y >> xf.translate.z;
+                else if (tok == "rot") iss >> xf.rotate_deg.x >> xf.rotate_deg.y >> xf.rotate_deg.z;
+                else if (tok == "scale") iss >> xf.scale.x >> xf.scale.y >> xf.scale.z;
+                else if (tok == "mat") {
+                    std::string mname;
+                    if (iss >> mname) ov.type = parse_mat_type(mname);
+                } else if (tok == "albedo") {
+                    Vec3 a{};
+                    if (iss >> a.x >> a.y >> a.z) ov.albedo = a;
+                } else if (tok == "rough") {
+                    float v = 0.0f;
+                    if (iss >> v) ov.roughness = v;
+                } else if (tok == "ior") {
+                    float v = 1.5f;
+                    if (iss >> v) ov.ior = v;
+                } else if (tok == "emission") {
+                    float v = 0.0f;
+                    if (iss >> v) ov.emission = v;
+                }
+            }
+            const std::filesystem::path obj_path = resolve_asset_path(rel, base_dir);
+            if (!append_obj_to_scene(scene, obj_path, xf, ov, out_error)) {
+                return std::nullopt;
+            }
+        }
+    }
+
+    if (scene.spheres.empty() && scene.triangles.empty()) {
+        if (out_error) *out_error = "Scene manifest contains no geometry: " + path.string();
+        return std::nullopt;
+    }
+    if (!has_camera) {
+        auto_frame_scene(scene);
+    }
+    scene.finalize();
+    return scene;
+}
+
+} // namespace
+
+std::optional<Scene> load_scene_from_file(const std::filesystem::path& path, std::string* out_error) {
+    const std::filesystem::path resolved = resolve_asset_path(path, {});
+    std::string ext = resolved.extension().string();
+    std::transform(ext.begin(), ext.end(), ext.begin(),
+                   [](unsigned char ch) { return static_cast<char>(std::tolower(ch)); });
+
+    if (ext == ".obj") {
+        Scene scene;
+        scene.sky_intensity = 1.0f;
+        scene.metal_roughness = 0.08f;
+        if (!append_obj_to_scene(scene, resolved, {}, {}, out_error)) {
+            return std::nullopt;
+        }
+        auto_frame_scene(scene);
+        scene.finalize();
+        return scene;
+    }
+    if (ext == ".scene") {
+        return load_manifest_scene(resolved, out_error);
+    }
+    if (out_error) {
+        *out_error = "Unsupported scene format '" + ext + "' (expected .obj or .scene)";
+    }
+    return std::nullopt;
+}
+
+} // namespace rt

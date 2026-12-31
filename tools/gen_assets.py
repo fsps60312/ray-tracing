@@ -1,0 +1,296 @@
+#!/usr/bin/env python3
+"""Generate curated portable 3D showcase assets (.obj, .mtl, .png, .scene) using Python stdlib only.
+
+Usage:
+  python3 tools/gen_assets.py
+"""
+
+from __future__ import annotations
+
+import math
+import pathlib
+import struct
+import zlib
+
+ROOT = pathlib.Path(__file__).resolve().parent.parent
+ASSETS = ROOT / "assets"
+MESHES = ASSETS / "meshes"
+TEXTURES = ASSETS / "textures"
+SCENES = ASSETS / "scenes"
+
+
+def write_png_rgb(path: pathlib.Path, width: int, height: int, rgb: bytes) -> None:
+    stride = width * 3
+    raw = bytearray()
+    for y in range(height):
+        raw.append(0)
+        raw.extend(rgb[y * stride : (y + 1) * stride])
+
+    def chunk(ctype: bytes, payload: bytes) -> bytes:
+        crc = zlib.crc32(ctype + payload) & 0xFFFFFFFF
+        return struct.pack(">I", len(payload)) + ctype + payload + struct.pack(">I", crc)
+
+    ihdr = struct.pack(">IIBBBBB", width, height, 8, 2, 0, 0, 0)
+    data = (
+        b"\x89PNG\r\n\x1a\n"
+        + chunk(b"IHDR", ihdr)
+        + chunk(b"IDAT", zlib.compress(bytes(raw), level=6))
+        + chunk(b"IEND", b"")
+    )
+    path.write_bytes(data)
+
+
+def clamp_byte(v: float) -> int:
+    return max(0, min(255, int(v * 255.0 + 0.5)))
+
+
+def gen_checker_marble_png(path: pathlib.Path, size: int = 256) -> None:
+    buf = bytearray(size * size * 3)
+    tiles = 4
+    for y in range(size):
+        v = y / size
+        ty = int(v * tiles)
+        fv = (v * tiles) % 1.0
+        for x in range(size):
+            u = x / size
+            tx = int(u * tiles)
+            fu = (u * tiles) % 1.0
+            dark = (tx + ty) % 2 == 1
+
+            # Smooth procedural marble veining (periodic so tiles match cleanly)
+            w1 = math.sin(2.0 * math.pi * (u * 2.0 + v * 1.0) + 1.4 * math.sin(2.0 * math.pi * (u * 3.0 - v * 2.0)))
+            w2 = math.sin(2.0 * math.pi * (u * 5.0 - v * 3.0) + 0.8 * math.cos(2.0 * math.pi * (u * 2.0 + v * 4.0)))
+            vein = max(0.0, 1.0 - abs(w1 * 0.7 + w2 * 0.3) * 3.0) ** 2
+
+            # Subtle grout border
+            edge = min(fu, 1.0 - fu, fv, 1.0 - fv)
+            grout = 1.0 if edge < 0.018 else 0.0
+
+            if dark:
+                r, g, b = 0.20, 0.25, 0.33
+                vr, vg, vb = 0.48, 0.54, 0.62
+            else:
+                r, g, b = 0.85, 0.82, 0.76
+                vr, vg, vb = 0.62, 0.59, 0.54
+
+            r = r * (1.0 - vein * 0.65) + vr * (vein * 0.65)
+            g = g * (1.0 - vein * 0.65) + vg * (vein * 0.65)
+            b = b * (1.0 - vein * 0.65) + vb * (vein * 0.65)
+            if grout > 0.0:
+                r, g, b = 0.14, 0.15, 0.17
+
+            idx = (y * size + x) * 3
+            buf[idx + 0] = clamp_byte(r)
+            buf[idx + 1] = clamp_byte(g)
+            buf[idx + 2] = clamp_byte(b)
+    write_png_rgb(path, size, size, bytes(buf))
+
+
+def gen_wood_plinth_png(path: pathlib.Path, size: int = 256) -> None:
+    buf = bytearray(size * size * 3)
+    for y in range(size):
+        v = y / size
+        for x in range(size):
+            u = x / size
+            warp = 0.16 * math.sin(2.0 * math.pi * v * 2.0) + 0.06 * math.cos(2.0 * math.pi * u * 3.0)
+            rings = 0.5 + 0.5 * math.sin(2.0 * math.pi * (u * 7.0 + warp))
+            fine = 0.5 + 0.5 * math.sin(2.0 * math.pi * (u * 29.0 + v * 3.0))
+            grain = 0.78 * rings + 0.22 * fine
+            r = 0.26 + 0.25 * grain
+            g = 0.14 + 0.15 * grain
+            b = 0.07 + 0.09 * grain
+            idx = (y * size + x) * 3
+            buf[idx + 0] = clamp_byte(r)
+            buf[idx + 1] = clamp_byte(g)
+            buf[idx + 2] = clamp_byte(b)
+    write_png_rgb(path, size, size, bytes(buf))
+
+
+def append_box(verts, uvs, norms, faces, mat_name: str, cx: float, cy: float, cz: float, hx: float, hy: float, hz: float, uv_scale: float = 1.0):
+    box_faces = [
+        # normal, 4 CCW corners looking from outside, UV tangent axes
+        ((0, 0, 1),  [(-hx, -hy, hz), (hx, -hy, hz), (hx, hy, hz), (-hx, hy, hz)]),
+        ((0, 0, -1), [(hx, -hy, -hz), (-hx, -hy, -hz), (-hx, hy, -hz), (hx, hy, -hz)]),
+        ((1, 0, 0),  [(hx, -hy, hz), (hx, -hy, -hz), (hx, hy, -hz), (hx, hy, hz)]),
+        ((-1, 0, 0), [(-hx, -hy, -hz), (-hx, -hy, hz), (-hx, hy, hz), (-hx, hy, -hz)]),
+        ((0, 1, 0),  [(-hx, hy, hz), (hx, hy, hz), (hx, hy, -hz), (-hx, hy, -hz)]),
+        ((0, -1, 0), [(-hx, -hy, -hz), (hx, -hy, -hz), (hx, -hy, hz), (-hx, -hy, hz)]),
+    ]
+    quad_uvs = [(0.0, 0.0), (uv_scale, 0.0), (uv_scale, uv_scale), (0.0, uv_scale)]
+    for n, corners in box_faces:
+        ni = len(norms) + 1
+        norms.append(n)
+        quad = []
+        for (px, py, pz), uv in zip(corners, quad_uvs):
+            vi = len(verts) + 1
+            verts.append((cx + px, cy + py, cz + pz))
+            ui = len(uvs) + 1
+            uvs.append(uv)
+            quad.append((vi, ui, ni))
+        faces.append((mat_name, quad))
+
+
+def write_obj(path: pathlib.Path, mtl_name: str, verts, uvs, norms, faces) -> None:
+    lines = [f"# Generated by tools/gen_assets.py", f"mtllib {mtl_name}"]
+    for v in verts:
+        lines.append(f"v {v[0]:.5f} {v[1]:.5f} {v[2]:.5f}")
+    for vt in uvs:
+        lines.append(f"vt {vt[0]:.5f} {vt[1]:.5f}")
+    for vn in norms:
+        lines.append(f"vn {vn[0]:.5f} {vn[1]:.5f} {vn[2]:.5f}")
+    cur_mat = None
+    for mat_name, quad in faces:
+        if mat_name != cur_mat:
+            lines.append(f"usemtl {mat_name}")
+            cur_mat = mat_name
+        toks = [f"{vi}/{ui}/{ni}" if ui is not None else f"{vi}//{ni}" for (vi, ui, ni) in quad]
+        lines.append("f " + " ".join(toks))
+    path.write_text("\n".join(lines) + "\n", encoding="utf-8")
+
+
+def gen_shrine_floor() -> None:
+    verts, uvs, norms, faces = [], [], [], []
+    # Main tiled marble floor slab (y top = 0.0)
+    append_box(verts, uvs, norms, faces, "marble_tile", 0.0, -0.05, 0.0, 5.2, 0.05, 5.2, 1.0)
+    # Two-tier walnut pedestal in center
+    append_box(verts, uvs, norms, faces, "walnut_wood", 0.0, 0.14, 0.0, 1.35, 0.14, 1.35, 1.0)
+    append_box(verts, uvs, norms, faces, "walnut_wood", 0.0, 0.42, 0.0, 0.90, 0.14, 0.90, 1.0)
+    write_obj(MESHES / "shrine_floor.obj", "shrine_floor.mtl", verts, uvs, norms, faces)
+    (MESHES / "shrine_floor.mtl").write_text(
+        "newmtl marble_tile\nKd 1.0 1.0 1.0\nmap_Kd ../textures/checker_marble.png\nillum 2\n\n"
+        "newmtl walnut_wood\nKd 1.0 1.0 1.0\nmap_Kd ../textures/wood_plinth.png\nillum 2\n",
+        encoding="utf-8",
+    )
+
+
+def gen_torus() -> None:
+    # Smooth-shaded brushed-gold torus resting gracefully around the pedestal
+    maj_seg, min_seg = 36, 16
+    R, r = 0.85, 0.22
+    verts, uvs, norms, faces = [], [], [], []
+    for i in range(maj_seg):
+        u = (i / maj_seg) * 2.0 * math.pi
+        cu, su = math.cos(u), math.sin(u)
+        for j in range(min_seg):
+            v = (j / min_seg) * 2.0 * math.pi
+            cv, sv = math.cos(v), math.sin(v)
+            px = (R + r * cv) * cu
+            py = r * sv
+            pz = (R + r * cv) * su
+            nx = cv * cu
+            ny = sv
+            nz = cv * su
+            verts.append((px, py, pz))
+            norms.append((nx, ny, nz))
+            uvs.append((i / maj_seg, j / min_seg))
+    for i in range(maj_seg):
+        ni = (i + 1) % maj_seg
+        for j in range(min_seg):
+            nj = (j + 1) % min_seg
+            a = i * min_seg + j + 1
+            b = ni * min_seg + j + 1
+            c = ni * min_seg + nj + 1
+            d = i * min_seg + nj + 1
+            faces.append(("brushed_gold", [(a, a, a), (b, b, b), (c, c, c)]))
+            faces.append(("brushed_gold", [(a, a, a), (c, c, c), (d, d, d)]))
+    write_obj(MESHES / "torus_knot.obj", "torus_knot.mtl", verts, uvs, norms, faces)
+    (MESHES / "torus_knot.mtl").write_text(
+        "newmtl brushed_gold\nKd 0.94 0.76 0.36\nKs 1.0 0.9 0.7\nPm 1.0\nPr 0.08\nillum 3\n",
+        encoding="utf-8",
+    )
+
+
+def gen_crystal_gem() -> None:
+    # Faceted octagonal bipyramid crystal gem (flat normals via omitted vn -> auto-computed flat)
+    sides = 8
+    r_mid = 0.62
+    y_top = 1.02
+    y_bot = -0.88
+    verts, uvs, norms, faces = [], [], [], []
+    top_v = (0.0, y_top, 0.0)
+    bot_v = (0.0, y_bot, 0.0)
+    ring = [(r_mid * math.cos(2.0 * math.pi * i / sides), 0.12, r_mid * math.sin(2.0 * math.pi * i / sides)) for i in range(sides)]
+
+    def add_flat_tri(a, b, c):
+        ux, uy, uz = b[0] - a[0], b[1] - a[1], b[2] - a[2]
+        vx, vy, vz = c[0] - a[0], c[1] - a[1], c[2] - a[2]
+        nx, ny, nz = uy * vz - uz * vy, uz * vx - ux * vz, ux * vy - uy * vx
+        nl = math.sqrt(nx * nx + ny * ny + nz * nz) or 1.0
+        ni = len(norms) + 1
+        norms.append((nx / nl, ny / nl, nz / nl))
+        tri = []
+        for p in (a, b, c):
+            vi = len(verts) + 1
+            verts.append(p)
+            tri.append((vi, None, ni))
+        faces.append(("crystal_glass", tri))
+
+    for i in range(sides):
+        a = ring[i]
+        b = ring[(i + 1) % sides]
+        add_flat_tri(a, b, top_v)
+        add_flat_tri(b, a, bot_v)
+
+    write_obj(MESHES / "crystal_gem.obj", "crystal_gem.mtl", verts, uvs, norms, faces)
+    (MESHES / "crystal_gem.mtl").write_text(
+        "newmtl crystal_glass\nKd 0.96 0.99 1.0\nNi 1.52\nd 0.05\nillum 7\n",
+        encoding="utf-8",
+    )
+
+
+def gen_shrine_arch() -> None:
+    verts, uvs, norms, faces = [], [], [], []
+    # Left & right matte stone pillars
+    append_box(verts, uvs, norms, faces, "stone_pillar", -2.25, 1.85, -1.65, 0.32, 1.85, 0.32)
+    append_box(verts, uvs, norms, faces, "stone_pillar",  2.25, 1.85, -1.65, 0.32, 1.85, 0.32)
+    # Crossbeam lintel
+    append_box(verts, uvs, norms, faces, "stone_pillar", 0.0, 3.88, -1.65, 2.75, 0.24, 0.38)
+    # Subtle rear terracotta accent monolith
+    append_box(verts, uvs, norms, faces, "terracotta", -1.15, 0.85, -2.15, 0.38, 0.85, 0.22)
+    # Teal accent monolith
+    append_box(verts, uvs, norms, faces, "teal_matte",  1.15, 0.68, -2.15, 0.38, 0.68, 0.22)
+    # Overhead warm emissive light bar beneath the lintel
+    append_box(verts, uvs, norms, faces, "warm_panel", 0.0, 3.55, -1.35, 1.55, 0.08, 0.22)
+    # Low warm floor strip accent on front side (hidden off-camera for soft fill? better as upper bar only)
+    write_obj(MESHES / "shrine_arch.obj", "shrine_arch.mtl", verts, uvs, norms, faces)
+    (MESHES / "shrine_arch.mtl").write_text(
+        "newmtl stone_pillar\nKd 0.78 0.77 0.74\nillum 2\n\n"
+        "newmtl terracotta\nKd 0.78 0.29 0.23\nillum 2\n\n"
+        "newmtl teal_matte\nKd 0.18 0.56 0.54\nillum 2\n\n"
+        "newmtl warm_panel\nKd 1.0 0.90 0.72\nKe 9.5 8.5 6.8\nillum 2\n",
+        encoding="utf-8",
+    )
+
+
+def gen_scene_manifest() -> None:
+    (SCENES / "crystal_shrine.scene").write_text(
+        "# Crystal Shrine — portable declarative scene showcasing OBJ + MTL + PNG + BVH\n"
+        "camera target 0.0 1.65 -0.25 yaw 0.36 pitch 0.16 distance 7.1 fov 46.0\n"
+        "sky 0.65\n"
+        "metal_roughness 0.08\n\n"
+        "mesh ../meshes/shrine_floor.obj\n"
+        "mesh ../meshes/shrine_arch.obj\n"
+        "mesh ../meshes/torus_knot.obj pos 0.0 0.96 0.0 rot 18 -14 8 scale 1.0 1.0 1.0\n"
+        "mesh ../meshes/crystal_gem.obj pos 0.0 1.98 0.0 rot 6 18 0 scale 0.92 0.92 0.92\n"
+        "sphere pos -2.2 4.6 2.8 radius 1.15 albedo 1.0 0.92 0.78 mat emissive emission 5.8\n"
+        "sphere pos 2.25 0.42 1.85 radius 0.34 albedo 0.42 0.80 1.0 mat emissive emission 4.8\n",
+        encoding="utf-8",
+    )
+
+
+def main() -> None:
+    MESHES.mkdir(parents=True, exist_ok=True)
+    TEXTURES.mkdir(parents=True, exist_ok=True)
+    SCENES.mkdir(parents=True, exist_ok=True)
+    gen_checker_marble_png(TEXTURES / "checker_marble.png")
+    gen_wood_plinth_png(TEXTURES / "wood_plinth.png")
+    gen_shrine_floor()
+    gen_torus()
+    gen_crystal_gem()
+    gen_shrine_arch()
+    gen_scene_manifest()
+    print("[gen_assets] Generated assets under assets/{textures,meshes,scenes}")
+
+
+if __name__ == "__main__":
+    main()

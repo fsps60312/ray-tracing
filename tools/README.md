@@ -3,7 +3,8 @@
 Zero-dependency developer automation scripts and headless utilities (C++23 + Python 3 stdlib only).
 
 ## Files
-- `render_cli.cpp` — headless renderer with auto GPU acceleration (EGL GL 4.3 Compute → GL 3.3+ Fragment FBO → multi-threaded CPU fallback; `--backend auto|gpu|cpu`).
+- `render_cli.cpp` — headless renderer with auto GPU acceleration (EGL GL 4.3 Compute → GL 3.3+ Fragment FBO with `texelFetch` BVH data textures → CPU fallback; `--scene <id|all>` or `--file <path.obj|path.scene>`).
+- `gen_assets.py` — stdlib-only generator for curated portable assets under `assets/` (`.obj`/`.mtl`/`.png`/`.scene`).
 - `ppm_to_png.py` — stdlib-only (`zlib` + `struct`) binary PPM (`P6`) → PNG converter (`--remove-ppm`).
 - `build_web.py` — extracts and validates `web/blogspot-embed.html` from `web/index.html` (checks markers, scoped CSS, version sync, balanced tags, and `node --check`).
 - `bump_version.py` — SemVer 2.0.0 version bumper & drift checker (`--check`).

@@ -1,6 +1,6 @@
-# DIY C++23 Ray Tracer (`v0.1.0`)
+# DIY C++23 Ray Tracer (`v0.2.0`)
 
-A zero-external-dependency **C++23** GPU/CPU path tracer with an OpenGL 4.3 compute backend, a matching pure-C++ CPU debug tracer (`Shift + LMB` pixel inspector), a DIY immediate-mode UI, a multi-scene render gallery, and a self-contained **WebGPU / WebGL 2** browser preview.
+A zero-external-dependency **C++23** GPU/CPU path tracer supporting open/portable **`.obj` / `.mtl` / `.png` / `.scene`** assets with BVH acceleration, an OpenGL 4.3 compute backend, a matching pure-C++ CPU debug tracer (`Shift + LMB` / `Space` pixel inspector), a DIY immediate-mode UI, a multi-scene render gallery, and a self-contained **WebGPU / WebGL 2** browser preview.
 
 ### Quick Links
 
@@ -11,11 +11,11 @@ A zero-external-dependency **C++23** GPU/CPU path tracer with an OpenGL 4.3 comp
 | **[Render Gallery](docs/GALLERY.md)** — 512 SPP showcases | **[Workspace Skills](.agents/skills/README.md)** — AI runbooks & learned notes |
 | **[Architecture](docs/ARCHITECTURE.md)** & **[Changelog](CHANGELOG.md)** | **[Releases](https://github.com/fsps60312/ray-tracing/releases)** · **[Docs Index](docs/README.md)** |
 
-## Example Renders (`v0.1.0`)
+## Example Renders (`v0.2.0`)
 
-| Studio Spheres (`showcase`) | Prism Atrium (`cornell_orbs`) |
-| :---: | :---: |
-| ![Studio Spheres](docs/renders/showcase.png) | ![Prism Atrium](docs/renders/cornell_orbs.png) |
+| Crystal Shrine (`crystal_shrine` — OBJ/MTL/PNG/BVH) | Studio Spheres (`showcase`) | Prism Atrium (`cornell_orbs`) |
+| :---: | :---: | :---: |
+| ![Crystal Shrine](docs/renders/crystal_shrine.png) | ![Studio Spheres](docs/renders/showcase.png) | ![Prism Atrium](docs/renders/cornell_orbs.png) |
 
 See [docs/GALLERY.md](docs/GALLERY.md) for render specs and [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) for architecture & memory layout details.
 
@@ -29,7 +29,8 @@ See [docs/GALLERY.md](docs/GALLERY.md) for render specs and [docs/ARCHITECTURE.m
 | `make linux` | Build native Linux X11/GLX `build/raytracer` |
 | `make test` | Run CPU tracer unit & `constexpr` layout tests |
 | `make test-san` | Run CPU tracer tests under ASan + UBSan |
-| `make render-examples` | Headlessly render all registered scenes to `docs/renders/*.png` |
+| `make render-examples` | Headlessly render all registered scenes (GPU-accelerated 512 SPP) to `docs/renders/*.png` |
+| `./build/raytracer path/to/model.obj` | Open any standalone `.obj` or `.scene` file directly (also supports `render_cli --file <path>`) |
 | `make web` | Extract and validate `web/blogspot-embed.html` from `web/index.html` |
 | `make clean` | Remove `build/` |
 

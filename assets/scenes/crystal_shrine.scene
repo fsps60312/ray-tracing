@@ -1,0 +1,11 @@
+# Crystal Shrine — portable declarative scene showcasing OBJ + MTL + PNG + BVH
+camera target 0.0 1.65 -0.25 yaw 0.36 pitch 0.16 distance 7.1 fov 46.0
+sky 0.65
+metal_roughness 0.08
+
+mesh ../meshes/shrine_floor.obj
+mesh ../meshes/shrine_arch.obj
+mesh ../meshes/torus_knot.obj pos 0.0 0.96 0.0 rot 18 -14 8 scale 1.0 1.0 1.0
+mesh ../meshes/crystal_gem.obj pos 0.0 1.98 0.0 rot 6 18 0 scale 0.92 0.92 0.92
+sphere pos -2.2 4.6 2.8 radius 1.15 albedo 1.0 0.92 0.78 mat emissive emission 5.8
+sphere pos 2.25 0.42 1.85 radius 0.34 albedo 0.42 0.80 1.0 mat emissive emission 4.8

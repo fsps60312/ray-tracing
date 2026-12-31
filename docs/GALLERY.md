@@ -4,6 +4,17 @@ Example renders generated headlessly from the exact same `ScenePreset` definitio
 
 ---
 
+## v0.2.0 — 2027-01-01
+
+*Open/portable 3D asset pipeline (`.obj` / `.mtl` / `.png` / `.scene`), BVH triangle acceleration, shelf-packed `RGBA8` texture atlas, and Web drag-and-drop loading.*
+
+### Crystal Shrine (`crystal_shrine`)
+![Crystal Shrine](renders/crystal_shrine.png)
+* **Version:** `v0.2.0` | **Settings:** `800x450`, 512 SPP, 8 bounces, exposure `1.0`, **1,276 triangles (BVH)**
+* **Showcases:** 4 portable Wavefront `.obj`/`.mtl` meshes (`shrine_floor`, `shrine_arch`, `torus_knot`, `crystal_gem`), 2 decoded 256×256 PNG textures (veined marble & walnut wood grain), smooth-shaded brushed-gold torus, faceted crystal refraction (`IOR 1.52`), and emissive arch bar light.
+
+---
+
 ## v0.1.0 — 2026-12-31
 
 *Initial C++23 zero-dependency GPU/CPU path tracer, multi-scene registry, and WebGPU/WebGL 2 preview.*

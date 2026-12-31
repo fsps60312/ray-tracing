@@ -89,6 +89,7 @@ inline void gfx_update_ssbo(const GpuBuffer& buf, std::span<const T> items) {
 
 [[nodiscard]] GpuTexture gfx_create_texture_rgba32f(int width, int height);
 void gfx_upload_texture_rgba32f(const GpuTexture& tex, int width, int height, std::span<const float> rgba);
+[[nodiscard]] GpuTexture gfx_create_texture_rgba8(int width, int height, std::span<const uint8_t> rgba);
 
 [[nodiscard]] GpuProgram gfx_create_compute_program(std::string_view glsl_src);
 
@@ -96,6 +97,12 @@ void gfx_dispatch_compute(const GpuProgram& prog,
                           const GpuTexture& accum_tex,
                           const GpuBuffer& sphere_ssbo,
                           int sphere_count,
+                          const GpuBuffer& tri_ssbo,
+                          const GpuBuffer& bvh_ssbo,
+                          int bvh_node_count,
+                          const GpuBuffer& mat_ssbo,
+                          int material_count,
+                          const GpuTexture& tex_atlas,
                           const GpuCamera& cam,
                           int width,
                           int height,

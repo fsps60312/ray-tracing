@@ -1,27 +1,84 @@
 #include "tracer/tracer.h"
 
 #include <algorithm>
+#include <array>
+#include <cmath>
 #include <cstdio>
 #include <span>
 
 namespace rt {
+namespace {
 
 struct CpuHitInfo {
+    bool is_tri = false;
     float t = 1e30f;
     Vec3 pos = {};
     Vec3 normal = {};
+    Vec2 uv = {};
     bool front_face = true;
-    int idx = -1;
+    int idx = -1; // sphere idx or material idx
 };
 
-[[nodiscard]] static std::optional<CpuHitInfo> intersect_scene_cpu(
-    std::span<const GpuSphere> spheres, const Vec3& ro, const Vec3& rd) noexcept {
+[[nodiscard]] bool hit_aabb_cpu(const Vec3& bmin, const Vec3& bmax,
+                                const Vec3& ro, const Vec3& inv_rd,
+                                float max_t) noexcept {
+    const float t0x = (bmin.x - ro.x) * inv_rd.x;
+    const float t1x = (bmax.x - ro.x) * inv_rd.x;
+    const float t0y = (bmin.y - ro.y) * inv_rd.y;
+    const float t1y = (bmax.y - ro.y) * inv_rd.y;
+    const float t0z = (bmin.z - ro.z) * inv_rd.z;
+    const float t1z = (bmax.z - ro.z) * inv_rd.z;
+
+    const float enter = std::max({std::min(t0x, t1x), std::min(t0y, t1y), std::min(t0z, t1z), 0.001f});
+    const float exit_t = std::min({std::max(t0x, t1x), std::max(t0y, t1y), std::max(t0z, t1z), max_t});
+    return exit_t >= enter;
+}
+
+[[nodiscard]] Vec3 sample_atlas_linear(const Scene& scene, const Vec4& tex_rect, const Vec2& uv) noexcept {
+    if (scene.atlas_width <= 0 || scene.atlas_height <= 0 || scene.atlas_rgba.empty()) {
+        return {1.0f, 1.0f, 1.0f};
+    }
+    float wu = uv.x - std::floor(uv.x);
+    float wv = uv.y - std::floor(uv.y);
+    wv = 1.0f - wv; // PNG rows are top-down
+
+    const float au = clampf(tex_rect.x + wu * tex_rect.z, 0.0f, 1.0f);
+    const float av = clampf(tex_rect.y + wv * tex_rect.w, 0.0f, 1.0f);
+
+    const float fx = au * static_cast<float>(scene.atlas_width - 1);
+    const float fy = av * static_cast<float>(scene.atlas_height - 1);
+    const int x0 = clampi(static_cast<int>(std::floor(fx)), 0, scene.atlas_width - 1);
+    const int y0 = clampi(static_cast<int>(std::floor(fy)), 0, scene.atlas_height - 1);
+    const int x1 = std::min(x0 + 1, scene.atlas_width - 1);
+    const int y1 = std::min(y0 + 1, scene.atlas_height - 1);
+    const float tx = fx - static_cast<float>(x0);
+    const float ty = fy - static_cast<float>(y0);
+
+    auto fetch = [&](int x, int y) noexcept -> Vec3 {
+        const size_t off = (static_cast<size_t>(y) * static_cast<size_t>(scene.atlas_width) + static_cast<size_t>(x)) * 4u;
+        constexpr float kInv = 1.0f / 255.0f;
+        return {
+            std::pow(static_cast<float>(scene.atlas_rgba[off + 0u]) * kInv, 2.2f),
+            std::pow(static_cast<float>(scene.atlas_rgba[off + 1u]) * kInv, 2.2f),
+            std::pow(static_cast<float>(scene.atlas_rgba[off + 2u]) * kInv, 2.2f),
+        };
+    };
+
+    const Vec3 c00 = fetch(x0, y0);
+    const Vec3 c10 = fetch(x1, y0);
+    const Vec3 c01 = fetch(x0, y1);
+    const Vec3 c11 = fetch(x1, y1);
+    return lerp(lerp(c00, c10, tx), lerp(c01, c11, tx), ty);
+}
+
+[[nodiscard]] std::optional<CpuHitInfo> intersect_scene_cpu(
+    const Scene& scene, const Vec3& ro, const Vec3& rd) noexcept {
     std::optional<CpuHitInfo> closest;
     float best_t = 1e30f;
 
-    for (size_t i = 0; i < spheres.size(); ++i) {
-        const Vec3 center = spheres[i].center_radius.xyz();
-        const float radius = spheres[i].center_radius.w;
+    for (size_t i = 0; i < scene.spheres.size(); ++i) {
+        const Vec3 center = scene.spheres[i].center_radius.xyz();
+        const float radius = scene.spheres[i].center_radius.w;
         const Vec3 oc = ro - center;
         const float b = dot(oc, rd);
         const float c = dot(oc, oc) - radius * radius;
@@ -29,34 +86,95 @@ struct CpuHitInfo {
         if (disc > 0.0f) {
             const float sqrt_d = std::sqrt(disc);
             float t = -b - sqrt_d;
-            if (t < 0.001f) {
-                t = -b + sqrt_d;
-            }
+            if (t < 0.001f) t = -b + sqrt_d;
             if (t >= 0.001f && t < best_t) {
                 best_t = t;
                 const Vec3 pos = ro + rd * t;
                 const Vec3 outward_n = (pos - center) / radius;
                 const bool front = dot(rd, outward_n) < 0.0f;
                 closest = CpuHitInfo{
+                    .is_tri = false,
                     .t = t,
                     .pos = pos,
                     .normal = front ? outward_n : -outward_n,
+                    .uv = {},
                     .front_face = front,
                     .idx = static_cast<int>(i),
                 };
             }
         }
     }
+
+    if (!scene.bvh_nodes.empty()) {
+        const Vec3 inv_rd{
+            std::fabs(rd.x) > 1e-8f ? (1.0f / rd.x) : (rd.x >= 0.0f ? 1e30f : -1e30f),
+            std::fabs(rd.y) > 1e-8f ? (1.0f / rd.y) : (rd.y >= 0.0f ? 1e30f : -1e30f),
+            std::fabs(rd.z) > 1e-8f ? (1.0f / rd.z) : (rd.z >= 0.0f ? 1e30f : -1e30f),
+        };
+        std::array<int, 32> stack{};
+        int sp = 0;
+        stack[static_cast<size_t>(sp++)] = 0;
+
+        while (sp > 0) {
+            const int nidx = stack[static_cast<size_t>(--sp)];
+            const GpuBvhNode& node = scene.bvh_nodes[static_cast<size_t>(nidx)];
+            if (!hit_aabb_cpu(node.bmin_left.xyz(), node.bmax_count.xyz(), ro, inv_rd, best_t)) {
+                continue;
+            }
+            const int count = static_cast<int>(node.bmax_count.w + 0.5f);
+            const int offset = static_cast<int>(node.bmin_left.w + 0.5f);
+            if (count > 0) {
+                for (int k = 0; k < count; ++k) {
+                    const GpuTriangle& tri = scene.triangles[static_cast<size_t>(offset + k)];
+                    const Vec3 v0 = tri.v0_u0.xyz();
+                    const Vec3 e1 = tri.e1_v0.xyz();
+                    const Vec3 e2 = tri.e2_u1.xyz();
+                    const Vec3 pvec = cross(rd, e2);
+                    const float det = dot(e1, pvec);
+                    if (std::fabs(det) < 1e-7f) continue;
+                    const float inv_det = 1.0f / det;
+                    const Vec3 tvec = ro - v0;
+                    const float u = dot(tvec, pvec) * inv_det;
+                    if (u < 0.0f || u > 1.0f) continue;
+                    const Vec3 qvec = cross(tvec, e1);
+                    const float v = dot(rd, qvec) * inv_det;
+                    if (v < 0.0f || u + v > 1.0f) continue;
+                    const float t = dot(e2, qvec) * inv_det;
+                    if (t >= 0.001f && t < best_t) {
+                        best_t = t;
+                        const float w = 1.0f - u - v;
+                        const Vec3 out_n = normalize(tri.n0_v1.xyz() * w + tri.n1_u2.xyz() * u + tri.n2_v2.xyz() * v);
+                        const bool front = dot(rd, out_n) < 0.0f;
+                        const Vec2 uv0{tri.v0_u0.w, tri.e1_v0.w};
+                        const Vec2 uv1{tri.e2_u1.w, tri.n0_v1.w};
+                        const Vec2 uv2{tri.n1_u2.w, tri.n2_v2.w};
+                        closest = CpuHitInfo{
+                            .is_tri = true,
+                            .t = t,
+                            .pos = ro + rd * t,
+                            .normal = front ? out_n : -out_n,
+                            .uv = uv0 * w + uv1 * u + uv2 * v,
+                            .front_face = front,
+                            .idx = static_cast<int>(tri.mat_pad.x + 0.5f),
+                        };
+                    }
+                }
+            } else if (sp + 2 <= 32) {
+                stack[static_cast<size_t>(sp++)] = offset;
+                stack[static_cast<size_t>(sp++)] = offset + 1;
+            }
+        }
+    }
     return closest;
 }
 
-[[nodiscard]] static float schlick_cpu(float cosine, float ref_idx) noexcept {
+[[nodiscard]] float schlick_cpu(float cosine, float ref_idx) noexcept {
     float r0 = (1.0f - ref_idx) / (1.0f + ref_idx);
     r0 = r0 * r0;
     return r0 + (1.0f - r0) * std::pow(1.0f - cosine, 5.0f);
 }
 
-[[nodiscard]] static Vec3 sample_sky_cpu(const Vec3& rd, float sky_intensity) noexcept {
+[[nodiscard]] Vec3 sample_sky_cpu(const Vec3& rd, float sky_intensity) noexcept {
     const float t = clampf(0.5f * (rd.y + 1.0f), 0.0f, 1.0f);
     constexpr Vec3 horizon(0.82f, 0.88f, 0.96f);
     constexpr Vec3 zenith(0.22f, 0.42f, 0.78f);
@@ -66,13 +184,13 @@ struct CpuHitInfo {
     return sky + Vec3(1.0f, 0.93f, 0.82f) * sun;
 }
 
-[[nodiscard]] static Vec3 trace_ray_cpu(const Scene& scene, Vec3 ro, Vec3 rd, int max_bounces, Rng& rng,
-                                        std::optional<CpuHitInfo>* out_first_hit = nullptr) noexcept {
+[[nodiscard]] Vec3 trace_ray_cpu(const Scene& scene, Vec3 ro, Vec3 rd, int max_bounces, Rng& rng,
+                                 std::optional<CpuHitInfo>* out_first_hit = nullptr) noexcept {
     Vec3 throughput(1.0f, 1.0f, 1.0f);
     Vec3 radiance(0.0f, 0.0f, 0.0f);
 
     for (int bounce = 0; bounce < max_bounces; ++bounce) {
-        const auto hit = intersect_scene_cpu(scene.spheres, ro, rd);
+        const auto hit = intersect_scene_cpu(scene, ro, rd);
         if (bounce == 0 && out_first_hit) {
             *out_first_hit = hit;
         }
@@ -81,24 +199,40 @@ struct CpuHitInfo {
             break;
         }
 
-        const GpuSphere& s = scene.spheres[static_cast<size_t>(hit->idx)];
-        const Vec3 albedo = s.albedo_type.xyz();
-        const auto mat_type = static_cast<MaterialType>(static_cast<uint32_t>(s.albedo_type.w + 0.5f));
-        const float roughness = s.params.x;
-        const float ior = s.params.y;
-        const float emission = s.params.z;
+        Vec3 albedo{0.8f, 0.8f, 0.8f};
+        MaterialType mat_type = MaterialType::Diffuse;
+        float roughness = 0.05f;
+        float ior = 1.5f;
+        float emission = 0.0f;
+
+        if (!hit->is_tri) {
+            const GpuSphere& s = scene.spheres[static_cast<size_t>(hit->idx)];
+            albedo = s.albedo_type.xyz();
+            mat_type = static_cast<MaterialType>(static_cast<uint32_t>(s.albedo_type.w + 0.5f));
+            roughness = s.params.x;
+            ior = s.params.y;
+            emission = s.params.z;
+        } else if (hit->idx >= 0 && static_cast<size_t>(hit->idx) < scene.materials.size()) {
+            const GpuMaterial& m = scene.materials[static_cast<size_t>(hit->idx)];
+            albedo = m.albedo_type.xyz();
+            mat_type = static_cast<MaterialType>(static_cast<uint32_t>(m.albedo_type.w + 0.5f));
+            roughness = m.params.x;
+            ior = m.params.y;
+            emission = m.params.z;
+            if (m.params.w > 0.5f) {
+                albedo *= sample_atlas_linear(scene, m.tex_rect, hit->uv);
+            }
+        }
 
         switch (mat_type) {
             case MaterialType::Emissive:
                 radiance += throughput * albedo * emission;
-                bounce = max_bounces; // terminate ray
+                bounce = max_bounces;
                 break;
 
             case MaterialType::Diffuse: {
                 Vec3 scatter = hit->normal + rng.random_unit_vector();
-                if (length_sq(scatter) < 1e-6f) {
-                    scatter = hit->normal;
-                }
+                if (length_sq(scatter) < 1e-6f) scatter = hit->normal;
                 ro = hit->pos + hit->normal * 0.0015f;
                 rd = normalize(scatter);
                 throughput *= albedo;
@@ -121,17 +255,13 @@ struct CpuHitInfo {
                 const float refraction_ratio = hit->front_face ? (1.0f / ior) : ior;
                 const float cos_theta = std::min(dot(-rd, hit->normal), 1.0f);
                 const float sin_theta = std::sqrt(std::max(0.0f, 1.0f - cos_theta * cos_theta));
-                const bool cannot_refract = refraction_ratio * sin_theta > 1.0f;
-
-                Vec3 dir;
-                if (cannot_refract || schlick_cpu(cos_theta, refraction_ratio) > rng.next_float()) {
-                    dir = reflect(rd, hit->normal);
+                if (refraction_ratio * sin_theta > 1.0f || schlick_cpu(cos_theta, refraction_ratio) > rng.next_float()) {
+                    rd = normalize(reflect(rd, hit->normal));
                     ro = hit->pos + hit->normal * 0.0015f;
                 } else {
-                    dir = refract(rd, hit->normal, refraction_ratio);
+                    rd = normalize(refract(rd, hit->normal, refraction_ratio));
                     ro = hit->pos - hit->normal * 0.0015f;
                 }
-                rd = normalize(dir);
                 throughput *= albedo;
                 break;
             }
@@ -142,17 +272,15 @@ struct CpuHitInfo {
         }
     }
 
-    if (!is_finite_vec3(radiance)) {
-        radiance = Vec3(0.0f, 0.0f, 0.0f);
-    }
+    if (!is_finite_vec3(radiance)) radiance = Vec3(0.0f, 0.0f, 0.0f);
     radiance.x = std::min(radiance.x, 20.0f);
     radiance.y = std::min(radiance.y, 20.0f);
     radiance.z = std::min(radiance.z, 20.0f);
     return radiance;
 }
 
-static void generate_primary_ray(const GpuCamera& cam, int px, int py, int w, int h,
-                                 float jx, float jy, Vec3& out_ro, Vec3& out_rd) noexcept {
+void generate_primary_ray(const GpuCamera& cam, int px, int py, int w, int h,
+                          float jx, float jy, Vec3& out_ro, Vec3& out_rd) noexcept {
     const float u = (static_cast<float>(px) + jx) / static_cast<float>(w);
     const float v = (static_cast<float>(py) + jy) / static_cast<float>(h);
     const float ndc_x = u * 2.0f - 1.0f;
@@ -169,6 +297,8 @@ static void generate_primary_ray(const GpuCamera& cam, int px, int py, int w, in
         cam.up_pad.xyz() * (ndc_y * half_h)
     );
 }
+
+} // namespace
 
 void CpuTracer::resize(int width, int height) {
     if (width <= 0 || height <= 0) return;
@@ -274,6 +404,7 @@ std::optional<PixelInspectResult> CpuTracer::inspect_pixel(
         .px = px,
         .py = py,
         .hit = first_hit.has_value(),
+        .is_triangle = first_hit ? first_hit->is_tri : false,
         .sphere_idx = first_hit ? first_hit->idx : -1,
         .dist = first_hit ? first_hit->t : 0.0f,
         .hit_pos = first_hit ? first_hit->pos : Vec3{},
@@ -284,9 +415,10 @@ std::optional<PixelInspectResult> CpuTracer::inspect_pixel(
     if (log_to_stderr) {
         if (res.hit) {
             std::fprintf(stderr,
-                         "[Inspect] px=(%d,%d) HIT sphere=%d dist=%.3f pos=(%.2f,%.2f,%.2f) "
+                         "[Inspect] px=(%d,%d) HIT %s=%d dist=%.3f pos=(%.2f,%.2f,%.2f) "
                          "n=(%.2f,%.2f,%.2f) rgb=(%.2f,%.2f,%.2f)\n",
-                         px, py, res.sphere_idx, static_cast<double>(res.dist),
+                         px, py, res.is_triangle ? "mat" : "sphere", res.sphere_idx,
+                         static_cast<double>(res.dist),
                          static_cast<double>(res.hit_pos.x),
                          static_cast<double>(res.hit_pos.y),
                          static_cast<double>(res.hit_pos.z),

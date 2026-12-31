@@ -1,4 +1,4 @@
-<!-- DIY Path Tracer v0.1.0 — paste directly into a Blogspot HTML post -->
+<!-- DIY Path Tracer v0.2.0 — paste directly into a Blogspot HTML post -->
 <style>
   .rt-app {
     box-sizing: border-box;
@@ -71,6 +71,10 @@
     touch-action: none;
     user-select: none;
   }
+  .rt-stage.rt-drop-active {
+    outline: 3px dashed #4f9cf9;
+    outline-offset: -4px;
+  }
   .rt-canvas {
     display: block;
     width: 100%;
@@ -88,6 +92,7 @@
     position: absolute;
     left: 10px;
     bottom: 8px;
+    right: 10px;
     padding: 3px 8px;
     border-radius: 5px;
     background: rgba(11, 14, 20, 0.72);
@@ -108,7 +113,7 @@
   }
   .rt-controls {
     display: grid;
-    grid-template-columns: repeat(auto-fit, minmax(170px, 1fr));
+    grid-template-columns: repeat(auto-fit, minmax(165px, 1fr));
     gap: 10px 14px;
     padding: 12px 14px;
     background: #161d2b;
@@ -139,6 +144,7 @@
     color: #e6edf5;
     font-size: 12px;
     cursor: pointer;
+    text-align: center;
   }
   .rt-btn:hover,
   .rt-ctrl select:hover {
@@ -152,20 +158,23 @@
   .rt-actions .rt-btn {
     flex: 1;
   }
+  .rt-file-hidden {
+    display: none;
+  }
 </style>
 
-<div class="rt-app" data-rt-version="0.1.0">
+<div class="rt-app" data-rt-version="0.2.0">
   <div class="rt-header">
     <div class="rt-title">
       <span>DIY Path Tracer</span>
-      <span class="rt-badge">v0.1.0</span>
+      <span class="rt-badge">v0.2.0</span>
       <span class="rt-backend" data-role="backend">Initializing...</span>
     </div>
     <div class="rt-stats" data-role="stats">SPP: 0 | FPS: 0.0</div>
   </div>
-  <div class="rt-stage">
+  <div class="rt-stage" data-role="stage">
     <canvas class="rt-canvas" width="640" height="360" tabindex="0" aria-label="Interactive Ray Tracer Viewport"></canvas>
-    <div class="rt-hint">Mouse: Drag/R-Pan/Wheel/DblClk &middot; Touch: 1F/2F Pinch+Pan/DblTap &middot; Pad: 2F Scroll+Pinch &middot; Keys: Arrows/WASD/QE/+-/R/N</div>
+    <div class="rt-hint">Mouse/Touch/Pad/Keys (Arrows/WASD/QE/+-/R/N/1-3) &middot; Drop or load .OBJ/.MTL/.PNG files</div>
     <div class="rt-error" data-role="error"></div>
   </div>
   <div class="rt-controls">
@@ -174,6 +183,7 @@
       <select data-role="scene">
         <option value="showcase">Studio Spheres</option>
         <option value="cornell_orbs">Prism Atrium</option>
+        <option value="crystal_shrine">Crystal Shrine (OBJ/BVH)</option>
       </select>
     </div>
     <div class="rt-ctrl">
@@ -212,6 +222,8 @@
       <input type="range" data-role="sky" min="0.0" max="2.5" step="0.05" value="1.0">
     </div>
     <div class="rt-actions">
+      <button type="button" class="rt-btn" data-role="load-files">Load .OBJ</button>
+      <input type="file" class="rt-file-hidden" data-role="file-input" multiple accept=".obj,.mtl,.png">
       <button type="button" class="rt-btn" data-role="reset-cam">Reset Cam</button>
       <button type="button" class="rt-btn" data-role="reset-accum">Reset SPP</button>
     </div>
@@ -226,6 +238,7 @@
   if (!root) return;
   root.setAttribute("data-rt-init", "1");
 
+  const stage = root.querySelector('[data-role="stage"]');
   const canvas = root.querySelector(".rt-canvas");
   const backendEl = root.querySelector('[data-role="backend"]');
   const statsEl = root.querySelector('[data-role="stats"]');
@@ -233,19 +246,281 @@
   const sceneSel = root.querySelector('[data-role="scene"]');
   const dragSel = root.querySelector('[data-role="drag-mode"]');
   const scrollSel = root.querySelector('[data-role="scroll-mode"]');
+  const btnLoad = root.querySelector('[data-role="load-files"]');
+  const fileInput = root.querySelector('[data-role="file-input"]');
   const btnResetCam = root.querySelector('[data-role="reset-cam"]');
   const btnResetAccum = root.querySelector('[data-role="reset-accum"]');
 
   const MAT_DIFFUSE = 0, MAT_METAL = 1, MAT_EMISSIVE = 2, MAT_DIELECTRIC = 3;
-  const MAX_SPHERES = 16;
+  const DATA_TEX_W = 1024;
 
-  // Matches src/scene/scene.cpp exactly (GpuSphere = 12 floats / 48 bytes)
+  function vSub(a, b) { return [a[0]-b[0], a[1]-b[1], a[2]-b[2]]; }
+  function vAdd(a, b) { return [a[0]+b[0], a[1]+b[1], a[2]+b[2]]; }
+  function vCross(a, b) { return [a[1]*b[2]-a[2]*b[1], a[2]*b[0]-a[0]*b[2], a[0]*b[1]-a[1]*b[0]]; }
+  function vNorm(a) {
+    const l = Math.hypot(a[0], a[1], a[2]);
+    return l > 1e-8 ? [a[0]/l, a[1]/l, a[2]/l] : [0, 1, 0];
+  }
+  function makeRotXYZ(rxDeg, ryDeg, rzDeg) {
+    const d = Math.PI / 180;
+    const cx = Math.cos(rxDeg*d), sx = Math.sin(rxDeg*d);
+    const cy = Math.cos(ryDeg*d), sy = Math.sin(ryDeg*d);
+    const cz = Math.cos(rzDeg*d), sz = Math.sin(rzDeg*d);
+    return [
+      [cz*cy, cz*sy*sx - sz*cx, cz*sy*cx + sz*sx],
+      [sz*cy, sz*sy*sx + cz*cx, sz*sy*cx - cz*sx],
+      [-sy,   cy*sx,            cy*cx]
+    ];
+  }
+  function mulRot(r, v) {
+    return [
+      r[0][0]*v[0] + r[0][1]*v[1] + r[0][2]*v[2],
+      r[1][0]*v[0] + r[1][1]*v[1] + r[1][2]*v[2],
+      r[2][0]*v[0] + r[2][1]*v[1] + r[2][2]*v[2]
+    ];
+  }
+
+  // ----- BVH builder (matches src/scene/bvh.cpp; max depth 28, leaf <= 4) -----
+  function buildBvh(tris) {
+    const nodes = [];
+    if (tris.length === 0) return nodes;
+    const cent = t => [
+      t.v0[0] + (t.e1[0] + t.e2[0]) / 3,
+      t.v0[1] + (t.e1[1] + t.e2[1]) / 3,
+      t.v0[2] + (t.e1[2] + t.e2[2]) / 3
+    ];
+    function rec(nodeIdx, begin, end, depth) {
+      let bx0 = 1e30, by0 = 1e30, bz0 = 1e30, bx1 = -1e30, by1 = -1e30, bz1 = -1e30;
+      let cx0 = 1e30, cy0 = 1e30, cz0 = 1e30, cx1 = -1e30, cy1 = -1e30, cz1 = -1e30;
+      for (let i = begin; i < end; i++) {
+        const t = tris[i];
+        const v0 = t.v0, v1 = vAdd(v0, t.e1), v2 = vAdd(v0, t.e2);
+        for (const p of [v0, v1, v2]) {
+          if (p[0] < bx0) bx0 = p[0]; if (p[1] < by0) by0 = p[1]; if (p[2] < bz0) bz0 = p[2];
+          if (p[0] > bx1) bx1 = p[0]; if (p[1] > by1) by1 = p[1]; if (p[2] > bz1) bz1 = p[2];
+        }
+        const c = cent(t);
+        if (c[0] < cx0) cx0 = c[0]; if (c[1] < cy0) cy0 = c[1]; if (c[2] < cz0) cz0 = c[2];
+        if (c[0] > cx1) cx1 = c[0]; if (c[1] > cy1) cy1 = c[1]; if (c[2] > cz1) cz1 = c[2];
+      }
+      const pad = 1e-4;
+      const count = end - begin;
+      if (count <= 4 || depth >= 28) {
+        nodes[nodeIdx] = { bmin: [bx0-pad, by0-pad, bz0-pad], left: begin, bmax: [bx1+pad, by1+pad, bz1+pad], count };
+        return;
+      }
+      const ex = cx1 - cx0, ey = cy1 - cy0, ez = cz1 - cz0;
+      const axis = (ey > ex && ey >= ez) ? 1 : ((ez > ex && ez > ey) ? 2 : 0);
+      const split = 0.5 * ([cx0, cy0, cz0][axis] + [cx1, cy1, cz1][axis]);
+      let mid = begin;
+      for (let i = begin; i < end; i++) {
+        if (cent(tris[i])[axis] < split) {
+          const tmp = tris[mid]; tris[mid] = tris[i]; tris[i] = tmp;
+          mid++;
+        }
+      }
+      if (mid === begin || mid === end) {
+        const slice = tris.slice(begin, end).sort((a, b) => cent(a)[axis] - cent(b)[axis]);
+        for (let i = 0; i < slice.length; i++) tris[begin + i] = slice[i];
+        mid = begin + ((count / 2) | 0);
+      }
+      const leftIdx = nodes.length;
+      nodes.push(null, null);
+      nodes[nodeIdx] = { bmin: [bx0-pad, by0-pad, bz0-pad], left: leftIdx, bmax: [bx1+pad, by1+pad, bz1+pad], count: 0 };
+      rec(leftIdx, begin, mid, depth + 1);
+      rec(leftIdx + 1, mid, end, depth + 1);
+    }
+    nodes.push(null);
+    rec(0, 0, tris.length, 0);
+    return nodes;
+  }
+
+  // Shelf-pack ImageData/RGBA textures into a single RGBA8 atlas
+  function packAtlas(textures, materials) {
+    if (!textures || textures.length === 0) {
+      return { w: 1, h: 1, data: new Uint8Array([255, 255, 255, 255]) };
+    }
+    const pad = 2;
+    let maxW = 0, area = 0;
+    for (const t of textures) {
+      maxW = Math.max(maxW, t.w + pad);
+      area += (t.w + pad) * (t.h + pad);
+    }
+    let aw = 64;
+    const target = Math.max(maxW, Math.ceil(Math.sqrt(area)));
+    while (aw < target && aw < 2048) aw *= 2;
+    let cx = 1, cy = 1, sh = 0;
+    const pls = textures.map(t => {
+      if (cx + t.w + pad > aw && cx > 1) { cx = 1; cy += sh + pad; sh = 0; }
+      const p = { x: cx, y: cy, w: t.w, h: t.h };
+      cx += t.w + pad; sh = Math.max(sh, t.h);
+      return p;
+    });
+    const ah = Math.max(1, cy + sh + pad);
+    const data = new Uint8Array(aw * ah * 4);
+    data.fill(255);
+    for (let i = 0; i < textures.length; i++) {
+      const t = textures[i], p = pls[i];
+      for (let y = 0; y < t.h; y++) {
+        const src = y * t.w * 4;
+        const dst = ((p.y + y) * aw + p.x) * 4;
+        data.set(t.data.subarray(src, src + t.w * 4), dst);
+      }
+    }
+    for (const m of materials) {
+      if (m.texIdx >= 0 && m.texIdx < pls.length) {
+        const p = pls[m.texIdx];
+        m.texRect = [(p.x + 0.5) / aw, (p.y + 0.5) / ah, Math.max(p.w - 1, 1) / aw, Math.max(p.h - 1, 1) / ah];
+        m.hasTex = 1;
+      } else {
+        m.hasTex = 0;
+      }
+    }
+    return { w: aw, h: ah, data };
+  }
+
+  function makeMarbleTexture(size = 128) {
+    const data = new Uint8Array(size * size * 4);
+    for (let y = 0; y < size; y++) {
+      const v = y / size, ty = Math.floor(v * 4), fv = (v * 4) % 1;
+      for (let x = 0; x < size; x++) {
+        const u = x / size, tx = Math.floor(u * 4), fu = (u * 4) % 1;
+        const dark = ((tx + ty) & 1) === 1;
+        const w1 = Math.sin(2*Math.PI*(u*2+v) + 1.4*Math.sin(2*Math.PI*(u*3-v*2)));
+        const w2 = Math.sin(2*Math.PI*(u*5-v*3) + 0.8*Math.cos(2*Math.PI*(u*2+v*4)));
+        const vein = Math.pow(Math.max(0, 1 - Math.abs(w1*0.7+w2*0.3)*3), 2);
+        const edge = Math.min(fu, 1-fu, fv, 1-fv);
+        let r = dark ? 0.20 : 0.85, g = dark ? 0.25 : 0.82, b = dark ? 0.33 : 0.76;
+        const vr = dark ? 0.48 : 0.62, vg = dark ? 0.54 : 0.59, vb = dark ? 0.62 : 0.54;
+        r = r*(1-vein*0.65) + vr*vein*0.65;
+        g = g*(1-vein*0.65) + vg*vein*0.65;
+        b = b*(1-vein*0.65) + vb*vein*0.65;
+        if (edge < 0.018) { r = 0.14; g = 0.15; b = 0.17; }
+        const i = (y * size + x) * 4;
+        data[i] = Math.round(r*255); data[i+1] = Math.round(g*255); data[i+2] = Math.round(b*255); data[i+3] = 255;
+      }
+    }
+    return { w: size, h: size, data };
+  }
+
+  function makeWoodTexture(size = 128) {
+    const data = new Uint8Array(size * size * 4);
+    for (let y = 0; y < size; y++) {
+      const v = y / size;
+      for (let x = 0; x < size; x++) {
+        const u = x / size;
+        const warp = 0.16*Math.sin(2*Math.PI*v*2) + 0.06*Math.cos(2*Math.PI*u*3);
+        const grain = 0.78*(0.5+0.5*Math.sin(2*Math.PI*(u*7+warp))) + 0.22*(0.5+0.5*Math.sin(2*Math.PI*(u*29+v*3)));
+        const i = (y * size + x) * 4;
+        data[i] = Math.round((0.26+0.25*grain)*255);
+        data[i+1] = Math.round((0.14+0.15*grain)*255);
+        data[i+2] = Math.round((0.07+0.09*grain)*255);
+        data[i+3] = 255;
+      }
+    }
+    return { w: size, h: size, data };
+  }
+
+  function addBoxTris(tris, matIdx, cx, cy, cz, hx, hy, hz) {
+    const faces = [
+      [[0,0,1],  [[-hx,-hy,hz],[hx,-hy,hz],[hx,hy,hz],[-hx,hy,hz]]],
+      [[0,0,-1], [[hx,-hy,-hz],[-hx,-hy,-hz],[-hx,hy,-hz],[hx,hy,-hz]]],
+      [[1,0,0],  [[hx,-hy,hz],[hx,-hy,-hz],[hx,hy,-hz],[hx,hy,hz]]],
+      [[-1,0,0], [[-hx,-hy,-hz],[-hx,-hy,hz],[-hx,hy,hz],[-hx,hy,-hz]]],
+      [[0,1,0],  [[-hx,hy,hz],[hx,hy,hz],[hx,hy,-hz],[-hx,hy,-hz]]],
+      [[0,-1,0], [[-hx,-hy,-hz],[hx,-hy,-hz],[hx,-hy,hz],[-hx,-hy,hz]]]
+    ];
+    const uvs = [[0,0],[1,0],[1,1],[0,1]];
+    for (const [n, c] of faces) {
+      const p = c.map(q => [cx+q[0], cy+q[1], cz+q[2]]);
+      for (const [a,b,d] of [[0,1,2],[0,2,3]]) {
+        tris.push({ v0: p[a], e1: vSub(p[b], p[a]), e2: vSub(p[d], p[a]), n0: n, n1: n, n2: n, uv0: uvs[a], uv1: uvs[b], uv2: uvs[d], matIdx });
+      }
+    }
+  }
+
+  function buildCrystalShrineScene() {
+    const textures = [makeMarbleTexture(128), makeWoodTexture(128)];
+    const materials = [
+      { albedo: [1,1,1], type: MAT_DIFFUSE, rough: 0, ior: 1.5, emis: 0, texIdx: 0, hasTex: 1, texRect: [0,0,1,1] },
+      { albedo: [1,1,1], type: MAT_DIFFUSE, rough: 0, ior: 1.5, emis: 0, texIdx: 1, hasTex: 1, texRect: [0,0,1,1] },
+      { albedo: [0.94,0.76,0.36], type: MAT_METAL, rough: 0.08, ior: 1.5, emis: 0, texIdx: -1, hasTex: 0, texRect: [0,0,1,1] },
+      { albedo: [0.96,0.99,1.0], type: MAT_DIELECTRIC, rough: 0, ior: 1.52, emis: 0, texIdx: -1, hasTex: 0, texRect: [0,0,1,1] },
+      { albedo: [0.78,0.77,0.74], type: MAT_DIFFUSE, rough: 0, ior: 1.5, emis: 0, texIdx: -1, hasTex: 0, texRect: [0,0,1,1] },
+      { albedo: [0.78,0.29,0.23], type: MAT_DIFFUSE, rough: 0, ior: 1.5, emis: 0, texIdx: -1, hasTex: 0, texRect: [0,0,1,1] },
+      { albedo: [0.18,0.56,0.54], type: MAT_DIFFUSE, rough: 0, ior: 1.5, emis: 0, texIdx: -1, hasTex: 0, texRect: [0,0,1,1] },
+      { albedo: [1.0,0.90,0.72], type: MAT_EMISSIVE, rough: 0, ior: 1.0, emis: 9.5, texIdx: -1, hasTex: 0, texRect: [0,0,1,1] }
+    ];
+    const tris = [];
+    // Floor + stepped pedestal + arch
+    addBoxTris(tris, 0, 0, -0.05, 0, 5.2, 0.05, 5.2);
+    addBoxTris(tris, 1, 0, 0.14, 0, 1.35, 0.14, 1.35);
+    addBoxTris(tris, 1, 0, 0.42, 0, 0.90, 0.14, 0.90);
+    addBoxTris(tris, 4, -2.25, 1.85, -1.65, 0.32, 1.85, 0.32);
+    addBoxTris(tris, 4,  2.25, 1.85, -1.65, 0.32, 1.85, 0.32);
+    addBoxTris(tris, 4, 0, 3.88, -1.65, 2.75, 0.24, 0.38);
+    addBoxTris(tris, 5, -1.15, 0.85, -2.15, 0.38, 0.85, 0.22);
+    addBoxTris(tris, 6,  1.15, 0.68, -2.15, 0.38, 0.68, 0.22);
+    addBoxTris(tris, 7, 0, 3.55, -1.35, 1.55, 0.08, 0.22);
+
+    // Smooth-shaded brushed-gold torus
+    const rT = makeRotXYZ(18, -14, 8), posT = [0, 0.96, 0];
+    const maj = 32, min = 14, R = 0.85, r = 0.22;
+    const tv = [], tn = [];
+    for (let i = 0; i < maj; i++) {
+      const u = i / maj * 2 * Math.PI, cu = Math.cos(u), su = Math.sin(u);
+      for (let j = 0; j < min; j++) {
+        const v = j / min * 2 * Math.PI, cv = Math.cos(v), sv = Math.sin(v);
+        tv.push(vAdd(mulRot(rT, [(R+r*cv)*cu, r*sv, (R+r*cv)*su]), posT));
+        tn.push(vNorm(mulRot(rT, [cv*cu, sv, cv*su])));
+      }
+    }
+    for (let i = 0; i < maj; i++) {
+      const ni = (i + 1) % maj;
+      for (let j = 0; j < min; j++) {
+        const nj = (j + 1) % min;
+        const a = i*min+j, b = ni*min+j, c = ni*min+nj, d = i*min+nj;
+        tris.push({ v0: tv[a], e1: vSub(tv[b], tv[a]), e2: vSub(tv[c], tv[a]), n0: tn[a], n1: tn[b], n2: tn[c], uv0:[0,0], uv1:[0,0], uv2:[0,0], matIdx: 2 });
+        tris.push({ v0: tv[a], e1: vSub(tv[c], tv[a]), e2: vSub(tv[d], tv[a]), n0: tn[a], n1: tn[c], n2: tn[d], uv0:[0,0], uv1:[0,0], uv2:[0,0], matIdx: 2 });
+      }
+    }
+
+    // Faceted crystal gem
+    const rG = makeRotXYZ(6, 18, 0), posG = [0, 1.98, 0], scG = 0.92;
+    const xfG = p => vAdd(mulRot(rG, [p[0]*scG, p[1]*scG, p[2]*scG]), posG);
+    const topV = xfG([0, 1.02, 0]), botV = xfG([0, -0.88, 0]);
+    const ring = Array.from({length: 8}, (_, i) => xfG([0.62*Math.cos(i*Math.PI/4), 0.12, 0.62*Math.sin(i*Math.PI/4)]));
+    const pushFlat = (a, b, c) => {
+      const e1 = vSub(b, a), e2 = vSub(c, a), n = vNorm(vCross(e1, e2));
+      tris.push({ v0: a, e1, e2, n0: n, n1: n, n2: n, uv0:[0,0], uv1:[0,0], uv2:[0,0], matIdx: 3 });
+    };
+    for (let i = 0; i < 8; i++) {
+      const a = ring[i], b = ring[(i+1)%8];
+      pushFlat(a, b, topV);
+      pushFlat(b, a, botV);
+    }
+
+    return {
+      name: "Crystal Shrine",
+      cam: { target: [0.0, 1.65, -0.25], yaw: 0.36, pitch: 0.16, distance: 7.1, fov: 46.0 },
+      sky: 0.65,
+      roughness: 0.08,
+      spheres: [
+        [-2.2, 4.6, 2.8, 1.15,  1.0, 0.92, 0.78, MAT_EMISSIVE, 0, 1.0, 5.8, 0],
+        [ 2.25, 0.42, 1.85, 0.34, 0.42, 0.80, 1.0, MAT_EMISSIVE, 0, 1.0, 4.8, 0]
+      ],
+      materials,
+      tris,
+      textures
+    };
+  }
+
+  // Built-in presets
   const SCENES = {
-    showcase: {
+    showcase: () => ({
       name: "Studio Spheres",
       cam: { target: [0.0, 0.85, 0.0], yaw: 0.35, pitch: 0.22, distance: 6.2, fov: 45.0 },
-      sky: 1.0,
-      roughness: 0.08,
+      sky: 1.0, roughness: 0.08,
       spheres: [
         [0.0, -100.0, 0.0, 100.0,   0.42, 0.44, 0.48, MAT_DIFFUSE,    0.00, 1.00, 0.0, 0.0],
         [0.0,    1.0, 0.0,   1.0,   0.88, 0.78, 0.58, MAT_METAL,      0.08, 1.00, 0.0, 0.0],
@@ -256,13 +531,13 @@
         [-1.00, 0.55,-2.30, 0.55,   0.20, 0.58, 0.56, MAT_DIFFUSE,    0.00, 1.00, 0.0, 0.0],
         [1.65,  0.65,-2.10, 0.65,   0.85, 0.88, 0.92, MAT_METAL,      0.08, 1.00, 0.0, 0.0],
         [-0.35, 0.32, 1.95, 0.32,   0.86, 0.84, 0.79, MAT_DIFFUSE,    0.00, 1.00, 0.0, 0.0]
-      ]
-    },
-    cornell_orbs: {
+      ],
+      materials: [], tris: [], textures: []
+    }),
+    cornell_orbs: () => ({
       name: "Prism Atrium",
       cam: { target: [0.0, 1.75, -0.35], yaw: 0.0, pitch: 0.03, distance: 6.1, fov: 46.0 },
-      sky: 0.14,
-      roughness: 0.04,
+      sky: 0.14, roughness: 0.04,
       spheres: [
         [0.0,   -60.0,   0.0, 60.0,  0.72, 0.70, 0.67, MAT_DIFFUSE,    0.00, 1.00, 0.0, 0.0],
         [0.0,    64.6,   0.0, 60.0,  0.74, 0.73, 0.70, MAT_DIFFUSE,    0.00, 1.00, 0.0, 0.0],
@@ -274,32 +549,182 @@
         [-1.65,  0.98, -1.15, 0.98,  0.90, 0.92, 0.95, MAT_METAL,      0.04, 1.00, 0.0, 0.0],
         [ 1.62,  0.80, -0.95, 0.80,  0.94, 0.74, 0.34, MAT_METAL,      0.10, 1.00, 0.0, 0.0],
         [-1.15,  0.40,  1.15, 0.40,  0.88, 0.86, 0.82, MAT_DIFFUSE,    0.00, 1.00, 0.0, 0.0]
-      ]
-    }
+      ],
+      materials: [], tris: [], textures: []
+    }),
+    crystal_shrine: buildCrystalShrineScene
   };
 
-  function vSub(a, b) { return [a[0]-b[0], a[1]-b[1], a[2]-b[2]]; }
-  function vCross(a, b) { return [a[1]*b[2]-a[2]*b[1], a[2]*b[0]-a[0]*b[2], a[0]*b[1]-a[1]*b[0]]; }
-  function vNorm(a) {
-    const l = Math.hypot(a[0], a[1], a[2]);
-    return l > 1e-8 ? [a[0]/l, a[1]/l, a[2]/l] : [0, 0, 0];
+  // ----- Client-side Wavefront .OBJ / .MTL / .PNG loader -----
+  async function decodePngFile(file) {
+    const bmp = await createImageBitmap(file);
+    const c = document.createElement("canvas");
+    c.width = bmp.width; c.height = bmp.height;
+    const g = c.getContext("2d");
+    g.drawImage(bmp, 0, 0);
+    const id = g.getImageData(0, 0, bmp.width, bmp.height);
+    if (bmp.close) bmp.close();
+    return { w: id.width, h: id.height, data: new Uint8Array(id.data.buffer) };
   }
+
+  function parseMtlText(text, outMap) {
+    let cur = null;
+    for (const raw of text.split(/\r?\n/)) {
+      const line = raw.trim();
+      if (!line || line.startsWith("#")) continue;
+      const parts = line.split(/\s+/);
+      const key = parts[0];
+      if (key === "newmtl") {
+        cur = { kd: [0.78,0.78,0.78], ke: [0,0,0], ks: [0,0,0], ns: 0, pr: -1, pm: -1, ni: 1.5, d: 1, illum: 2, mapKd: "" };
+        outMap.set(line.slice(6).trim(), cur);
+      } else if (cur) {
+        if (key === "Kd") cur.kd = [+parts[1]||0, +parts[2]||0, +parts[3]||0];
+        else if (key === "Ke") cur.ke = [+parts[1]||0, +parts[2]||0, +parts[3]||0];
+        else if (key === "Ks") cur.ks = [+parts[1]||0, +parts[2]||0, +parts[3]||0];
+        else if (key === "Ns") cur.ns = +parts[1]||0;
+        else if (key === "Pr") cur.pr = +parts[1];
+        else if (key === "Pm") cur.pm = +parts[1];
+        else if (key === "Ni") cur.ni = +parts[1]||1.5;
+        else if (key === "d") cur.d = +parts[1];
+        else if (key === "Tr") cur.d = 1 - (+parts[1]||0);
+        else if (key === "illum") cur.illum = (+parts[1])|0;
+        else if (key === "map_Kd") cur.mapKd = line.slice(6).trim().split(/[\\/]/).pop().toLowerCase();
+      }
+    }
+  }
+
+  async function loadUserFiles(fileList) {
+    const files = Array.from(fileList);
+    const objFiles = files.filter(f => f.name.toLowerCase().endsWith(".obj"));
+    if (objFiles.length === 0) return;
+
+    const mtlMap = new Map();
+    for (const f of files.filter(f => f.name.toLowerCase().endsWith(".mtl"))) {
+      parseMtlText(await f.text(), mtlMap);
+    }
+    const texByName = new Map();
+    const textures = [];
+    for (const f of files.filter(f => f.name.toLowerCase().endsWith(".png"))) {
+      try {
+        const img = await decodePngFile(f);
+        texByName.set(f.name.toLowerCase(), textures.length);
+        textures.push(img);
+      } catch (err) { console.warn("PNG decode failed:", f.name, err); }
+    }
+
+    const materials = [];
+    const matCache = new Map();
+    const getMat = (name) => {
+      if (matCache.has(name)) return matCache.get(name);
+      const d = mtlMap.get(name) || { kd:[0.78,0.78,0.78], ke:[0,0,0], ks:[0,0,0], ns:0, pr:-1, pm:-1, ni:1.5, d:1, illum:2, mapKd:"" };
+      let type = MAT_DIFFUSE, albedo = d.kd.slice(), emis = 0;
+      const keMax = Math.max(d.ke[0], d.ke[1], d.ke[2]);
+      if (keMax > 1e-4) { type = MAT_EMISSIVE; emis = keMax; albedo = d.ke.map(x => x / keMax); }
+      else if (d.d < 0.85 || d.illum === 4 || d.illum === 6 || d.illum === 7) type = MAT_DIELECTRIC;
+      else if (d.pm >= 0.5 || d.illum === 3 || d.illum === 5 || Math.max(d.ks[0],d.ks[1],d.ks[2]) > 0.5) type = MAT_METAL;
+      const rough = d.pr >= 0 ? Math.max(0, Math.min(1, d.pr)) : Math.max(0, Math.min(1, Math.sqrt(2 / (Math.max(d.ns,0)+2))));
+      const texIdx = (d.mapKd && texByName.has(d.mapKd)) ? texByName.get(d.mapKd) : -1;
+      const idx = materials.length;
+      materials.push({ albedo, type, rough, ior: Math.max(1, Math.min(2.5, d.ni)), emis, texIdx, hasTex: texIdx >= 0 ? 1 : 0, texRect: [0,0,1,1] });
+      matCache.set(name, idx);
+      return idx;
+    };
+
+    const tris = [];
+    let bx0=1e30,by0=1e30,bz0=1e30,bx1=-1e30,by1=-1e30,bz1=-1e30;
+    for (const objFile of objFiles) {
+      const text = await objFile.text();
+      const pos = [], uvs = [], nrm = [];
+      let activeMat = "";
+      for (const raw of text.split(/\r?\n/)) {
+        const line = raw.trim();
+        if (!line || line.startsWith("#")) continue;
+        const p = line.split(/\s+/);
+        if (p[0] === "v") {
+          const v = [+p[1]||0, +p[2]||0, +p[3]||0];
+          pos.push(v);
+          if (v[0]<bx0)bx0=v[0]; if (v[1]<by0)by0=v[1]; if (v[2]<bz0)bz0=v[2];
+          if (v[0]>bx1)bx1=v[0]; if (v[1]>by1)by1=v[1]; if (v[2]>bz1)bz1=v[2];
+        } else if (p[0] === "vt") {
+          uvs.push([+p[1]||0, +p[2]||0]);
+        } else if (p[0] === "vn") {
+          nrm.push(vNorm([+p[1]||0, +p[2]||0, +p[3]||0]));
+        } else if (p[0] === "usemtl") {
+          activeMat = line.slice(6).trim();
+        } else if (p[0] === "f" && p.length >= 4) {
+          const fv = [];
+          for (let i = 1; i < p.length; i++) {
+            const sp = p[i].split("/");
+            const ri = parseInt(sp[0], 10);
+            const vi = ri < 0 ? pos.length + ri : ri - 1;
+            if (isNaN(vi) || vi < 0 || vi >= pos.length) continue;
+            const rt = sp[1] ? parseInt(sp[1], 10) : NaN;
+            const rn = sp[2] ? parseInt(sp[2], 10) : NaN;
+            fv.push({
+              v: vi,
+              vt: isNaN(rt) ? -1 : (rt < 0 ? uvs.length + rt : rt - 1),
+              vn: isNaN(rn) ? -1 : (rn < 0 ? nrm.length + rn : rn - 1)
+            });
+          }
+          const matIdx = getMat(activeMat);
+          for (let i = 1; i + 1 < fv.length; i++) {
+            const f0 = fv[0], f1 = fv[i], f2 = fv[i+1];
+            const e1 = vSub(pos[f1.v], pos[f0.v]), e2 = vSub(pos[f2.v], pos[f0.v]);
+            const fc = vCross(e1, e2);
+            if (Math.hypot(fc[0], fc[1], fc[2]) < 1e-8) continue;
+            const fn = vNorm(fc);
+            tris.push({
+              v0: pos[f0.v], e1, e2,
+              n0: (f0.vn>=0 && nrm[f0.vn]) ? nrm[f0.vn] : fn,
+              n1: (f1.vn>=0 && nrm[f1.vn]) ? nrm[f1.vn] : fn,
+              n2: (f2.vn>=0 && nrm[f2.vn]) ? nrm[f2.vn] : fn,
+              uv0: (f0.vt>=0 && uvs[f0.vt]) ? uvs[f0.vt] : [0,0],
+              uv1: (f1.vt>=0 && uvs[f1.vt]) ? uvs[f1.vt] : [0,0],
+              uv2: (f2.vt>=0 && uvs[f2.vt]) ? uvs[f2.vt] : [0,0],
+              matIdx
+            });
+          }
+        }
+      }
+    }
+    if (tris.length === 0) return;
+
+    const cx = (bx0+bx1)*0.5, cy = (by0+by1)*0.5, cz = (bz0+bz1)*0.5;
+    const rad = Math.max(0.25, 0.5*Math.hypot(bx1-bx0, by1-by0, bz1-bz0));
+    customSceneObj = {
+      name: objFiles[0].name,
+      cam: { target: [cx, cy, cz], yaw: 0.45, pitch: 0.3, distance: Math.max(1.5, Math.min(35, rad*2.8)), fov: 45 },
+      sky: 1.0, roughness: 0.08,
+      spheres: [
+        [cx, by0 - 80, cz, 80, 0.45, 0.47, 0.52, MAT_DIFFUSE, 0, 1, 0, 0],
+        [cx - rad*1.4, cy + rad*2.6, cz + rad*1.6, rad*0.7, 1.0, 0.9, 0.74, MAT_EMISSIVE, 0, 1, 6.0, 0]
+      ],
+      materials, tris, textures
+    };
+    let opt = sceneSel.querySelector('option[value="__custom"]');
+    if (!opt) {
+      opt = document.createElement("option");
+      opt.value = "__custom";
+      sceneSel.appendChild(opt);
+    }
+    opt.textContent = "Custom: " + objFiles[0].name;
+    sceneSel.value = "__custom";
+    loadScene("__custom");
+  }
+
+  let customSceneObj = null;
 
   const state = {
     sceneId: "showcase",
-    target: [0, 0.85, 0],
-    yaw: 0.35,
-    pitch: 0.22,
-    distance: 6.2,
-    fov: 45.0,
-    bounces: 6,
-    exposure: 1.0,
-    roughness: 0.08,
-    sky: 1.0,
-    frame: 0,
-    sphereData: new Float32Array(MAX_SPHERES * 12),
-    sphereCount: 0,
-    spheresDirty: true
+    target: [0, 0.85, 0], yaw: 0.35, pitch: 0.22, distance: 6.2, fov: 45.0,
+    bounces: 6, exposure: 1.0, roughness: 0.08, sky: 1.0, frame: 0,
+    spheres: new Float32Array(12), sphereCount: 0,
+    tris: new Float32Array(28), triCount: 0,
+    bvh: new Float32Array(8), bvhCount: 0,
+    mats: new Float32Array(12), matCount: 0,
+    atlas: { w: 1, h: 1, data: new Uint8Array([255,255,255,255]) },
+    rawMats: [],
+    geoDirty: true
   };
 
   function syncSliders() {
@@ -316,31 +741,66 @@
     set("sky", state.sky, v => Number(v).toFixed(2));
   }
 
-  function packSpheres() {
-    const sc = SCENES[state.sceneId];
-    state.sphereData.fill(0);
-    state.sphereCount = sc.spheres.length;
-    for (let i = 0; i < sc.spheres.length; i++) {
-      const src = sc.spheres[i];
-      const off = i * 12;
-      for (let k = 0; k < 12; k++) state.sphereData[off + k] = src[k];
-      if (src[7] === MAT_METAL) state.sphereData[off + 8] = state.roughness;
+  function packRoughness() {
+    for (let i = 0; i < state.sphereCount; i++) {
+      if (state.spheres[i*12 + 7] === MAT_METAL) state.spheres[i*12 + 8] = state.roughness;
     }
-    state.spheresDirty = true;
+    for (let i = 0; i < state.matCount; i++) {
+      if (state.mats[i*12 + 3] === MAT_METAL) state.mats[i*12 + 4] = state.roughness;
+    }
+    state.geoDirty = true;
   }
 
   function loadScene(id) {
-    const sc = SCENES[id];
+    const sc = (id === "__custom" && customSceneObj) ? customSceneObj : SCENES[id]();
     state.sceneId = id;
     state.target = sc.cam.target.slice();
-    state.yaw = sc.cam.yaw;
-    state.pitch = sc.cam.pitch;
-    state.distance = sc.cam.distance;
-    state.fov = sc.cam.fov;
-    state.sky = sc.sky;
-    state.roughness = sc.roughness;
+    state.yaw = sc.cam.yaw; state.pitch = sc.cam.pitch;
+    state.distance = sc.cam.distance; state.fov = sc.cam.fov;
+    state.sky = sc.sky; state.roughness = sc.roughness;
     state.frame = 0;
-    packSpheres();
+
+    const trisCopy = sc.tris.map(t => ({ ...t }));
+    const bvhNodes = buildBvh(trisCopy);
+    const matsCopy = sc.materials.map(m => ({ ...m, texRect: m.texRect.slice() }));
+    const atlas = packAtlas(sc.textures, matsCopy);
+
+    state.sphereCount = sc.spheres.length;
+    state.spheres = new Float32Array(Math.max(1, state.sphereCount) * 12);
+    for (let i = 0; i < state.sphereCount; i++) state.spheres.set(sc.spheres[i], i * 12);
+
+    state.triCount = trisCopy.length;
+    state.tris = new Float32Array(Math.max(1, state.triCount) * 28);
+    for (let i = 0; i < state.triCount; i++) {
+      const t = trisCopy[i], o = i * 28;
+      state.tris[o+0]=t.v0[0]; state.tris[o+1]=t.v0[1]; state.tris[o+2]=t.v0[2]; state.tris[o+3]=t.uv0[0];
+      state.tris[o+4]=t.e1[0]; state.tris[o+5]=t.e1[1]; state.tris[o+6]=t.e1[2]; state.tris[o+7]=t.uv0[1];
+      state.tris[o+8]=t.e2[0]; state.tris[o+9]=t.e2[1]; state.tris[o+10]=t.e2[2]; state.tris[o+11]=t.uv1[0];
+      state.tris[o+12]=t.n0[0]; state.tris[o+13]=t.n0[1]; state.tris[o+14]=t.n0[2]; state.tris[o+15]=t.uv1[1];
+      state.tris[o+16]=t.n1[0]; state.tris[o+17]=t.n1[1]; state.tris[o+18]=t.n1[2]; state.tris[o+19]=t.uv2[0];
+      state.tris[o+20]=t.n2[0]; state.tris[o+21]=t.n2[1]; state.tris[o+22]=t.n2[2]; state.tris[o+23]=t.uv2[1];
+      state.tris[o+24]=t.matIdx;
+    }
+
+    state.bvhCount = bvhNodes.length;
+    state.bvh = new Float32Array(Math.max(1, state.bvhCount) * 8);
+    for (let i = 0; i < state.bvhCount; i++) {
+      const n = bvhNodes[i], o = i * 8;
+      state.bvh[o+0]=n.bmin[0]; state.bvh[o+1]=n.bmin[1]; state.bvh[o+2]=n.bmin[2]; state.bvh[o+3]=n.left;
+      state.bvh[o+4]=n.bmax[0]; state.bvh[o+5]=n.bmax[1]; state.bvh[o+6]=n.bmax[2]; state.bvh[o+7]=n.count;
+    }
+
+    state.matCount = matsCopy.length;
+    state.mats = new Float32Array(Math.max(1, state.matCount) * 12);
+    for (let i = 0; i < state.matCount; i++) {
+      const m = matsCopy[i], o = i * 12;
+      state.mats[o+0]=m.albedo[0]; state.mats[o+1]=m.albedo[1]; state.mats[o+2]=m.albedo[2]; state.mats[o+3]=m.type;
+      state.mats[o+4]=m.rough; state.mats[o+5]=m.ior; state.mats[o+6]=m.emis; state.mats[o+7]=m.hasTex;
+      state.mats[o+8]=m.texRect[0]; state.mats[o+9]=m.texRect[1]; state.mats[o+10]=m.texRect[2]; state.mats[o+11]=m.texRect[3];
+    }
+
+    state.atlas = atlas;
+    state.geoDirty = true;
     syncSliders();
   }
 
@@ -366,6 +826,14 @@
   sceneSel.addEventListener("change", () => loadScene(sceneSel.value));
   btnResetCam.addEventListener("click", () => loadScene(state.sceneId));
   btnResetAccum.addEventListener("click", () => { state.frame = 0; });
+  btnLoad.addEventListener("click", () => fileInput.click());
+  fileInput.addEventListener("change", () => { if (fileInput.files.length) loadUserFiles(fileInput.files); });
+  stage.addEventListener("dragover", e => { e.preventDefault(); stage.classList.add("rt-drop-active"); });
+  stage.addEventListener("dragleave", () => stage.classList.remove("rt-drop-active"));
+  stage.addEventListener("drop", e => {
+    e.preventDefault(); stage.classList.remove("rt-drop-active");
+    if (e.dataTransfer && e.dataTransfer.files.length) loadUserFiles(e.dataTransfer.files);
+  });
 
   const bindRange = (role, onVal, fmt, resetAccum) => {
     const el = root.querySelector(`input[data-role="${role}"]`);
@@ -380,114 +848,82 @@
   bindRange("bounces", v => state.bounces = v | 0, v => String(v | 0), true);
   bindRange("exposure", v => state.exposure = v, v => v.toFixed(2), false);
   bindRange("fov", v => state.fov = v, v => String(Math.round(v)), true);
-  bindRange("roughness", v => { state.roughness = v; packSpheres(); }, v => v.toFixed(2), true);
+  bindRange("roughness", v => { state.roughness = v; packRoughness(); }, v => v.toFixed(2), true);
   bindRange("sky", v => state.sky = v, v => v.toFixed(2), true);
 
   function panCamera(dx, dy) {
     const cam = computeCamera(canvas.width / canvas.height);
     const scale = state.distance * 0.0022;
-    for (let i = 0; i < 3; i++) {
-      state.target[i] += cam.right[i] * (-dx * scale) + cam.up[i] * (dy * scale);
-    }
+    for (let i = 0; i < 3; i++) state.target[i] += cam.right[i] * (-dx * scale) + cam.up[i] * (dy * scale);
     state.frame = 0;
   }
-
   function orbitCamera(dx, dy) {
     state.yaw -= dx * 0.007;
     state.pitch = Math.max(-1.45, Math.min(1.45, state.pitch + dy * 0.007));
     state.frame = 0;
   }
-
   function zoomCamera(delta) {
     state.distance = Math.max(1.2, Math.min(40.0, state.distance * Math.exp(-delta * 0.12)));
     state.frame = 0;
   }
-
   function cycleScene() {
-    const ids = Object.keys(SCENES);
+    const ids = Array.from(sceneSel.options).map(o => o.value);
     const next = ids[(ids.indexOf(state.sceneId) + 1) % ids.length];
     sceneSel.value = next;
     loadScene(next);
   }
 
-  // Unified pointer (mouse / touchpad / multi-touch touchscreen) controls
+  // Multi-device controls (mouse-only / keyboard-only / touchscreen-only / touchpad-only)
   const pointers = new Map();
-  let pointerButtonPan = false;
-  let lastTapTime = 0, lastTapX = 0, lastTapY = 0;
-  let downX = 0, downY = 0, downMoved = false;
-  let prevPinchDist = 0, prevMidX = 0, prevMidY = 0;
-
+  let pointerButtonPan = false, lastTapTime = 0, lastTapX = 0, lastTapY = 0;
+  let downX = 0, downY = 0, downMoved = false, prevPinchDist = 0, prevMidX = 0, prevMidY = 0;
   const updateTwoFingerAnchor = () => {
     const arr = Array.from(pointers.values());
     if (arr.length === 2) {
-      prevMidX = (arr[0].x + arr[1].x) * 0.5;
-      prevMidY = (arr[0].y + arr[1].y) * 0.5;
+      prevMidX = (arr[0].x + arr[1].x) * 0.5; prevMidY = (arr[0].y + arr[1].y) * 0.5;
       prevPinchDist = Math.hypot(arr[1].x - arr[0].x, arr[1].y - arr[0].y);
     }
   };
-
   canvas.addEventListener("contextmenu", e => e.preventDefault());
   canvas.addEventListener("dblclick", () => loadScene(state.sceneId));
   canvas.addEventListener("pointerdown", e => {
-    canvas.focus({ preventScroll: true });
-    canvas.setPointerCapture(e.pointerId);
+    canvas.focus({ preventScroll: true }); canvas.setPointerCapture(e.pointerId);
     pointers.set(e.pointerId, { x: e.clientX, y: e.clientY });
     if (pointers.size === 1) {
       pointerButtonPan = (e.button === 1 || e.button === 2 || e.shiftKey);
-      downX = e.clientX;
-      downY = e.clientY;
-      downMoved = false;
+      downX = e.clientX; downY = e.clientY; downMoved = false;
     } else if (pointers.size === 2) {
-      pointerButtonPan = false;
-      downMoved = true;
-      updateTwoFingerAnchor();
+      pointerButtonPan = false; downMoved = true; updateTwoFingerAnchor();
     }
   });
   canvas.addEventListener("pointermove", e => {
-    const prev = pointers.get(e.pointerId);
-    if (!prev) return;
-    const dx = e.clientX - prev.x;
-    const dy = e.clientY - prev.y;
-    prev.x = e.clientX;
-    prev.y = e.clientY;
+    const prev = pointers.get(e.pointerId); if (!prev) return;
+    const dx = e.clientX - prev.x, dy = e.clientY - prev.y;
+    prev.x = e.clientX; prev.y = e.clientY;
     if (Math.hypot(e.clientX - downX, e.clientY - downY) > 6) downMoved = true;
-
     if (pointers.size >= 2) {
       const arr = Array.from(pointers.values());
-      const midX = (arr[0].x + arr[1].x) * 0.5;
-      const midY = (arr[0].y + arr[1].y) * 0.5;
+      const midX = (arr[0].x + arr[1].x) * 0.5, midY = (arr[0].y + arr[1].y) * 0.5;
       const dist = Math.hypot(arr[1].x - arr[0].x, arr[1].y - arr[0].y);
       panCamera(midX - prevMidX, midY - prevMidY);
       if (prevPinchDist > 8 && dist > 8) {
         state.distance = Math.max(1.2, Math.min(40.0, state.distance * (prevPinchDist / dist)));
         state.frame = 0;
       }
-      prevMidX = midX;
-      prevMidY = midY;
-      prevPinchDist = dist;
+      prevMidX = midX; prevMidY = midY; prevPinchDist = dist;
     } else if (pointers.size === 1 && (dx !== 0 || dy !== 0)) {
-      if (pointerButtonPan) {
-        panCamera(dx, dy);
-      } else {
-        const mode = dragSel.value;
-        if (mode === "pan") panCamera(dx, dy);
-        else if (mode === "zoom") zoomCamera(-dy * 0.05);
-        else orbitCamera(dx, dy);
-      }
+      if (pointerButtonPan) panCamera(dx, dy);
+      else if (dragSel.value === "pan") panCamera(dx, dy);
+      else if (dragSel.value === "zoom") zoomCamera(-dy * 0.05);
+      else orbitCamera(dx, dy);
     }
   });
   const endPointer = e => {
-    const wasSingleTap = (e.type === "pointerup" && pointers.size === 1 && !downMoved && e.pointerType === "touch");
-    if (wasSingleTap) {
+    if (e.type === "pointerup" && pointers.size === 1 && !downMoved && e.pointerType === "touch") {
       const now = performance.now();
       if (now - lastTapTime < 300 && Math.hypot(e.clientX - lastTapX, e.clientY - lastTapY) < 24) {
-        loadScene(state.sceneId);
-        lastTapTime = 0;
-      } else {
-        lastTapTime = now;
-        lastTapX = e.clientX;
-        lastTapY = e.clientY;
-      }
+        loadScene(state.sceneId); lastTapTime = 0;
+      } else { lastTapTime = now; lastTapX = e.clientX; lastTapY = e.clientY; }
     }
     pointers.delete(e.pointerId);
     if (pointers.size === 2) updateTwoFingerAnchor();
@@ -495,354 +931,284 @@
   };
   canvas.addEventListener("pointerup", endPointer);
   canvas.addEventListener("pointercancel", endPointer);
-
   canvas.addEventListener("wheel", e => {
     e.preventDefault();
-    const scale = e.deltaMode === 1 ? 16 : (e.deltaMode === 2 ? 320 : 1);
-    const dx = e.deltaX * scale;
-    const dy = e.deltaY * scale;
-    if (e.ctrlKey) {
-      // Touchpad pinch-to-zoom (browsers report ctrlKey + wheel)
-      zoomCamera(-dy * 0.035);
-      return;
-    }
-    if (dx !== 0 && scrollSel.value === "zoom" && !e.shiftKey) {
-      panCamera(-dx * 0.65, 0);
-    }
-    if (scrollSel.value === "pan" || e.shiftKey) {
-      panCamera(-dx * 0.65, -dy * 0.65);
-    } else if (dy !== 0) {
-      zoomCamera(-Math.max(-2.5, Math.min(2.5, dy / 100.0)));
+    const sc = e.deltaMode === 1 ? 16 : (e.deltaMode === 2 ? 320 : 1);
+    const dx = e.deltaX * sc, dy = e.deltaY * sc;
+    if (e.ctrlKey) { zoomCamera(-dy * 0.035); return; }
+    if (scrollSel.value === "pan" || e.shiftKey) panCamera(-dx * 0.65, -dy * 0.65);
+    else {
+      if (dx !== 0) panCamera(-dx * 0.65, 0);
+      if (dy !== 0) zoomCamera(-Math.max(-2.5, Math.min(2.5, dy / 100.0)));
     }
   }, { passive: false });
 
-  // Keyboard-only controls (active when .rt-app has focus, excluding form controls)
-  const heldKeys = new Set();
-  let shiftHeld = false;
-  const isTypingTarget = el => el && (el.tagName === "INPUT" || el.tagName === "SELECT" || el.tagName === "TEXTAREA");
+  const heldKeys = new Set(); let shiftHeld = false;
+  const isTyping = el => el && (el.tagName === "INPUT" || el.tagName === "SELECT" || el.tagName === "TEXTAREA");
   root.addEventListener("keydown", e => {
-    shiftHeld = e.shiftKey;
-    if (isTypingTarget(e.target)) return;
+    shiftHeld = e.shiftKey; if (isTyping(e.target)) return;
     const k = e.key.toLowerCase();
-    const handled = ["arrowup", "arrowdown", "arrowleft", "arrowright", "w", "a", "s", "d", "q", "e", "+", "=", "-", "_", "r", "n", "1", "2", "0"].includes(k);
-    if (!handled) return;
+    const ok = ["arrowup","arrowdown","arrowleft","arrowright","w","a","s","d","q","e","+","=","-","_","r","n","1","2","3","0"].includes(k);
+    if (!ok) return;
     if (k.startsWith("arrow") || k === "+" || k === "=" || k === "-") e.preventDefault();
     if (k === "r") { loadScene(state.sceneId); return; }
     if (k === "n") { cycleScene(); return; }
     if (k === "1") { sceneSel.value = "showcase"; loadScene("showcase"); return; }
     if (k === "2") { sceneSel.value = "cornell_orbs"; loadScene("cornell_orbs"); return; }
+    if (k === "3") { sceneSel.value = "crystal_shrine"; loadScene("crystal_shrine"); return; }
     if (k === "0") { state.frame = 0; return; }
     heldKeys.add(k);
   });
-  root.addEventListener("keyup", e => {
-    shiftHeld = e.shiftKey;
-    heldKeys.delete(e.key.toLowerCase());
-  });
-  window.addEventListener("blur", () => {
-    shiftHeld = false;
-    heldKeys.clear();
-  });
+  root.addEventListener("keyup", e => { shiftHeld = e.shiftKey; heldKeys.delete(e.key.toLowerCase()); });
+  window.addEventListener("blur", () => { shiftHeld = false; heldKeys.clear(); });
 
   function applyKeyboardCamera(dt) {
     if (heldKeys.size === 0) return;
     const mul = shiftHeld ? 2.0 : 1.0;
-    const ox = (heldKeys.has("arrowright") ? 1 : 0) - (heldKeys.has("arrowleft") ? 1 : 0);
-    const oy = (heldKeys.has("arrowdown") ? 1 : 0) - (heldKeys.has("arrowup") ? 1 : 0);
+    const ox = (heldKeys.has("arrowright")?1:0) - (heldKeys.has("arrowleft")?1:0);
+    const oy = (heldKeys.has("arrowdown")?1:0) - (heldKeys.has("arrowup")?1:0);
     if (ox || oy) orbitCamera(ox * 220 * dt * mul, oy * 220 * dt * mul);
-
-    const fwd = (heldKeys.has("w") ? 1 : 0) - (heldKeys.has("s") ? 1 : 0);
-    const rgt = (heldKeys.has("d") ? 1 : 0) - (heldKeys.has("a") ? 1 : 0);
-    const up  = (heldKeys.has("e") ? 1 : 0) - (heldKeys.has("q") ? 1 : 0);
+    const fwd = (heldKeys.has("w")?1:0) - (heldKeys.has("s")?1:0);
+    const rgt = (heldKeys.has("d")?1:0) - (heldKeys.has("a")?1:0);
+    const up  = (heldKeys.has("e")?1:0) - (heldKeys.has("q")?1:0);
     if (fwd || rgt || up) {
       const cam = computeCamera(canvas.width / canvas.height);
-      const fx = cam.forward_aspect[0], fz = cam.forward_aspect[2];
-      const fl = Math.hypot(fx, fz) || 1;
+      const fx = cam.forward_aspect[0], fz = cam.forward_aspect[2], fl = Math.hypot(fx, fz) || 1;
       const spd = 3.5 * dt * mul;
-      state.target[0] += (fx / fl) * fwd * spd + cam.right[0] * rgt * spd;
-      state.target[1] += up * spd;
-      state.target[2] += (fz / fl) * fwd * spd + cam.right[2] * rgt * spd;
+      state.target[0] += (fx/fl)*fwd*spd + cam.right[0]*rgt*spd;
+      state.target[1] += up*spd;
+      state.target[2] += (fz/fl)*fwd*spd + cam.right[2]*rgt*spd;
       state.frame = 0;
     }
-
-    const zIn = (heldKeys.has("+") || heldKeys.has("=")) ? 1 : 0;
-    const zOut = (heldKeys.has("-") || heldKeys.has("_")) ? 1 : 0;
-    if (zIn - zOut !== 0) zoomCamera((zIn - zOut) * 4.0 * dt * mul);
+    const zd = ((heldKeys.has("+")||heldKeys.has("="))?1:0) - ((heldKeys.has("-")||heldKeys.has("_"))?1:0);
+    if (zd) zoomCamera(zd * 4.0 * dt * mul);
   }
 
-  // ----- WebGPU Compute Backend -----
+  // ----- WebGPU Compute Backend (Spheres + BVH Triangles + RGBA8 Atlas) -----
   const WGSL_COMPUTE = /* wgsl */`
-struct Sphere {
-  center_radius : vec4<f32>,
-  albedo_type   : vec4<f32>,
-  params        : vec4<f32>,
+struct Sphere { cr: vec4<f32>, at: vec4<f32>, pr: vec4<f32> };
+struct Tri { v0: vec4<f32>, e1: vec4<f32>, e2: vec4<f32>, n0: vec4<f32>, n1: vec4<f32>, n2: vec4<f32>, mp: vec4<f32> };
+struct Node { bmin_l: vec4<f32>, bmax_c: vec4<f32> };
+struct Mat { at: vec4<f32>, pr: vec4<f32>, tr: vec4<f32> };
+struct U {
+  cam_o: vec4<f32>, cam_f: vec4<f32>, cam_r: vec4<f32>, cam_u: vec4<f32>,
+  dims: vec4<u32>, counts: vec4<u32>, misc: vec4<f32>
 };
-struct Uniforms {
-  cam_origin_fov     : vec4<f32>,
-  cam_forward_aspect : vec4<f32>,
-  cam_right          : vec4<f32>,
-  cam_up             : vec4<f32>,
-  dims               : vec4<u32>, // x=w, y=h, z=sphereCount, w=frameIndex
-  misc               : vec4<f32>, // x=maxBounces, y=skyIntensity
-};
-@group(0) @binding(0) var<uniform> u : Uniforms;
+@group(0) @binding(0) var<uniform> u : U;
 @group(0) @binding(1) var<storage, read> spheres : array<Sphere>;
-@group(0) @binding(2) var<storage, read_write> accum : array<vec4<f32>>;
+@group(0) @binding(2) var<storage, read> tris : array<Tri>;
+@group(0) @binding(3) var<storage, read> bvh : array<Node>;
+@group(0) @binding(4) var<storage, read> mats : array<Mat>;
+@group(0) @binding(5) var atlas : texture_2d<f32>;
+@group(0) @binding(6) var samp : sampler;
+@group(0) @binding(7) var<storage, read_write> accum : array<vec4<f32>>;
 
 const TWO_PI : f32 = 6.28318530718;
-
-fn pcg_next(state: ptr<function, u32>) -> u32 {
-  *state = (*state) * 747796405u + 2891336453u;
-  let s = *state;
-  let word = ((s >> ((s >> 28u) + 4u)) ^ s) * 277803737u;
-  return (word >> 22u) ^ word;
+fn pcg_next(s: ptr<function, u32>) -> u32 {
+  *s = (*s) * 747796405u + 2891336453u;
+  let x = *s;
+  let w = ((x >> ((x >> 28u) + 4u)) ^ x) * 277803737u;
+  return (w >> 22u) ^ w;
 }
-fn rand01(state: ptr<function, u32>) -> f32 {
-  return f32(pcg_next(state)) * (1.0 / 4294967296.0);
-}
-fn random_unit_vector(state: ptr<function, u32>) -> vec3<f32> {
-  let z = rand01(state) * 2.0 - 1.0;
-  let a = rand01(state) * TWO_PI;
-  let r = sqrt(max(0.0, 1.0 - z * z));
+fn rand01(s: ptr<function, u32>) -> f32 { return f32(pcg_next(s)) * (1.0 / 4294967296.0); }
+fn rand_unit(s: ptr<function, u32>) -> vec3<f32> {
+  let z = rand01(s) * 2.0 - 1.0; let a = rand01(s) * TWO_PI; let r = sqrt(max(0.0, 1.0 - z * z));
   return vec3<f32>(r * cos(a), r * sin(a), z);
 }
-fn schlick(cosine: f32, ref_idx: f32) -> f32 {
-  var r0 = (1.0 - ref_idx) / (1.0 + ref_idx);
-  r0 = r0 * r0;
-  return r0 + (1.0 - r0) * pow(1.0 - cosine, 5.0);
-}
-fn sample_sky(rd: vec3<f32>, sky_i: f32) -> vec3<f32> {
+fn schlick(ct: f32, ri: f32) -> f32 { var r0 = (1.0 - ri) / (1.0 + ri); r0 *= r0; return r0 + (1.0 - r0) * pow(1.0 - ct, 5.0); }
+fn sky(rd: vec3<f32>, si: f32) -> vec3<f32> {
   let t = clamp(0.5 * (rd.y + 1.0), 0.0, 1.0);
-  let sky = mix(vec3<f32>(0.82, 0.88, 0.96), vec3<f32>(0.22, 0.42, 0.78), t) * sky_i;
-  let sun_dir = normalize(vec3<f32>(-0.45, 0.65, 0.55));
-  let sun = pow(max(dot(rd, sun_dir), 0.0), 128.0) * 6.0 * sky_i;
-  return sky + vec3<f32>(1.0, 0.93, 0.82) * sun;
+  let s = mix(vec3<f32>(0.82, 0.88, 0.96), vec3<f32>(0.22, 0.42, 0.78), t) * si;
+  let sun = pow(max(dot(rd, normalize(vec3<f32>(-0.45, 0.65, 0.55))), 0.0), 128.0) * 6.0 * si;
+  return s + vec3<f32>(1.0, 0.93, 0.82) * sun;
 }
-
-struct Hit { hit: bool, t: f32, pos: vec3<f32>, n: vec3<f32>, front: bool, idx: u32 };
-
-fn intersect_scene(ro: vec3<f32>, rd: vec3<f32>) -> Hit {
-  var rec = Hit(false, 1e30, vec3<f32>(0.0), vec3<f32>(0.0), true, 0u);
-  for (var i = 0u; i < u.dims.z; i++) {
-    let c = spheres[i].center_radius.xyz;
-    let r = spheres[i].center_radius.w;
-    let oc = ro - c;
-    let b = dot(oc, rd);
-    let cc = dot(oc, oc) - r * r;
-    let disc = b * b - cc;
-    if (disc > 0.0) {
-      let sd = sqrt(disc);
-      var t = -b - sd;
-      if (t < 0.001) { t = -b + sd; }
-      if (t >= 0.001 && t < rec.t) {
-        let pos = ro + rd * t;
-        let out_n = (pos - c) / r;
-        let front = dot(rd, out_n) < 0.0;
-        rec = Hit(true, t, pos, select(-out_n, out_n, front), front, i);
-      }
-    }
-  }
-  return rec;
+fn hit_aabb(bmin: vec3<f32>, bmax: vec3<f32>, ro: vec3<f32>, inv_rd: vec3<f32>, max_t: f32) -> bool {
+  let t0 = (bmin - ro) * inv_rd; let t1 = (bmax - ro) * inv_rd;
+  let mn = min(t0, t1); let mx = max(t0, t1);
+  return min(min(mx.x, mx.y), min(mx.z, max_t)) >= max(max(mn.x, mn.y), max(mn.z, 0.001));
 }
-
 @compute @workgroup_size(8, 8)
 fn main(@builtin(global_invocation_id) gid: vec3<u32>) {
-  let w = u.dims.x;
-  let h = u.dims.y;
+  let w = u.dims.x; let h = u.dims.y;
   if (gid.x >= w || gid.y >= h) { return; }
-
   let frame = u.dims.w;
   var rng = gid.x * 1973u + (h - 1u - gid.y) * 9277u + (frame + 1u) * 26699u;
   _ = pcg_next(&rng);
-
-  let jx = rand01(&rng);
-  let jy = rand01(&rng);
-  // Flip Y so top-left WebGPU image matches +Y-up OpenGL/CPU orientation
-  let uv = vec2<f32>((f32(gid.x) + jx) / f32(w), 1.0 - (f32(gid.y) + jy) / f32(h));
+  let uv = vec2<f32>((f32(gid.x) + rand01(&rng)) / f32(w), 1.0 - (f32(gid.y) + rand01(&rng)) / f32(h));
   let ndc = uv * 2.0 - 1.0;
-
-  let fov_rad = u.cam_origin_fov.w * (3.14159265359 / 180.0);
-  let half_h = tan(fov_rad * 0.5);
-  let half_w = half_h * u.cam_forward_aspect.w;
-
-  var ro = u.cam_origin_fov.xyz;
-  var rd = normalize(u.cam_forward_aspect.xyz + u.cam_right.xyz * (ndc.x * half_w) + u.cam_up.xyz * (ndc.y * half_h));
-
-  var throughput = vec3<f32>(1.0);
-  var radiance = vec3<f32>(0.0);
+  let hh = tan(u.cam_o.w * (3.14159265359 / 360.0));
+  let hw = hh * u.cam_f.w;
+  var ro = u.cam_o.xyz;
+  var rd = normalize(u.cam_f.xyz + u.cam_r.xyz * (ndc.x * hw) + u.cam_u.xyz * (ndc.y * hh));
+  var tp = vec3<f32>(1.0); var rad = vec3<f32>(0.0);
   let max_b = i32(u.misc.x);
   for (var b = 0; b < max_b; b++) {
-    let rec = intersect_scene(ro, rd);
-    if (!rec.hit) {
-      radiance += throughput * sample_sky(rd, u.misc.y);
-      break;
-    }
-    let s = spheres[rec.idx];
-    let albedo = s.albedo_type.xyz;
-    let mtype = i32(s.albedo_type.w + 0.5);
-    if (mtype == 2) {
-      radiance += throughput * albedo * s.params.z;
-      break;
-    } else if (mtype == 0) {
-      var sc = rec.n + random_unit_vector(&rng);
-      if (dot(sc, sc) < 1e-6) { sc = rec.n; }
-      ro = rec.pos + rec.n * 0.0015;
-      rd = normalize(sc);
-      throughput *= albedo;
-    } else if (mtype == 1) {
-      let refl = reflect(rd, rec.n) + random_unit_vector(&rng) * s.params.x;
-      if (dot(refl, rec.n) <= 0.0) { break; }
-      ro = rec.pos + rec.n * 0.0015;
-      rd = normalize(refl);
-      throughput *= albedo;
-    } else if (mtype == 3) {
-      let ior = s.params.y;
-      let ratio = select(ior, 1.0 / ior, rec.front);
-      let ct = min(dot(-rd, rec.n), 1.0);
-      let st = sqrt(max(0.0, 1.0 - ct * ct));
-      let cant = ratio * st > 1.0;
-      if (cant || schlick(ct, ratio) > rand01(&rng)) {
-        rd = normalize(reflect(rd, rec.n));
-        ro = rec.pos + rec.n * 0.0015;
-      } else {
-        rd = normalize(refract(rd, rec.n, ratio));
-        ro = rec.pos - rec.n * 0.0015;
+    var best_t = 1e30; var is_tri = false; var idx = -1;
+    var hp = vec3<f32>(0.0); var hn = vec3<f32>(0.0,1.0,0.0); var huv = vec2<f32>(0.0); var front = true;
+    for (var i = 0u; i < u.dims.z; i++) {
+      let c = spheres[i].cr.xyz; let r = spheres[i].cr.w;
+      let oc = ro - c; let bb = dot(oc, rd); let disc = bb * bb - (dot(oc, oc) - r * r);
+      if (disc > 0.0) {
+        let sd = sqrt(disc); var t = -bb - sd; if (t < 0.001) { t = -bb + sd; }
+        if (t >= 0.001 && t < best_t) {
+          best_t = t; is_tri = false; idx = i32(i); hp = ro + rd * t;
+          let on = (hp - c) / r; front = dot(rd, on) < 0.0; hn = select(-on, on, front);
+        }
       }
-      throughput *= albedo;
-    } else {
-      break;
     }
+    if (u.counts.x > 0u) {
+      let inv_rd = vec3<f32>(
+        select(select(-1e30, 1e30, rd.x >= 0.0), 1.0 / rd.x, abs(rd.x) > 1e-8),
+        select(select(-1e30, 1e30, rd.y >= 0.0), 1.0 / rd.y, abs(rd.y) > 1e-8),
+        select(select(-1e30, 1e30, rd.z >= 0.0), 1.0 / rd.z, abs(rd.z) > 1e-8)
+      );
+      var st : array<i32, 32>; var sp = 0; st[sp] = 0; sp++;
+      while (sp > 0) {
+        sp--; let nd = bvh[st[sp]];
+        if (!hit_aabb(nd.bmin_l.xyz, nd.bmax_c.xyz, ro, inv_rd, best_t)) { continue; }
+        let cnt = i32(nd.bmax_c.w + 0.5); let off = i32(nd.bmin_l.w + 0.5);
+        if (cnt > 0) {
+          for (var k = 0; k < cnt; k++) {
+            let tr = tris[off + k];
+            let pv = cross(rd, tr.e2.xyz); let det = dot(tr.e1.xyz, pv);
+            if (abs(det) < 1e-7) { continue; }
+            let inv_d = 1.0 / det; let tv = ro - tr.v0.xyz;
+            let bu = dot(tv, pv) * inv_d; if (bu < 0.0 || bu > 1.0) { continue; }
+            let qv = cross(tv, tr.e1.xyz); let bv = dot(rd, qv) * inv_d;
+            if (bv < 0.0 || bu + bv > 1.0) { continue; }
+            let t = dot(tr.e2.xyz, qv) * inv_d;
+            if (t >= 0.001 && t < best_t) {
+              let bw = 1.0 - bu - bv;
+              let on = normalize(tr.n0.xyz * bw + tr.n1.xyz * bu + tr.n2.xyz * bv);
+              best_t = t; is_tri = true; idx = i32(tr.mp.x + 0.5); hp = ro + rd * t;
+              front = dot(rd, on) < 0.0; hn = select(-on, on, front);
+              huv = vec2<f32>(tr.v0.w, tr.e1.w) * bw + vec2<f32>(tr.e2.w, tr.n0.w) * bu + vec2<f32>(tr.n1.w, tr.n2.w) * bv;
+            }
+          }
+        } else if (sp + 2 <= 32) {
+          st[sp] = off; sp++; st[sp] = off + 1; sp++;
+        }
+      }
+    }
+    if (idx < 0) { rad += tp * sky(rd, u.misc.y); break; }
+    var alb = vec3<f32>(0.8); var mt = 0; var rgh = 0.05; var ior = 1.5; var em = 0.0;
+    if (!is_tri) {
+      let s = spheres[idx]; alb = s.at.xyz; mt = i32(s.at.w + 0.5); rgh = s.pr.x; ior = s.pr.y; em = s.pr.z;
+    } else if (idx < i32(u.counts.y)) {
+      let m = mats[idx]; alb = m.at.xyz; mt = i32(m.at.w + 0.5); rgh = m.pr.x; ior = m.pr.y; em = m.pr.z;
+      if (m.pr.w > 0.5) {
+        let wuv = vec2<f32>(fract(huv.x), 1.0 - fract(huv.y));
+        let tc = textureSampleLevel(atlas, samp, m.tr.xy + wuv * m.tr.zw, 0.0).rgb;
+        alb *= pow(max(tc, vec3<f32>(0.0)), vec3<f32>(2.2));
+      }
+    }
+    if (mt == 2) { rad += tp * alb * em; break; }
+    else if (mt == 0) {
+      var sc = hn + rand_unit(&rng); if (dot(sc, sc) < 1e-6) { sc = hn; }
+      ro = hp + hn * 0.0015; rd = normalize(sc); tp *= alb;
+    } else if (mt == 1) {
+      let rf = reflect(rd, hn) + rand_unit(&rng) * rgh; if (dot(rf, hn) <= 0.0) { break; }
+      ro = hp + hn * 0.0015; rd = normalize(rf); tp *= alb;
+    } else if (mt == 3) {
+      let rt = select(ior, 1.0 / ior, front); let ct = min(dot(-rd, hn), 1.0);
+      let st2 = sqrt(max(0.0, 1.0 - ct * ct));
+      if (rt * st2 > 1.0 || schlick(ct, rt) > rand01(&rng)) { rd = normalize(reflect(rd, hn)); ro = hp + hn * 0.0015; }
+      else { rd = normalize(refract(rd, hn, rt)); ro = hp - hn * 0.0015; }
+      tp *= alb;
+    } else { break; }
   }
-  radiance = clamp(radiance, vec3<f32>(0.0), vec3<f32>(20.0));
-  let idx = gid.y * w + gid.x;
-  var col = radiance;
-  if (frame > 0u) {
-    col = mix(accum[idx].rgb, radiance, 1.0 / f32(frame + 1u));
-  }
-  accum[idx] = vec4<f32>(col, 1.0);
+  rad = clamp(rad, vec3<f32>(0.0), vec3<f32>(20.0));
+  let pi = gid.y * w + gid.x;
+  var col = rad;
+  if (frame > 0u) { col = mix(accum[pi].rgb, rad, 1.0 / f32(frame + 1u)); }
+  accum[pi] = vec4<f32>(col, 1.0);
 }
 `;
-
-  const WGSL_DISPLAY = /* wgsl */`
-struct DispU { w: u32, h: u32, exposure: f32, pad: f32 };
-@group(0) @binding(0) var<uniform> d : DispU;
+  const WGSL_DISP = /* wgsl */`
+struct DU { w: u32, h: u32, exp: f32, p: f32 };
+@group(0) @binding(0) var<uniform> d : DU;
 @group(0) @binding(1) var<storage, read> accum : array<vec4<f32>>;
-
 @vertex fn vs(@builtin(vertex_index) vid: u32) -> @builtin(position) vec4<f32> {
-  let pos = array<vec2<f32>, 3>(vec2<f32>(-1.0, -1.0), vec2<f32>(3.0, -1.0), vec2<f32>(-1.0, 3.0));
+  let pos = array<vec2<f32>, 3>(vec2<f32>(-1.0,-1.0), vec2<f32>(3.0,-1.0), vec2<f32>(-1.0,3.0));
   return vec4<f32>(pos[vid], 0.0, 1.0);
 }
-fn aces(x: vec3<f32>) -> vec3<f32> {
-  return clamp((x * (2.51 * x + 0.03)) / (x * (2.43 * x + 0.59) + 0.14), vec3<f32>(0.0), vec3<f32>(1.0));
-}
 @fragment fn fs(@builtin(position) p: vec4<f32>) -> @location(0) vec4<f32> {
-  let x = min(u32(p.x), d.w - 1u);
-  let y = min(u32(p.y), d.h - 1u);
-  var c = max(accum[y * d.w + x].rgb, vec3<f32>(0.0)) * d.exposure;
-  c = pow(aces(c), vec3<f32>(1.0 / 2.2));
-  return vec4<f32>(c, 1.0);
+  var c = max(accum[min(u32(p.y), d.h-1u)*d.w + min(u32(p.x), d.w-1u)].rgb, vec3<f32>(0.0)) * d.exp;
+  c = clamp((c*(2.51*c+0.03))/(c*(2.43*c+0.59)+0.14), vec3<f32>(0.0), vec3<f32>(1.0));
+  return vec4<f32>(pow(c, vec3<f32>(1.0/2.2)), 1.0);
 }
 `;
 
   async function initWebGPU() {
     if (!navigator.gpu) return null;
-    const adapter = await navigator.gpu.requestAdapter();
-    if (!adapter) return null;
+    const adapter = await navigator.gpu.requestAdapter(); if (!adapter) return null;
     const device = await adapter.requestDevice();
-    const ctx = canvas.getContext("webgpu");
-    if (!ctx) return null;
+    const ctx = canvas.getContext("webgpu"); if (!ctx) return null;
     const format = navigator.gpu.getPreferredCanvasFormat();
     ctx.configure({ device, format, alphaMode: "opaque" });
 
     const w = canvas.width, h = canvas.height;
-    const uniformBuf = device.createBuffer({ size: 96, usage: GPUBufferUsage.UNIFORM | GPUBufferUsage.COPY_DST });
-    const dispBuf = device.createBuffer({ size: 16, usage: GPUBufferUsage.UNIFORM | GPUBufferUsage.COPY_DST });
-    const sphereBuf = device.createBuffer({ size: state.sphereData.byteLength, usage: GPUBufferUsage.STORAGE | GPUBufferUsage.COPY_DST });
+    const uBuf = device.createBuffer({ size: 112, usage: GPUBufferUsage.UNIFORM | GPUBufferUsage.COPY_DST });
+    const dBuf = device.createBuffer({ size: 16, usage: GPUBufferUsage.UNIFORM | GPUBufferUsage.COPY_DST });
     const accumBuf = device.createBuffer({ size: w * h * 16, usage: GPUBufferUsage.STORAGE });
+    const samp = device.createSampler({ magFilter: "linear", minFilter: "linear" });
 
-    const computePipe = device.createComputePipeline({
-      layout: "auto",
-      compute: { module: device.createShaderModule({ code: WGSL_COMPUTE }), entryPoint: "main" }
-    });
-    const dispMod = device.createShaderModule({ code: WGSL_DISPLAY });
-    const renderPipe = device.createRenderPipeline({
-      layout: "auto",
-      vertex: { module: dispMod, entryPoint: "vs" },
-      fragment: { module: dispMod, entryPoint: "fs", targets: [{ format }] },
-      primitive: { topology: "triangle-list" }
-    });
+    const compPipe = device.createComputePipeline({ layout: "auto", compute: { module: device.createShaderModule({ code: WGSL_COMPUTE }), entryPoint: "main" } });
+    const dMod = device.createShaderModule({ code: WGSL_DISP });
+    const renPipe = device.createRenderPipeline({ layout: "auto", vertex: { module: dMod, entryPoint: "vs" }, fragment: { module: dMod, entryPoint: "fs", targets: [{ format }] }, primitive: { topology: "triangle-list" } });
+    const renBG = device.createBindGroup({ layout: renPipe.getBindGroupLayout(0), entries: [{ binding: 0, resource: { buffer: dBuf } }, { binding: 1, resource: { buffer: accumBuf } }] });
 
-    const computeBG = device.createBindGroup({
-      layout: computePipe.getBindGroupLayout(0),
-      entries: [
-        { binding: 0, resource: { buffer: uniformBuf } },
-        { binding: 1, resource: { buffer: sphereBuf } },
-        { binding: 2, resource: { buffer: accumBuf } }
-      ]
-    });
-    const renderBG = device.createBindGroup({
-      layout: renderPipe.getBindGroupLayout(0),
-      entries: [
-        { binding: 0, resource: { buffer: dispBuf } },
-        { binding: 1, resource: { buffer: accumBuf } }
-      ]
-    });
+    let sphBuf = null, triBuf = null, bvhBuf = null, matBuf = null, atlasTex = null, compBG = null;
+    const rebuildGeo = () => {
+      if (sphBuf) sphBuf.destroy(); if (triBuf) triBuf.destroy(); if (bvhBuf) bvhBuf.destroy(); if (matBuf) matBuf.destroy(); if (atlasTex) atlasTex.destroy();
+      const mk = (arr) => {
+        const b = device.createBuffer({ size: Math.max(16, arr.byteLength), usage: GPUBufferUsage.STORAGE | GPUBufferUsage.COPY_DST });
+        device.queue.writeBuffer(b, 0, arr);
+        return b;
+      };
+      sphBuf = mk(state.spheres); triBuf = mk(state.tris); bvhBuf = mk(state.bvh); matBuf = mk(state.mats);
+      atlasTex = device.createTexture({ size: [state.atlas.w, state.atlas.h], format: "rgba8unorm", usage: GPUTextureUsage.TEXTURE_BINDING | GPUTextureUsage.COPY_DST });
+      device.queue.writeTexture({ texture: atlasTex }, state.atlas.data, { bytesPerRow: state.atlas.w * 4 }, [state.atlas.w, state.atlas.h]);
+      compBG = device.createBindGroup({
+        layout: compPipe.getBindGroupLayout(0),
+        entries: [
+          { binding: 0, resource: { buffer: uBuf } }, { binding: 1, resource: { buffer: sphBuf } },
+          { binding: 2, resource: { buffer: triBuf } }, { binding: 3, resource: { buffer: bvhBuf } },
+          { binding: 4, resource: { buffer: matBuf } }, { binding: 5, resource: atlasTex.createView() },
+          { binding: 6, resource: samp }, { binding: 7, resource: { buffer: accumBuf } }
+        ]
+      });
+      state.geoDirty = false;
+    };
 
-    const uF32 = new Float32Array(24);
-    const uU32 = new Uint32Array(uF32.buffer);
-    const dBuf = new ArrayBuffer(16);
-    const dU32 = new Uint32Array(dBuf);
-    const dF32 = new Float32Array(dBuf);
+    const uF = new Float32Array(28), uU = new Uint32Array(uF.buffer);
+    const dA = new ArrayBuffer(16), dU = new Uint32Array(dA), dF = new Float32Array(dA);
 
     return {
-      label: "WebGPU Compute",
-      isFallback: false,
+      label: "WebGPU Compute", isFallback: false,
       render() {
-        if (state.spheresDirty) {
-          device.queue.writeBuffer(sphereBuf, 0, state.sphereData);
-          state.spheresDirty = false;
-        }
+        if (state.geoDirty || !compBG) rebuildGeo();
         const cam = computeCamera(w / h);
-        uF32.set(cam.origin_fov, 0);
-        uF32.set(cam.forward_aspect, 4);
-        uF32.set(cam.right, 8);
-        uF32.set(cam.up, 12);
-        uU32[16] = w; uU32[17] = h; uU32[18] = state.sphereCount; uU32[19] = state.frame;
-        uF32[20] = state.bounces; uF32[21] = state.sky; uF32[22] = 0; uF32[23] = 0;
-        device.queue.writeBuffer(uniformBuf, 0, uF32);
-
-        dU32[0] = w; dU32[1] = h; dF32[2] = state.exposure; dF32[3] = 0;
-        device.queue.writeBuffer(dispBuf, 0, dBuf);
-
+        uF.set(cam.origin_fov, 0); uF.set(cam.forward_aspect, 4); uF.set(cam.right, 8); uF.set(cam.up, 12);
+        uU[16]=w; uU[17]=h; uU[18]=state.sphereCount; uU[19]=state.frame;
+        uU[20]=state.bvhCount; uU[21]=state.matCount; uU[22]=0; uU[23]=0;
+        uF[24]=state.bounces; uF[25]=state.sky; uF[26]=0; uF[27]=0;
+        device.queue.writeBuffer(uBuf, 0, uF);
+        dU[0]=w; dU[1]=h; dF[2]=state.exposure; dF[3]=0;
+        device.queue.writeBuffer(dBuf, 0, dA);
         const enc = device.createCommandEncoder();
-        const cp = enc.beginComputePass();
-        cp.setPipeline(computePipe);
-        cp.setBindGroup(0, computeBG);
-        cp.dispatchWorkgroups(Math.ceil(w / 8), Math.ceil(h / 8));
-        cp.end();
-
-        const rp = enc.beginRenderPass({
-          colorAttachments: [{
-            view: ctx.getCurrentTexture().createView(),
-            loadOp: "clear",
-            storeOp: "store",
-            clearValue: { r: 0, g: 0, b: 0, a: 1 }
-          }]
-        });
-        rp.setPipeline(renderPipe);
-        rp.setBindGroup(0, renderBG);
-        rp.draw(3);
-        rp.end();
+        const cp = enc.beginComputePass(); cp.setPipeline(compPipe); cp.setBindGroup(0, compBG); cp.dispatchWorkgroups(Math.ceil(w/8), Math.ceil(h/8)); cp.end();
+        const rp = enc.beginRenderPass({ colorAttachments: [{ view: ctx.getCurrentTexture().createView(), loadOp: "clear", storeOp: "store", clearValue: {r:0,g:0,b:0,a:1} }] });
+        rp.setPipeline(renPipe); rp.setBindGroup(0, renBG); rp.draw(3); rp.end();
         device.queue.submit([enc.finish()]);
         state.frame++;
       }
     };
   }
 
-  // ----- WebGL 2 Fragment-Shader Fallback Backend -----
+  // ----- WebGL 2 Fallback Backend (RGBA32F texelFetch data textures + RGBA8 atlas) -----
   function initWebGL2() {
-    const gl = canvas.getContext("webgl2", { antialias: false, preserveDrawingBuffer: false });
-    if (!gl) return null;
-
+    const gl = canvas.getContext("webgl2", { antialias: false }); if (!gl) return null;
     const hasF32 = !!gl.getExtension("EXT_color_buffer_float");
     const hasF16 = hasF32 ? false : !!gl.getExtension("EXT_color_buffer_half_float");
     const intFmt = hasF32 ? gl.RGBA32F : (hasF16 ? gl.RGBA16F : gl.RGBA8);
@@ -850,259 +1216,164 @@ fn aces(x: vec3<f32>) -> vec3<f32> {
     const canAccum = hasF32 || hasF16;
 
     const VS = `#version 300 es
-    void main() {
-      vec2 p[3] = vec2[](vec2(-1.0, -1.0), vec2(3.0, -1.0), vec2(-1.0, 3.0));
-      gl_Position = vec4(p[gl_VertexID], 0.0, 1.0);
-    }`;
-
+    void main() { vec2 p[3]=vec2[](vec2(-1,-1),vec2(3,-1),vec2(-1,3)); gl_Position=vec4(p[gl_VertexID],0,1); }`;
     const FS_TRACE = `#version 300 es
-    precision highp float;
-    precision highp int;
+    precision highp float; precision highp int;
     out vec4 frag_color;
-    uniform sampler2D u_prev;
-    uniform vec2 u_res;
-    uniform int u_frame;
-    uniform int u_max_bounces;
-    uniform float u_sky;
-    uniform int u_sphere_count;
-    uniform vec4 u_sphere_cr[${MAX_SPHERES}];
-    uniform vec4 u_sphere_at[${MAX_SPHERES}];
-    uniform vec4 u_sphere_p[${MAX_SPHERES}];
-    uniform vec4 u_cam_o;
-    uniform vec4 u_cam_f;
-    uniform vec4 u_cam_r;
-    uniform vec4 u_cam_u;
-
+    uniform sampler2D u_prev, u_atlas, u_sph_t, u_tri_t, u_bvh_t, u_mat_t;
+    uniform vec2 u_res; uniform int u_frame, u_max_b, u_sph_n, u_bvh_n, u_mat_n;
+    uniform float u_sky; uniform vec4 u_co, u_cf, u_cr, u_cu;
     const float TWO_PI = 6.28318530718;
-
-    uint pcg_next(inout uint s) {
-      s = s * 747796405u + 2891336453u;
-      uint word = ((s >> ((s >> 28u) + 4u)) ^ s) * 277803737u;
-      return (word >> 22u) ^ word;
+    vec4 fv(sampler2D t, int i) { return texelFetch(t, ivec2(i & 1023, i >> 10), 0); }
+    uint pcg(inout uint s) { s = s*747796405u+2891336453u; uint w=((s>>((s>>28u)+4u))^s)*277803737u; return (w>>22u)^w; }
+    float r01(inout uint s) { return float(pcg(s))*(1.0/4294967296.0); }
+    vec3 ru(inout uint s) { float z=r01(s)*2.0-1.0, a=r01(s)*TWO_PI, r=sqrt(max(0.0,1.0-z*z)); return vec3(r*cos(a),r*sin(a),z); }
+    float sch(float ct, float ri) { float r0=(1.0-ri)/(1.0+ri); r0*=r0; return r0+(1.0-r0)*pow(1.0-ct,5.0); }
+    vec3 sky(vec3 rd) {
+      float t=clamp(0.5*(rd.y+1.0),0.0,1.0);
+      vec3 s=mix(vec3(0.82,0.88,0.96),vec3(0.22,0.42,0.78),t)*u_sky;
+      return s+vec3(1.0,0.93,0.82)*pow(max(dot(rd,normalize(vec3(-0.45,0.65,0.55))),0.0),128.0)*6.0*u_sky;
     }
-    float rand01(inout uint s) { return float(pcg_next(s)) * (1.0 / 4294967296.0); }
-    vec3 rand_unit(inout uint s) {
-      float z = rand01(s) * 2.0 - 1.0;
-      float a = rand01(s) * TWO_PI;
-      float r = sqrt(max(0.0, 1.0 - z * z));
-      return vec3(r * cos(a), r * sin(a), z);
+    bool haabb(vec3 mn, vec3 mx, vec3 ro, vec3 ird, float mt) {
+      vec3 t0=(mn-ro)*ird, t1=(mx-ro)*ird, a=min(t0,t1), b=max(t0,t1);
+      return min(min(b.x,b.y),min(b.z,mt)) >= max(max(a.x,a.y),max(a.z,0.001));
     }
-    float schlick(float ct, float ri) {
-      float r0 = (1.0 - ri) / (1.0 + ri);
-      r0 *= r0;
-      return r0 + (1.0 - r0) * pow(1.0 - ct, 5.0);
-    }
-    vec3 sample_sky(vec3 rd) {
-      float t = clamp(0.5 * (rd.y + 1.0), 0.0, 1.0);
-      vec3 sky = mix(vec3(0.82, 0.88, 0.96), vec3(0.22, 0.42, 0.78), t) * u_sky;
-      vec3 sun_dir = normalize(vec3(-0.45, 0.65, 0.55));
-      float sun = pow(max(dot(rd, sun_dir), 0.0), 128.0) * 6.0 * u_sky;
-      return sky + vec3(1.0, 0.93, 0.82) * sun;
-    }
-
     void main() {
-      ivec2 px = ivec2(gl_FragCoord.xy);
-      uint rng = uint(px.x) * 1973u + uint(px.y) * 9277u + uint(u_frame + 1) * 26699u;
-      pcg_next(rng);
-      vec2 j = vec2(rand01(rng), rand01(rng));
-      vec2 uv = (vec2(px) + j) / u_res;
-      vec2 ndc = uv * 2.0 - 1.0;
-      float half_h = tan(radians(u_cam_o.w) * 0.5);
-      float half_w = half_h * u_cam_f.w;
-      vec3 ro = u_cam_o.xyz;
-      vec3 rd = normalize(u_cam_f.xyz + u_cam_r.xyz * (ndc.x * half_w) + u_cam_u.xyz * (ndc.y * half_h));
-
-      vec3 throughput = vec3(1.0);
-      vec3 radiance = vec3(0.0);
-      for (int bounce = 0; bounce < 12; ++bounce) {
-        if (bounce >= u_max_bounces) break;
-        float best_t = 1e30;
-        int hit_idx = -1;
-        vec3 hit_pos = vec3(0.0);
-        vec3 hit_n = vec3(0.0);
-        bool front = true;
-        for (int i = 0; i < ${MAX_SPHERES}; ++i) {
-          if (i >= u_sphere_count) break;
-          vec3 c = u_sphere_cr[i].xyz;
-          float r = u_sphere_cr[i].w;
-          vec3 oc = ro - c;
-          float b = dot(oc, rd);
-          float cc = dot(oc, oc) - r * r;
-          float disc = b * b - cc;
-          if (disc > 0.0) {
-            float sd = sqrt(disc);
-            float t = -b - sd;
-            if (t < 0.001) t = -b + sd;
-            if (t >= 0.001 && t < best_t) {
-              best_t = t;
-              hit_idx = i;
-              hit_pos = ro + rd * t;
-              vec3 out_n = (hit_pos - c) / r;
-              front = dot(rd, out_n) < 0.0;
-              hit_n = front ? out_n : -out_n;
-            }
+      ivec2 px=ivec2(gl_FragCoord.xy);
+      uint rng=uint(px.x)*1973u+uint(px.y)*9277u+uint(u_frame+1)*26699u; pcg(rng);
+      vec2 ndc=((vec2(px)+vec2(r01(rng),r01(rng)))/u_res)*2.0-1.0;
+      float hh=tan(radians(u_co.w)*0.5), hw=hh*u_cf.w;
+      vec3 ro=u_co.xyz, rd=normalize(u_cf.xyz+u_cr.xyz*(ndc.x*hw)+u_cu.xyz*(ndc.y*hh));
+      vec3 tp=vec3(1.0), rad=vec3(0.0);
+      for (int bn=0; bn<12; ++bn) {
+        if (bn>=u_max_b) break;
+        float bt=1e30; bool is_t=false; int idx=-1; vec3 hp=vec3(0.0), hn=vec3(0.0,1.0,0.0); vec2 huv=vec2(0.0); bool fr=true;
+        for (int i=0; i<64; ++i) {
+          if (i>=u_sph_n) break;
+          vec4 cr=fv(u_sph_t, i*3); vec3 oc=ro-cr.xyz; float b=dot(oc,rd), disc=b*b-(dot(oc,oc)-cr.w*cr.w);
+          if (disc>0.0) { float sd=sqrt(disc), t=-b-sd; if (t<0.001) t=-b+sd;
+            if (t>=0.001 && t<bt) { bt=t; is_t=false; idx=i; hp=ro+rd*t; vec3 on=(hp-cr.xyz)/cr.w; fr=dot(rd,on)<0.0; hn=fr?on:-on; } }
+        }
+        if (u_bvh_n>0) {
+          vec3 ird=vec3(abs(rd.x)>1e-8?1.0/rd.x:(rd.x>=0.0?1e30:-1e30), abs(rd.y)>1e-8?1.0/rd.y:(rd.y>=0.0?1e30:-1e30), abs(rd.z)>1e-8?1.0/rd.z:(rd.z>=0.0?1e30:-1e30));
+          int st[32]; int sp=0; st[sp++]=0;
+          for (int it=0; it<512; ++it) {
+            if (sp<=0) break; int ni=st[--sp];
+            vec4 bml=fv(u_bvh_t, ni*2), bxc=fv(u_bvh_t, ni*2+1);
+            if (!haabb(bml.xyz, bxc.xyz, ro, ird, bt)) continue;
+            int cnt=int(bxc.w+0.5), off=int(bml.w+0.5);
+            if (cnt>0) {
+              for (int k=0; k<8; ++k) { if (k>=cnt) break; int bs=(off+k)*7;
+                vec4 v0=fv(u_tri_t,bs), e1=fv(u_tri_t,bs+1), e2=fv(u_tri_t,bs+2);
+                vec3 pv=cross(rd,e2.xyz); float det=dot(e1.xyz,pv); if (abs(det)<1e-7) continue;
+                float id=1.0/det; vec3 tv=ro-v0.xyz; float u=dot(tv,pv)*id; if (u<0.0||u>1.0) continue;
+                vec3 qv=cross(tv,e1.xyz); float v=dot(rd,qv)*id; if (v<0.0||u+v>1.0) continue;
+                float t=dot(e2.xyz,qv)*id;
+                if (t>=0.001 && t<bt) {
+                  vec4 n0=fv(u_tri_t,bs+3), n1=fv(u_tri_t,bs+4), n2=fv(u_tri_t,bs+5), mp=fv(u_tri_t,bs+6);
+                  float w=1.0-u-v; vec3 on=normalize(n0.xyz*w+n1.xyz*u+n2.xyz*v);
+                  bt=t; is_t=true; idx=int(mp.x+0.5); hp=ro+rd*t; fr=dot(rd,on)<0.0; hn=fr?on:-on;
+                  huv=vec2(v0.w,e1.w)*w+vec2(e2.w,n0.w)*u+vec2(n1.w,n2.w)*v;
+                }
+              }
+            } else if (sp+2<=32) { st[sp++]=off; st[sp++]=off+1; }
           }
         }
-        if (hit_idx < 0) {
-          radiance += throughput * sample_sky(rd);
-          break;
+        if (idx<0) { rad+=tp*sky(rd); break; }
+        vec3 alb=vec3(0.8); int mt=0; float rg=0.05, io=1.5, em=0.0;
+        if (!is_t) { vec4 at=fv(u_sph_t,idx*3+1), pr=fv(u_sph_t,idx*3+2); alb=at.xyz; mt=int(at.w+0.5); rg=pr.x; io=pr.y; em=pr.z; }
+        else if (idx<u_mat_n) {
+          vec4 at=fv(u_mat_t,idx*3), pr=fv(u_mat_t,idx*3+1), tr=fv(u_mat_t,idx*3+2);
+          alb=at.xyz; mt=int(at.w+0.5); rg=pr.x; io=pr.y; em=pr.z;
+          if (pr.w>0.5) { vec2 wu=fract(huv); wu.y=1.0-wu.y; alb*=pow(max(texture(u_atlas, tr.xy+wu*tr.zw).rgb, vec3(0.0)), vec3(2.2)); }
         }
-        vec4 at = u_sphere_at[hit_idx];
-        vec4 pr = u_sphere_p[hit_idx];
-        vec3 albedo = at.xyz;
-        int mtype = int(at.w + 0.5);
-        if (mtype == 2) {
-          radiance += throughput * albedo * pr.z;
-          break;
-        } else if (mtype == 0) {
-          vec3 sc = hit_n + rand_unit(rng);
-          if (dot(sc, sc) < 1e-6) sc = hit_n;
-          ro = hit_pos + hit_n * 0.0015;
-          rd = normalize(sc);
-          throughput *= albedo;
-        } else if (mtype == 1) {
-          vec3 refl = reflect(rd, hit_n) + rand_unit(rng) * pr.x;
-          if (dot(refl, hit_n) <= 0.0) break;
-          ro = hit_pos + hit_n * 0.0015;
-          rd = normalize(refl);
-          throughput *= albedo;
-        } else if (mtype == 3) {
-          float ratio = front ? (1.0 / pr.y) : pr.y;
-          float ct = min(dot(-rd, hit_n), 1.0);
-          float st = sqrt(max(0.0, 1.0 - ct * ct));
-          if (ratio * st > 1.0 || schlick(ct, ratio) > rand01(rng)) {
-            rd = normalize(reflect(rd, hit_n));
-            ro = hit_pos + hit_n * 0.0015;
-          } else {
-            rd = normalize(refract(rd, hit_n, ratio));
-            ro = hit_pos - hit_n * 0.0015;
-          }
-          throughput *= albedo;
-        } else {
-          break;
-        }
+        if (mt==2) { rad+=tp*alb*em; break; }
+        else if (mt==0) { vec3 sc=hn+ru(rng); if (dot(sc,sc)<1e-6) sc=hn; ro=hp+hn*0.0015; rd=normalize(sc); tp*=alb; }
+        else if (mt==1) { vec3 rf=reflect(rd,hn)+ru(rng)*rg; if (dot(rf,hn)<=0.0) break; ro=hp+hn*0.0015; rd=normalize(rf); tp*=alb; }
+        else if (mt==3) { float rt=fr?(1.0/io):io, ct=min(dot(-rd,hn),1.0), st2=sqrt(max(0.0,1.0-ct*ct));
+          if (rt*st2>1.0 || sch(ct,rt)>r01(rng)) { rd=normalize(reflect(rd,hn)); ro=hp+hn*0.0015; }
+          else { rd=normalize(refract(rd,hn,rt)); ro=hp-hn*0.0015; } tp*=alb;
+        } else break;
       }
-      radiance = clamp(radiance, vec3(0.0), vec3(20.0));
-      vec3 col = radiance;
-      if (u_frame > 0) {
-        vec3 prev = texelFetch(u_prev, px, 0).rgb;
-        col = mix(prev, radiance, 1.0 / float(u_frame + 1));
-      }
-      frag_color = vec4(col, 1.0);
+      rad=clamp(rad,vec3(0.0),vec3(20.0));
+      vec3 col=rad;
+      if (u_frame>0) col=mix(texelFetch(u_prev,px,0).rgb, rad, 1.0/float(u_frame+1));
+      frag_color=vec4(col,1.0);
     }`;
-
     const FS_DISP = `#version 300 es
-    precision highp float;
-    out vec4 frag_color;
-    uniform sampler2D u_tex;
-    uniform float u_exposure;
-    vec3 aces(vec3 x) {
-      return clamp((x * (2.51 * x + 0.03)) / (x * (2.43 * x + 0.59) + 0.14), 0.0, 1.0);
-    }
-    void main() {
-      vec3 c = max(texelFetch(u_tex, ivec2(gl_FragCoord.xy), 0).rgb, vec3(0.0)) * u_exposure;
-      c = pow(aces(c), vec3(1.0 / 2.2));
-      frag_color = vec4(c, 1.0);
-    }`;
+    precision highp float; out vec4 frag_color; uniform sampler2D u_tex; uniform float u_exp;
+    void main(){ vec3 c=max(texelFetch(u_tex,ivec2(gl_FragCoord.xy),0).rgb,vec3(0.0))*u_exp;
+      c=clamp((c*(2.51*c+0.03))/(c*(2.43*c+0.59)+0.14),0.0,1.0); frag_color=vec4(pow(c,vec3(1.0/2.2)),1.0); }`;
 
-    const compile = (type, src) => {
-      const sh = gl.createShader(type);
-      gl.shaderSource(sh, src);
-      gl.compileShader(sh);
-      if (!gl.getShaderParameter(sh, gl.COMPILE_STATUS)) {
-        throw new Error(gl.getShaderInfoLog(sh) || "GLSL compile failed");
-      }
-      return sh;
-    };
-    const link = (vsSrc, fsSrc) => {
-      const p = gl.createProgram();
-      const vs = compile(gl.VERTEX_SHADER, vsSrc);
-      const fs = compile(gl.FRAGMENT_SHADER, fsSrc);
-      gl.attachShader(p, vs); gl.attachShader(p, fs);
-      gl.linkProgram(p);
-      gl.deleteShader(vs); gl.deleteShader(fs);
-      if (!gl.getProgramParameter(p, gl.LINK_STATUS)) {
-        throw new Error(gl.getProgramInfoLog(p) || "GLSL link failed");
-      }
-      return p;
-    };
-
-    const traceProg = link(VS, FS_TRACE);
-    const dispProg = link(VS, FS_DISP);
-    const vao = gl.createVertexArray();
+    const comp = (t, s) => { const h=gl.createShader(t); gl.shaderSource(h,s); gl.compileShader(h); if (!gl.getShaderParameter(h,gl.COMPILE_STATUS)) throw new Error(gl.getShaderInfoLog(h)); return h; };
+    const lnk = (vs, fs) => { const p=gl.createProgram(); const a=comp(gl.VERTEX_SHADER,vs), b=comp(gl.FRAGMENT_SHADER,fs); gl.attachShader(p,a); gl.attachShader(p,b); gl.linkProgram(p); gl.deleteShader(a); gl.deleteShader(b); if (!gl.getProgramParameter(p,gl.LINK_STATUS)) throw new Error(gl.getProgramInfoLog(p)); return p; };
+    const traceProg = lnk(VS, FS_TRACE), dispProg = lnk(VS, FS_DISP), vao = gl.createVertexArray();
     const w = canvas.width, h = canvas.height;
-
-    const makeTarget = () => {
-      const tex = gl.createTexture();
-      gl.bindTexture(gl.TEXTURE_2D, tex);
-      gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.NEAREST);
-      gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.NEAREST);
-      gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE);
-      gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
+    const mkRT = () => {
+      const tex = gl.createTexture(); gl.bindTexture(gl.TEXTURE_2D, tex);
+      gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.NEAREST); gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.NEAREST);
+      gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE); gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
       gl.texImage2D(gl.TEXTURE_2D, 0, intFmt, w, h, 0, gl.RGBA, pixType, null);
-      const fbo = gl.createFramebuffer();
-      gl.bindFramebuffer(gl.FRAMEBUFFER, fbo);
+      const fbo = gl.createFramebuffer(); gl.bindFramebuffer(gl.FRAMEBUFFER, fbo);
       gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.TEXTURE_2D, tex, 0);
       return { tex, fbo };
     };
-    const targets = [makeTarget(), makeTarget()];
-    gl.bindFramebuffer(gl.FRAMEBUFFER, null);
-    let ping = 0;
+    const targets = [mkRT(), mkRT()]; gl.bindFramebuffer(gl.FRAMEBUFFER, null); let ping = 0;
 
-    const crArr = new Float32Array(MAX_SPHERES * 4);
-    const atArr = new Float32Array(MAX_SPHERES * 4);
-    const prArr = new Float32Array(MAX_SPHERES * 4);
+    const mkDataTex = (arr) => {
+      const v4 = Math.max(1, Math.ceil(arr.length / 4));
+      const th = Math.max(1, Math.ceil(v4 / DATA_TEX_W));
+      const pad = new Float32Array(DATA_TEX_W * th * 4);
+      pad.set(arr);
+      const t = gl.createTexture(); gl.bindTexture(gl.TEXTURE_2D, t);
+      gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.NEAREST); gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.NEAREST);
+      gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE); gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
+      gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA32F, DATA_TEX_W, th, 0, gl.RGBA, gl.FLOAT, pad);
+      return t;
+    };
+    const mkAtlasTex = (a) => {
+      const t = gl.createTexture(); gl.bindTexture(gl.TEXTURE_2D, t);
+      gl.pixelStorei(gl.UNPACK_ALIGNMENT, 1);
+      gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR); gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR);
+      gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE); gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
+      gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, a.w, a.h, 0, gl.RGBA, gl.UNSIGNED_BYTE, a.data);
+      return t;
+    };
+    let sphT = null, triT = null, bvhT = null, matT = null, atlasT = null;
+    const rebuildGeo = () => {
+      if (sphT) gl.deleteTexture(sphT); if (triT) gl.deleteTexture(triT); if (bvhT) gl.deleteTexture(bvhT); if (matT) gl.deleteTexture(matT); if (atlasT) gl.deleteTexture(atlasT);
+      sphT = mkDataTex(state.spheres); triT = mkDataTex(state.tris); bvhT = mkDataTex(state.bvh); matT = mkDataTex(state.mats); atlasT = mkAtlasTex(state.atlas);
+      state.geoDirty = false;
+    };
 
     return {
-      label: canAccum ? "WebGL2 Fallback" : "WebGL2 (8-bit)",
-      isFallback: true,
+      label: canAccum ? "WebGL2 Fallback" : "WebGL2 (8-bit)", isFallback: true,
       render() {
-        const readT = targets[ping];
-        const writeT = targets[1 - ping];
-        if (state.spheresDirty) {
-          for (let i = 0; i < MAX_SPHERES; i++) {
-            const s = i * 12, d = i * 4;
-            for (let k = 0; k < 4; k++) {
-              crArr[d + k] = state.sphereData[s + k];
-              atArr[d + k] = state.sphereData[s + 4 + k];
-              prArr[d + k] = state.sphereData[s + 8 + k];
-            }
-          }
-          state.spheresDirty = false;
-        }
+        if (state.geoDirty || !sphT) rebuildGeo();
+        const rT = targets[ping], wT = targets[1 - ping];
         const cam = computeCamera(w / h);
-        gl.bindVertexArray(vao);
-        gl.viewport(0, 0, w, h);
-
-        gl.bindFramebuffer(gl.FRAMEBUFFER, writeT.fbo);
-        gl.useProgram(traceProg);
-        gl.activeTexture(gl.TEXTURE0);
-        gl.bindTexture(gl.TEXTURE_2D, readT.tex);
-        gl.uniform1i(gl.getUniformLocation(traceProg, "u_prev"), 0);
+        gl.bindVertexArray(vao); gl.viewport(0, 0, w, h);
+        gl.bindFramebuffer(gl.FRAMEBUFFER, wT.fbo); gl.useProgram(traceProg);
+        const bind = (u, n, t) => { gl.activeTexture(gl.TEXTURE0+n); gl.bindTexture(gl.TEXTURE_2D, t); gl.uniform1i(gl.getUniformLocation(traceProg, u), n); };
+        bind("u_prev", 0, rT.tex); bind("u_atlas", 1, atlasT); bind("u_sph_t", 2, sphT); bind("u_tri_t", 3, triT); bind("u_bvh_t", 4, bvhT); bind("u_mat_t", 5, matT);
         gl.uniform2f(gl.getUniformLocation(traceProg, "u_res"), w, h);
         gl.uniform1i(gl.getUniformLocation(traceProg, "u_frame"), canAccum ? state.frame : 0);
-        gl.uniform1i(gl.getUniformLocation(traceProg, "u_max_bounces"), state.bounces);
+        gl.uniform1i(gl.getUniformLocation(traceProg, "u_max_b"), state.bounces);
+        gl.uniform1i(gl.getUniformLocation(traceProg, "u_sph_n"), state.sphereCount);
+        gl.uniform1i(gl.getUniformLocation(traceProg, "u_bvh_n"), state.bvhCount);
+        gl.uniform1i(gl.getUniformLocation(traceProg, "u_mat_n"), state.matCount);
         gl.uniform1f(gl.getUniformLocation(traceProg, "u_sky"), state.sky);
-        gl.uniform1i(gl.getUniformLocation(traceProg, "u_sphere_count"), state.sphereCount);
-        gl.uniform4fv(gl.getUniformLocation(traceProg, "u_sphere_cr[0]"), crArr);
-        gl.uniform4fv(gl.getUniformLocation(traceProg, "u_sphere_at[0]"), atArr);
-        gl.uniform4fv(gl.getUniformLocation(traceProg, "u_sphere_p[0]"), prArr);
-        gl.uniform4fv(gl.getUniformLocation(traceProg, "u_cam_o"), cam.origin_fov);
-        gl.uniform4fv(gl.getUniformLocation(traceProg, "u_cam_f"), cam.forward_aspect);
-        gl.uniform4fv(gl.getUniformLocation(traceProg, "u_cam_r"), cam.right);
-        gl.uniform4fv(gl.getUniformLocation(traceProg, "u_cam_u"), cam.up);
+        gl.uniform4fv(gl.getUniformLocation(traceProg, "u_co"), cam.origin_fov);
+        gl.uniform4fv(gl.getUniformLocation(traceProg, "u_cf"), cam.forward_aspect);
+        gl.uniform4fv(gl.getUniformLocation(traceProg, "u_cr"), cam.right);
+        gl.uniform4fv(gl.getUniformLocation(traceProg, "u_cu"), cam.up);
         gl.drawArrays(gl.TRIANGLES, 0, 3);
-
-        gl.bindFramebuffer(gl.FRAMEBUFFER, null);
-        gl.useProgram(dispProg);
-        gl.activeTexture(gl.TEXTURE0);
-        gl.bindTexture(gl.TEXTURE_2D, writeT.tex);
+        gl.bindFramebuffer(gl.FRAMEBUFFER, null); gl.useProgram(dispProg);
+        gl.activeTexture(gl.TEXTURE0); gl.bindTexture(gl.TEXTURE_2D, wT.tex);
         gl.uniform1i(gl.getUniformLocation(dispProg, "u_tex"), 0);
-        gl.uniform1f(gl.getUniformLocation(dispProg, "u_exposure"), state.exposure);
+        gl.uniform1f(gl.getUniformLocation(dispProg, "u_exp"), state.exposure);
         gl.drawArrays(gl.TRIANGLES, 0, 3);
-
-        ping = 1 - ping;
-        state.frame++;
+        ping = 1 - ping; state.frame++;
       }
     };
   }
@@ -1115,30 +1386,22 @@ fn aces(x: vec3<f32>) -> vec3<f32> {
       try { backend = initWebGL2(); } catch (err) { console.error("WebGL2 init failed:", err); }
     }
     if (!backend) {
-      backendEl.textContent = "Unsupported";
-      backendEl.classList.add("rt-fallback");
-      errorEl.style.display = "flex";
-      errorEl.textContent = "Neither WebGPU nor WebGL 2 is available in this browser.";
+      backendEl.textContent = "Unsupported"; backendEl.classList.add("rt-fallback");
+      errorEl.style.display = "flex"; errorEl.textContent = "Neither WebGPU nor WebGL 2 is available in this browser.";
       return;
     }
-
     backendEl.textContent = backend.label;
     if (backend.isFallback) backendEl.classList.add("rt-fallback");
 
-    let lastFrameTime = performance.now();
-    let lastFpsTime = lastFrameTime, fpsFrames = 0, fps = 0;
+    let lastFrameTime = performance.now(), lastFpsTime = lastFrameTime, fpsFrames = 0, fps = 0;
     const tick = (now) => {
       const dt = Math.min(0.1, Math.max(0.0, (now - lastFrameTime) * 0.001));
       lastFrameTime = now;
       applyKeyboardCamera(dt);
       backend.render();
       fpsFrames++;
-      if (now - lastFpsTime >= 350) {
-        fps = (fpsFrames * 1000) / (now - lastFpsTime);
-        fpsFrames = 0;
-        lastFpsTime = now;
-      }
-      statsEl.textContent = `SPP: ${state.frame} | FPS: ${fps.toFixed(1)}`;
+      if (now - lastFpsTime >= 350) { fps = (fpsFrames * 1000) / (now - lastFpsTime); fpsFrames = 0; lastFpsTime = now; }
+      statsEl.textContent = `SPP: ${state.frame} | FPS: ${fps.toFixed(1)} | ${state.triCount} tri`;
       requestAnimationFrame(tick);
     };
     requestAnimationFrame(tick);

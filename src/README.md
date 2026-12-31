@@ -4,7 +4,8 @@ Zero-dependency C++23 source tree for the native desktop path tracer (Windows Wi
 
 ## Subdirectories
 - [`math/`](math/README.md) — `constexpr` vectors, reflection/refraction, PCG RNG.
-- [`scene/`](scene/README.md) — 16-byte aligned GPU/CPU structs, `OrbitCamera`, `ScenePreset` registry.
+- [`io/`](io/README.md) — zero-dep `.png`, `.obj`/`.mtl`, and `.scene` loaders.
+- [`scene/`](scene/README.md) — 16-byte aligned GPU/CPU structs, BVH builder, texture atlas, `OrbitCamera`, `ScenePreset` registry.
 - [`platform/`](platform/README.md) — OS windowing, input, timing, RAII `WindowPtr`.
 - [`gfx/`](gfx/README.md) — minimal OpenGL 4.3 loader + RAII GPU resource wrappers.
 - [`ui/`](ui/README.md) — `constexpr` 8x8 bitmap font + single-batch immediate-mode UI.

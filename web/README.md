@@ -11,4 +11,5 @@ Zero-CDN, self-contained interactive browser path tracer for GitHub Pages (`http
 - Keep `data-rt-version` and visible badge (`>vX.Y.Z<`) synced with `VERSION` (`tools/bump_version.py`).
 - Flip Y in WebGPU compute (`uv.y = 1.0 - ...`) to match +Y-up OpenGL/WebGL2 orientation.
 - Do not edit `blogspot-embed.html` by hand — edit `index.html` and run `make web`.
-- Supports standalone mouse-only (`Drag Tool` + right/middle pan + wheel + dblclick), keyboard-only (focus canvas: Arrows, `WASD`/`QE`, `+`/`-`, `R`, `N`, `1`/`2`, `0`), multi-touch touchscreen (1F tool, 2F pinch+pan, dbltap), and touchpad (2F scroll/pinch + `2F / Wheel` mode).
+- Supports standalone mouse-only (`Drag Tool` + right/middle pan + wheel + dblclick), keyboard-only (focus canvas: Arrows, `WASD`/`QE`, `+`/`-`, `R`, `N`, `1`/`2`/`3`, `0`), multi-touch touchscreen (1F tool, 2F pinch+pan, dbltap), and touchpad (2F scroll/pinch + `2F / Wheel` mode).
+- Supports client-side `.obj` / `.mtl` / `.png` file picker (**Load .OBJ**) and canvas drag-and-drop with in-browser BVH construction and `RGBA8` atlas packing.

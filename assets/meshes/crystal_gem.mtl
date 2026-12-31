@@ -1,0 +1,5 @@
+newmtl crystal_glass
+Kd 0.96 0.99 1.0
+Ni 1.52
+d 0.05
+illum 7

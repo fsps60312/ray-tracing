@@ -36,7 +36,8 @@ struct PixelInspectResult {
     int px = 0;
     int py = 0;
     bool hit = false;
-    int sphere_idx = -1;
+    bool is_triangle = false;
+    int sphere_idx = -1; // primitive index (sphere or triangle)
     float dist = 0.0f;
     Vec3 hit_pos = {};
     Vec3 normal = {};

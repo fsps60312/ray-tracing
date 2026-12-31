@@ -1,0 +1,16 @@
+newmtl stone_pillar
+Kd 0.78 0.77 0.74
+illum 2
+
+newmtl terracotta
+Kd 0.78 0.29 0.23
+illum 2
+
+newmtl teal_matte
+Kd 0.18 0.56 0.54
+illum 2
+
+newmtl warm_panel
+Kd 1.0 0.90 0.72
+Ke 9.5 8.5 6.8
+illum 2

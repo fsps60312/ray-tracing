@@ -1,8 +1,12 @@
+#include "io/png_loader.h"
+#include "io/scene_loader.h"
 #include "math/math.h"
 #include "platform/platform.h"
 #include "scene/scene.h"
 #include "tracer/tracer.h"
 #include "ui/font8x8.h"
+
+#include <array>
 
 #include <cmath>
 #include <cstdio>
@@ -30,6 +34,21 @@ int main() {
     static_assert(std::is_standard_layout_v<GpuCamera>);
     static_assert(sizeof(GpuCamera) == 64, "GpuCamera must be 64 bytes");
     static_assert(alignof(GpuCamera) == 16);
+
+    static_assert(std::is_trivially_copyable_v<GpuMaterial>);
+    static_assert(std::is_standard_layout_v<GpuMaterial>);
+    static_assert(sizeof(GpuMaterial) == 48, "GpuMaterial must be 48 bytes");
+    static_assert(alignof(GpuMaterial) == 16);
+
+    static_assert(std::is_trivially_copyable_v<GpuTriangle>);
+    static_assert(std::is_standard_layout_v<GpuTriangle>);
+    static_assert(sizeof(GpuTriangle) == 112, "GpuTriangle must be 112 bytes");
+    static_assert(alignof(GpuTriangle) == 16);
+
+    static_assert(std::is_trivially_copyable_v<GpuBvhNode>);
+    static_assert(std::is_standard_layout_v<GpuBvhNode>);
+    static_assert(sizeof(GpuBvhNode) == 32, "GpuBvhNode must be 32 bytes");
+    static_assert(alignof(GpuBvhNode) == 16);
 
     static_assert(clampf(-2.0f, 0.0f, 1.0f) == 0.0f);
     static_assert(clampf(2.0f, 0.0f, 1.0f) == 1.0f);
@@ -111,6 +130,57 @@ int main() {
     in.begin_frame();
     require(in.scroll_x == 0.0f && in.scroll_y == 0.0f && !in.key_pressed(Key::Space),
             "InputState::begin_frame resets per-frame scroll and pressed flags");
+
+    // 6. Zero-dependency PNG decoder tests (valid + corrupt inputs)
+    const auto marble = load_png_rgba("assets/textures/checker_marble.png");
+    require(marble.has_value() && marble->width == 256 && marble->height == 256 &&
+                marble->pixels.size() == 256u * 256u * 4u,
+            "decode checker_marble.png 256x256 RGBA8");
+    const auto wood = load_png_rgba("assets/textures/wood_plinth.png");
+    require(wood.has_value() && wood->width == 256 && wood->height == 256,
+            "decode wood_plinth.png 256x256 RGBA8");
+    const auto showcase_png = load_png_rgba("docs/renders/showcase.png");
+    require(showcase_png.has_value() && showcase_png->width == 800 && showcase_png->height == 450,
+            "decode docs/renders/showcase.png 800x450 RGBA8");
+    constexpr std::array<uint8_t, 12> kBadPng = {0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A, 0, 0, 0, 1};
+    require(!decode_png_rgba(kBadPng).has_value(), "corrupt PNG safely returns nullopt");
+
+    // 7. Portable .scene & standalone .obj + BVH + texture atlas tests
+    const auto shrine = load_scene_from_file("assets/scenes/crystal_shrine.scene");
+    require(shrine.has_value(), "load crystal_shrine.scene");
+    require(!shrine->triangles.empty() && !shrine->bvh_nodes.empty() && !shrine->materials.empty(),
+            "crystal_shrine has triangles, BVH nodes, and materials");
+    require(shrine->atlas_width >= 256 && shrine->atlas_height >= 256,
+            "crystal_shrine packed PNG textures into atlas");
+
+    CpuTracer mesh_tracer;
+    mesh_tracer.resize(64, 36);
+    mesh_tracer.trace_full_frame(*shrine, 6);
+    double m_sum = 0.0, m_sq = 0.0;
+    for (size_t i = 0; i < kCount; ++i) {
+        const float r = mesh_tracer.pixels()[i * 4u + 0u];
+        const float g = mesh_tracer.pixels()[i * 4u + 1u];
+        const float b = mesh_tracer.pixels()[i * 4u + 2u];
+        require(std::isfinite(r) && std::isfinite(g) && std::isfinite(b),
+                "crystal_shrine output pixels finite");
+        const double lum = 0.2126 * r + 0.7152 * g + 0.0722 * b;
+        m_sum += lum;
+        m_sq += lum * lum;
+    }
+    const double m_mean = m_sum / static_cast<double>(kCount);
+    const double m_var = (m_sq / static_cast<double>(kCount)) - (m_mean * m_mean);
+    std::printf("[test] crystal_shrine (%zu tri, %zu bvh, atlas %dx%d): mean=%.4f var=%.4f\n",
+                shrine->triangles.size(), shrine->bvh_nodes.size(),
+                shrine->atlas_width, shrine->atlas_height, m_mean, m_var);
+    require(m_var > 0.001, "crystal_shrine render has non-trivial variance");
+
+    const auto tri_hit = mesh_tracer.inspect_pixel(*shrine, 32, 18, 6, false);
+    require(tri_hit.has_value() && tri_hit->hit && tri_hit->is_triangle,
+            "crystal_shrine center pixel hits BVH triangle");
+
+    const auto solo_obj = load_scene_from_file("assets/meshes/torus_knot.obj");
+    require(solo_obj.has_value() && !solo_obj->triangles.empty() && !solo_obj->bvh_nodes.empty(),
+            "load standalone torus_knot.obj with auto-framing");
 
     std::printf("ALL TESTS PASSED\n");
     return 0;

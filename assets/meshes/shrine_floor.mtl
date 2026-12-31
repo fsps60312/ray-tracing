@@ -1,0 +1,9 @@
+newmtl marble_tile
+Kd 1.0 1.0 1.0
+map_Kd ../textures/checker_marble.png
+illum 2
+
+newmtl walnut_wood
+Kd 1.0 1.0 1.0
+map_Kd ../textures/wood_plinth.png
+illum 2

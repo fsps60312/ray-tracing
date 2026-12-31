@@ -317,6 +317,24 @@ void gfx_upload_texture_rgba32f(const GpuTexture& tex, int width, int height, st
     glBindTexture(GL_TEXTURE_2D, 0);
 }
 
+GpuTexture gfx_create_texture_rgba8(int width, int height, std::span<const uint8_t> rgba) {
+    if (width <= 0 || height <= 0 ||
+        rgba.size() < static_cast<size_t>(width) * static_cast<size_t>(height) * 4u) {
+        return GpuTexture{};
+    }
+    GLuint tex = 0;
+    glPixelStorei(GL_UNPACK_ALIGNMENT, 1);
+    glGenTextures(1, &tex);
+    glBindTexture(GL_TEXTURE_2D, tex);
+    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_LINEAR);
+    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_LINEAR);
+    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE);
+    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);
+    glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA, width, height, 0, GL_RGBA, GL_UNSIGNED_BYTE, rgba.data());
+    glBindTexture(GL_TEXTURE_2D, 0);
+    return GpuTexture(tex);
+}
+
 GpuProgram gfx_create_compute_program(std::string_view glsl_src) {
     const GLuint cs = compile_shader(GL_COMPUTE_SHADER, glsl_src);
     if (!cs) return GpuProgram{};
@@ -329,20 +347,38 @@ void gfx_dispatch_compute(const GpuProgram& prog,
                           const GpuTexture& accum_tex,
                           const GpuBuffer& sphere_ssbo,
                           int sphere_count,
+                          const GpuBuffer& tri_ssbo,
+                          const GpuBuffer& bvh_ssbo,
+                          int bvh_node_count,
+                          const GpuBuffer& mat_ssbo,
+                          int material_count,
+                          const GpuTexture& tex_atlas,
                           const GpuCamera& cam,
                           int width,
                           int height,
                           int frame_index,
                           int max_bounces,
                           float sky_intensity) {
-    if (!prog || !accum_tex || !sphere_ssbo || width <= 0 || height <= 0) return;
+    if (!prog || !accum_tex || !sphere_ssbo || !tri_ssbo || !bvh_ssbo || !mat_ssbo || !tex_atlas ||
+        width <= 0 || height <= 0) {
+        return;
+    }
 
     const GLuint pid = prog.id();
     rt_gl::glUseProgram(pid);
     rt_gl::glBindImageTexture(0, accum_tex.id(), 0, GL_FALSE, 0, GL_READ_WRITE, GL_RGBA32F);
     rt_gl::glBindBufferBase(GL_SHADER_STORAGE_BUFFER, 1, sphere_ssbo.id());
+    rt_gl::glBindBufferBase(GL_SHADER_STORAGE_BUFFER, 2, tri_ssbo.id());
+    rt_gl::glBindBufferBase(GL_SHADER_STORAGE_BUFFER, 3, bvh_ssbo.id());
+    rt_gl::glBindBufferBase(GL_SHADER_STORAGE_BUFFER, 4, mat_ssbo.id());
+
+    rt_gl::glActiveTexture(GL_TEXTURE0);
+    glBindTexture(GL_TEXTURE_2D, tex_atlas.id());
+    rt_gl::glUniform1i(rt_gl::glGetUniformLocation(pid, "u_tex_atlas"), 0);
 
     rt_gl::glUniform1i(rt_gl::glGetUniformLocation(pid, "u_sphere_count"), sphere_count);
+    rt_gl::glUniform1i(rt_gl::glGetUniformLocation(pid, "u_bvh_node_count"), bvh_node_count);
+    rt_gl::glUniform1i(rt_gl::glGetUniformLocation(pid, "u_material_count"), material_count);
     rt_gl::glUniform1i(rt_gl::glGetUniformLocation(pid, "u_frame_index"), frame_index);
     rt_gl::glUniform1i(rt_gl::glGetUniformLocation(pid, "u_max_bounces"), max_bounces);
     rt_gl::glUniform1f(rt_gl::glGetUniformLocation(pid, "u_sky_intensity"), sky_intensity);
