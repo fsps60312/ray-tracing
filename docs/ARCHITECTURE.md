@@ -19,7 +19,7 @@ A minimal, zero-dependency C++23 path tracer engineered around **1:1 GPU/CPU/Web
 | `src/tracer/tracer.h` | `GpuTracer` (Pimpl + RAII), `CpuTracer`, shared `cpu_trace_sample()`. |
 | `src/tracer/gpu_tracer.cpp` | GLSL 430 compute shader path tracer (`std430` SSBO + `image2D` accumulation). |
 | `src/tracer/cpu_tracer.cpp` | Pure-C++ matching path tracer with progressive row stepping & `inspect_pixel()`. |
-| `tools/render_cli.cpp` | Headless multi-threaded renderer writing ACES-tonemapped binary PPM (`P6`). |
+| `tools/render_cli.cpp` | Headless renderer with auto GPU acceleration (EGL GL 4.3 Compute → GL 3.3+ Fragment FBO → CPU fallback; `--backend auto\|gpu\|cpu`). |
 | `tools/ppm_to_png.py` | Zero-dependency stdlib (`zlib`/`struct`) PPM → PNG converter. |
 | `tools/build_web.py` | Extracts & validates `web/blogspot-embed.html` from `web/index.html`. |
 | `tools/bump_version.py` | SemVer 2.0.0 bumper & drift checker (`--check`). |

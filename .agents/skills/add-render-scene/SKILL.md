@@ -19,7 +19,7 @@ description: >-
    ```bash
    make render-examples
    ```
-   *(Or for a single fast preview: `./build/render_cli --scene <id> --width 640 --height 360 --spp 48 --bounces 6 --out-dir docs/renders && python3 tools/ppm_to_png.py --remove-ppm docs/renders/<id>.ppm`.)*
+   *(Uses headless EGL GPU automatically when available; pass `--backend cpu` or `--backend gpu` to override. Single fast preview: `./build/render_cli --scene <id> --backend auto --width 800 --height 450 --spp 512 --bounces 8 --out-dir docs/renders && python3 tools/ppm_to_png.py --remove-ppm docs/renders/<id>.ppm`.)*
 4. **Visually Inspect:**
    - Open `docs/renders/<id>.png` with `read_file` and verify orientation (+Y up), exposure, reflections/refractions, and no NaN/black/clipped artifacts.
 5. **Update Docs & Validate:**

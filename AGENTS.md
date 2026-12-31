@@ -10,7 +10,7 @@ Zero-dependency **C++23** GPU/CPU path tracer (OpenGL 4.3 compute + pure-C++ deb
 - `src/gfx/` — OpenGL 4.3 loader + RAII `GpuBuffer`/`GpuTexture`/`GpuProgram` (`std::span`).
 - `src/ui/` — `constexpr` 8x8 bitmap atlas + single-batch immediate-mode UI.
 - `src/tracer/` — `GpuTracer` (Pimpl, GLSL 430 compute) + `CpuTracer` + `cpu_trace_sample()`.
-- `tools/` — `render_cli.cpp`, `ppm_to_png.py`, `build_web.py`, `bump_version.py`.
+- `tools/` — `render_cli.cpp` (auto EGL GPU→CPU), `ppm_to_png.py`, `build_web.py`, `bump_version.py`.
 - `web/` — `index.html` (GitHub Pages) and generated `blogspot-embed.html` (scoped `.rt-app` CSS).
 - `docs/` — `ARCHITECTURE.md`, `GALLERY.md`, `renders/*.png`.
 

@@ -30,6 +30,16 @@ RENDER_CLI_SRCS := tools/render_cli.cpp src/scene/scene.cpp src/tracer/cpu_trace
 WIN_LIBS := -lopengl32 -lgdi32 -luser32
 LINUX_LIBS := -lX11 -lGL -lm
 
+# Detect headless EGL for GPU-accelerated render_cli
+HAS_EGL := $(shell test -f /usr/include/EGL/egl.h && echo 1)
+ifeq ($(HAS_EGL),1)
+	RENDER_CLI_FLAGS := -DRT_USE_EGL -pthread
+	RENDER_CLI_LIBS := -lEGL -lGL -lm
+else
+	RENDER_CLI_FLAGS := -pthread
+	RENDER_CLI_LIBS := -lm
+endif
+
 # Detect Windows compiler in priority order:
 # 1. zig in PATH
 # 2. .tools/zig/zig (local portable Zig)
@@ -61,7 +71,7 @@ else
 	WIN_CXX :=
 endif
 
-.PHONY: all win linux test test-san render-examples web check clean
+.PHONY: all win linux test test-san render-cli render-examples web check clean
 
 all: win
 
@@ -91,10 +101,12 @@ test-san: build
 	$(CXX_LINUX) $(SAN_FLAGS) $(TEST_SRCS) -o build/test_cpu_tracer_san -lm
 	./build/test_cpu_tracer_san
 
-render-examples: build
-	@echo "[render] Building build/render_cli..."
-	$(CXX_LINUX) $(COMMON_FLAGS) -pthread $(RENDER_CLI_SRCS) -o build/render_cli -lm
-	./build/render_cli --scene all --width 640 --height 360 --spp 48 --bounces 6 --out-dir docs/renders
+render-cli: build
+	@echo "[render] Building build/render_cli (EGL=$(if $(HAS_EGL),on,off))..."
+	$(CXX_LINUX) $(COMMON_FLAGS) $(RENDER_CLI_FLAGS) $(RENDER_CLI_SRCS) -o build/render_cli $(RENDER_CLI_LIBS)
+
+render-examples: render-cli
+	./build/render_cli --scene all --backend auto --width 800 --height 450 --spp 512 --bounces 8 --out-dir docs/renders
 	$(PYTHON) tools/ppm_to_png.py --remove-ppm docs/renders
 
 web:
@@ -106,6 +118,7 @@ check:
 	$(MAKE) test-san
 	$(MAKE) linux
 	$(MAKE) win
+	$(MAKE) render-cli
 	$(MAKE) web
 	@echo "[check] ALL CHECKS PASSED"
 
