@@ -1,4 +1,5 @@
-  const MAT_DIFFUSE = 0, MAT_METAL = 1, MAT_EMISSIVE = 2, MAT_DIELECTRIC = 3;
+  const MAT_DIFFUSE = 0, MAT_METAL = 1, MAT_EMISSIVE = 2, MAT_DIELECTRIC = 3, MAT_COAT = 4;
+  const DEFAULT_SUN_DIR = [-0.460179, 0.664703, 0.562441];
   const DATA_TEX_W = 1024;
 
   function vSub(a, b) { return [a[0]-b[0], a[1]-b[1], a[2]-b[2]]; }
@@ -27,38 +28,97 @@
     ];
   }
 
-  // BVH builder (matches src/scene/bvh.cpp; max depth 28, leaf <= 4)
+  // BVH builder (matches src/scene/bvh.cpp; 8-bin SAH, max depth 48, leaf <= 4)
   function buildBvh(tris) {
     const nodes = [];
     if (tris.length === 0) return nodes;
+    const K_BINS = 8;
     const cent = t => [
       t.v0[0] + (t.e1[0] + t.e2[0]) / 3,
       t.v0[1] + (t.e1[1] + t.e2[1]) / 3,
       t.v0[2] + (t.e1[2] + t.e2[2]) / 3
     ];
+    const halfArea = b => {
+      if (b[0] > b[3]) return 0;
+      const ex = b[3] - b[0], ey = b[4] - b[1], ez = b[5] - b[2];
+      return ex * ey + ey * ez + ez * ex;
+    };
+    const growTri = (b, t) => {
+      const x0 = t.v0[0], y0 = t.v0[1], z0 = t.v0[2];
+      const x1 = x0 + t.e1[0], y1 = y0 + t.e1[1], z1 = z0 + t.e1[2];
+      const x2 = x0 + t.e2[0], y2 = y0 + t.e2[1], z2 = z0 + t.e2[2];
+      if (x0 < b[0]) b[0] = x0; if (y0 < b[1]) b[1] = y0; if (z0 < b[2]) b[2] = z0;
+      if (x0 > b[3]) b[3] = x0; if (y0 > b[4]) b[4] = y0; if (z0 > b[5]) b[5] = z0;
+      if (x1 < b[0]) b[0] = x1; if (y1 < b[1]) b[1] = y1; if (z1 < b[2]) b[2] = z1;
+      if (x1 > b[3]) b[3] = x1; if (y1 > b[4]) b[4] = y1; if (z1 > b[5]) b[5] = z1;
+      if (x2 < b[0]) b[0] = x2; if (y2 < b[1]) b[1] = y2; if (z2 < b[2]) b[2] = z2;
+      if (x2 > b[3]) b[3] = x2; if (y2 > b[4]) b[4] = y2; if (z2 > b[5]) b[5] = z2;
+    };
+    const growBox = (dst, src) => {
+      if (src[0] > src[3]) return;
+      if (src[0] < dst[0]) dst[0] = src[0]; if (src[1] < dst[1]) dst[1] = src[1]; if (src[2] < dst[2]) dst[2] = src[2];
+      if (src[3] > dst[3]) dst[3] = src[3]; if (src[4] > dst[4]) dst[4] = src[4]; if (src[5] > dst[5]) dst[5] = src[5];
+    };
     function rec(nodeIdx, begin, end, depth) {
-      let bx0 = 1e30, by0 = 1e30, bz0 = 1e30, bx1 = -1e30, by1 = -1e30, bz1 = -1e30;
+      const box = [1e30, 1e30, 1e30, -1e30, -1e30, -1e30];
       let cx0 = 1e30, cy0 = 1e30, cz0 = 1e30, cx1 = -1e30, cy1 = -1e30, cz1 = -1e30;
       for (let i = begin; i < end; i++) {
         const t = tris[i];
-        const v0 = t.v0, v1 = vAdd(v0, t.e1), v2 = vAdd(v0, t.e2);
-        for (const p of [v0, v1, v2]) {
-          if (p[0] < bx0) bx0 = p[0]; if (p[1] < by0) by0 = p[1]; if (p[2] < bz0) bz0 = p[2];
-          if (p[0] > bx1) bx1 = p[0]; if (p[1] > by1) by1 = p[1]; if (p[2] > bz1) bz1 = p[2];
-        }
+        growTri(box, t);
         const c = cent(t);
         if (c[0] < cx0) cx0 = c[0]; if (c[1] < cy0) cy0 = c[1]; if (c[2] < cz0) cz0 = c[2];
         if (c[0] > cx1) cx1 = c[0]; if (c[1] > cy1) cy1 = c[1]; if (c[2] > cz1) cz1 = c[2];
       }
       const pad = 1e-4;
       const count = end - begin;
-      if (count <= 4 || depth >= 28) {
-        nodes[nodeIdx] = { bmin: [bx0-pad, by0-pad, bz0-pad], left: begin, bmax: [bx1+pad, by1+pad, bz1+pad], count };
+      if (count <= 4 || depth >= 48) {
+        nodes[nodeIdx] = { bmin: [box[0]-pad, box[1]-pad, box[2]-pad], left: begin, bmax: [box[3]+pad, box[4]+pad, box[5]+pad], count };
         return;
       }
-      const ex = cx1 - cx0, ey = cy1 - cy0, ez = cz1 - cz0;
-      const axis = (ey > ex && ey >= ez) ? 1 : ((ez > ex && ez > ey) ? 2 : 0);
-      const split = 0.5 * ([cx0, cy0, cz0][axis] + [cx1, cy1, cz1][axis]);
+
+      let bestAxis = -1, bestSplit = 0, bestCost = Infinity;
+      if (count > 16) {
+        const cmins = [cx0, cy0, cz0], cmaxs = [cx1, cy1, cz1];
+        for (let axis = 0; axis < 3; axis++) {
+          const cmin = cmins[axis], span = cmaxs[axis] - cmin;
+          if (span < 1e-6) continue;
+          const bins = Array.from({ length: K_BINS }, () => ({ b: [1e30, 1e30, 1e30, -1e30, -1e30, -1e30], n: 0 }));
+          const scale = K_BINS / span;
+          for (let i = begin; i < end; i++) {
+            const c = cent(tris[i])[axis];
+            const bi = Math.max(0, Math.min(K_BINS - 1, ((c - cmin) * scale) | 0));
+            growTri(bins[bi].b, tris[i]);
+            bins[bi].n++;
+          }
+          const lArea = new Float64Array(K_BINS - 1), lCnt = new Int32Array(K_BINS - 1);
+          const lb = [1e30, 1e30, 1e30, -1e30, -1e30, -1e30];
+          let ls = 0;
+          for (let i = 0; i < K_BINS - 1; i++) {
+            growBox(lb, bins[i].b); ls += bins[i].n;
+            lArea[i] = halfArea(lb); lCnt[i] = ls;
+          }
+          const rb = [1e30, 1e30, 1e30, -1e30, -1e30, -1e30];
+          let rs = 0;
+          for (let i = K_BINS - 1; i > 0; i--) {
+            growBox(rb, bins[i].b); rs += bins[i].n;
+            const lc = lCnt[i - 1];
+            if (lc === 0 || rs === 0) continue;
+            const cost = lc * lArea[i - 1] + rs * halfArea(rb);
+            if (cost < bestCost) {
+              bestCost = cost; bestAxis = axis;
+              bestSplit = cmin + (i / K_BINS) * span;
+            }
+          }
+        }
+      }
+
+      let axis = bestAxis, split = bestSplit;
+      if (axis < 0) {
+        const ex = cx1 - cx0, ey = cy1 - cy0, ez = cz1 - cz0;
+        axis = (ey > ex && ey >= ez) ? 1 : ((ez > ex && ez > ey) ? 2 : 0);
+        split = 0.5 * ([cx0, cy0, cz0][axis] + [cx1, cy1, cz1][axis]);
+      }
+
       let mid = begin;
       for (let i = begin; i < end; i++) {
         if (cent(tris[i])[axis] < split) {
@@ -73,7 +133,7 @@
       }
       const leftIdx = nodes.length;
       nodes.push(null, null);
-      nodes[nodeIdx] = { bmin: [bx0-pad, by0-pad, bz0-pad], left: leftIdx, bmax: [bx1+pad, by1+pad, bz1+pad], count: 0 };
+      nodes[nodeIdx] = { bmin: [box[0]-pad, box[1]-pad, box[2]-pad], left: leftIdx, bmax: [box[3]+pad, box[4]+pad, box[5]+pad], count: 0 };
       rec(leftIdx, begin, mid, depth + 1);
       rec(leftIdx + 1, mid, end, depth + 1);
     }
@@ -95,7 +155,7 @@
     }
     let aw = 64;
     const target = Math.max(maxW, Math.ceil(Math.sqrt(area)));
-    while (aw < target && aw < 2048) aw *= 2;
+    while (aw < target && aw < 4096) aw *= 2;
     let cx = 1, cy = 1, sh = 0;
     const pls = textures.map(t => {
       if (cx + t.w + pad > aw && cx > 1) { cx = 1; cy += sh + pad; sh = 0; }

@@ -12,6 +12,7 @@ from __future__ import annotations
 
 import argparse
 import json
+import math
 import pathlib
 import sys
 import time
@@ -25,6 +26,10 @@ if str(_ROOT) not in sys.path:
 from tools.taipei.districts import DISTRICT_MAP, DISTRICTS, TAIPEI_CITY_BBOX
 
 OSM_DIR = _ROOT / "data" / "taipei" / "osm"
+DEM_DIR = _ROOT / "data" / "taipei" / "dem"
+TERRARIUM_URL = "https://s3.amazonaws.com/elevation-tiles-prod/terrarium/{z}/{x}/{y}.png"
+DEM_ZOOM = 12
+DEM_BBOX = (24.93, 121.43, 25.24, 121.69)
 MIRRORS = (
     "https://overpass-api.de/api/interpreter",
     "https://overpass.kumi.systems/api/interpreter",
@@ -104,6 +109,54 @@ def fetch_rivers_and_parks(force: bool) -> None:
         print(f"[fetch] Saved {park_path.relative_to(_ROOT)} ({len(data.get('elements', []))} elements)")
 
 
+def fetch_roads(force: bool) -> None:
+    s, w, n, e = TAIPEI_CITY_BBOX
+    roads_path = OSM_DIR / "taipei_roads.json"
+    if roads_path.exists() and not force:
+        print(f"[fetch] Cached: {roads_path.relative_to(_ROOT)}")
+        return
+    ql = (
+        f'[out:json][timeout:60];('
+        f'way["highway"~"^(motorway|trunk|primary|secondary)$"]({s},{w},{n},{e});'
+        f');out geom;'
+    )
+    print("[fetch] Downloading Taipei major roads...")
+    data = overpass_query(ql)
+    roads_path.write_text(json.dumps(data, separators=(",", ":")), encoding="utf-8")
+    print(f"[fetch] Saved {roads_path.relative_to(_ROOT)} ({len(data.get('elements', []))} elements, {roads_path.stat().st_size} bytes)")
+    time.sleep(1.0)
+
+
+def _latlon_to_tile(lat: float, lon: float, z: int) -> tuple[int, int]:
+    n = 1 << z
+    tx = int((lon + 180.0) / 360.0 * n)
+    lat_r = math.radians(lat)
+    ty = int((1.0 - math.asinh(math.tan(lat_r)) / math.pi) * 0.5 * n)
+    return tx, ty
+
+
+def fetch_dem_tiles(force: bool) -> None:
+    DEM_DIR.mkdir(parents=True, exist_ok=True)
+    s, w, n, e = DEM_BBOX
+    tx0, ty0 = _latlon_to_tile(n, w, DEM_ZOOM)
+    tx1, ty1 = _latlon_to_tile(s, e, DEM_ZOOM)
+    fetched = 0
+    for tx in range(tx0, tx1 + 1):
+        for ty in range(ty0, ty1 + 1):
+            out = DEM_DIR / f"{DEM_ZOOM}_{tx}_{ty}.png"
+            if out.exists() and not force:
+                continue
+            url = TERRARIUM_URL.format(z=DEM_ZOOM, x=tx, y=ty)
+            req = urllib.request.Request(url, headers={"User-Agent": USER_AGENT})
+            with urllib.request.urlopen(req, timeout=30) as resp:
+                raw = resp.read()
+            out.write_bytes(raw)
+            fetched += 1
+            time.sleep(0.15)
+    total = (tx1 - tx0 + 1) * (ty1 - ty0 + 1)
+    print(f"[fetch] DEM Terrarium z={DEM_ZOOM}: {fetched} downloaded, {total} total tiles under {DEM_DIR.relative_to(_ROOT)}")
+
+
 def main(argv: list[str] | None = None) -> int:
     ap = argparse.ArgumentParser(description="Fetch real OSM open data for Taipei City (ODbL v1.0).")
     ap.add_argument("--districts", default="all", help="Comma-separated slugs or 'all'.")
@@ -124,6 +177,8 @@ def main(argv: list[str] | None = None) -> int:
 
     if not args.skip_context:
         fetch_rivers_and_parks(args.force)
+        fetch_roads(args.force)
+        fetch_dem_tiles(args.force)
     for slug in targets:
         fetch_district(slug, args.mode, args.force)
 

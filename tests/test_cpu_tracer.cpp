@@ -187,6 +187,16 @@ int main() {
     require(taipei.has_value(), "load taipei_city.scene");
     require(taipei->triangles.size() > 1000u && !taipei->bvh_nodes.empty() && !taipei->materials.empty(),
             "taipei_city has >1000 triangles, SAH BVH, and materials");
+    require(taipei->haze_density > 0.0f, "taipei_city enables distance aerial haze");
+    require(taipei->textures.size() <= 16u, "taipei_city deduplicates textures across districts");
+    bool has_coat_mat = false;
+    for (const auto& m : taipei->materials) {
+        if (static_cast<uint32_t>(m.albedo_type.w + 0.5f) == static_cast<uint32_t>(MaterialType::Coat)) {
+            has_coat_mat = true;
+            break;
+        }
+    }
+    require(has_coat_mat, "taipei_city uses Fresnel Coat material for glass/water");
     CpuTracer city_tracer;
     city_tracer.resize(64, 36);
     city_tracer.trace_full_frame(*taipei, 4);

@@ -45,6 +45,7 @@ uniform int u_bvh_node_count;
 uniform int u_material_count;
 uniform int u_max_bounces;
 uniform float u_sky_intensity;
+uniform vec4 u_sun_dir_haze;
 uniform vec4 u_cam_origin_fov;
 uniform vec4 u_cam_forward_aspect;
 uniform vec4 u_cam_right;
@@ -146,11 +147,19 @@ float schlick(float cosine, float ref_idx) {
     return r0 + (1.0 - r0) * pow(1.0 - cosine, 5.0);
 }
 vec3 sample_sky(vec3 rd) {
-    float t = clamp(0.5 * (rd.y + 1.0), 0.0, 1.0);
-    vec3 sky = mix(vec3(0.82, 0.88, 0.96), vec3(0.22, 0.42, 0.78), t) * u_sky_intensity;
-    vec3 sun_dir = normalize(vec3(-0.45, 0.65, 0.55));
-    float sun = pow(max(dot(rd, sun_dir), 0.0), 128.0) * 6.0 * u_sky_intensity;
-    return sky + vec3(1.0, 0.93, 0.82) * sun;
+    vec3 sun_dir = normalize(u_sun_dir_haze.xyz);
+    float warm = clamp((0.55 - sun_dir.y) / 0.35, 0.0, 1.0);
+    float t_def = clamp(0.5 * (rd.y + 1.0), 0.0, 1.0);
+    float t_warm = pow(clamp(rd.y, 0.0, 1.0), 0.55);
+    float t = mix(t_def, t_warm, warm);
+    vec3 horizon = mix(vec3(0.82, 0.88, 0.96), vec3(0.88, 0.68, 0.50), warm);
+    vec3 zenith  = mix(vec3(0.22, 0.42, 0.78), vec3(0.09, 0.22, 0.56), warm);
+    vec3 sky = mix(horizon, zenith, t) * u_sky_intensity;
+    float sd = max(dot(rd, sun_dir), 0.0);
+    float sun = pow(sd, 128.0) * 6.0 * u_sky_intensity;
+    float halo = pow(sd, 16.0) * 0.32 * warm * u_sky_intensity;
+    vec3 sun_col = mix(vec3(1.0, 0.93, 0.82), vec3(1.0, 0.70, 0.38), warm);
+    return sky + sun_col * (sun + halo);
 }
 float hit_aabb_t(vec3 bmin, vec3 bmax, vec3 ro, vec3 inv_rd, float max_t) {
     vec3 t0 = (bmin - ro) * inv_rd;
@@ -287,6 +296,17 @@ vec3 trace_ray(vec3 ro, vec3 rd, inout uint rng) {
             break;
         }
 
+        if (u_sun_dir_haze.w > 0.0) {
+            float trans = exp(-best_t * u_sun_dir_haze.w);
+            vec3 sun_dir = normalize(u_sun_dir_haze.xyz);
+            float warm = clamp((0.55 - sun_dir.y) / 0.35, 0.0, 1.0);
+            vec3 fog_base = mix(vec3(0.54, 0.66, 0.82), vec3(0.68, 0.64, 0.66), warm * 0.65);
+            float sun_glow = pow(max(dot(rd, sun_dir), 0.0), 10.0) * (0.18 + 0.22 * warm);
+            vec3 fog_col = (fog_base + vec3(1.0, 0.78, 0.52) * sun_glow) * u_sky_intensity;
+            radiance += throughput * (1.0 - trans) * fog_col;
+            throughput *= trans;
+        }
+
         vec3 albedo = vec3(0.8);
         int mat_type = 0;
         float roughness = 0.05;
@@ -345,6 +365,23 @@ vec3 trace_ray(vec3 ro, vec3 rd, inout uint rng) {
                 ro = hit_pos - hit_n * 0.0015;
             }
             throughput *= albedo;
+        } else if (mat_type == 4) {
+            float cos_theta = min(dot(-rd, hit_n), 1.0);
+            float f = schlick(cos_theta, 1.0 / max(ior, 1.01));
+            float reflect_prob = clamp(f, 0.04, 0.96);
+            if (rand01(rng) < reflect_prob) {
+                vec3 reflected = reflect(rd, hit_n) + random_unit_vector(rng) * roughness;
+                if (dot(reflected, hit_n) <= 0.0) reflected = reflect(rd, hit_n);
+                ro = hit_pos + hit_n * 0.0015;
+                rd = normalize(reflected);
+                throughput *= mix(vec3(1.0), albedo, 0.18);
+            } else {
+                vec3 scatter = hit_n + random_unit_vector(rng);
+                if (dot(scatter, scatter) < 1e-6) scatter = hit_n;
+                ro = hit_pos + hit_n * 0.0015;
+                rd = normalize(scatter);
+                throughput *= albedo;
+            }
         } else {
             break;
         }

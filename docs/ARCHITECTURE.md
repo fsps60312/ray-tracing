@@ -57,7 +57,7 @@ All structs are verified with `static_assert` for `std::is_trivially_copyable_v`
 | `GpuBvhNode` | 32 B | `bmin_left` (`min`, `left_or_offset`), `bmax_count` (`max`, `count; 0=internal`) |
 | `GpuCamera` | 64 B | `origin_fov` (`xyz`, `fov_deg`), `forward_aspect` (`xyz`, `w/h`), `right_pad` (`xyz`, `0`), `up_pad` (`xyz`, `0`) |
 
-`MaterialType`: `0 = Diffuse`, `1 = Metal`, `2 = Emissive`, `3 = Dielectric`.
+`MaterialType`: `0 = Diffuse`, `1 = Metal`, `2 = Emissive`, `3 = Dielectric`, `4 = Coat` (Schlick Fresnel clearcoat over diffuse/textured albedo; standard `.mtl` `illum 2` with `max(Ks) > 0.5 && Pm < 0.5`). Scene-level lighting uses one extra `vec4 u_sun_dir_haze` uniform (`xyz` = normalized sun direction, `w` = exponential distance haze density; `0.0` disables haze for bit-exact parity).
 
 ## Porting Notes
 

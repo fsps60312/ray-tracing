@@ -30,7 +30,7 @@ See [docs/GALLERY.md](docs/GALLERY.md) for render specs, [docs/DATA_LICENSES.md]
 | `make test` | Run CPU tracer unit & `constexpr` layout tests |
 | `make test-san` | Run CPU tracer tests under ASan + UBSan |
 | `make render-examples` | Headlessly render all registered scenes (GPU-accelerated 512 SPP) to `docs/renders/*.png` |
-| `make taipei-fetch` / `make taipei-showcase` / `make taipei-full` | Fetch open-data Taipei OSM (`data/taipei/osm/`, gitignored) and build modular 12-district showcase (`assets/taipei/`) or full city (`build/taipei/`) |
+| `make taipei-fetch` / `make taipei-showcase` / `make taipei-full` | Fetch open-data Taipei OSM buildings/roads & Mapzen/SRTM DEM (`data/taipei/`, gitignored) and build modular 12-district showcase (`assets/taipei/`, 11 MB) or full city (`build/taipei/`) |
 | `./build/raytracer path/to/model.obj` | Open any standalone `.obj` or `.scene` file directly (also supports `render_cli --file <path>`) |
 | `make web` | Extract and validate `web/blogspot-embed.html` from `web/index.html` |
 | `make clean` | Remove `build/` |

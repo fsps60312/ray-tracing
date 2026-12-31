@@ -148,6 +148,18 @@
   .rt-ctrl select:hover {
     background: #2b3954;
   }
+  .rt-btn-accent {
+    background: #173a4c;
+    border-color: #2f7d99;
+    color: #9ce6ff;
+  }
+  .rt-btn-accent:hover {
+    background: #1f4f66;
+  }
+  .rt-btn:disabled {
+    opacity: 0.6;
+    cursor: wait;
+  }
   .rt-actions {
     display: flex;
     gap: 8px;

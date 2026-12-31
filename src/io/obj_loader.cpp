@@ -240,9 +240,10 @@ void parse_mtl_file(const std::filesystem::path& mtl_path,
         albedo = def.ke / ke_max;
     } else if (def.d < 0.85f || def.illum == 4 || def.illum == 6 || def.illum == 7) {
         mtype = MaterialType::Dielectric;
-    } else if (def.pm >= 0.5f || def.illum == 3 || def.illum == 5 ||
-               std::max({def.ks.x, def.ks.y, def.ks.z}) > 0.5f) {
+    } else if (def.pm >= 0.5f || def.illum == 3 || def.illum == 5) {
         mtype = MaterialType::Metal;
+    } else if (std::max({def.ks.x, def.ks.y, def.ks.z}) > 0.5f) {
+        mtype = MaterialType::Coat;
     }
 
     if (ov.type) mtype = *ov.type;
@@ -283,7 +284,8 @@ bool append_obj_to_scene(Scene& scene,
                          const std::filesystem::path& obj_path,
                          const MeshTransform& xform,
                          const MaterialOverride& mat_override,
-                         std::string* out_error) {
+                         std::string* out_error,
+                         std::unordered_map<std::string, int>* shared_tex_cache) {
     std::ifstream in(obj_path);
     if (!in) {
         if (out_error) *out_error = "Failed to open OBJ file: " + obj_path.string();
@@ -298,7 +300,8 @@ bool append_obj_to_scene(Scene& scene,
     std::vector<Vec3> normals;
     std::unordered_map<std::string, MtlDef> mtl_defs;
     std::unordered_map<std::string, int> mat_cache;
-    std::unordered_map<std::string, int> tex_cache;
+    std::unordered_map<std::string, int> local_tex_cache;
+    auto& tex_cache = shared_tex_cache ? *shared_tex_cache : local_tex_cache;
 
     int active_mat = -1;
     std::string active_mtl_name;

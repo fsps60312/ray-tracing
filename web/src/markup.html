@@ -1,4 +1,4 @@
-<div class="rt-app" data-rt-version="{{VERSION}}">
+<div class="rt-app" data-rt-version="{{VERSION}}" data-rt-mode="{{MODE}}">
   <div class="rt-header">
     <div class="rt-title">
       <span>DIY Path Tracer</span>
@@ -9,7 +9,7 @@
   </div>
   <div class="rt-stage" data-role="stage">
     <canvas class="rt-canvas" width="640" height="360" tabindex="0" aria-label="Interactive Ray Tracer Viewport"></canvas>
-    <div class="rt-hint">Mouse/Touch/Pad/Keys (Arrows/WASD/QE/+-/R/N/1-4) &middot; Drop or load .OBJ/.MTL/.PNG files</div>
+    <div class="rt-hint">Mouse/Touch/Pad/Keys (Arrows/WASD/QE/+-/R/N/1-4) &middot; Open data: &copy; OpenStreetMap contributors (ODbL) &middot; Terrain: Mapzen/SRTM</div>
     <div class="rt-error" data-role="error"></div>
   </div>
   <div class="rt-controls">
@@ -58,6 +58,7 @@
       <input type="range" data-role="sky" min="0.0" max="2.5" step="0.05" value="1.0">
     </div>
     <div class="rt-actions">
+      <button type="button" class="rt-btn rt-btn-accent" data-role="load-real-taipei" style="display:none">Load Real OSM</button>
       <button type="button" class="rt-btn" data-role="load-files">Load .OBJ</button>
       <input type="file" class="rt-file-hidden" data-role="file-input" multiple accept=".obj,.mtl,.png">
       <button type="button" class="rt-btn" data-role="reset-cam">Reset Cam</button>

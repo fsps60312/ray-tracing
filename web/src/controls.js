@@ -3,6 +3,7 @@
   btnResetCam.addEventListener("click", () => loadScene(state.sceneId));
   btnResetAccum.addEventListener("click", () => { state.frame = 0; });
   btnLoad.addEventListener("click", () => fileInput.click());
+  if (btnRealTaipei) btnRealTaipei.addEventListener("click", () => loadRealTaipeiCity());
   fileInput.addEventListener("change", () => { if (fileInput.files.length) loadUserFiles(fileInput.files); });
   stage.addEventListener("dragover", e => { e.preventDefault(); stage.classList.add("rt-drop-active"); });
   stage.addEventListener("dragleave", () => stage.classList.remove("rt-drop-active"));

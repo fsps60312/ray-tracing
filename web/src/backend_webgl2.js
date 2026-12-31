@@ -97,6 +97,7 @@
         gl.uniform1i(gl.getUniformLocation(traceProg, "u_bvh_node_count"), state.bvhCount);
         gl.uniform1i(gl.getUniformLocation(traceProg, "u_material_count"), state.matCount);
         gl.uniform1f(gl.getUniformLocation(traceProg, "u_sky_intensity"), state.sky);
+        gl.uniform4f(gl.getUniformLocation(traceProg, "u_sun_dir_haze"), state.sunDir[0], state.sunDir[1], state.sunDir[2], state.haze);
         gl.uniform4fv(gl.getUniformLocation(traceProg, "u_cam_origin_fov"), cam.origin_fov);
         gl.uniform4fv(gl.getUniformLocation(traceProg, "u_cam_forward_aspect"), cam.forward_aspect);
         gl.uniform4fv(gl.getUniformLocation(traceProg, "u_cam_right"), cam.right);

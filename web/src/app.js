@@ -11,17 +11,24 @@
   const sceneSel = root.querySelector('[data-role="scene"]');
   const dragSel = root.querySelector('[data-role="drag-mode"]');
   const scrollSel = root.querySelector('[data-role="scroll-mode"]');
+  const btnRealTaipei = root.querySelector('[data-role="load-real-taipei"]');
   const btnLoad = root.querySelector('[data-role="load-files"]');
   const fileInput = root.querySelector('[data-role="file-input"]');
   const btnResetCam = root.querySelector('[data-role="reset-cam"]');
   const btnResetAccum = root.querySelector('[data-role="reset-accum"]');
 
   let customSceneObj = null;
+  let realTaipeiSceneObj = null;
+  let realTaipeiLoading = false;
+  const canFetchAssets = root.getAttribute("data-rt-mode") === "standalone" &&
+    typeof window !== "undefined" &&
+    (window.location.protocol === "http:" || window.location.protocol === "https:");
 
   const state = {
     sceneId: "showcase",
     target: [0, 0.85, 0], yaw: 0.35, pitch: 0.22, distance: 6.2, fov: 45.0,
-    bounces: 6, exposure: 1.0, roughness: 0.08, sky: 1.0, frame: 0,
+    bounces: 6, exposure: 1.0, roughness: 0.08, sky: 1.0,
+    sunDir: DEFAULT_SUN_DIR.slice(), haze: 0.0, frame: 0,
     spheres: new Float32Array(12), sphereCount: 0,
     tris: new Float32Array(28), triCount: 0,
     bvh: new Float32Array(8), bvhCount: 0,
@@ -55,13 +62,21 @@
   }
 
   function loadScene(id) {
-    const sc = (id === "__custom" && customSceneObj) ? customSceneObj : SCENES[id]();
+    const sc = (id === "__custom" && customSceneObj) ? customSceneObj
+      : (id === "__real_taipei" && realTaipeiSceneObj) ? realTaipeiSceneObj
+      : SCENES[id]();
     state.sceneId = id;
     state.target = sc.cam.target.slice();
     state.yaw = sc.cam.yaw; state.pitch = sc.cam.pitch;
     state.distance = sc.cam.distance; state.fov = sc.cam.fov;
     state.sky = sc.sky; state.roughness = sc.roughness;
+    state.sunDir = sc.sun ? sc.sun.slice() : DEFAULT_SUN_DIR.slice();
+    state.haze = sc.haze || 0.0;
     state.frame = 0;
+    if (btnRealTaipei) {
+      btnRealTaipei.style.display = (canFetchAssets && (id === "taipei_city" || id === "__real_taipei")) ? "" : "none";
+      btnRealTaipei.textContent = (id === "__real_taipei") ? "Real OSM Loaded" : "Load Real OSM";
+    }
 
     const trisCopy = sc.tris.map(t => ({ ...t }));
     const bvhNodes = buildBvh(trisCopy);

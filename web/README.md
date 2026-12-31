@@ -12,5 +12,6 @@ Zero-CDN, self-contained interactive browser path tracer for GitHub Pages (`http
 - `VERSION` is injected automatically into `data-rt-version` and visible badge (`>vX.Y.Z<`) by `make web`.
 - Flip Y in WebGPU compute (`uv.y = 1.0 - ...`) to match +Y-up OpenGL/WebGL2 orientation.
 - Do not edit generated `index.html` or `blogspot-embed.html` by hand — edit `src/*` and run `make web`.
-- Supports standalone mouse-only (`Drag Tool` + right/middle pan + wheel + dblclick), keyboard-only (focus canvas: Arrows, `WASD`/`QE`, `+`/`-`, `R`, `N`, `1`/`2`/`3`, `0`), multi-touch touchscreen (1F tool, 2F pinch+pan, dbltap), and touchpad (2F scroll/pinch + `2F / Wheel` mode).
-- Supports client-side `.obj` / `.mtl` / `.png` file picker (**Load .OBJ**) and canvas drag-and-drop with in-browser BVH construction and `RGBA8` atlas packing.
+- Supports standalone mouse-only (`Drag Tool` + right/middle pan + wheel + dblclick), keyboard-only (focus canvas: Arrows, `WASD`/`QE`, `+`/`-`, `R`, `N`, `1`/`2`/`3`/`4`, `0`), multi-touch touchscreen (1F tool, 2F pinch+pan, dbltap), and touchpad (2F scroll/pinch + `2F / Wheel` mode).
+- Supports client-side `.obj` / `.mtl` / `.png` file picker (**Load .OBJ**) and canvas drag-and-drop with in-browser 8-bin SAH BVH construction and `RGBA8` atlas packing.
+- Standalone `index.html` (`data-rt-mode="standalone"`) exposes a **Load Real OSM** button on the `Taipei City` preset to fetch `../assets/scenes/taipei_city.scene` and its 12-district meshes/textures on demand over HTTP/HTTPS; `blogspot-embed.html` (`data-rt-mode="embed"`) hides it and makes zero external requests.

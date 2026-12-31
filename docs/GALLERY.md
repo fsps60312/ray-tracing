@@ -6,13 +6,14 @@ Example renders generated headlessly from the exact same `ScenePreset` definitio
 
 ## Taipei City Showcase (Unreleased — Open-Data 12-District Pipeline)
 
-*City-scale 8-bin SAH BVH (`stack[64]`, near-child-first traversal), wider city-scale camera bounds, `.mtl`-relative texture resolution, and modular zero-dependency `tools/taipei/` open-data pipeline.*
+*City-scale 8-bin SAH BVH (`stack[64]`, near-child-first traversal), wider city-scale camera bounds, `.mtl`-relative texture resolution, shared texture cache deduplication, Fresnel `Coat` glass/water shading (`MaterialType::Coat`), configurable golden-hour sun & exponential distance haze (`u_sun_dir_haze`), and modular zero-dependency `tools/taipei/` open-data pipeline.*
 
 ### Taipei City (`taipei_city`)
 ![Taipei City](renders/taipei_city.png)
-* **Settings:** `800x450`, 512 SPP, 8 bounces, exposure `1.0`, **70,043 triangles (SAH BVH)**, **1,830 real OpenStreetMap buildings** across all 12 districts
-* **Showcases:** Taipei Basin + Yangmingshan/Datunshan/Xiangshan terrain, Tamsui/Keelung/Xindian rivers, Da'an Forest Park & major parks, procedural zero-trademark facade textures, and trademark-free silhouettes for Taipei 101, Nan Shan Plaza, Taipei Sky Tower, Fubon A25, Cathay Landmark, Shin Kong Life Tower, Taipei Dome, CKS Memorial Hall, Grand Hotel, and Miramar Ferris Wheel.
-* **Data License:** © OpenStreetMap contributors (**ODbL v1.0**). See [DATA_LICENSES.md](DATA_LICENSES.md).
+* **Settings:** `800x450`, 512 SPP, 8 bounces, exposure `1.0`, **182,677 triangles (115,145 SAH BVH nodes)**, **4,280 real OpenStreetMap buildings** across all 12 districts, **11 MB** quad-deduped assets
+* **Showcases:** Real Mapzen/SRTM `z=12` DEM terrain (zero foothill stair-steps), `1024×1024` baked ground map (elevation + hillshade + 1,356 OSM parks + 4,982 major roads + Songshan Airport runway RWY 10/28), Fresnel reflective Tamsui/Keelung/Xindian rivers and curtain-wall glass, **9 real 3D bridges** (including crimson Dazhi Bridge arch), 7 procedural zero-trademark facade palettes with LOD2 rooftop crowns, golden-hour side lighting with basin distance haze, and **15 trademark-free landmarks** (Taipei 101, Nan Shan Plaza, Taipei Sky Tower, Fubon A25, Cathay Landmark, Shin Kong Life Tower, Taipei Dome, CKS Memorial Hall, Grand Hotel, Miramar Ferris Wheel, Presidential Office, Taipei Main Station, TPAC, Taipei Music Center, Songshan Terminal).
+* **Live Web Demo:** On GitHub Pages (`web/index.html`), clicking **Load Real OSM** fetches these exact 12-district meshes, MTL, and textures on demand (`web/blogspot-embed.html` stays 100% self-contained).
+* **Data License:** © OpenStreetMap contributors (**ODbL v1.0**) · Terrain: Mapzen / Tilezen (NASA/USGS SRTM, GMTED2010, ETOPO1). See [DATA_LICENSES.md](DATA_LICENSES.md).
 
 ---
 

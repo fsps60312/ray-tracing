@@ -29,6 +29,7 @@ SHADER_HEADER = ROOT / "src" / "tracer" / "shader_sources.h"
 PRESET_HEADER = ROOT / "src" / "scene" / "preset_scenes.h"
 CRYSTAL_SCENE = ROOT / "assets" / "scenes" / "crystal_shrine.scene"
 TAIPEI_SCENE = ROOT / "assets" / "scenes" / "taipei_city.scene"
+TAIPEI_DEM_PREVIEW = ROOT / "assets" / "taipei" / "dem_preview.json"
 WEB_SRC = ROOT / "web" / "src"
 WEB_INDEX = ROOT / "web" / "index.html"
 BLOGSPOT_OUT = ROOT / "web" / "blogspot-embed.html"
@@ -42,7 +43,10 @@ MAT_IDS = {
     "emissive": 2,
     "dielectric": 3,
     "glass": 3,
+    "coat": 4,
 }
+
+DEFAULT_SUN_DIR = [-0.460179, 0.664703, 0.562441]
 
 JS_ORDER = [
     "math_bvh.js",
@@ -70,6 +74,8 @@ def parse_scene_manifest(text: str) -> dict:
     cam = {"target": [0.0, 0.0, 0.0], "yaw": 0.0, "pitch": 0.0, "distance": 6.0, "fov": 45.0}
     sky = 1.0
     roughness = 0.08
+    sun = list(DEFAULT_SUN_DIR)
+    haze = 0.0
     spheres: list[list[float]] = []
 
     for raw in text.splitlines():
@@ -82,6 +88,13 @@ def parse_scene_manifest(text: str) -> dict:
             sky = float(toks[1])
         elif cmd == "metal_roughness":
             roughness = float(toks[1])
+        elif cmd == "sun" and len(toks) >= 4:
+            sx, sy, sz = float(toks[1]), float(toks[2]), float(toks[3])
+            sl = (sx * sx + sy * sy + sz * sz) ** 0.5
+            if sl > 1e-8:
+                sun = [sx / sl, sy / sl, sz / sl]
+        elif cmd == "haze" and len(toks) >= 2:
+            haze = max(0.0, float(toks[1]))
         elif cmd == "camera":
             i = 1
             while i < len(toks):
@@ -130,7 +143,7 @@ def parse_scene_manifest(text: str) -> dict:
                     i += 1
             spheres.append([*pos, radius, *albedo, float(mat), rough, ior, emission, 0.0])
 
-    return {"cam": cam, "sky": sky, "roughness": roughness, "spheres": spheres}
+    return {"cam": cam, "sky": sky, "roughness": roughness, "sun": sun, "haze": haze, "spheres": spheres}
 
 
 def build_injected_js(version: str) -> str:
@@ -176,6 +189,8 @@ def build_injected_js(version: str) -> str:
         },
     }
     lines.append(f"  const PRESET_DATA = {json.dumps(presets, separators=(',', ':'))};")
+    dem_json = TAIPEI_DEM_PREVIEW.read_text(encoding="utf-8") if TAIPEI_DEM_PREVIEW.exists() else "null"
+    lines.append(f"  const TAIPEI_DEM_GRID = {dem_json};")
     return "\n".join(lines) + "\n"
 
 
@@ -211,21 +226,22 @@ def build_web() -> int:
     css = (WEB_SRC / "styles.css").read_text(encoding="utf-8")
     validate_css_scoped(css)
 
-    markup = (WEB_SRC / "markup.html").read_text(encoding="utf-8").replace("{{VERSION}}", version)
+    markup_tpl = (WEB_SRC / "markup.html").read_text(encoding="utf-8").replace("{{VERSION}}", version)
     js_parts = [build_injected_js(version)]
     for name in JS_ORDER:
         js_parts.append(f"  // --- {name} ---\n" + (WEB_SRC / name).read_text(encoding="utf-8"))
     js_body = '(() => {\n  "use strict";\n' + "\n".join(js_parts) + "})();\n"
 
-    embed = f"<style>\n{css}</style>\n\n{markup}\n<script>\n{js_body}</script>\n"
+    embed_standalone = f"<style>\n{css}</style>\n\n{markup_tpl.replace('{{MODE}}', 'standalone')}\n<script>\n{js_body}</script>\n"
+    embed_blogspot = f"<style>\n{css}</style>\n\n{markup_tpl.replace('{{MODE}}', 'embed')}\n<script>\n{js_body}</script>\n"
 
-    if f'data-rt-version="{version}"' not in embed:
+    if f'data-rt-version="{version}"' not in embed_standalone:
         print(f'[build_web] ERROR: embed missing data-rt-version="{version}"', file=sys.stderr)
         return 1
 
     for tag in ("style", "script"):
-        opens = len(re.findall(rf"<{tag}\b", embed))
-        closes = len(re.findall(rf"</{tag}>", embed))
+        opens = len(re.findall(rf"<{tag}\b", embed_standalone))
+        closes = len(re.findall(rf"</{tag}>", embed_standalone))
         if opens != closes or opens == 0:
             print(f"[build_web] ERROR: unbalanced <{tag}> tags ({opens} vs {closes})", file=sys.stderr)
             return 1
@@ -265,7 +281,7 @@ def build_web() -> int:
         "</head>\n"
         "<body>\n"
         f"{START_MARKER}\n"
-        f"{embed}"
+        f"{embed_standalone}"
         f"{END_MARKER}\n"
         "</body>\n"
         "</html>\n"
@@ -273,10 +289,10 @@ def build_web() -> int:
     _atomic_write_text(WEB_INDEX, index_html)
 
     header = f"<!-- DIY Path Tracer v{version} — paste directly into a Blogspot HTML post -->\n"
-    _atomic_write_text(BLOGSPOT_OUT, header + embed)
+    _atomic_write_text(BLOGSPOT_OUT, header + embed_blogspot)
     print(
         f"[build_web] Built {WEB_INDEX.relative_to(ROOT)} ({len(index_html)} bytes) "
-        f"and {BLOGSPOT_OUT.relative_to(ROOT)} ({len(embed)} bytes)"
+        f"and {BLOGSPOT_OUT.relative_to(ROOT)} ({len(embed_blogspot)} bytes)"
     )
     return 0
 

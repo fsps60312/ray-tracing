@@ -15,11 +15,13 @@ See [docs/DATA_LICENSES.md](../../docs/DATA_LICENSES.md) for ODbL v1.0 / OGDL v1
 | :--- | :--- |
 | `coords.py` | WGS84 ↔ TWD97/TM2 ↔ local world coordinate math |
 | `districts.py` | All 12 Taipei City district definitions & bboxes |
-| `geometry.py` | Pure-Python ear-clipping triangulator, prism/roof extruder, OBJ writer |
-| `materials.py` | Procedural zero-trademark facade/terrain PNG generator & MTL writer |
-| `loaders.py` | OSM Overpass JSON, GeoJSON (`data.taipei`/`data.gov.tw`), MOI/NLSC 20m DTM & basin fallback |
-| `landmarks.py` | Trademark-free skyline silhouettes (Taipei 101, Dome, CKS, Grand Hotel, etc.) |
-| `fetch_open_data.py` | Polite Overpass API downloader into `data/taipei/osm/` (gitignored) |
+| `geometry.py` | Pure-Python ear-clipping triangulator, prism/crown extruder, vertex/UV-deduped quad OBJ writer |
+| `ground_map.py` | Bakes `1024×1024` `taipei_ground.png` (DEM elevation + slope + hillshade + OSM parks/roads + Songshan runway) |
+| `bridges.py` | Generates 9 real 3D Taipei bridges (Dazhi crimson arch, Taipei, Zhongxiao, Chenggong, etc.) |
+| `materials.py` | Procedural zero-trademark 7-palette facade/water PNG generator & MTL writer (Fresnel `Coat` glass/water) |
+| `loaders.py` | OSM JSON (buildings/water/parks/roads), GeoJSON, MOI/NLSC 20m DTM, Mapzen Terrarium `z=12` PNG DEM & fallback |
+| `landmarks.py` | 15 trademark-free skyline silhouettes (Taipei 101, Dome, CKS, Grand Hotel, Presidential Office, TPAC, TMC, etc.) |
+| `fetch_open_data.py` | Polite Overpass API + Mapzen Terrarium `z=12` DEM downloader into `data/taipei/` (gitignored) |
 | `build_city.py` | Parallel modular builder (`--profile showcase\|full`) |
 
 ## Usage

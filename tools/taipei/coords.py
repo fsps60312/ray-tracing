@@ -125,5 +125,11 @@ def world_xz_to_twd97(x: float, z: float) -> tuple[float, float]:
     return ORIGIN_TWD97_E + x * METERS_PER_UNIT, ORIGIN_TWD97_N - z * METERS_PER_UNIT
 
 
+def world_xz_to_wgs84(x: float, z: float) -> tuple[float, float]:
+    """Convert local world (x, z) to WGS84 (lat, lon) in degrees."""
+    e, n = world_xz_to_twd97(x, z)
+    return twd97_to_wgs84(e, n)
+
+
 def meters_to_world(meters: float) -> float:
     return meters / METERS_PER_UNIT

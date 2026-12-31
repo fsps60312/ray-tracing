@@ -64,4 +64,5 @@ print(f"machine=0x{m:x} magic=0x{mg:x} subsystem={sub} size={len(d)}")
 - **Zig parallel `-c` & `std::thread`:** Parallel `zig c++ -target x86_64-windows-gnu -c` succeeds cleanly with zero cache-lock contention when `ZIG_GLOBAL_CACHE_DIR=/tmp/zig-cache ZIG_LOCAL_CACHE_DIR=/tmp/zig-local-cache` live on tmpfs, and static linking of `std::thread` works with no extra `-pthread` flag.
 - **Linux `-pthread`:** Always include `-pthread` in `LINUX_LIBS`, `TEST_LIBS`, and `RENDER_CLI_LIBS` for `std::thread` in `CpuTracer`.
 - **Mesa GLX typedef clash:** `/usr/include/GL/glxext.h` declares `PFNGLXSWAPINTERVALEXTPROC` returning `void`. Prefix custom GLX typedefs with `RT_`.
+- **WSL2 Mesa D3D12 2 s WDDM TDR:** On 180k+ triangle scenes, submitting 64 SPP before flushing in `tools/render_egl.cpp` trips Windows WDDM's 2 s GPU reset and silently yields an all-black buffer (`glReadPixels` returns zeros). Keep `samples_per_pass = 4` + `glFinish()` every 2 passes when `triangles > 50000`, and check `glGetError()` after readback to fall back to CPU instead of writing black output.
 

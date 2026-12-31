@@ -1,6 +1,6 @@
-  // Client-side Wavefront .OBJ / .MTL / .PNG loader
-  async function decodePngFile(file) {
-    const bmp = await createImageBitmap(file);
+  // Client-side Wavefront .OBJ / .MTL / .PNG loader (drag-drop & on-demand HTTP fetch)
+  async function decodePngBlob(blob) {
+    const bmp = await createImageBitmap(blob);
     const c = document.createElement("canvas");
     c.width = bmp.width; c.height = bmp.height;
     const g = c.getContext("2d");
@@ -10,7 +10,7 @@
     return { w: id.width, h: id.height, data: new Uint8Array(id.data.buffer) };
   }
 
-  function parseMtlText(text, outMap) {
+  function parseMtlText(text, outMap, mtlDirUrl = "") {
     let cur = null;
     for (const raw of text.split(/\r?\n/)) {
       const line = raw.trim();
@@ -18,7 +18,7 @@
       const parts = line.split(/\s+/);
       const key = parts[0];
       if (key === "newmtl") {
-        cur = { kd: [0.78,0.78,0.78], ke: [0,0,0], ks: [0,0,0], ns: 0, pr: -1, pm: -1, ni: 1.5, d: 1, illum: 2, mapKd: "" };
+        cur = { kd: [0.78,0.78,0.78], ke: [0,0,0], ks: [0,0,0], ns: 0, pr: -1, pm: -1, ni: 1.5, d: 1, illum: 2, mapKd: "", mapKdRaw: "", mtlDirUrl };
         outMap.set(line.slice(6).trim(), cur);
       } else if (cur) {
         if (key === "Kd") cur.kd = [+parts[1]||0, +parts[2]||0, +parts[3]||0];
@@ -31,52 +31,40 @@
         else if (key === "d") cur.d = +parts[1];
         else if (key === "Tr") cur.d = 1 - (+parts[1]||0);
         else if (key === "illum") cur.illum = (+parts[1])|0;
-        else if (key === "map_Kd") cur.mapKd = line.slice(6).trim().split(/[\\/]/).pop().toLowerCase();
+        else if (key === "map_Kd") {
+          const rawPath = line.slice(6).trim().replace(/\\/g, "/");
+          cur.mapKdRaw = rawPath;
+          cur.mapKd = rawPath.split("/").pop().toLowerCase();
+        }
       }
     }
   }
 
-  async function loadUserFiles(fileList) {
-    const files = Array.from(fileList);
-    const objFiles = files.filter(f => f.name.toLowerCase().endsWith(".obj"));
-    if (objFiles.length === 0) return;
-
-    const mtlMap = new Map();
-    for (const f of files.filter(f => f.name.toLowerCase().endsWith(".mtl"))) {
-      parseMtlText(await f.text(), mtlMap);
-    }
-    const texByName = new Map();
-    const textures = [];
-    for (const f of files.filter(f => f.name.toLowerCase().endsWith(".png"))) {
-      try {
-        const img = await decodePngFile(f);
-        texByName.set(f.name.toLowerCase(), textures.length);
-        textures.push(img);
-      } catch (err) { console.warn("PNG decode failed:", f.name, err); }
-    }
-
+  function assembleObjScene({ name, objTexts, mtlMap, texByKey, textures, manifestMeta }) {
     const materials = [];
     const matCache = new Map();
-    const getMat = (name) => {
-      if (matCache.has(name)) return matCache.get(name);
-      const d = mtlMap.get(name) || { kd:[0.78,0.78,0.78], ke:[0,0,0], ks:[0,0,0], ns:0, pr:-1, pm:-1, ni:1.5, d:1, illum:2, mapKd:"" };
+    const getMat = (mtlName) => {
+      if (matCache.has(mtlName)) return matCache.get(mtlName);
+      const d = mtlMap.get(mtlName) || { kd:[0.78,0.78,0.78], ke:[0,0,0], ks:[0,0,0], ns:0, pr:-1, pm:-1, ni:1.5, d:1, illum:2, mapKd:"", mapKdRaw:"", mtlDirUrl:"" };
       let type = MAT_DIFFUSE, albedo = d.kd.slice(), emis = 0;
       const keMax = Math.max(d.ke[0], d.ke[1], d.ke[2]);
       if (keMax > 1e-4) { type = MAT_EMISSIVE; emis = keMax; albedo = d.ke.map(x => x / keMax); }
       else if (d.d < 0.85 || d.illum === 4 || d.illum === 6 || d.illum === 7) type = MAT_DIELECTRIC;
-      else if (d.pm >= 0.5 || d.illum === 3 || d.illum === 5 || Math.max(d.ks[0],d.ks[1],d.ks[2]) > 0.5) type = MAT_METAL;
+      else if (d.pm >= 0.5 || d.illum === 3 || d.illum === 5) type = MAT_METAL;
+      else if (Math.max(d.ks[0], d.ks[1], d.ks[2]) > 0.5) type = MAT_COAT;
       const rough = d.pr >= 0 ? Math.max(0, Math.min(1, d.pr)) : Math.max(0, Math.min(1, Math.sqrt(2 / (Math.max(d.ns,0)+2))));
-      const texIdx = (d.mapKd && texByName.has(d.mapKd)) ? texByName.get(d.mapKd) : -1;
+      let texIdx = -1;
+      if (d.mapKdRaw && texByKey.has(d.mapKdRaw)) texIdx = texByKey.get(d.mapKdRaw);
+      else if (d.mapKd && texByKey.has(d.mapKd)) texIdx = texByKey.get(d.mapKd);
       const idx = materials.length;
       materials.push({ albedo, type, rough, ior: Math.max(1, Math.min(2.5, d.ni)), emis, texIdx, hasTex: texIdx >= 0 ? 1 : 0, texRect: [0,0,1,1] });
-      matCache.set(name, idx);
+      matCache.set(mtlName, idx);
       return idx;
     };
 
     const tris = [];
     let bx0=1e30,by0=1e30,bz0=1e30,bx1=-1e30,by1=-1e30,bz1=-1e30;
-    for (const objFile of objFiles) {
-      const text = await objFile.text();
+    for (const text of objTexts) {
       const pos = [], uvs = [], nrm = [];
       let activeMat = "";
       for (const raw of text.split(/\r?\n/)) {
@@ -130,20 +118,60 @@
         }
       }
     }
-    if (tris.length === 0) return;
+    if (tris.length === 0) return null;
+
+    if (manifestMeta) {
+      return {
+        name,
+        cam: manifestMeta.cam,
+        sky: manifestMeta.sky,
+        roughness: manifestMeta.roughness,
+        sun: manifestMeta.sun,
+        haze: manifestMeta.haze,
+        spheres: [],
+        materials,
+        tris,
+        textures
+      };
+    }
 
     const cx = (bx0+bx1)*0.5, cy = (by0+by1)*0.5, cz = (bz0+bz1)*0.5;
     const rad = Math.max(0.25, 0.5*Math.hypot(bx1-bx0, by1-by0, bz1-bz0));
-    customSceneObj = {
-      name: objFiles[0].name,
+    return {
+      name,
       cam: { target: [cx, cy, cz], yaw: 0.45, pitch: 0.3, distance: Math.max(1.5, Math.min(350, rad*2.8)), fov: 45 },
       sky: 1.0, roughness: 0.08,
+      sun: DEFAULT_SUN_DIR.slice(), haze: 0.0,
       spheres: [
         [cx, by0 - 80, cz, 80, 0.45, 0.47, 0.52, MAT_DIFFUSE, 0, 1, 0, 0],
         [cx - rad*1.4, cy + rad*2.6, cz + rad*1.6, rad*0.7, 1.0, 0.9, 0.74, MAT_EMISSIVE, 0, 1, 6.0, 0]
       ],
       materials, tris, textures
     };
+  }
+
+  async function loadUserFiles(fileList) {
+    const files = Array.from(fileList);
+    const objFiles = files.filter(f => f.name.toLowerCase().endsWith(".obj"));
+    if (objFiles.length === 0) return;
+
+    const mtlMap = new Map();
+    for (const f of files.filter(f => f.name.toLowerCase().endsWith(".mtl"))) {
+      parseMtlText(await f.text(), mtlMap);
+    }
+    const texByKey = new Map();
+    const textures = [];
+    for (const f of files.filter(f => f.name.toLowerCase().endsWith(".png"))) {
+      try {
+        const img = await decodePngBlob(f);
+        texByKey.set(f.name.toLowerCase(), textures.length);
+        textures.push(img);
+      } catch (err) { console.warn("PNG decode failed:", f.name, err); }
+    }
+    const objTexts = await Promise.all(objFiles.map(f => f.text()));
+    const built = assembleObjScene({ name: objFiles[0].name, objTexts, mtlMap, texByKey, textures, manifestMeta: null });
+    if (!built) return;
+    customSceneObj = built;
     let opt = sceneSel.querySelector('option[value="__custom"]');
     if (!opt) {
       opt = document.createElement("option");
@@ -153,4 +181,135 @@
     opt.textContent = "Custom: " + objFiles[0].name;
     sceneSel.value = "__custom";
     loadScene("__custom");
+  }
+
+  function resolveRepoAssetsBase() {
+    let p = window.location.pathname;
+    if (p.endsWith("/index.html")) p = p.slice(0, -"/index.html".length);
+    if (p.endsWith("/")) p = p.slice(0, -1);
+    const idx = p.lastIndexOf("/web");
+    const rootPath = idx >= 0 ? p.slice(0, idx) : p.replace(/\/[^/]*$/, "");
+    return window.location.origin + rootPath + "/assets/";
+  }
+
+  function parseManifestMetaAndMeshes(text) {
+    const meta = {
+      cam: { target: [33.0, 1.6, 10.0], yaw: 0.48, pitch: 0.21, distance: 40.0, fov: 42.0 },
+      sky: 1.25, roughness: 0.22, sun: DEFAULT_SUN_DIR.slice(), haze: 0.0
+    };
+    const meshes = [];
+    for (const raw of text.split(/\r?\n/)) {
+      const line = raw.split("#", 1)[0].trim();
+      if (!line) continue;
+      const t = line.split(/\s+/);
+      if (t[0] === "sky") meta.sky = +t[1];
+      else if (t[0] === "metal_roughness") meta.roughness = +t[1];
+      else if (t[0] === "haze") meta.haze = Math.max(0, +t[1] || 0);
+      else if (t[0] === "sun" && t.length >= 4) meta.sun = vNorm([+t[1]||0, +t[2]||0, +t[3]||0]);
+      else if (t[0] === "camera") {
+        for (let i = 1; i < t.length; i++) {
+          if (t[i] === "target") { meta.cam.target = [+t[i+1], +t[i+2], +t[i+3]]; i += 3; }
+          else if (t[i] === "yaw" || t[i] === "pitch" || t[i] === "distance" || t[i] === "fov") { meta.cam[t[i]] = +t[i+1]; i += 1; }
+        }
+      } else if (t[0] === "mesh" && t[1]) {
+        meshes.push(t[1]);
+      }
+    }
+    return { meta, meshes };
+  }
+
+  async function loadRealTaipeiCity() {
+    if (!canFetchAssets || realTaipeiLoading) return;
+    if (realTaipeiSceneObj) {
+      sceneSel.value = "__real_taipei";
+      loadScene("__real_taipei");
+      return;
+    }
+    realTaipeiLoading = true;
+    const prevLabel = btnRealTaipei ? btnRealTaipei.textContent : "";
+    if (btnRealTaipei) { btnRealTaipei.disabled = true; btnRealTaipei.textContent = "Loading..."; }
+    try {
+      const assetsBase = resolveRepoAssetsBase();
+      const sceneUrl = new URL("scenes/taipei_city.scene", assetsBase).href;
+      statsEl.textContent = "Fetching taipei_city.scene...";
+      const sceneResp = await fetch(sceneUrl);
+      if (!sceneResp.ok) throw new Error(`HTTP ${sceneResp.status} for taipei_city.scene`);
+      const { meta, meshes } = parseManifestMetaAndMeshes(await sceneResp.text());
+      if (meshes.length === 0) throw new Error("No mesh entries in manifest");
+
+      let done = 0;
+      const objUrls = meshes.map(rel => new URL(rel, sceneUrl).href);
+      const objTexts = await Promise.all(objUrls.map(async (u) => {
+        const r = await fetch(u);
+        if (!r.ok) throw new Error(`HTTP ${r.status} for ${u.split("/").pop()}`);
+        const txt = await r.text();
+        done++;
+        statsEl.textContent = `Fetching OBJ (${done}/${objUrls.length})...`;
+        return txt;
+      }));
+
+      const mtlUrlSet = new Set();
+      for (let i = 0; i < objTexts.length; i++) {
+        for (const raw of objTexts[i].split(/\r?\n/)) {
+          const line = raw.trim();
+          if (line.startsWith("mtllib ")) {
+            const rel = line.slice(7).trim();
+            if (rel) mtlUrlSet.add(new URL(rel, objUrls[i]).href);
+          }
+        }
+      }
+      const mtlMap = new Map();
+      statsEl.textContent = `Fetching ${mtlUrlSet.size} MTL...`;
+      await Promise.all(Array.from(mtlUrlSet).map(async (mu) => {
+        const r = await fetch(mu);
+        if (!r.ok) throw new Error(`HTTP ${r.status} for ${mu.split("/").pop()}`);
+        parseMtlText(await r.text(), mtlMap, mu);
+      }));
+
+      const texUrlMap = new Map(); // resolvedUrl -> rawKey
+      for (const m of mtlMap.values()) {
+        if (m.mapKdRaw && m.mtlDirUrl) {
+          const tu = new URL(m.mapKdRaw, m.mtlDirUrl).href;
+          if (!texUrlMap.has(tu)) texUrlMap.set(tu, m.mapKdRaw);
+        }
+      }
+      const texByKey = new Map();
+      const textures = [];
+      let td = 0;
+      statsEl.textContent = `Fetching textures (0/${texUrlMap.size})...`;
+      await Promise.all(Array.from(texUrlMap.entries()).map(async ([tu, rawKey]) => {
+        const r = await fetch(tu);
+        if (!r.ok) return;
+        const img = await decodePngBlob(await r.blob());
+        const idx = textures.length;
+        textures.push(img);
+        texByKey.set(rawKey, idx);
+        texByKey.set(rawKey.split("/").pop().toLowerCase(), idx);
+        td++;
+        statsEl.textContent = `Fetching textures (${td}/${texUrlMap.size})...`;
+      }));
+
+      statsEl.textContent = "Building SAH BVH...";
+      await new Promise(res => setTimeout(res, 16));
+      const built = assembleObjScene({ name: "Taipei City (Real OSM)", objTexts, mtlMap, texByKey, textures, manifestMeta: meta });
+      if (!built) throw new Error("Failed to assemble triangles");
+
+      realTaipeiSceneObj = built;
+      let opt = sceneSel.querySelector('option[value="__real_taipei"]');
+      if (!opt) {
+        opt = document.createElement("option");
+        opt.value = "__real_taipei";
+        sceneSel.appendChild(opt);
+      }
+      opt.textContent = "Taipei City (Real OSM)";
+      sceneSel.value = "__real_taipei";
+      loadScene("__real_taipei");
+    } catch (err) {
+      console.error("Real Taipei OSM load failed:", err);
+      statsEl.textContent = `OSM fetch failed: ${err.message || err}`;
+      if (btnRealTaipei) btnRealTaipei.textContent = prevLabel || "Load Real OSM";
+    } finally {
+      realTaipeiLoading = false;
+      if (btnRealTaipei) btnRealTaipei.disabled = false;
+    }
   }

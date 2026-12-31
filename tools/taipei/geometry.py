@@ -144,6 +144,28 @@ class ObjBuilder:
         self.norms: list[tuple[float, float, float]] = []
         self.faces: list[tuple[str, list[tuple[int, int, int]]]] = []
         self._norm_cache: dict[tuple[int, int, int], int] = {}
+        self._vert_cache: dict[tuple[int, int, int], int] = {}
+        self._uv_cache: dict[tuple[int, int], int] = {}
+
+    def _add_vert(self, x: float, y: float, z: float) -> int:
+        key = (round(x * 100), round(y * 1000), round(z * 100))
+        cached = self._vert_cache.get(key)
+        if cached is not None:
+            return cached
+        idx = len(self.verts) + 1
+        self.verts.append((x, y, z))
+        self._vert_cache[key] = idx
+        return idx
+
+    def _add_uv(self, u: float, v: float) -> int:
+        key = (round(u * 1000), round(v * 1000))
+        cached = self._uv_cache.get(key)
+        if cached is not None:
+            return cached
+        idx = len(self.uvs) + 1
+        self.uvs.append((u, v))
+        self._uv_cache[key] = idx
+        return idx
 
     def _add_norm(self, nx: float, ny: float, nz: float) -> int:
         nl = math.sqrt(nx * nx + ny * ny + nz * nz)
@@ -179,11 +201,13 @@ class ObjBuilder:
         if cx * cx + cy * cy + cz * cz < 1e-12:
             return
         ni = self._add_norm(*(normal if normal is not None else (cx, cy, cz)))
-        vbase = len(self.verts) + 1
-        ubase = len(self.uvs) + 1
-        self.verts.extend((p0, p1, p2))
-        self.uvs.extend((uv0, uv1, uv2))
-        self.faces.append((mat, [(vbase, ubase, ni), (vbase + 1, ubase + 1, ni), (vbase + 2, ubase + 2, ni)]))
+        v0 = self._add_vert(*p0)
+        v1 = self._add_vert(*p1)
+        v2 = self._add_vert(*p2)
+        t0 = self._add_uv(*uv0)
+        t1 = self._add_uv(*uv1)
+        t2 = self._add_uv(*uv2)
+        self.faces.append((mat, [(v0, t0, ni), (v1, t1, ni), (v2, t2, ni)]))
 
     def add_quad(
         self,
@@ -198,8 +222,38 @@ class ObjBuilder:
         uv3: tuple[float, float] = (0.0, 1.0),
         normal: tuple[float, float, float] | None = None,
     ) -> None:
-        self.add_tri(mat, p0, p1, p2, uv0, uv1, uv2, normal)
-        self.add_tri(mat, p0, p2, p3, uv0, uv2, uv3, normal)
+        e1x, e1y, e1z = p1[0] - p0[0], p1[1] - p0[1], p1[2] - p0[2]
+        e2x, e2y, e2z = p2[0] - p0[0], p2[1] - p0[1], p2[2] - p0[2]
+        e3x, e3y, e3z = p3[0] - p0[0], p3[1] - p0[1], p3[2] - p0[2]
+        c1x = e1y * e2z - e1z * e2y
+        c1y = e1z * e2x - e1x * e2z
+        c1z = e1x * e2y - e1y * e2x
+        c2x = e2y * e3z - e2z * e3y
+        c2y = e2z * e3x - e2x * e3z
+        c2z = e2x * e3y - e2y * e3x
+        ok1 = (c1x * c1x + c1y * c1y + c1z * c1z) >= 1e-12
+        ok2 = (c2x * c2x + c2y * c2y + c2z * c2z) >= 1e-12
+        if ok1 and ok2:
+            if normal is not None:
+                n = normal
+            else:
+                n = (c1x + c2x, c1y + c2y, c1z + c2z)
+                if n[0] * n[0] + n[1] * n[1] + n[2] * n[2] < 1e-12:
+                    n = (c1x, c1y, c1z)
+            ni = self._add_norm(*n)
+            v0 = self._add_vert(*p0)
+            v1 = self._add_vert(*p1)
+            v2 = self._add_vert(*p2)
+            v3 = self._add_vert(*p3)
+            t0 = self._add_uv(*uv0)
+            t1 = self._add_uv(*uv1)
+            t2 = self._add_uv(*uv2)
+            t3 = self._add_uv(*uv3)
+            self.faces.append((mat, [(v0, t0, ni), (v1, t1, ni), (v2, t2, ni), (v3, t3, ni)]))
+        elif ok1:
+            self.add_tri(mat, p0, p1, p2, uv0, uv1, uv2, normal)
+        elif ok2:
+            self.add_tri(mat, p0, p2, p3, uv0, uv2, uv3, normal)
 
     def add_box(
         self,
@@ -235,6 +289,7 @@ class ObjBuilder:
         roof_shape: str = "flat",
         uv_scale_u: float = 0.25,
         uv_scale_v: float = 0.28,
+        add_crown: bool = False,
     ) -> int:
         if y_top <= y_base + 0.005:
             return 0
@@ -293,6 +348,19 @@ class ObjBuilder:
                     (0.0, 1.0, 0.0),
                 )
                 added += 1
+
+        # LOD2 rooftop mechanical penthouse / tower setback crown
+        if add_crown and height >= 0.26 and n >= 4:
+            cx = sum(p[0] for p in pts) / n
+            cz = sum(p[1] for p in pts) / n
+            span_x = max(p[0] for p in pts) - min(p[0] for p in pts)
+            span_z = max(p[1] for p in pts) - min(p[1] for p in pts)
+            if span_x >= 0.14 and span_z >= 0.14:
+                hx = min(0.28, span_x * 0.24)
+                hz = min(0.28, span_z * 0.24)
+                ch = min(0.08, height * 0.12)
+                self.add_box(rm, cx, y_top, cz, hx, ch, hz, roof_mat=rm)
+                added += 10
         return added
 
     def add_flat_polygon(
@@ -331,17 +399,20 @@ class ObjBuilder:
             lines.append(f"# {comment}")
         lines.append(f"mtllib {self.mtl_filename}")
         for vx, vy, vz in self.verts:
-            lines.append(f"v {vx:.3f} {vy:.3f} {vz:.3f}")
+            lines.append(f"v {vx:.2f} {vy:.3f} {vz:.2f}")
         for u, v in self.uvs:
             lines.append(f"vt {u:.3f} {v:.3f}")
         for nx, ny, nz in self.norms:
-            lines.append(f"vn {nx:.3f} {ny:.3f} {nz:.3f}")
-        cur_mat = ""
-        for mat, tri in self.faces:
-            if mat != cur_mat:
-                lines.append(f"usemtl {mat}")
-                cur_mat = mat
-            toks = [f"{vi}/{ti}/{ni}" for vi, ti, ni in tri]
-            lines.append("f " + " ".join(toks))
+            lines.append(f"vn {nx:.2f} {ny:.2f} {nz:.2f}")
+        grouped: dict[str, list[list[tuple[int, int, int]]]] = {}
+        for mat, face in self.faces:
+            grouped.setdefault(mat, []).append(face)
+        tri_count = 0
+        for mat, flist in grouped.items():
+            lines.append(f"usemtl {mat}")
+            for face in flist:
+                toks = [f"{vi}/{ti}/{ni}" for vi, ti, ni in face]
+                lines.append("f " + " ".join(toks))
+                tri_count += len(face) - 2
         path.write_text("\n".join(lines) + "\n", encoding="utf-8")
-        return len(self.faces)
+        return tri_count

@@ -199,14 +199,20 @@ struct CpuHitInfo {
     return r0 + (1.0f - r0) * std::pow(1.0f - cosine, 5.0f);
 }
 
-[[nodiscard]] Vec3 sample_sky_cpu(const Vec3& rd, float sky_intensity) noexcept {
-    const float t = clampf(0.5f * (rd.y + 1.0f), 0.0f, 1.0f);
-    constexpr Vec3 horizon(0.82f, 0.88f, 0.96f);
-    constexpr Vec3 zenith(0.22f, 0.42f, 0.78f);
+[[nodiscard]] Vec3 sample_sky_cpu(const Vec3& rd, float sky_intensity, const Vec3& raw_sun_dir) noexcept {
+    const Vec3 sun_dir = normalize(raw_sun_dir);
+    const float warm = clampf((0.55f - sun_dir.y) / 0.35f, 0.0f, 1.0f);
+    const float t_def = clampf(0.5f * (rd.y + 1.0f), 0.0f, 1.0f);
+    const float t_warm = std::pow(clampf(rd.y, 0.0f, 1.0f), 0.55f);
+    const float t = lerpf(t_def, t_warm, warm);
+    const Vec3 horizon = lerp(Vec3(0.82f, 0.88f, 0.96f), Vec3(0.88f, 0.68f, 0.50f), warm);
+    const Vec3 zenith = lerp(Vec3(0.22f, 0.42f, 0.78f), Vec3(0.09f, 0.22f, 0.56f), warm);
     const Vec3 sky = lerp(horizon, zenith, t) * sky_intensity;
-    const Vec3 sun_dir = normalize({-0.45f, 0.65f, 0.55f});
-    const float sun = std::pow(std::max(dot(rd, sun_dir), 0.0f), 128.0f) * 6.0f * sky_intensity;
-    return sky + Vec3(1.0f, 0.93f, 0.82f) * sun;
+    const float sd = std::max(dot(rd, sun_dir), 0.0f);
+    const float sun = std::pow(sd, 128.0f) * 6.0f * sky_intensity;
+    const float halo = std::pow(sd, 16.0f) * 0.32f * warm * sky_intensity;
+    const Vec3 sun_col = lerp(Vec3(1.0f, 0.93f, 0.82f), Vec3(1.0f, 0.70f, 0.38f), warm);
+    return sky + sun_col * (sun + halo);
 }
 
 [[nodiscard]] Vec3 trace_ray_cpu(const Scene& scene, Vec3 ro, Vec3 rd, int max_bounces, Rng& rng,
@@ -220,8 +226,19 @@ struct CpuHitInfo {
             *out_first_hit = hit;
         }
         if (!hit) {
-            radiance += throughput * sample_sky_cpu(rd, scene.sky_intensity);
+            radiance += throughput * sample_sky_cpu(rd, scene.sky_intensity, scene.sun_dir);
             break;
+        }
+
+        if (scene.haze_density > 0.0f) {
+            const float trans = std::exp(-hit->t * scene.haze_density);
+            const Vec3 sun_dir = normalize(scene.sun_dir);
+            const float warm = clampf((0.55f - sun_dir.y) / 0.35f, 0.0f, 1.0f);
+            const Vec3 fog_base = lerp(Vec3(0.54f, 0.66f, 0.82f), Vec3(0.68f, 0.64f, 0.66f), warm * 0.65f);
+            const float sun_glow = std::pow(std::max(dot(rd, sun_dir), 0.0f), 10.0f) * (0.18f + 0.22f * warm);
+            const Vec3 fog_col = (fog_base + Vec3(1.0f, 0.78f, 0.52f) * sun_glow) * scene.sky_intensity;
+            radiance += throughput * (1.0f - trans) * fog_col;
+            throughput *= trans;
         }
 
         Vec3 albedo{0.8f, 0.8f, 0.8f};
@@ -288,6 +305,26 @@ struct CpuHitInfo {
                     ro = hit->pos - hit->normal * 0.0015f;
                 }
                 throughput *= albedo;
+                break;
+            }
+
+            case MaterialType::Coat: {
+                const float cos_theta = std::min(dot(-rd, hit->normal), 1.0f);
+                const float f = schlick_cpu(cos_theta, 1.0f / std::max(ior, 1.01f));
+                const float reflect_prob = clampf(f, 0.04f, 0.96f);
+                if (rng.next_float() < reflect_prob) {
+                    Vec3 reflected = reflect(rd, hit->normal) + rng.random_unit_vector() * roughness;
+                    if (dot(reflected, hit->normal) <= 0.0f) reflected = reflect(rd, hit->normal);
+                    ro = hit->pos + hit->normal * 0.0015f;
+                    rd = normalize(reflected);
+                    throughput *= lerp(Vec3(1.0f, 1.0f, 1.0f), albedo, 0.18f);
+                } else {
+                    Vec3 scatter = hit->normal + rng.random_unit_vector();
+                    if (length_sq(scatter) < 1e-6f) scatter = hit->normal;
+                    ro = hit->pos + hit->normal * 0.0015f;
+                    rd = normalize(scatter);
+                    throughput *= albedo;
+                }
                 break;
             }
 

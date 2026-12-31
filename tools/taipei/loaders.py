@@ -1,4 +1,4 @@
-"""Open-data loaders for OSM Overpass JSON, GeoJSON (data.taipei/data.gov.tw), and MOI/NLSC 20m DTM."""
+"""Open-data loaders: MOI/NLSC 20m DTM, Mapzen Terrarium DEM tiles, OSM JSON, and GeoJSON."""
 
 from __future__ import annotations
 
@@ -7,8 +7,27 @@ import json
 import math
 import pathlib
 import re
+import sys
 
-from .coords import METERS_PER_UNIT, twd97_to_world_xz, wgs84_to_world_xz, world_xz_to_twd97
+_TOOLS_DIR = str(pathlib.Path(__file__).resolve().parent.parent)
+if _TOOLS_DIR not in sys.path:
+    sys.path.insert(0, _TOOLS_DIR)
+
+from png_util import decode_png_rgb
+from .coords import (
+    METERS_PER_UNIT,
+    twd97_to_world_xz,
+    wgs84_to_world_xz,
+    world_xz_to_twd97,
+    world_xz_to_wgs84,
+)
+
+# Major river centerlines (world XZ) used to keep channels cleanly recessed below SRTM surface noise.
+MAJOR_RIVER_CHANNELS: tuple[tuple[list[tuple[float, float]], float], ...] = (
+    ([wgs84_to_world_xz(*ll) for ll in [(25.108, 121.469), (25.090, 121.486), (25.072, 121.500), (25.048, 121.500), (25.025, 121.487)]], 2.2),
+    ([wgs84_to_world_xz(*ll) for ll in [(25.098, 121.498), (25.084, 121.515), (25.076, 121.535), (25.072, 121.564), (25.058, 121.584), (25.056, 121.622)]], 1.3),
+    ([wgs84_to_world_xz(*ll) for ll in [(25.025, 121.487), (25.012, 121.512), (24.996, 121.532), (24.976, 121.535)]], 1.3),
+)
 
 
 @dataclass
@@ -67,11 +86,11 @@ def parse_height_m(tags: dict, default_h: float) -> tuple[float, float]:
 
 def classify_building(tags: dict, height_m: float) -> str:
     bval = str(tags.get("building", "")).lower()
-    if height_m >= 75.0:
+    if height_m >= 68.0:
         return "tower"
     if bval in ("office", "commercial", "retail", "hotel", "civic", "public", "hospital", "university"):
-        return "commercial" if height_m < 60.0 else "tower"
-    if height_m >= 38.0:
+        return "commercial" if height_m < 55.0 else "tower"
+    if height_m >= 36.0:
         return "commercial"
     return "residential"
 
@@ -195,8 +214,26 @@ def load_osm_polygons(path: pathlib.Path, filter_fn) -> list[list[tuple[float, f
     return polys
 
 
+def load_osm_roads(path: pathlib.Path) -> list[tuple[str, list[tuple[float, float]]]]:
+    """Return list of (highway_class, world_xz_polyline) from Overpass JSON."""
+    if not path.exists():
+        return []
+    data = json.loads(path.read_text(encoding="utf-8"))
+    roads: list[tuple[str, list[tuple[float, float]]]] = []
+    for el in data.get("elements", []):
+        if el.get("type") != "way":
+            continue
+        tags = el.get("tags") or {}
+        hw = str(tags.get("highway", ""))
+        geom = el.get("geometry")
+        if not hw or not geom or len(geom) < 2:
+            continue
+        pts = [wgs84_to_world_xz(g["lat"], g["lon"]) for g in geom]
+        roads.append((hw, pts))
+    return roads
+
+
 def _coord_to_world(c: list[float]) -> tuple[float, float]:
-    # Auto-detect TWD97 (easting > 100000) vs WGS84 (lon ~121, lat ~25)
     if abs(c[0]) > 1000.0:
         return twd97_to_world_xz(float(c[0]), float(c[1]))
     return wgs84_to_world_xz(float(c[1]), float(c[0]))
@@ -238,29 +275,58 @@ def load_geojson_buildings(path: pathlib.Path, default_height_m: float) -> list[
     return out
 
 
-class TerrainSampler:
-    """Provides elevation in world units (1 unit = 100m).
+def _point_to_seg_dist(px: float, pz: float, ax: float, az: float, bx: float, bz: float) -> float:
+    dx, dz = bx - ax, bz - az
+    l2 = dx * dx + dz * dz
+    if l2 < 1e-8:
+        return math.hypot(px - ax, pz - az)
+    t = max(0.0, min(1.0, ((px - ax) * dx + (pz - az) * dz) / l2))
+    return math.hypot(px - (ax + t * dx), pz - (az + t * dz))
 
-    Uses MOI/NLSC 20m Taiwan DTM (TWD97 E N H grid) when present in data/taipei/dtm/;
-    otherwise falls back to an analytic Taipei Basin + surrounding mountain model.
+
+class TerrainSampler:
+    """Provides elevation in world units (1 unit = 100 m).
+
+    Priority:
+      1. MOI/NLSC 20 m Taiwan DTM (TWD97 E N H grid) in data/taipei/dtm/ (OGDL v1.0)
+      2. Mapzen Terrarium 30 m SRTM/USGS PNG tiles in data/taipei/dem/
+      3. Analytic Taipei Basin + surrounding mountain fallback
     """
 
-    def __init__(self, dtm_dir: pathlib.Path | None = None) -> None:
+    def __init__(self, dtm_dir: pathlib.Path | None = None, dem_dir: pathlib.Path | None = None) -> None:
         self.grid: list[list[float]] | None = None
         self.e0 = 0.0
         self.n0 = 0.0
         self.step = 20.0
         self.nx = 0
         self.ny = 0
+        self.dem_tiles: dict[tuple[int, int], tuple[int, int, bytes]] = {}
+        self.dem_zoom = 12
         self.mode = "analytic_taipei_basin"
 
         if dtm_dir and dtm_dir.exists():
             candidates = sorted(
                 list(dtm_dir.glob("*.grd")) + list(dtm_dir.glob("*.xyz")) + list(dtm_dir.glob("*.asc"))
             )
-            if candidates:
-                if self._try_load_xyz(candidates[0]):
-                    self.mode = f"dtm:{candidates[0].name}"
+            if candidates and self._try_load_xyz(candidates[0]):
+                self.mode = f"dtm:{candidates[0].name}"
+                return
+
+        if dem_dir and dem_dir.exists():
+            tiles = sorted(dem_dir.glob("*.png"))
+            for tp in tiles:
+                parts = tp.stem.split("_")
+                if len(parts) != 3:
+                    continue
+                try:
+                    z, tx, ty = int(parts[0]), int(parts[1]), int(parts[2])
+                    w, h, rgb = decode_png_rgb(tp.read_bytes())
+                    self.dem_zoom = z
+                    self.dem_tiles[(tx, ty)] = (w, h, rgb)
+                except Exception:
+                    continue
+            if self.dem_tiles:
+                self.mode = f"terrarium_dem:z{self.dem_zoom}({len(self.dem_tiles)}_tiles)"
 
     def _try_load_xyz(self, path: pathlib.Path) -> bool:
         try:
@@ -303,45 +369,73 @@ class TerrainSampler:
         except Exception:
             return False
 
+    def _sample_terrarium_m(self, lat: float, lon: float) -> float | None:
+        z = self.dem_zoom
+        n = 1 << z
+        fx = (lon + 180.0) / 360.0 * n
+        lat_r = math.radians(max(-85.05, min(85.05, lat)))
+        fy = (1.0 - math.asinh(math.tan(lat_r)) / math.pi) * 0.5 * n
+
+        def fetch(px_g: float, py_g: float) -> float | None:
+            tx = int(math.floor(px_g))
+            ty = int(math.floor(py_g))
+            tile = self.dem_tiles.get((tx, ty))
+            if tile is None:
+                return None
+            tw, th, rgb = tile
+            ix = max(0, min(tw - 1, int((px_g - tx) * tw)))
+            iy = max(0, min(th - 1, int((py_g - ty) * th)))
+            off = (iy * tw + ix) * 3
+            return (rgb[off] * 256.0 + rgb[off + 1] + rgb[off + 2] / 256.0) - 32768.0
+
+        # Bilinear sample at fractional pixel coordinates within the mosaic
+        px_m = fx * 256.0 - 0.5
+        py_m = fy * 256.0 - 0.5
+        x0 = math.floor(px_m)
+        y0 = math.floor(py_m)
+        tx_f = px_m - x0
+        ty_f = py_m - y0
+        h00 = fetch((x0 + 0.5) / 256.0, (y0 + 0.5) / 256.0)
+        h10 = fetch((x0 + 1.5) / 256.0, (y0 + 0.5) / 256.0)
+        h01 = fetch((x0 + 0.5) / 256.0, (y0 + 1.5) / 256.0)
+        h11 = fetch((x0 + 1.5) / 256.0, (y0 + 1.5) / 256.0)
+        if h00 is None:
+            return None
+        if h10 is None:
+            h10 = h00
+        if h01 is None:
+            h01 = h00
+        if h11 is None:
+            h11 = h00
+        return (h00 * (1.0 - tx_f) + h10 * tx_f) * (1.0 - ty_f) + (h01 * (1.0 - tx_f) + h11 * tx_f) * ty_f
+
     def _analytic_height_m(self, x: float, z: float) -> float:
-        # World units: 1 unit = 100 m; origin = Taipei Main Station (25.0478N, 121.5170E)
-        h = 5.0  # Taipei Basin average floor
+        h = 5.0
 
         def hill(cx: float, cz: float, rx: float, rz: float, amp: float) -> float:
             d2 = ((x - cx) / rx) ** 2 + ((z - cz) / rz) ** 2
             return amp * math.exp(-d2)
 
-        # North: Yangmingshan Volcanic Group (Qixingshan 1,120m, Datunshan 1,092m, Shamaoshan, Zhuzihu)
-        h += hill(37.0, -136.0, 56.0, 44.0, 1080.0)   # Qixingshan
-        h += hill(-2.0, -144.0, 48.0, 38.0, 960.0)    # Datunshan
-        h += hill(14.0, -110.0, 42.0, 30.0, 520.0)    # Yangmingshan ridge
-        h += hill(92.0, -108.0, 58.0, 42.0, 560.0)    # Wuzhishan / Neihu hills
-        h += hill(82.0, -56.0, 34.0, 22.0, 240.0)     # Jinmian / Neihu foothills
-
-        # Yuanshan ridge (Grand Hotel sits at ~80m overlooking Keelung River)
+        h += hill(37.0, -136.0, 56.0, 44.0, 1080.0)
+        h += hill(-2.0, -144.0, 48.0, 38.0, 960.0)
+        h += hill(14.0, -110.0, 42.0, 30.0, 520.0)
+        h += hill(92.0, -108.0, 58.0, 42.0, 560.0)
+        h += hill(82.0, -56.0, 34.0, 22.0, 240.0)
         h += hill(9.2, -34.2, 11.0, 6.5, 62.0)
-
-        # East: Nangang & Four Beasts / Elephant Mountain (Xiangshan 183m -> Nangangshan 375m)
-        h += hill(62.0, 28.0, 22.0, 16.0, 170.0)      # Xiangshan
-        h += hill(108.0, 36.0, 46.0, 38.0, 380.0)     # Nangang ridge
-        h += hill(138.0, 12.0, 48.0, 42.0, 420.0)     # East Nangang / Xizhi border
-
-        # South: Wenshan / Maokong / Muzha hills
-        h += hill(58.0, 86.0, 64.0, 38.0, 440.0)      # Maokong / Muzha
-        h += hill(-6.0, 92.0, 46.0, 32.0, 260.0)      # Xindian / Jingmei south ridge
-
-        # West: Guanyinshan backdrop across Tamsui River
+        h += hill(62.0, 28.0, 22.0, 16.0, 170.0)
+        h += hill(108.0, 36.0, 46.0, 38.0, 380.0)
+        h += hill(138.0, 12.0, 48.0, 42.0, 420.0)
+        h += hill(58.0, 86.0, 64.0, 38.0, 440.0)
+        h += hill(-6.0, 92.0, 46.0, 32.0, 260.0)
         h += hill(-78.0, -78.0, 34.0, 30.0, 560.0)
 
-        # Keep central urban basin flat (suppress accidental skirt overlap from mountains)
         basin_d = math.hypot((x - 18.0) / 56.0, (z + 2.0) / 40.0)
         if basin_d < 1.0:
             blend = basin_d * basin_d
             h = 5.0 * (1.0 - blend) + h * blend
         return max(1.0, h)
 
-    def sample_y(self, x: float, z: float) -> float:
-        """Return ground elevation in world units (1 unit = 100 m)."""
+    def sample_raw_meters(self, x: float, z: float) -> float:
         if self.grid is not None:
             e, n = world_xz_to_twd97(x, z)
             fx = (e - self.e0) / self.step
@@ -355,6 +449,52 @@ class TerrainSampler:
                 h10 = self.grid[y0][x0 + 1]
                 h01 = self.grid[y0 + 1][x0]
                 h11 = self.grid[y0 + 1][x0 + 1]
-                h_m = (h00 * (1 - tx) + h10 * tx) * (1 - ty) + (h01 * (1 - tx) + h11 * tx) * ty
-                return h_m / METERS_PER_UNIT
-        return self._analytic_height_m(x, z) / METERS_PER_UNIT
+                return (h00 * (1 - tx) + h10 * tx) * (1 - ty) + (h01 * (1 - tx) + h11 * tx) * ty
+
+        if self.dem_tiles:
+            lat, lon = world_xz_to_wgs84(x, z)
+            h = self._sample_terrarium_m(lat, lon)
+            if h is not None:
+                return max(0.0, h)
+
+        return self._analytic_height_m(x, z)
+
+    def sample_y(self, x: float, z: float) -> float:
+        """Return terrain height in world units (1 unit = 100 m) with gentle river channel carving."""
+        h_m = self.sample_raw_meters(x, z)
+        # Carve major river channels gently so SRTM canopy noise never buries Tamsui/Keelung/Xindian
+        for pts, hw in MAJOR_RIVER_CHANNELS:
+            for i in range(len(pts) - 1):
+                ax, az = pts[i]
+                bx, bz = pts[i + 1]
+                d = _point_to_seg_dist(x, z, ax, az, bx, bz)
+                if d < hw + 1.2:
+                    t = max(0.0, min(1.0, (d - hw * 0.6) / (hw * 0.4 + 1.2)))
+                    blend = t * t * (3.0 - 2.0 * t)
+                    h_m = min(h_m, 2.0 * (1.0 - blend) + h_m * blend)
+        return max(0.01, h_m / METERS_PER_UNIT)
+
+
+def export_dem_grid(
+    terrain: TerrainSampler,
+    nx: int,
+    nz: int,
+    x0: float,
+    x1: float,
+    z0: float,
+    z1: float,
+) -> dict:
+    """Export a compact quantized elevation grid (meters) for offline Web preview bundling."""
+    heights: list[int] = []
+    for iz in range(nz):
+        z = z0 + (iz / (nz - 1)) * (z1 - z0)
+        for ix in range(nx):
+            x = x0 + (ix / (nx - 1)) * (x1 - x0)
+            heights.append(int(round(terrain.sample_y(x, z) * METERS_PER_UNIT)))
+    return {
+        "nx": nx,
+        "nz": nz,
+        "bounds": [x0, x1, z0, z1],
+        "source": terrain.mode,
+        "heights_m": heights,
+    }

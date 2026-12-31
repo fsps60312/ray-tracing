@@ -95,6 +95,8 @@ void bind_common_scene_uniforms(const EglGlFuncs& gl,
     gl.glUniform1i(gl.glGetUniformLocation(prog, "u_material_count"), static_cast<GLint>(scene.materials.size()));
     gl.glUniform1i(gl.glGetUniformLocation(prog, "u_max_bounces"), max_bounces);
     gl.glUniform1f(gl.glGetUniformLocation(prog, "u_sky_intensity"), scene.sky_intensity);
+    gl.glUniform4f(gl.glGetUniformLocation(prog, "u_sun_dir_haze"),
+                   scene.sun_dir.x, scene.sun_dir.y, scene.sun_dir.z, scene.haze_density);
     gl.glUniform4f(gl.glGetUniformLocation(prog, "u_cam_origin_fov"),
                    cam.origin_fov.x, cam.origin_fov.y, cam.origin_fov.z, cam.origin_fov.w);
     gl.glUniform4f(gl.glGetUniformLocation(prog, "u_cam_forward_aspect"),
@@ -305,20 +307,23 @@ std::optional<std::vector<Vec3>> render_scene_gpu(
         gl.glUniform1i(gl.glGetUniformLocation(prog, "u_tex_atlas"), 0);
         bind_common_scene_uniforms(gl, prog, scene, cam, max_bounces);
 
+        const int samples_per_pass = (scene.triangles.size() > 50000u) ? 4 : kSamplesPerPass;
+        const int sync_interval = (scene.triangles.size() > 50000u) ? 2 : 8;
         const GLint u_start = gl.glGetUniformLocation(prog, "u_sample_start");
         const GLint u_count = gl.glGetUniformLocation(prog, "u_sample_count");
         const auto gx = static_cast<GLuint>((width + 7) / 8);
         const auto gy = static_cast<GLuint>((height + 7) / 8);
         int pass_idx = 0;
-        for (int s = 0; s < spp; s += kSamplesPerPass) {
+        for (int s = 0; s < spp; s += samples_per_pass) {
             gl.glUniform1i(u_start, s);
-            gl.glUniform1i(u_count, std::min(kSamplesPerPass, spp - s));
+            gl.glUniform1i(u_count, std::min(samples_per_pass, spp - s));
             gl.glDispatchCompute(gx, gy, 1);
             gl.glMemoryBarrier(GL_SHADER_IMAGE_ACCESS_BARRIER_BIT | GL_TEXTURE_FETCH_BARRIER_BIT);
-            if ((++pass_idx % 8) == 0) glFlush();
+            if ((++pass_idx % sync_interval) == 0) glFinish();
         }
         glFinish();
         glReadPixels(0, 0, width, height, GL_RGBA, GL_FLOAT, rgba.data());
+        const GLenum err = glGetError();
 
         gl.glBindFramebuffer(GL_FRAMEBUFFER, 0);
         gl.glDeleteFramebuffers(1, &fbo);
@@ -328,6 +333,12 @@ std::optional<std::vector<Vec3>> render_scene_gpu(
         gl.glDeleteBuffers(1, &bvh_b);
         gl.glDeleteBuffers(1, &mat_b);
         gl.glDeleteProgram(prog);
+        if (err != GL_NO_ERROR) {
+            std::fprintf(stderr, "[render_cli] WARN: GL error 0x%x after readback; falling back to CPU\n",
+                         static_cast<unsigned>(err));
+            glDeleteTextures(1, &atlas_tex);
+            return std::nullopt;
+        }
         out_mode_label = "GL Compute";
     } else {
         const std::string vs_src = shaders::build_fullscreen_vert_330();
@@ -404,17 +415,20 @@ std::optional<std::vector<Vec3>> render_scene_gpu(
         gl.glUniform2f(gl.glGetUniformLocation(prog, "u_res"), static_cast<float>(width), static_cast<float>(height));
         bind_common_scene_uniforms(gl, prog, scene, cam, max_bounces);
 
+        const int samples_per_pass = (scene.triangles.size() > 50000u) ? 4 : kSamplesPerPass;
+        const int sync_interval = (scene.triangles.size() > 50000u) ? 2 : 8;
         const GLint u_start = gl.glGetUniformLocation(prog, "u_sample_start");
         const GLint u_count = gl.glGetUniformLocation(prog, "u_sample_count");
         int pass_idx = 0;
-        for (int s = 0; s < spp; s += kSamplesPerPass) {
+        for (int s = 0; s < spp; s += samples_per_pass) {
             gl.glUniform1i(u_start, s);
-            gl.glUniform1i(u_count, std::min(kSamplesPerPass, spp - s));
+            gl.glUniform1i(u_count, std::min(samples_per_pass, spp - s));
             glDrawArrays(GL_TRIANGLES, 0, 3);
-            if ((++pass_idx % 8) == 0) glFlush();
+            if ((++pass_idx % sync_interval) == 0) glFinish();
         }
         glFinish();
         glReadPixels(0, 0, width, height, GL_RGBA, GL_FLOAT, rgba.data());
+        const GLenum err = glGetError();
 
         glDisable(GL_BLEND);
         gl.glBindVertexArray(0);
@@ -427,6 +441,12 @@ std::optional<std::vector<Vec3>> render_scene_gpu(
         glDeleteTextures(1, &mat_t);
         gl.glDeleteVertexArrays(1, &vao);
         gl.glDeleteProgram(prog);
+        if (err != GL_NO_ERROR) {
+            std::fprintf(stderr, "[render_cli] WARN: GL error 0x%x after readback; falling back to CPU\n",
+                         static_cast<unsigned>(err));
+            glDeleteTextures(1, &atlas_tex);
+            return std::nullopt;
+        }
         out_mode_label = "GL Fragment FBO";
     }
 

@@ -16,7 +16,8 @@ enum class MaterialType : uint32_t {
     Diffuse = 0,
     Metal = 1,
     Emissive = 2,
-    Dielectric = 3
+    Dielectric = 3,
+    Coat = 4
 };
 
 // Shared 1:1 across C++ CPU tracer, GLSL std430 SSBO, GLSL 330 data textures, and WGSL storage buffers.
@@ -112,6 +113,8 @@ struct Scene {
     OrbitCamera camera;
     float sky_intensity = 1.0f;
     float metal_roughness = 0.08f;
+    Vec3 sun_dir = {-0.460179f, 0.664703f, 0.562441f}; // normalize(-0.45, 0.65, 0.55)
+    float haze_density = 0.0f;
     bool dirty = true;
 
     void sync_material_params() noexcept;

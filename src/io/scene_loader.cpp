@@ -7,6 +7,7 @@
 #include <limits>
 #include <sstream>
 #include <string>
+#include <unordered_map>
 #include <utility>
 
 namespace rt {
@@ -30,6 +31,7 @@ namespace {
     if (name == "metal") return MaterialType::Metal;
     if (name == "emissive") return MaterialType::Emissive;
     if (name == "dielectric" || name == "glass") return MaterialType::Dielectric;
+    if (name == "coat") return MaterialType::Coat;
     return std::nullopt;
 }
 
@@ -100,6 +102,7 @@ std::optional<Scene> load_scene_from_text(std::string_view text,
     Scene scene;
     scene.dirty = true;
     bool has_camera = false;
+    std::unordered_map<std::string, int> tex_cache;
 
     std::string line;
     while (std::getline(in, line)) {
@@ -114,6 +117,16 @@ std::optional<Scene> load_scene_from_text(std::string_view text,
             iss >> scene.sky_intensity;
         } else if (cmd == "metal_roughness") {
             iss >> scene.metal_roughness;
+        } else if (cmd == "sun") {
+            Vec3 s{};
+            if (iss >> s.x >> s.y >> s.z && length_sq(s) > 1e-8f) {
+                scene.sun_dir = normalize(s);
+            }
+        } else if (cmd == "haze") {
+            float h = 0.0f;
+            if (iss >> h) {
+                scene.haze_density = std::max(0.0f, h);
+            }
         } else if (cmd == "camera") {
             std::string tok;
             while (iss >> tok) {
@@ -177,7 +190,7 @@ std::optional<Scene> load_scene_from_text(std::string_view text,
                 }
             }
             const std::filesystem::path obj_path = resolve_asset_path(rel, base_dir);
-            if (!append_obj_to_scene(scene, obj_path, xf, ov, out_error)) {
+            if (!append_obj_to_scene(scene, obj_path, xf, ov, out_error, &tex_cache)) {
                 return std::nullopt;
             }
         }

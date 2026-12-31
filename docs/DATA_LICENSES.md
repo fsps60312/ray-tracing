@@ -23,7 +23,17 @@ Do **NOT** commit, import, scrape, or trace any of the following:
   - Free to use, copy, modify, and redistribute with attribution.
   - Derivative *databases* redistributed publicly must also be licensed under ODbL v1.0 (this does **not** relicense the C++/Python/Web source code of this ray tracer, nor rendered PNG images produced from the model).
 
-### 2. Taipei City Open Data (`data.taipei`) & Taiwan MOI/NLSC (`data.gov.tw`) — **OGDL v1.0**
+### 2. Mapzen / Tilezen Terrarium Terrain Tiles (AWS Registry of Open Data)
+* **Used in:** `assets/taipei/terrain.obj`, `assets/taipei/textures/taipei_ground.png`, `assets/taipei/dem_preview.json`, and local cached `z=12` PNG tiles in `data/taipei/dem/` (gitignored).
+* **Source:** `https://s3.amazonaws.com/elevation-tiles-prod/terrarium/{z}/{x}/{y}.png` (anonymous AWS S3 public bucket).
+* **Attribution:** **Terrain tiles by Mapzen / Tilezen**, over Taiwan derived from public-domain **NASA/USGS SRTM**, **USGS GMTED2010**, and **NOAA ETOPO1**.
+* **Key terms:** Free, commercial/open-source redistribution permitted with attribution.
+
+### 3. OpenStreetMap Major Roads — **ODbL v1.0**
+* **Used in:** Baked `1024×1024` ground map (`assets/taipei/textures/taipei_ground.png`) from cached `data/taipei/osm/taipei_roads.json` (gitignored).
+* **Attribution:** **© OpenStreetMap contributors** (**ODbL v1.0**).
+
+### 4. Taipei City Open Data (`data.taipei`) & Taiwan MOI/NLSC (`data.gov.tw`) — **OGDL v1.0**
 * **Supported optionally in:** `data/taipei/gov/` (building GeoJSON/LOD1) and `data/taipei/dtm/` (20 m grid DTM `全臺灣20公尺網格數值地形模型DTM資料`).
 * **License:** **Open Government Data License, version 1.0 (`政府資料開放授權條款－第1版`)**, compatible with **CC BY 4.0**.
 * **Attribution:** Credit the providing agency (e.g., Taipei City Government / Department of Urban Development / Ministry of the Interior / NLSC) plus dataset name and year.

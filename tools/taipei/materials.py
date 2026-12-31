@@ -55,7 +55,7 @@ def _gen_window_grid(
                 g = glass_a[1] * (1.0 - t) + glass_b[1] * t
                 b = glass_a[2] * (1.0 - t) + glass_b[2] * t
                 if h < lit_prob:
-                    mix = 0.45 + 0.35 * (h / max(lit_prob, 1e-4))
+                    mix = 0.40 + 0.32 * (h / max(lit_prob, 1e-4))
                     r = r * (1.0 - mix) + lit_rgb[0] * mix
                     g = g * (1.0 - mix) + lit_rgb[1] * mix
                     b = b * (1.0 - mix) + lit_rgb[2] * mix
@@ -99,77 +99,142 @@ def generate_taipei_materials(out_dir: pathlib.Path, tex_size: int = 128) -> Non
     tex_dir = out_dir / "textures"
     tex_dir.mkdir(parents=True, exist_ok=True)
 
+    # 7 distinct zero-trademark Taipei facade palettes
     _gen_window_grid(
-        tex_dir / "glass_tower.png", tex_size, cols=8, rows=12,
-        frame_rgb=(0.56, 0.62, 0.70),
+        tex_dir / "glass_blue.png", tex_size, cols=8, rows=12,
+        frame_rgb=(0.56, 0.64, 0.72),
         glass_a=(0.76, 0.88, 0.96),
-        glass_b=(0.50, 0.68, 0.84),
-        mullion_u=0.10, mullion_v=0.16, lit_prob=0.18,
+        glass_b=(0.48, 0.68, 0.86),
+        mullion_u=0.09, mullion_v=0.16, lit_prob=0.18,
+    )
+    _gen_window_grid(
+        tex_dir / "glass_bronze.png", tex_size, cols=8, rows=12,
+        frame_rgb=(0.58, 0.52, 0.46),
+        glass_a=(0.76, 0.72, 0.64),
+        glass_b=(0.52, 0.46, 0.38),
+        mullion_u=0.10, mullion_v=0.16, lit_prob=0.22,
+    )
+    _gen_window_grid(
+        tex_dir / "modern_white.png", tex_size, cols=6, rows=10,
+        frame_rgb=(0.90, 0.90, 0.88),
+        glass_a=(0.46, 0.54, 0.62),
+        glass_b=(0.34, 0.42, 0.50),
+        mullion_u=0.22, mullion_v=0.30, lit_prob=0.16,
     )
     _gen_window_grid(
         tex_dir / "commercial_facade.png", tex_size, cols=6, rows=10,
-        frame_rgb=(0.82, 0.81, 0.78),
-        glass_a=(0.48, 0.58, 0.68),
-        glass_b=(0.36, 0.46, 0.56),
-        mullion_u=0.18, mullion_v=0.28, lit_prob=0.22,
+        frame_rgb=(0.78, 0.77, 0.74),
+        glass_a=(0.44, 0.54, 0.64),
+        glass_b=(0.32, 0.42, 0.52),
+        mullion_u=0.18, mullion_v=0.28, lit_prob=0.20,
     )
     _gen_window_grid(
-        tex_dir / "residential_facade.png", tex_size, cols=5, rows=8,
-        frame_rgb=(0.88, 0.84, 0.78),
-        glass_a=(0.46, 0.50, 0.54),
-        glass_b=(0.38, 0.42, 0.46),
+        tex_dir / "residential_cream.png", tex_size, cols=5, rows=8,
+        frame_rgb=(0.88, 0.83, 0.74),
+        glass_a=(0.44, 0.48, 0.52),
+        glass_b=(0.34, 0.38, 0.42),
+        mullion_u=0.22, mullion_v=0.34, lit_prob=0.14,
+    )
+    _gen_window_grid(
+        tex_dir / "residential_warm.png", tex_size, cols=5, rows=8,
+        frame_rgb=(0.78, 0.62, 0.52),
+        glass_a=(0.42, 0.44, 0.48),
+        glass_b=(0.32, 0.34, 0.38),
+        mullion_u=0.24, mullion_v=0.35, lit_prob=0.12,
+    )
+    _gen_window_grid(
+        tex_dir / "residential_slate.png", tex_size, cols=5, rows=8,
+        frame_rgb=(0.68, 0.70, 0.72),
+        glass_a=(0.42, 0.48, 0.54),
+        glass_b=(0.32, 0.36, 0.42),
         mullion_u=0.22, mullion_v=0.34, lit_prob=0.16,
     )
     _gen_window_grid(
         tex_dir / "landmark_teal.png", tex_size, cols=8, rows=10,
-        frame_rgb=(0.46, 0.62, 0.64),
+        frame_rgb=(0.46, 0.64, 0.66),
         glass_a=(0.68, 0.90, 0.86),
-        glass_b=(0.44, 0.72, 0.72),
+        glass_b=(0.44, 0.74, 0.74),
         mullion_u=0.09, mullion_v=0.16, lit_prob=0.14,
     )
-    _gen_noise_tex(tex_dir / "terrain_urban.png", tex_size, (0.50, 0.51, 0.49), (0.57, 0.56, 0.53), 3.0, 4.0)
-    _gen_noise_tex(tex_dir / "terrain_foothills.png", tex_size, (0.31, 0.39, 0.26), (0.37, 0.44, 0.30), 2.0, 3.0)
-    _gen_noise_tex(tex_dir / "terrain_mountain.png", tex_size, (0.20, 0.33, 0.20), (0.25, 0.38, 0.23), 1.5, 2.5)
     _gen_noise_tex(tex_dir / "park_foliage.png", tex_size, (0.22, 0.44, 0.23), (0.30, 0.52, 0.27), 3.0, 4.0)
-    _gen_noise_tex(tex_dir / "river_water.png", tex_size, (0.20, 0.42, 0.56), (0.28, 0.52, 0.66), 2.0, 4.0)
+    _gen_noise_tex(tex_dir / "river_water.png", tex_size, (0.18, 0.42, 0.58), (0.26, 0.52, 0.68), 2.0, 4.0)
 
     mtl = """# Procedural zero-trademark materials for Taipei City 3D model
-newmtl taipei_glass_tower
+newmtl taipei_ground
+Kd 1.0 1.0 1.0
+map_Kd textures/taipei_ground.png
+illum 2
+
+newmtl taipei_glass_blue
 Kd 1.0 1.0 1.0
 Ks 0.90 0.95 1.0
-Pm 1.0
-Pr 0.22
-map_Kd textures/glass_tower.png
-illum 3
+Pm 0.0
+Pr 0.10
+Ni 1.52
+map_Kd textures/glass_blue.png
+illum 2
+
+newmtl taipei_glass_bronze
+Kd 1.0 1.0 1.0
+Ks 0.92 0.86 0.78
+Pm 0.0
+Pr 0.10
+Ni 1.52
+map_Kd textures/glass_bronze.png
+illum 2
+
+newmtl taipei_modern_white
+Kd 1.0 1.0 1.0
+map_Kd textures/modern_white.png
+illum 2
 
 newmtl taipei_commercial
 Kd 1.0 1.0 1.0
 map_Kd textures/commercial_facade.png
 illum 2
 
-newmtl taipei_residential
+newmtl taipei_residential_cream
 Kd 1.0 1.0 1.0
-map_Kd textures/residential_facade.png
+map_Kd textures/residential_cream.png
+illum 2
+
+newmtl taipei_residential_warm
+Kd 1.0 1.0 1.0
+map_Kd textures/residential_warm.png
+illum 2
+
+newmtl taipei_residential_slate
+Kd 1.0 1.0 1.0
+map_Kd textures/residential_slate.png
 illum 2
 
 newmtl taipei_roof_concrete
-Kd 0.62 0.61 0.58
+Kd 0.66 0.65 0.62
+illum 2
+
+newmtl taipei_bridge_deck
+Kd 0.46 0.47 0.49
+illum 2
+
+newmtl taipei_bridge_arch
+Kd 0.78 0.20 0.16
 illum 2
 
 newmtl taipei_landmark_teal
 Kd 1.0 1.0 1.0
 Ks 0.85 0.98 0.95
-Pm 1.0
-Pr 0.16
+Pm 0.0
+Pr 0.08
+Ni 1.52
 map_Kd textures/landmark_teal.png
-illum 3
+illum 2
 
 newmtl taipei_landmark_stone
 Kd 0.86 0.84 0.80
 illum 2
 
 newmtl taipei_landmark_crimson
-Kd 0.68 0.16 0.14
+Kd 0.68 0.18 0.15
 illum 2
 
 newmtl taipei_landmark_gold
@@ -187,31 +252,17 @@ newmtl taipei_dome_shell
 Kd 0.88 0.90 0.92
 Ks 0.85 0.88 0.92
 Pm 1.0
-Pr 0.28
+Pr 0.26
 illum 3
-
-newmtl taipei_basin_ground
-Kd 1.0 1.0 1.0
-map_Kd textures/terrain_urban.png
-illum 2
-
-newmtl taipei_foothills
-Kd 1.0 1.0 1.0
-map_Kd textures/terrain_foothills.png
-illum 2
-
-newmtl taipei_mountain
-Kd 1.0 1.0 1.0
-map_Kd textures/terrain_mountain.png
-illum 2
 
 newmtl taipei_river
 Kd 1.0 1.0 1.0
 Ks 0.85 0.95 1.0
-Pm 1.0
-Pr 0.14
+Pm 0.0
+Pr 0.06
+Ni 1.33
 map_Kd textures/river_water.png
-illum 3
+illum 2
 
 newmtl taipei_park
 Kd 1.0 1.0 1.0

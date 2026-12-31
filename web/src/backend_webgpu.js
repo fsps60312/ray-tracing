@@ -6,7 +6,7 @@ struct Node { bmin_l: vec4<f32>, bmax_c: vec4<f32> };
 struct Mat { at: vec4<f32>, pr: vec4<f32>, tr: vec4<f32> };
 struct U {
   cam_o: vec4<f32>, cam_f: vec4<f32>, cam_r: vec4<f32>, cam_u: vec4<f32>,
-  dims: vec4<u32>, counts: vec4<u32>, misc: vec4<f32>
+  dims: vec4<u32>, counts: vec4<u32>, misc: vec4<f32>, sun_haze: vec4<f32>
 };
 @group(0) @binding(0) var<uniform> u : U;
 @group(0) @binding(1) var<storage, read> spheres : array<Sphere>;
@@ -30,11 +30,20 @@ fn rand_unit(s: ptr<function, u32>) -> vec3<f32> {
   return vec3<f32>(r * cos(a), r * sin(a), z);
 }
 fn schlick(ct: f32, ri: f32) -> f32 { var r0 = (1.0 - ri) / (1.0 + ri); r0 *= r0; return r0 + (1.0 - r0) * pow(1.0 - ct, 5.0); }
-fn sky(rd: vec3<f32>, si: f32) -> vec3<f32> {
-  let t = clamp(0.5 * (rd.y + 1.0), 0.0, 1.0);
-  let s = mix(vec3<f32>(0.82, 0.88, 0.96), vec3<f32>(0.22, 0.42, 0.78), t) * si;
-  let sun = pow(max(dot(rd, normalize(vec3<f32>(-0.45, 0.65, 0.55))), 0.0), 128.0) * 6.0 * si;
-  return s + vec3<f32>(1.0, 0.93, 0.82) * sun;
+fn sky(rd: vec3<f32>, si: f32, raw_sun: vec3<f32>) -> vec3<f32> {
+  let sun_dir = normalize(raw_sun);
+  let warm = clamp((0.55 - sun_dir.y) / 0.35, 0.0, 1.0);
+  let t_def = clamp(0.5 * (rd.y + 1.0), 0.0, 1.0);
+  let t_warm = pow(clamp(rd.y, 0.0, 1.0), 0.55);
+  let t = mix(t_def, t_warm, warm);
+  let horizon = mix(vec3<f32>(0.82, 0.88, 0.96), vec3<f32>(0.88, 0.68, 0.50), warm);
+  let zenith  = mix(vec3<f32>(0.22, 0.42, 0.78), vec3<f32>(0.09, 0.22, 0.56), warm);
+  let s = mix(horizon, zenith, t) * si;
+  let sd = max(dot(rd, sun_dir), 0.0);
+  let sun = pow(sd, 128.0) * 6.0 * si;
+  let halo = pow(sd, 16.0) * 0.32 * warm * si;
+  let sun_col = mix(vec3<f32>(1.0, 0.93, 0.82), vec3<f32>(1.0, 0.70, 0.38), warm);
+  return s + sun_col * (sun + halo);
 }
 fn hit_aabb_t(bmin: vec3<f32>, bmax: vec3<f32>, ro: vec3<f32>, inv_rd: vec3<f32>, max_t: f32) -> f32 {
   let t0 = (bmin - ro) * inv_rd; let t1 = (bmax - ro) * inv_rd;
@@ -119,7 +128,17 @@ fn main(@builtin(global_invocation_id) gid: vec3<u32>) {
         }
       }
     }
-    if (idx < 0) { rad += tp * sky(rd, u.misc.y); break; }
+    if (idx < 0) { rad += tp * sky(rd, u.misc.y, u.sun_haze.xyz); break; }
+    if (u.sun_haze.w > 0.0) {
+      let trans = exp(-best_t * u.sun_haze.w);
+      let sdir = normalize(u.sun_haze.xyz);
+      let warm = clamp((0.55 - sdir.y) / 0.35, 0.0, 1.0);
+      let fog_base = mix(vec3<f32>(0.54, 0.66, 0.82), vec3<f32>(0.68, 0.64, 0.66), warm * 0.65);
+      let sun_glow = pow(max(dot(rd, sdir), 0.0), 10.0) * (0.18 + 0.22 * warm);
+      let fog_col = (fog_base + vec3<f32>(1.0, 0.78, 0.52) * sun_glow) * u.misc.y;
+      rad += tp * (1.0 - trans) * fog_col;
+      tp *= trans;
+    }
     var alb = vec3<f32>(0.8); var mt = 0; var rgh = 0.05; var ior = 1.5; var em = 0.0;
     if (!is_tri) {
       let s = spheres[idx]; alb = s.at.xyz; mt = i32(s.at.w + 0.5); rgh = s.pr.x; ior = s.pr.y; em = s.pr.z;
@@ -144,6 +163,19 @@ fn main(@builtin(global_invocation_id) gid: vec3<u32>) {
       if (rt * st2 > 1.0 || schlick(ct, rt) > rand01(&rng)) { rd = normalize(reflect(rd, hn)); ro = hp + hn * 0.0015; }
       else { rd = normalize(refract(rd, hn, rt)); ro = hp - hn * 0.0015; }
       tp *= alb;
+    } else if (mt == 4) {
+      let ct = min(dot(-rd, hn), 1.0);
+      let f = schlick(ct, 1.0 / max(ior, 1.01));
+      let rprob = clamp(f, 0.04, 0.96);
+      if (rand01(&rng) < rprob) {
+        var rf = reflect(rd, hn) + rand_unit(&rng) * rgh;
+        if (dot(rf, hn) <= 0.0) { rf = reflect(rd, hn); }
+        ro = hp + hn * 0.0015; rd = normalize(rf);
+        tp *= mix(vec3<f32>(1.0), alb, 0.18);
+      } else {
+        var sc = hn + rand_unit(&rng); if (dot(sc, sc) < 1e-6) { sc = hn; }
+        ro = hp + hn * 0.0015; rd = normalize(sc); tp *= alb;
+      }
     } else { break; }
   }
   rad = clamp(rad, vec3<f32>(0.0), vec3<f32>(20.0));
@@ -177,7 +209,7 @@ struct DU { w: u32, h: u32, exp: f32, p: f32 };
     ctx.configure({ device, format, alphaMode: "opaque" });
 
     const w = canvas.width, h = canvas.height;
-    const uBuf = device.createBuffer({ size: 112, usage: GPUBufferUsage.UNIFORM | GPUBufferUsage.COPY_DST });
+    const uBuf = device.createBuffer({ size: 128, usage: GPUBufferUsage.UNIFORM | GPUBufferUsage.COPY_DST });
     const dBuf = device.createBuffer({ size: 16, usage: GPUBufferUsage.UNIFORM | GPUBufferUsage.COPY_DST });
     const accumBuf = device.createBuffer({ size: w * h * 16, usage: GPUBufferUsage.STORAGE });
     const samp = device.createSampler({ magFilter: "linear", minFilter: "linear" });
@@ -210,7 +242,7 @@ struct DU { w: u32, h: u32, exp: f32, p: f32 };
       state.geoDirty = false;
     };
 
-    const uF = new Float32Array(28), uU = new Uint32Array(uF.buffer);
+    const uF = new Float32Array(32), uU = new Uint32Array(uF.buffer);
     const dA = new ArrayBuffer(16), dU = new Uint32Array(dA), dF = new Float32Array(dA);
 
     return {
@@ -222,6 +254,7 @@ struct DU { w: u32, h: u32, exp: f32, p: f32 };
         uU[16]=w; uU[17]=h; uU[18]=state.sphereCount; uU[19]=state.frame;
         uU[20]=state.bvhCount; uU[21]=state.matCount; uU[22]=0; uU[23]=0;
         uF[24]=state.bounces; uF[25]=state.sky; uF[26]=0; uF[27]=0;
+        uF[28]=state.sunDir[0]; uF[29]=state.sunDir[1]; uF[30]=state.sunDir[2]; uF[31]=state.haze;
         device.queue.writeBuffer(uBuf, 0, uF);
         dU[0]=w; dU[1]=h; dF[2]=state.exposure; dF[3]=0;
         device.queue.writeBuffer(dBuf, 0, dA);

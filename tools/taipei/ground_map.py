@@ -1,0 +1,206 @@
+"""Bake a smooth 1024x1024 Taipei ground texture (DEM + slope shading + OSM parks + OSM roads + runway)."""
+
+from __future__ import annotations
+
+import math
+import pathlib
+import sys
+
+_TOOLS_DIR = str(pathlib.Path(__file__).resolve().parent.parent)
+if _TOOLS_DIR not in sys.path:
+    sys.path.insert(0, _TOOLS_DIR)
+
+from png_util import write_png_rgb
+from .coords import wgs84_to_world_xz
+from .loaders import TerrainSampler
+
+
+def _clamp_b(v: float) -> int:
+    return max(0, min(255, int(v + 0.5)))
+
+
+def _smoothstep(edge0: float, edge1: float, x: float) -> float:
+    t = max(0.0, min(1.0, (x - edge0) / max(edge1 - edge0, 1e-6)))
+    return t * t * (3.0 - 2.0 * t)
+
+
+def _lerp3(a: tuple[float, float, float], b: tuple[float, float, float], t: float) -> tuple[float, float, float]:
+    return (a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t, a[2] + (b[2] - a[2]) * t)
+
+
+def _draw_line(buf: bytearray, w: int, h: int, x0: float, y0: float, x1: float, y1: float, rgb: tuple[int, int, int], radius: int) -> None:
+    dx = x1 - x0
+    dy = y1 - y0
+    steps = max(1, int(max(abs(dx), abs(dy))))
+    if steps > 4000:
+        return
+    r0, g0, b0 = rgb
+    for i in range(steps + 1):
+        t = i / steps
+        cx = int(x0 + dx * t)
+        cy = int(y0 + dy * t)
+        if radius <= 0:
+            if 0 <= cx < w and 0 <= cy < h:
+                off = (cy * w + cx) * 3
+                buf[off] = r0
+                buf[off + 1] = g0
+                buf[off + 2] = b0
+        else:
+            for oy in range(-radius, radius + 1):
+                py = cy + oy
+                if not (0 <= py < h):
+                    continue
+                for ox in range(-radius, radius + 1):
+                    px = cx + ox
+                    if not (0 <= px < w):
+                        continue
+                    off = (py * w + px) * 3
+                    buf[off] = (buf[off] + r0 * 2) // 3
+                    buf[off + 1] = (buf[off + 1] + g0 * 2) // 3
+                    buf[off + 2] = (buf[off + 2] + b0 * 2) // 3
+
+
+def _fill_polygon(buf: bytearray, w: int, h: int, pts: list[tuple[float, float]], rgb: tuple[int, int, int], alpha: float = 0.85) -> None:
+    if len(pts) < 3:
+        return
+    ys = [p[1] for p in pts]
+    y_min = max(0, int(math.floor(min(ys))))
+    y_max = min(h - 1, int(math.ceil(max(ys))))
+    if y_max < y_min:
+        return
+    n = len(pts)
+    ia = 1.0 - alpha
+    cr, cg, cb = rgb
+    for py in range(y_min, y_max + 1):
+        yf = py + 0.5
+        xs: list[float] = []
+        for i in range(n):
+            x1, y1 = pts[i]
+            x2, y2 = pts[(i + 1) % n]
+            if (y1 <= yf < y2) or (y2 <= yf < y1):
+                xs.append(x1 + (yf - y1) * (x2 - x1) / (y2 - y1))
+        xs.sort()
+        for k in range(0, len(xs) - 1, 2):
+            xa = max(0, int(math.ceil(xs[k])))
+            xb = min(w - 1, int(math.floor(xs[k + 1])))
+            for px in range(xa, xb + 1):
+                off = (py * w + px) * 3
+                buf[off] = int(buf[off] * ia + cr * alpha)
+                buf[off + 1] = int(buf[off + 1] * ia + cg * alpha)
+                buf[off + 2] = int(buf[off + 2] * ia + cb * alpha)
+
+
+def bake_ground_map(
+    out_path: pathlib.Path,
+    terrain: TerrainSampler,
+    x0: float,
+    x1: float,
+    z0: float,
+    z1: float,
+    park_polys: list[list[tuple[float, float]]],
+    roads: list[tuple[str, list[tuple[float, float]]]],
+    size: int = 1024,
+) -> None:
+    """Bake a single smooth elevation + slope + parks + roads + runway ground texture."""
+    inv_dx = size / (x1 - x0)
+    inv_dz = size / (z1 - z0)
+    step_x = (x1 - x0) / size
+    step_z = (z1 - z0) / size
+
+    def world_to_px(x: float, z: float) -> tuple[float, float]:
+        return ((x - x0) * inv_dx, (z - z0) * inv_dz)
+
+    # Sample coarse heightfield (256x256) and bilinearly upsample for fast smooth baking
+    g = 256
+    hgrid = [[0.0] * g for _ in range(g)]
+    for j in range(g):
+        z = z0 + (j / (g - 1)) * (z1 - z0)
+        for i in range(g):
+            x = x0 + (i / (g - 1)) * (x1 - x0)
+            hgrid[j][i] = terrain.sample_y(x, z) * 100.0
+
+    def sample_h(fx: float, fz: float) -> float:
+        gx = fx * (g - 1)
+        gz = fz * (g - 1)
+        i0 = max(0, min(g - 2, int(gx)))
+        j0 = max(0, min(g - 2, int(gz)))
+        tx = gx - i0
+        tz = gz - j0
+        h00 = hgrid[j0][i0]
+        h10 = hgrid[j0][i0 + 1]
+        h01 = hgrid[j0 + 1][i0]
+        h11 = hgrid[j0 + 1][i0 + 1]
+        return (h00 * (1 - tx) + h10 * tx) * (1 - tz) + (h01 * (1 - tx) + h11 * tx) * tz
+
+    buf = bytearray(size * size * 3)
+    c_urban = (138.0, 136.0, 131.0)
+    c_urban_alt = (118.0, 118.0, 114.0)
+    c_foothill = (82.0, 108.0, 68.0)
+    c_mountain = (48.0, 82.0, 46.0)
+    c_peak = (64.0, 94.0, 56.0)
+
+    eps = 1.0 / (g - 1)
+    for py in range(size):
+        fz = (py + 0.5) / size
+        z = z0 + (py + 0.5) * step_z
+        row_off = py * size * 3
+        for px in range(size):
+            fx = (px + 0.5) / size
+            x = x0 + (px + 0.5) * step_x
+            h_m = sample_h(fx, fz)
+
+            # Slope & gentle NW hillshade for crisp real mountain ridges
+            hx = sample_h(min(1.0, fx + eps), fz) - sample_h(max(0.0, fx - eps), fz)
+            hz = sample_h(fx, min(1.0, fz + eps)) - sample_h(fx, max(0.0, fz - eps))
+            slope = math.hypot(hx, hz) / 100.0
+            nx, ny, nz = -hx * 0.015, 1.0, -hz * 0.015
+            nl = math.sqrt(nx * nx + ny * ny + nz * nz)
+            shade = 0.80 + 0.28 * max(0.0, (nx * (-0.5) + ny * 0.72 + nz * 0.48) / nl)
+
+            # Subtle urban micro-block texture inside the flat Taipei Basin
+            grid_u = (abs((x * 1.4) % 1.0 - 0.5) > 0.44) or (abs((z * 1.4) % 1.0 - 0.5) > 0.44)
+            u_col = c_urban_alt if grid_u else c_urban
+
+            t_foot = _smoothstep(18.0, 48.0, h_m)
+            t_mtn = _smoothstep(55.0, 180.0, h_m)
+            t_peak = _smoothstep(420.0, 980.0, h_m)
+            # Steep hillsides transition to green forest even at moderate heights
+            t_slope = _smoothstep(0.08, 0.28, slope)
+            t_veg = max(t_foot, t_slope * 0.92)
+
+            col = _lerp3(u_col, c_foothill, t_veg)
+            col = _lerp3(col, c_mountain, t_mtn)
+            col = _lerp3(col, c_peak, t_peak * 0.55)
+
+            off = row_off + px * 3
+            buf[off] = _clamp_b(col[0] * shade)
+            buf[off + 1] = _clamp_b(col[1] * shade)
+            buf[off + 2] = _clamp_b(col[2] * shade)
+
+    # Bake real OSM parks smoothly directly into the ground map
+    for poly in park_polys:
+        p_px = [world_to_px(x, z) for x, z in poly]
+        _fill_polygon(buf, size, size, p_px, (66, 114, 58), alpha=0.82)
+
+    # Bake Songshan Airport runway (RWY 10/28, ~2.6 km)
+    rwy_a = wgs84_to_world_xz(25.0708, 121.5390)
+    rwy_b = wgs84_to_world_xz(25.0684, 121.5648)
+    pa = world_to_px(*rwy_a)
+    pb = world_to_px(*rwy_b)
+    _draw_line(buf, size, size, pa[0], pa[1], pb[0], pb[1], (58, 60, 64), radius=3)
+    _draw_line(buf, size, size, pa[0], pa[1], pb[0], pb[1], (200, 200, 194), radius=0)
+
+    # Bake real OSM road network (secondary -> primary -> trunk -> motorway)
+    order = {"secondary": (0, (92, 94, 96)), "primary": (1, (72, 74, 78)), "trunk": (2, (58, 60, 66)), "motorway": (2, (66, 62, 58))}
+    for hw_class in ("secondary", "primary", "trunk", "motorway"):
+        radius, rgb = order[hw_class]
+        for hw, pts in roads:
+            if hw != hw_class:
+                continue
+            for i in range(len(pts) - 1):
+                p0 = world_to_px(*pts[i])
+                p1 = world_to_px(*pts[i + 1])
+                _draw_line(buf, size, size, p0[0], p0[1], p1[0], p1[1], rgb, radius)
+
+    out_path.parent.mkdir(parents=True, exist_ok=True)
+    write_png_rgb(out_path, size, size, bytes(buf))
