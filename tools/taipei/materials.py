@@ -1,0 +1,228 @@
+"""Procedural zero-trademark Taipei PBR facade/terrain textures and MTL writer."""
+
+from __future__ import annotations
+
+import math
+import pathlib
+import sys
+
+_TOOLS_DIR = str(pathlib.Path(__file__).resolve().parent.parent)
+if _TOOLS_DIR not in sys.path:
+    sys.path.insert(0, _TOOLS_DIR)
+
+from png_util import write_png_rgb
+
+
+def _clamp_b(v: float) -> int:
+    return max(0, min(255, int(v * 255.0 + 0.5)))
+
+
+def _hash2(x: int, y: int) -> float:
+    n = (x * 374761393 + y * 668265263) & 0xFFFFFFFF
+    n = ((n ^ (n >> 13)) * 1274126177) & 0xFFFFFFFF
+    return ((n ^ (n >> 16)) & 0xFFFF) / 65535.0
+
+
+def _gen_window_grid(
+    path: pathlib.Path,
+    size: int,
+    cols: int,
+    rows: int,
+    frame_rgb: tuple[float, float, float],
+    glass_a: tuple[float, float, float],
+    glass_b: tuple[float, float, float],
+    mullion_u: float = 0.14,
+    mullion_v: float = 0.22,
+    lit_prob: float = 0.18,
+    lit_rgb: tuple[float, float, float] = (0.98, 0.90, 0.72),
+) -> None:
+    buf = bytearray(size * size * 3)
+    for y in range(size):
+        v = (y / size) * rows
+        ry = int(v)
+        fv = v - ry
+        for x in range(size):
+            u = (x / size) * cols
+            cx = int(u)
+            fu = u - cx
+            is_frame = fu < mullion_u or fu > (1.0 - mullion_u) or fv < mullion_v or fv > (1.0 - mullion_v)
+            if is_frame:
+                r, g, b = frame_rgb
+            else:
+                h = _hash2(cx, ry)
+                t = 0.35 + 0.65 * fv
+                r = glass_a[0] * (1.0 - t) + glass_b[0] * t
+                g = glass_a[1] * (1.0 - t) + glass_b[1] * t
+                b = glass_a[2] * (1.0 - t) + glass_b[2] * t
+                if h < lit_prob:
+                    mix = 0.45 + 0.35 * (h / max(lit_prob, 1e-4))
+                    r = r * (1.0 - mix) + lit_rgb[0] * mix
+                    g = g * (1.0 - mix) + lit_rgb[1] * mix
+                    b = b * (1.0 - mix) + lit_rgb[2] * mix
+                else:
+                    s = 0.90 + 0.20 * h
+                    r, g, b = r * s, g * s, b * s
+            idx = (y * size + x) * 3
+            buf[idx + 0] = _clamp_b(r)
+            buf[idx + 1] = _clamp_b(g)
+            buf[idx + 2] = _clamp_b(b)
+    write_png_rgb(path, size, size, bytes(buf))
+
+
+def _gen_noise_tex(
+    path: pathlib.Path,
+    size: int,
+    base_rgb: tuple[float, float, float],
+    alt_rgb: tuple[float, float, float],
+    freq1: float,
+    freq2: float,
+) -> None:
+    buf = bytearray(size * size * 3)
+    for y in range(size):
+        v = y / size
+        for x in range(size):
+            u = x / size
+            w1 = 0.5 + 0.5 * math.sin(2.0 * math.pi * (u * freq1 + v * freq2 * 0.5) + 0.8 * math.cos(2.0 * math.pi * v * freq1))
+            w2 = 0.5 + 0.5 * math.sin(2.0 * math.pi * (u * freq2 * 2.0 - v * freq1 * 1.5))
+            t = 0.6 * w1 + 0.4 * w2
+            r = base_rgb[0] * (1.0 - t) + alt_rgb[0] * t
+            g = base_rgb[1] * (1.0 - t) + alt_rgb[1] * t
+            b = base_rgb[2] * (1.0 - t) + alt_rgb[2] * t
+            idx = (y * size + x) * 3
+            buf[idx + 0] = _clamp_b(r)
+            buf[idx + 1] = _clamp_b(g)
+            buf[idx + 2] = _clamp_b(b)
+    write_png_rgb(path, size, size, bytes(buf))
+
+
+def generate_taipei_materials(out_dir: pathlib.Path, tex_size: int = 128) -> None:
+    tex_dir = out_dir / "textures"
+    tex_dir.mkdir(parents=True, exist_ok=True)
+
+    _gen_window_grid(
+        tex_dir / "glass_tower.png", tex_size, cols=8, rows=12,
+        frame_rgb=(0.56, 0.62, 0.70),
+        glass_a=(0.76, 0.88, 0.96),
+        glass_b=(0.50, 0.68, 0.84),
+        mullion_u=0.10, mullion_v=0.16, lit_prob=0.18,
+    )
+    _gen_window_grid(
+        tex_dir / "commercial_facade.png", tex_size, cols=6, rows=10,
+        frame_rgb=(0.82, 0.81, 0.78),
+        glass_a=(0.48, 0.58, 0.68),
+        glass_b=(0.36, 0.46, 0.56),
+        mullion_u=0.18, mullion_v=0.28, lit_prob=0.22,
+    )
+    _gen_window_grid(
+        tex_dir / "residential_facade.png", tex_size, cols=5, rows=8,
+        frame_rgb=(0.88, 0.84, 0.78),
+        glass_a=(0.46, 0.50, 0.54),
+        glass_b=(0.38, 0.42, 0.46),
+        mullion_u=0.22, mullion_v=0.34, lit_prob=0.16,
+    )
+    _gen_window_grid(
+        tex_dir / "landmark_teal.png", tex_size, cols=8, rows=10,
+        frame_rgb=(0.46, 0.62, 0.64),
+        glass_a=(0.68, 0.90, 0.86),
+        glass_b=(0.44, 0.72, 0.72),
+        mullion_u=0.09, mullion_v=0.16, lit_prob=0.14,
+    )
+    _gen_noise_tex(tex_dir / "terrain_urban.png", tex_size, (0.50, 0.51, 0.49), (0.57, 0.56, 0.53), 3.0, 4.0)
+    _gen_noise_tex(tex_dir / "terrain_foothills.png", tex_size, (0.31, 0.39, 0.26), (0.37, 0.44, 0.30), 2.0, 3.0)
+    _gen_noise_tex(tex_dir / "terrain_mountain.png", tex_size, (0.20, 0.33, 0.20), (0.25, 0.38, 0.23), 1.5, 2.5)
+    _gen_noise_tex(tex_dir / "park_foliage.png", tex_size, (0.22, 0.44, 0.23), (0.30, 0.52, 0.27), 3.0, 4.0)
+    _gen_noise_tex(tex_dir / "river_water.png", tex_size, (0.20, 0.42, 0.56), (0.28, 0.52, 0.66), 2.0, 4.0)
+
+    mtl = """# Procedural zero-trademark materials for Taipei City 3D model
+newmtl taipei_glass_tower
+Kd 1.0 1.0 1.0
+Ks 0.90 0.95 1.0
+Pm 1.0
+Pr 0.22
+map_Kd textures/glass_tower.png
+illum 3
+
+newmtl taipei_commercial
+Kd 1.0 1.0 1.0
+map_Kd textures/commercial_facade.png
+illum 2
+
+newmtl taipei_residential
+Kd 1.0 1.0 1.0
+map_Kd textures/residential_facade.png
+illum 2
+
+newmtl taipei_roof_concrete
+Kd 0.62 0.61 0.58
+illum 2
+
+newmtl taipei_landmark_teal
+Kd 1.0 1.0 1.0
+Ks 0.85 0.98 0.95
+Pm 1.0
+Pr 0.16
+map_Kd textures/landmark_teal.png
+illum 3
+
+newmtl taipei_landmark_stone
+Kd 0.86 0.84 0.80
+illum 2
+
+newmtl taipei_landmark_crimson
+Kd 0.68 0.16 0.14
+illum 2
+
+newmtl taipei_landmark_gold
+Kd 0.92 0.74 0.30
+Ks 1.0 0.9 0.7
+Pm 1.0
+Pr 0.14
+illum 3
+
+newmtl taipei_landmark_roof_blue
+Kd 0.14 0.30 0.62
+illum 2
+
+newmtl taipei_dome_shell
+Kd 0.88 0.90 0.92
+Ks 0.85 0.88 0.92
+Pm 1.0
+Pr 0.28
+illum 3
+
+newmtl taipei_basin_ground
+Kd 1.0 1.0 1.0
+map_Kd textures/terrain_urban.png
+illum 2
+
+newmtl taipei_foothills
+Kd 1.0 1.0 1.0
+map_Kd textures/terrain_foothills.png
+illum 2
+
+newmtl taipei_mountain
+Kd 1.0 1.0 1.0
+map_Kd textures/terrain_mountain.png
+illum 2
+
+newmtl taipei_river
+Kd 1.0 1.0 1.0
+Ks 0.85 0.95 1.0
+Pm 1.0
+Pr 0.14
+map_Kd textures/river_water.png
+illum 3
+
+newmtl taipei_park
+Kd 1.0 1.0 1.0
+map_Kd textures/park_foliage.png
+illum 2
+
+newmtl taipei_spire
+Kd 0.84 0.88 0.92
+Ks 0.95 0.96 0.98
+Pm 1.0
+Pr 0.12
+illum 3
+"""
+    (out_dir / "taipei_city.mtl").write_text(mtl, encoding="utf-8")

@@ -191,7 +191,7 @@
   </div>
   <div class="rt-stage" data-role="stage">
     <canvas class="rt-canvas" width="640" height="360" tabindex="0" aria-label="Interactive Ray Tracer Viewport"></canvas>
-    <div class="rt-hint">Mouse/Touch/Pad/Keys (Arrows/WASD/QE/+-/R/N/1-3) &middot; Drop or load .OBJ/.MTL/.PNG files</div>
+    <div class="rt-hint">Mouse/Touch/Pad/Keys (Arrows/WASD/QE/+-/R/N/1-4) &middot; Drop or load .OBJ/.MTL/.PNG files</div>
     <div class="rt-error" data-role="error"></div>
   </div>
   <div class="rt-controls">
@@ -201,6 +201,7 @@
         <option value="showcase">Studio Spheres</option>
         <option value="cornell_orbs">Prism Atrium</option>
         <option value="crystal_shrine">Crystal Shrine (OBJ/BVH)</option>
+        <option value="taipei_city">Taipei City (12 Districts)</option>
       </select>
     </div>
     <div class="rt-ctrl">
@@ -255,8 +256,8 @@
   const GLSL_ACES_TONEMAP = "vec3 aces_tonemap(vec3 x) {\n    const float a = 2.51;\n    const float b = 0.03;\n    const float c = 2.43;\n    const float d = 0.59;\n    const float e = 0.14;\n    return clamp((x * (a * x + b)) / (x * (c * x + d) + e), 0.0, 1.0);\n}\nvec3 tonemap_linear_to_srgb(vec3 color, float exposure) {\n    color = max(color, vec3(0.0)) * exposure;\n    color = aces_tonemap(color);\n    return pow(color, vec3(1.0 / 2.2));\n}\n";
   const GLSL_SCENE_UNIFORMS = "uniform sampler2D u_tex_atlas;\nuniform int u_sphere_count;\nuniform int u_bvh_node_count;\nuniform int u_material_count;\nuniform int u_max_bounces;\nuniform float u_sky_intensity;\nuniform vec4 u_cam_origin_fov;\nuniform vec4 u_cam_forward_aspect;\nuniform vec4 u_cam_right;\nuniform vec4 u_cam_up;\n";
   const GLSL_TEXEL_STORAGE = "uniform sampler2D u_sphere_tex;\nuniform sampler2D u_tri_tex;\nuniform sampler2D u_bvh_tex;\nuniform sampler2D u_mat_tex;\n\nvec4 rt_fetch_vec4(sampler2D t, int idx) {\n    return texelFetch(t, ivec2(idx & 1023, idx >> 10), 0);\n}\nvec4 rt_sphere_cr(int i) { return rt_fetch_vec4(u_sphere_tex, i * 3 + 0); }\nvec4 rt_sphere_at(int i) { return rt_fetch_vec4(u_sphere_tex, i * 3 + 1); }\nvec4 rt_sphere_pr(int i) { return rt_fetch_vec4(u_sphere_tex, i * 3 + 2); }\nvec4 rt_bvh_min_l(int i) { return rt_fetch_vec4(u_bvh_tex, i * 2 + 0); }\nvec4 rt_bvh_max_c(int i) { return rt_fetch_vec4(u_bvh_tex, i * 2 + 1); }\nvec4 rt_tri_w(int tri_idx, int word) { return rt_fetch_vec4(u_tri_tex, tri_idx * 7 + word); }\nvec4 rt_mat_at(int i) { return rt_fetch_vec4(u_mat_tex, i * 3 + 0); }\nvec4 rt_mat_pr(int i) { return rt_fetch_vec4(u_mat_tex, i * 3 + 1); }\nvec4 rt_mat_tr(int i) { return rt_fetch_vec4(u_mat_tex, i * 3 + 2); }\n";
-  const GLSL_PATHTRACE_CORE = "const float TWO_PI = 6.28318530718;\n\nuint pcg_next(inout uint state) {\n    state = state * 747796405u + 2891336453u;\n    uint word = ((state >> ((state >> 28u) + 4u)) ^ state) * 277803737u;\n    return (word >> 22u) ^ word;\n}\nfloat rand01(inout uint state) { return float(pcg_next(state)) * (1.0 / 4294967296.0); }\nvec3 random_unit_vector(inout uint state) {\n    float z = rand01(state) * 2.0 - 1.0;\n    float a = rand01(state) * TWO_PI;\n    float r = sqrt(max(0.0, 1.0 - z * z));\n    return vec3(r * cos(a), r * sin(a), z);\n}\nfloat schlick(float cosine, float ref_idx) {\n    float r0 = (1.0 - ref_idx) / (1.0 + ref_idx);\n    r0 *= r0;\n    return r0 + (1.0 - r0) * pow(1.0 - cosine, 5.0);\n}\nvec3 sample_sky(vec3 rd) {\n    float t = clamp(0.5 * (rd.y + 1.0), 0.0, 1.0);\n    vec3 sky = mix(vec3(0.82, 0.88, 0.96), vec3(0.22, 0.42, 0.78), t) * u_sky_intensity;\n    vec3 sun_dir = normalize(vec3(-0.45, 0.65, 0.55));\n    float sun = pow(max(dot(rd, sun_dir), 0.0), 128.0) * 6.0 * u_sky_intensity;\n    return sky + vec3(1.0, 0.93, 0.82) * sun;\n}\nbool hit_aabb(vec3 bmin, vec3 bmax, vec3 ro, vec3 inv_rd, float max_t) {\n    vec3 t0 = (bmin - ro) * inv_rd;\n    vec3 t1 = (bmax - ro) * inv_rd;\n    vec3 tmin = min(t0, t1);\n    vec3 tmax = max(t0, t1);\n    float enter = max(max(tmin.x, tmin.y), max(tmin.z, 0.001));\n    float exit_t = min(min(tmax.x, tmax.y), min(tmax.z, max_t));\n    return exit_t >= enter;\n}\nvec3 rt_primary_ray_dir(vec2 uv) {\n    vec2 ndc = uv * 2.0 - 1.0;\n    float half_h = tan(radians(u_cam_origin_fov.w) * 0.5);\n    float half_w = half_h * u_cam_forward_aspect.w;\n    return normalize(u_cam_forward_aspect.xyz +\n                     u_cam_right.xyz * (ndc.x * half_w) +\n                     u_cam_up.xyz * (ndc.y * half_h));\n}\nvec3 trace_ray(vec3 ro, vec3 rd, inout uint rng) {\n    vec3 throughput = vec3(1.0);\n    vec3 radiance = vec3(0.0);\n\n    for (int bounce = 0; bounce < 32; ++bounce) {\n        if (bounce >= u_max_bounces) break;\n        float best_t = 1e30;\n        bool is_tri = false;\n        int hit_idx = -1;\n        vec3 hit_pos = vec3(0.0);\n        vec3 hit_n = vec3(0.0, 1.0, 0.0);\n        vec2 hit_uv = vec2(0.0);\n        bool front = true;\n\n        for (int i = 0; i < 128; ++i) {\n            if (i >= u_sphere_count) break;\n            vec4 cr = rt_sphere_cr(i);\n            vec3 c = cr.xyz;\n            float r = cr.w;\n            vec3 oc = ro - c;\n            float b = dot(oc, rd);\n            float cc = dot(oc, oc) - r * r;\n            float disc = b * b - cc;\n            if (disc > 0.0) {\n                float sd = sqrt(disc);\n                float t = -b - sd;\n                if (t < 0.001) t = -b + sd;\n                if (t >= 0.001 && t < best_t) {\n                    best_t = t;\n                    is_tri = false;\n                    hit_idx = i;\n                    hit_pos = ro + rd * t;\n                    vec3 out_n = (hit_pos - c) / r;\n                    front = dot(rd, out_n) < 0.0;\n                    hit_n = front ? out_n : -out_n;\n                }\n            }\n        }\n\n        if (u_bvh_node_count > 0) {\n            vec3 inv_rd = vec3(\n                abs(rd.x) > 1e-8 ? 1.0 / rd.x : (rd.x >= 0.0 ? 1e30 : -1e30),\n                abs(rd.y) > 1e-8 ? 1.0 / rd.y : (rd.y >= 0.0 ? 1e30 : -1e30),\n                abs(rd.z) > 1e-8 ? 1.0 / rd.z : (rd.z >= 0.0 ? 1e30 : -1e30)\n            );\n            int stack[32];\n            int sp = 0;\n            stack[sp++] = 0;\n\n            for (int iter = 0; iter < 512; ++iter) {\n                if (sp <= 0) break;\n                int nidx = stack[--sp];\n                vec4 bmin_l = rt_bvh_min_l(nidx);\n                vec4 bmax_c = rt_bvh_max_c(nidx);\n                if (!hit_aabb(bmin_l.xyz, bmax_c.xyz, ro, inv_rd, best_t)) continue;\n                int count = int(bmax_c.w + 0.5);\n                int offset = int(bmin_l.w + 0.5);\n                if (count > 0) {\n                    for (int k = 0; k < 8; ++k) {\n                        if (k >= count) break;\n                        int ti = offset + k;\n                        vec4 v0_u0 = rt_tri_w(ti, 0);\n                        vec4 e1_v0 = rt_tri_w(ti, 1);\n                        vec4 e2_u1 = rt_tri_w(ti, 2);\n                        vec3 pvec = cross(rd, e2_u1.xyz);\n                        float det = dot(e1_v0.xyz, pvec);\n                        if (abs(det) < 1e-7) continue;\n                        float inv_det = 1.0 / det;\n                        vec3 tvec = ro - v0_u0.xyz;\n                        float u = dot(tvec, pvec) * inv_det;\n                        if (u < 0.0 || u > 1.0) continue;\n                        vec3 qvec = cross(tvec, e1_v0.xyz);\n                        float v = dot(rd, qvec) * inv_det;\n                        if (v < 0.0 || u + v > 1.0) continue;\n                        float t = dot(e2_u1.xyz, qvec) * inv_det;\n                        if (t >= 0.001 && t < best_t) {\n                            vec4 n0_v1 = rt_tri_w(ti, 3);\n                            vec4 n1_u2 = rt_tri_w(ti, 4);\n                            vec4 n2_v2 = rt_tri_w(ti, 5);\n                            vec4 mat_p = rt_tri_w(ti, 6);\n                            float w = 1.0 - u - v;\n                            vec3 out_n = normalize(n0_v1.xyz * w + n1_u2.xyz * u + n2_v2.xyz * v);\n                            best_t = t;\n                            is_tri = true;\n                            hit_idx = int(mat_p.x + 0.5);\n                            hit_pos = ro + rd * t;\n                            front = dot(rd, out_n) < 0.0;\n                            hit_n = front ? out_n : -out_n;\n                            hit_uv = vec2(v0_u0.w, e1_v0.w) * w +\n                                     vec2(e2_u1.w, n0_v1.w) * u +\n                                     vec2(n1_u2.w, n2_v2.w) * v;\n                        }\n                    }\n                } else if (sp + 2 <= 32) {\n                    stack[sp++] = offset;\n                    stack[sp++] = offset + 1;\n                }\n            }\n        }\n\n        if (hit_idx < 0) {\n            radiance += throughput * sample_sky(rd);\n            break;\n        }\n\n        vec3 albedo = vec3(0.8);\n        int mat_type = 0;\n        float roughness = 0.05;\n        float ior = 1.5;\n        float emission = 0.0;\n\n        if (!is_tri) {\n            vec4 at = rt_sphere_at(hit_idx);\n            vec4 pr = rt_sphere_pr(hit_idx);\n            albedo = at.xyz;\n            mat_type = int(at.w + 0.5);\n            roughness = pr.x;\n            ior = pr.y;\n            emission = pr.z;\n        } else if (hit_idx < u_material_count) {\n            vec4 at = rt_mat_at(hit_idx);\n            vec4 pr = rt_mat_pr(hit_idx);\n            vec4 tr = rt_mat_tr(hit_idx);\n            albedo = at.xyz;\n            mat_type = int(at.w + 0.5);\n            roughness = pr.x;\n            ior = pr.y;\n            emission = pr.z;\n            if (pr.w > 0.5) {\n                vec2 wrapped = fract(hit_uv);\n                wrapped.y = 1.0 - wrapped.y; // PNG rows are top-down\n                vec3 tex_c = texture(u_tex_atlas, tr.xy + wrapped * tr.zw).rgb;\n                albedo *= pow(max(tex_c, vec3(0.0)), vec3(2.2));\n            }\n        }\n\n        if (mat_type == 2) {\n            radiance += throughput * albedo * emission;\n            break;\n        } else if (mat_type == 0) {\n            vec3 scatter = hit_n + random_unit_vector(rng);\n            if (dot(scatter, scatter) < 1e-6) scatter = hit_n;\n            ro = hit_pos + hit_n * 0.0015;\n            rd = normalize(scatter);\n            throughput *= albedo;\n        } else if (mat_type == 1) {\n            vec3 reflected = reflect(rd, hit_n) + random_unit_vector(rng) * roughness;\n            if (dot(reflected, hit_n) <= 0.0) break;\n            ro = hit_pos + hit_n * 0.0015;\n            rd = normalize(reflected);\n            throughput *= albedo;\n        } else if (mat_type == 3) {\n            float refraction_ratio = front ? (1.0 / ior) : ior;\n            float cos_theta = min(dot(-rd, hit_n), 1.0);\n            float sin_theta = sqrt(max(0.0, 1.0 - cos_theta * cos_theta));\n            if (refraction_ratio * sin_theta > 1.0 || schlick(cos_theta, refraction_ratio) > rand01(rng)) {\n                rd = normalize(reflect(rd, hit_n));\n                ro = hit_pos + hit_n * 0.0015;\n            } else {\n                rd = normalize(refract(rd, hit_n, refraction_ratio));\n                ro = hit_pos - hit_n * 0.0015;\n            }\n            throughput *= albedo;\n        } else {\n            break;\n        }\n    }\n    if (any(isnan(radiance)) || any(isinf(radiance))) return vec3(0.0);\n    return clamp(radiance, vec3(0.0), vec3(20.0));\n}\n";
-  const PRESET_DATA = {"showcase":{"cam":{"target":[0.0,0.85,0.0],"yaw":0.35,"pitch":0.22,"distance":6.2,"fov":45.0},"sky":1.0,"roughness":0.08,"spheres":[[0.0,-100.0,0.0,100.0,0.42,0.44,0.48,0.0,0.0,1.5,0.0,0.0],[0.0,1.0,0.0,1.0,0.88,0.78,0.58,1.0,0.08,1.5,0.0,0.0],[-2.05,0.85,0.55,0.85,0.97,0.99,1.0,3.0,0.0,1.5,0.0,0.0],[2.1,0.8,0.3,0.8,0.78,0.27,0.22,0.0,0.0,1.5,0.0,0.0],[-1.6,4.4,1.8,1.1,1.0,0.88,0.72,2.0,0.0,1.0,6.5,0.0],[1.85,0.42,1.75,0.42,0.45,0.82,1.0,2.0,0.0,1.0,5.5,0.0],[-1.0,0.55,-2.3,0.55,0.2,0.58,0.56,0.0,0.0,1.5,0.0,0.0],[1.65,0.65,-2.1,0.65,0.85,0.88,0.92,1.0,0.08,1.5,0.0,0.0],[-0.35,0.32,1.95,0.32,0.86,0.84,0.79,0.0,0.0,1.5,0.0,0.0]]},"cornell_orbs":{"cam":{"target":[0.0,1.75,-0.35],"yaw":0.0,"pitch":0.03,"distance":6.1,"fov":46.0},"sky":0.14,"roughness":0.04,"spheres":[[0.0,-60.0,0.0,60.0,0.72,0.7,0.67,0.0,0.0,1.5,0.0,0.0],[0.0,64.6,0.0,60.0,0.74,0.73,0.7,0.0,0.0,1.5,0.0,0.0],[-63.35,2.3,0.0,60.0,0.76,0.16,0.14,0.0,0.0,1.5,0.0,0.0],[63.35,2.3,0.0,60.0,0.14,0.62,0.28,0.0,0.0,1.5,0.0,0.0],[0.0,2.3,-63.2,60.0,0.74,0.73,0.7,0.0,0.0,1.5,0.0,0.0],[0.0,4.55,-0.35,1.05,1.0,0.9,0.74,2.0,0.0,1.0,9.0,0.0],[0.0,1.65,0.25,0.92,0.98,0.99,1.0,3.0,0.0,1.52,0.0,0.0],[-1.65,0.98,-1.15,0.98,0.9,0.92,0.95,1.0,0.04,1.5,0.0,0.0],[1.62,0.8,-0.95,0.8,0.94,0.74,0.34,1.0,0.1,1.5,0.0,0.0],[-1.15,0.4,1.15,0.4,0.88,0.86,0.82,0.0,0.0,1.5,0.0,0.0]]},"crystal_shrine":{"cam":{"target":[0.0,1.65,-0.25],"yaw":0.36,"pitch":0.16,"distance":7.1,"fov":46.0},"sky":0.65,"roughness":0.08,"spheres":[[-2.2,4.6,2.8,1.15,1.0,0.92,0.78,2.0,0.0,1.5,5.8,0.0],[2.25,0.42,1.85,0.34,0.42,0.8,1.0,2.0,0.0,1.5,4.8,0.0]]}};
+  const GLSL_PATHTRACE_CORE = "const float TWO_PI = 6.28318530718;\n\nuint pcg_next(inout uint state) {\n    state = state * 747796405u + 2891336453u;\n    uint word = ((state >> ((state >> 28u) + 4u)) ^ state) * 277803737u;\n    return (word >> 22u) ^ word;\n}\nfloat rand01(inout uint state) { return float(pcg_next(state)) * (1.0 / 4294967296.0); }\nvec3 random_unit_vector(inout uint state) {\n    float z = rand01(state) * 2.0 - 1.0;\n    float a = rand01(state) * TWO_PI;\n    float r = sqrt(max(0.0, 1.0 - z * z));\n    return vec3(r * cos(a), r * sin(a), z);\n}\nfloat schlick(float cosine, float ref_idx) {\n    float r0 = (1.0 - ref_idx) / (1.0 + ref_idx);\n    r0 *= r0;\n    return r0 + (1.0 - r0) * pow(1.0 - cosine, 5.0);\n}\nvec3 sample_sky(vec3 rd) {\n    float t = clamp(0.5 * (rd.y + 1.0), 0.0, 1.0);\n    vec3 sky = mix(vec3(0.82, 0.88, 0.96), vec3(0.22, 0.42, 0.78), t) * u_sky_intensity;\n    vec3 sun_dir = normalize(vec3(-0.45, 0.65, 0.55));\n    float sun = pow(max(dot(rd, sun_dir), 0.0), 128.0) * 6.0 * u_sky_intensity;\n    return sky + vec3(1.0, 0.93, 0.82) * sun;\n}\nfloat hit_aabb_t(vec3 bmin, vec3 bmax, vec3 ro, vec3 inv_rd, float max_t) {\n    vec3 t0 = (bmin - ro) * inv_rd;\n    vec3 t1 = (bmax - ro) * inv_rd;\n    vec3 tmin = min(t0, t1);\n    vec3 tmax = max(t0, t1);\n    float enter = max(max(tmin.x, tmin.y), max(tmin.z, 0.001));\n    float exit_t = min(min(tmax.x, tmax.y), min(tmax.z, max_t));\n    return exit_t >= enter ? enter : 1e30;\n}\nvec3 rt_primary_ray_dir(vec2 uv) {\n    vec2 ndc = uv * 2.0 - 1.0;\n    float half_h = tan(radians(u_cam_origin_fov.w) * 0.5);\n    float half_w = half_h * u_cam_forward_aspect.w;\n    return normalize(u_cam_forward_aspect.xyz +\n                     u_cam_right.xyz * (ndc.x * half_w) +\n                     u_cam_up.xyz * (ndc.y * half_h));\n}\nvec3 trace_ray(vec3 ro, vec3 rd, inout uint rng) {\n    vec3 throughput = vec3(1.0);\n    vec3 radiance = vec3(0.0);\n\n    for (int bounce = 0; bounce < 32; ++bounce) {\n        if (bounce >= u_max_bounces) break;\n        float best_t = 1e30;\n        bool is_tri = false;\n        int hit_idx = -1;\n        vec3 hit_pos = vec3(0.0);\n        vec3 hit_n = vec3(0.0, 1.0, 0.0);\n        vec2 hit_uv = vec2(0.0);\n        bool front = true;\n\n        for (int i = 0; i < 128; ++i) {\n            if (i >= u_sphere_count) break;\n            vec4 cr = rt_sphere_cr(i);\n            vec3 c = cr.xyz;\n            float r = cr.w;\n            vec3 oc = ro - c;\n            float b = dot(oc, rd);\n            float cc = dot(oc, oc) - r * r;\n            float disc = b * b - cc;\n            if (disc > 0.0) {\n                float sd = sqrt(disc);\n                float t = -b - sd;\n                if (t < 0.001) t = -b + sd;\n                if (t >= 0.001 && t < best_t) {\n                    best_t = t;\n                    is_tri = false;\n                    hit_idx = i;\n                    hit_pos = ro + rd * t;\n                    vec3 out_n = (hit_pos - c) / r;\n                    front = dot(rd, out_n) < 0.0;\n                    hit_n = front ? out_n : -out_n;\n                }\n            }\n        }\n\n        if (u_bvh_node_count > 0) {\n            vec3 inv_rd = vec3(\n                abs(rd.x) > 1e-8 ? 1.0 / rd.x : (rd.x >= 0.0 ? 1e30 : -1e30),\n                abs(rd.y) > 1e-8 ? 1.0 / rd.y : (rd.y >= 0.0 ? 1e30 : -1e30),\n                abs(rd.z) > 1e-8 ? 1.0 / rd.z : (rd.z >= 0.0 ? 1e30 : -1e30)\n            );\n            int stack[64];\n            int sp = 0;\n            if (hit_aabb_t(rt_bvh_min_l(0).xyz, rt_bvh_max_c(0).xyz, ro, inv_rd, best_t) < 1e29) {\n                stack[sp++] = 0;\n            }\n\n            for (int iter = 0; iter < 2048; ++iter) {\n                if (sp <= 0) break;\n                int nidx = stack[--sp];\n                vec4 bmin_l = rt_bvh_min_l(nidx);\n                vec4 bmax_c = rt_bvh_max_c(nidx);\n                int count = int(bmax_c.w + 0.5);\n                int offset = int(bmin_l.w + 0.5);\n                if (count > 0) {\n                    for (int k = 0; k < 16; ++k) {\n                        if (k >= count) break;\n                        int ti = offset + k;\n                        vec4 v0_u0 = rt_tri_w(ti, 0);\n                        vec4 e1_v0 = rt_tri_w(ti, 1);\n                        vec4 e2_u1 = rt_tri_w(ti, 2);\n                        vec3 pvec = cross(rd, e2_u1.xyz);\n                        float det = dot(e1_v0.xyz, pvec);\n                        if (abs(det) < 1e-7) continue;\n                        float inv_det = 1.0 / det;\n                        vec3 tvec = ro - v0_u0.xyz;\n                        float u = dot(tvec, pvec) * inv_det;\n                        if (u < 0.0 || u > 1.0) continue;\n                        vec3 qvec = cross(tvec, e1_v0.xyz);\n                        float v = dot(rd, qvec) * inv_det;\n                        if (v < 0.0 || u + v > 1.0) continue;\n                        float t = dot(e2_u1.xyz, qvec) * inv_det;\n                        if (t >= 0.001 && t < best_t) {\n                            vec4 n0_v1 = rt_tri_w(ti, 3);\n                            vec4 n1_u2 = rt_tri_w(ti, 4);\n                            vec4 n2_v2 = rt_tri_w(ti, 5);\n                            vec4 mat_p = rt_tri_w(ti, 6);\n                            float w = 1.0 - u - v;\n                            vec3 out_n = normalize(n0_v1.xyz * w + n1_u2.xyz * u + n2_v2.xyz * v);\n                            best_t = t;\n                            is_tri = true;\n                            hit_idx = int(mat_p.x + 0.5);\n                            hit_pos = ro + rd * t;\n                            front = dot(rd, out_n) < 0.0;\n                            hit_n = front ? out_n : -out_n;\n                            hit_uv = vec2(v0_u0.w, e1_v0.w) * w +\n                                     vec2(e2_u1.w, n0_v1.w) * u +\n                                     vec2(n1_u2.w, n2_v2.w) * v;\n                        }\n                    }\n                } else {\n                    int li = offset;\n                    int ri = offset + 1;\n                    float tl = hit_aabb_t(rt_bvh_min_l(li).xyz, rt_bvh_max_c(li).xyz, ro, inv_rd, best_t);\n                    float tr = hit_aabb_t(rt_bvh_min_l(ri).xyz, rt_bvh_max_c(ri).xyz, ro, inv_rd, best_t);\n                    if (tl < 1e29 && tr < 1e29) {\n                        if (sp + 2 <= 64) {\n                            if (tl < tr) { stack[sp++] = ri; stack[sp++] = li; }\n                            else { stack[sp++] = li; stack[sp++] = ri; }\n                        }\n                    } else if (tl < 1e29) {\n                        if (sp + 1 <= 64) stack[sp++] = li;\n                    } else if (tr < 1e29) {\n                        if (sp + 1 <= 64) stack[sp++] = ri;\n                    }\n                }\n            }\n        }\n\n        if (hit_idx < 0) {\n            radiance += throughput * sample_sky(rd);\n            break;\n        }\n\n        vec3 albedo = vec3(0.8);\n        int mat_type = 0;\n        float roughness = 0.05;\n        float ior = 1.5;\n        float emission = 0.0;\n\n        if (!is_tri) {\n            vec4 at = rt_sphere_at(hit_idx);\n            vec4 pr = rt_sphere_pr(hit_idx);\n            albedo = at.xyz;\n            mat_type = int(at.w + 0.5);\n            roughness = pr.x;\n            ior = pr.y;\n            emission = pr.z;\n        } else if (hit_idx < u_material_count) {\n            vec4 at = rt_mat_at(hit_idx);\n            vec4 pr = rt_mat_pr(hit_idx);\n            vec4 tr = rt_mat_tr(hit_idx);\n            albedo = at.xyz;\n            mat_type = int(at.w + 0.5);\n            roughness = pr.x;\n            ior = pr.y;\n            emission = pr.z;\n            if (pr.w > 0.5) {\n                vec2 wrapped = fract(hit_uv);\n                wrapped.y = 1.0 - wrapped.y; // PNG rows are top-down\n                vec3 tex_c = texture(u_tex_atlas, tr.xy + wrapped * tr.zw).rgb;\n                albedo *= pow(max(tex_c, vec3(0.0)), vec3(2.2));\n            }\n        }\n\n        if (mat_type == 2) {\n            radiance += throughput * albedo * emission;\n            break;\n        } else if (mat_type == 0) {\n            vec3 scatter = hit_n + random_unit_vector(rng);\n            if (dot(scatter, scatter) < 1e-6) scatter = hit_n;\n            ro = hit_pos + hit_n * 0.0015;\n            rd = normalize(scatter);\n            throughput *= albedo;\n        } else if (mat_type == 1) {\n            vec3 reflected = reflect(rd, hit_n) + random_unit_vector(rng) * roughness;\n            if (dot(reflected, hit_n) <= 0.0) break;\n            ro = hit_pos + hit_n * 0.0015;\n            rd = normalize(reflected);\n            throughput *= albedo;\n        } else if (mat_type == 3) {\n            float refraction_ratio = front ? (1.0 / ior) : ior;\n            float cos_theta = min(dot(-rd, hit_n), 1.0);\n            float sin_theta = sqrt(max(0.0, 1.0 - cos_theta * cos_theta));\n            if (refraction_ratio * sin_theta > 1.0 || schlick(cos_theta, refraction_ratio) > rand01(rng)) {\n                rd = normalize(reflect(rd, hit_n));\n                ro = hit_pos + hit_n * 0.0015;\n            } else {\n                rd = normalize(refract(rd, hit_n, refraction_ratio));\n                ro = hit_pos - hit_n * 0.0015;\n            }\n            throughput *= albedo;\n        } else {\n            break;\n        }\n    }\n    if (any(isnan(radiance)) || any(isinf(radiance))) return vec3(0.0);\n    return clamp(radiance, vec3(0.0), vec3(20.0));\n}\n";
+  const PRESET_DATA = {"showcase":{"cam":{"target":[0.0,0.85,0.0],"yaw":0.35,"pitch":0.22,"distance":6.2,"fov":45.0},"sky":1.0,"roughness":0.08,"spheres":[[0.0,-100.0,0.0,100.0,0.42,0.44,0.48,0.0,0.0,1.5,0.0,0.0],[0.0,1.0,0.0,1.0,0.88,0.78,0.58,1.0,0.08,1.5,0.0,0.0],[-2.05,0.85,0.55,0.85,0.97,0.99,1.0,3.0,0.0,1.5,0.0,0.0],[2.1,0.8,0.3,0.8,0.78,0.27,0.22,0.0,0.0,1.5,0.0,0.0],[-1.6,4.4,1.8,1.1,1.0,0.88,0.72,2.0,0.0,1.0,6.5,0.0],[1.85,0.42,1.75,0.42,0.45,0.82,1.0,2.0,0.0,1.0,5.5,0.0],[-1.0,0.55,-2.3,0.55,0.2,0.58,0.56,0.0,0.0,1.5,0.0,0.0],[1.65,0.65,-2.1,0.65,0.85,0.88,0.92,1.0,0.08,1.5,0.0,0.0],[-0.35,0.32,1.95,0.32,0.86,0.84,0.79,0.0,0.0,1.5,0.0,0.0]]},"cornell_orbs":{"cam":{"target":[0.0,1.75,-0.35],"yaw":0.0,"pitch":0.03,"distance":6.1,"fov":46.0},"sky":0.14,"roughness":0.04,"spheres":[[0.0,-60.0,0.0,60.0,0.72,0.7,0.67,0.0,0.0,1.5,0.0,0.0],[0.0,64.6,0.0,60.0,0.74,0.73,0.7,0.0,0.0,1.5,0.0,0.0],[-63.35,2.3,0.0,60.0,0.76,0.16,0.14,0.0,0.0,1.5,0.0,0.0],[63.35,2.3,0.0,60.0,0.14,0.62,0.28,0.0,0.0,1.5,0.0,0.0],[0.0,2.3,-63.2,60.0,0.74,0.73,0.7,0.0,0.0,1.5,0.0,0.0],[0.0,4.55,-0.35,1.05,1.0,0.9,0.74,2.0,0.0,1.0,9.0,0.0],[0.0,1.65,0.25,0.92,0.98,0.99,1.0,3.0,0.0,1.52,0.0,0.0],[-1.65,0.98,-1.15,0.98,0.9,0.92,0.95,1.0,0.04,1.5,0.0,0.0],[1.62,0.8,-0.95,0.8,0.94,0.74,0.34,1.0,0.1,1.5,0.0,0.0],[-1.15,0.4,1.15,0.4,0.88,0.86,0.82,0.0,0.0,1.5,0.0,0.0]]},"crystal_shrine":{"cam":{"target":[0.0,1.65,-0.25],"yaw":0.36,"pitch":0.16,"distance":7.1,"fov":46.0},"sky":0.65,"roughness":0.08,"spheres":[[-2.2,4.6,2.8,1.15,1.0,0.92,0.78,2.0,0.0,1.5,5.8,0.0],[2.25,0.42,1.85,0.34,0.42,0.8,1.0,2.0,0.0,1.5,4.8,0.0]]},"taipei_city":{"cam":{"target":[33.0,1.6,10.0],"yaw":0.48,"pitch":0.21,"distance":40.0,"fov":42.0},"sky":1.25,"roughness":0.22,"spheres":[]}};
 
   // --- math_bvh.js ---
   const MAT_DIFFUSE = 0, MAT_METAL = 1, MAT_EMISSIVE = 2, MAT_DIELECTRIC = 3;
@@ -533,10 +534,115 @@
     };
   }
 
+  function buildTaipeiCityScene() {
+    const p = PRESET_DATA.taipei_city;
+    const materials = [
+      { albedo: [0.46, 0.47, 0.45], type: MAT_DIFFUSE, rough: 0, ior: 1.5, emis: 0, texIdx: -1, hasTex: 0, texRect: [0,0,1,1] }, // 0 basin
+      { albedo: [0.19, 0.34, 0.19], type: MAT_DIFFUSE, rough: 0, ior: 1.5, emis: 0, texIdx: -1, hasTex: 0, texRect: [0,0,1,1] }, // 1 mountain
+      { albedo: [0.19, 0.39, 0.52], type: MAT_METAL, rough: 0.14, ior: 1.33, emis: 0, texIdx: -1, hasTex: 0, texRect: [0,0,1,1] }, // 2 river
+      { albedo: [0.22, 0.44, 0.22], type: MAT_DIFFUSE, rough: 0, ior: 1.5, emis: 0, texIdx: -1, hasTex: 0, texRect: [0,0,1,1] }, // 3 park
+      { albedo: [0.50, 0.66, 0.80], type: MAT_METAL, rough: 0.22, ior: 1.5, emis: 0, texIdx: -1, hasTex: 0, texRect: [0,0,1,1] }, // 4 glass tower
+      { albedo: [0.66, 0.65, 0.62], type: MAT_DIFFUSE, rough: 0, ior: 1.5, emis: 0, texIdx: -1, hasTex: 0, texRect: [0,0,1,1] }, // 5 commercial
+      { albedo: [0.76, 0.72, 0.66], type: MAT_DIFFUSE, rough: 0, ior: 1.5, emis: 0, texIdx: -1, hasTex: 0, texRect: [0,0,1,1] }, // 6 residential
+      { albedo: [0.42, 0.72, 0.68], type: MAT_METAL, rough: 0.16, ior: 1.5, emis: 0, texIdx: -1, hasTex: 0, texRect: [0,0,1,1] }, // 7 taipei 101
+      { albedo: [0.88, 0.86, 0.82], type: MAT_DIFFUSE, rough: 0, ior: 1.5, emis: 0, texIdx: -1, hasTex: 0, texRect: [0,0,1,1] }, // 8 stone
+      { albedo: [0.68, 0.16, 0.14], type: MAT_DIFFUSE, rough: 0, ior: 1.5, emis: 0, texIdx: -1, hasTex: 0, texRect: [0,0,1,1] }, // 9 crimson
+      { albedo: [0.92, 0.74, 0.30], type: MAT_METAL, rough: 0.14, ior: 1.5, emis: 0, texIdx: -1, hasTex: 0, texRect: [0,0,1,1] }, // 10 gold
+      { albedo: [0.14, 0.30, 0.62], type: MAT_DIFFUSE, rough: 0, ior: 1.5, emis: 0, texIdx: -1, hasTex: 0, texRect: [0,0,1,1] }  // 11 roof blue
+    ];
+    const tris = [];
+    // Terrain heightfield (Taipei Basin + Yangmingshan/Nangang/Wenshan mountains)
+    const hill = (x, z, cx, cz, rx, rz, a) => a * Math.exp(-(((x-cx)/rx)**2 + ((z-cz)/rz)**2));
+    const groundY = (x, z) => {
+      let h = 5 + hill(x,z,37,-136,56,44,1080) + hill(x,z,-2,-144,48,38,960) +
+              hill(x,z,92,-108,58,42,560) + hill(x,z,62,28,22,16,170) +
+              hill(x,z,108,36,46,38,380) + hill(x,z,58,86,64,38,440) + hill(x,z,9.2,-34.2,11,6.5,62);
+      const d = Math.hypot((x-18)/56, (z+2)/40);
+      if (d < 1) h = 5*(1-d*d) + h*d*d;
+      return h / 100;
+    };
+    const nx = 22, nz = 26, x0 = -72, x1 = 152, z0 = -182, z1 = 102;
+    const dx = (x1 - x0) / nx, dz = (z1 - z0) / nz;
+    for (let iz = 0; iz < nz; iz++) {
+      for (let ix = 0; ix < nx; ix++) {
+        const ax = x0 + ix*dx, bx = ax + dx, az = z0 + iz*dz, bz = az + dz;
+        const p0 = [ax, groundY(ax,bz), bz], p1 = [bx, groundY(bx,bz), bz];
+        const p2 = [bx, groundY(bx,az), az], p3 = [ax, groundY(ax,az), az];
+        const avgY = 0.25*(p0[1]+p1[1]+p2[1]+p3[1]);
+        const mi = avgY > 0.35 ? 1 : 0;
+        const n1 = vNorm(vCross(vSub(p1,p0), vSub(p2,p0)));
+        const n2 = vNorm(vCross(vSub(p2,p0), vSub(p3,p0)));
+        tris.push({ v0:p0, e1:vSub(p1,p0), e2:vSub(p2,p0), n0:n1, n1:n1, n2:n1, uv0:[0,0], uv1:[1,0], uv2:[1,1], matIdx:mi });
+        tris.push({ v0:p0, e1:vSub(p2,p0), e2:vSub(p3,p0), n0:n2, n1:n2, n2:n2, uv0:[0,0], uv1:[1,1], uv2:[0,1], matIdx:mi });
+      }
+    }
+    // Rivers (Tamsui, Keelung, Xindian)
+    const addRibbon = (pts, hw) => {
+      for (let i = 0; i < pts.length - 1; i++) {
+        const [ax,az] = pts[i], [bx,bz] = pts[i+1];
+        const ex = bx-ax, ez = bz-az, el = Math.hypot(ex,ez) || 1;
+        const rx = -ez/el*hw, rz = ex/el*hw;
+        const p0=[ax-rx,groundY(ax-rx,az-rz)+0.04,az-rz], p1=[ax+rx,groundY(ax+rx,az+rz)+0.04,az+rz];
+        const p2=[bx+rx,groundY(bx+rx,bz+rz)+0.04,bz+rz], p3=[bx-rx,groundY(bx-rx,bz-rz)+0.04,bz-rz];
+        const n=[0,1,0];
+        tris.push({ v0:p0, e1:vSub(p1,p0), e2:vSub(p2,p0), n0:n, n1:n, n2:n, uv0:[0,0], uv1:[1,0], uv2:[1,1], matIdx:2 });
+        tris.push({ v0:p0, e1:vSub(p2,p0), e2:vSub(p3,p0), n0:n, n1:n, n2:n, uv0:[0,0], uv1:[1,1], uv2:[0,1], matIdx:2 });
+      }
+    };
+    addRibbon([[-53,-74],[-35,-52],[-17,-27],[-17,0],[-30,25]], 2.4);
+    addRibbon([[-22,-64],[-2,-40],[18,-31],[47,-27],[68,-11],[106,-9]], 1.4);
+    addRibbon([[-30,25],[-5,40],[15,57],[19,84]], 1.4);
+
+    // Compact city-wide skyline blocks across all 12 districts (deterministic pseudo-random)
+    const addB = (mi, cx, cz, hx, h, hz, yOff = 0) => addBoxTris(tris, mi, cx, groundY(cx,cz)+yOff+h*0.5, cz, hx, h*0.5, hz);
+    let seed = 1337;
+    const rnd = () => { seed = (seed * 1664525 + 1013904223) >>> 0; return seed / 4294967296; };
+    const zones = [
+      [48,15,10,9,18,1.8,4], [24,14,14,12,18,0.8,5], [2,2,12,12,16,0.75,5],
+      [18,-18,14,12,16,0.8,5], [46,-6,12,10,14,0.75,5], [-10,16,9,10,12,0.5,6],
+      [-5,-16,8,10,12,0.5,6], [66,-28,16,12,14,0.75,4], [94,6,14,10,12,0.8,4],
+      [12,-58,14,12,12,0.45,6], [-18,-80,14,12,10,0.4,6], [36,52,16,12,12,0.5,6]
+    ];
+    for (const [cx, cz, rx, rz, cnt, maxH, mi] of zones) {
+      for (let i = 0; i < cnt; i++) {
+        const bx = cx + (rnd()*2 - 1)*rx, bz = cz + (rnd()*2 - 1)*rz;
+        if (Math.hypot(bx - 47.8, bz - 15.3) < 2.4) continue;
+        const h = 0.25 + rnd()*rnd()*maxH;
+        const hw = 0.45 + rnd()*0.95;
+        addB(h > 1.1 ? 4 : mi, bx, bz, hw, h, hw*(0.7+rnd()*0.6));
+      }
+    }
+    // Iconic landmarks (Taipei 101, Nan Shan, Sky Tower, Fubon A25, Shin Kong, CKS, Grand Hotel)
+    addB(7, 47.8, 15.3, 0.52, 1.13, 0.52);
+    for (let i = 0; i < 8; i++) addB(7, 47.8, 15.3, 0.34, 0.34, 0.34, 1.13 + i*0.34);
+    addB(8, 47.8, 15.3, 0.08, 1.25, 0.08, 3.85);
+    addB(4, 50.8, 15.0, 0.32, 2.72, 0.28);
+    addB(4, 48.7, 13.2, 0.28, 2.80, 0.25);
+    addB(4, 52.9, 10.0, 0.32, 2.66, 0.26);
+    addB(4, 49.9, 8.8, 0.30, 2.12, 0.25);
+    addB(5, -2.0, 1.7, 0.28, 2.44, 0.24);
+    addB(8, 4.8, 14.6, 0.52, 0.44, 0.52);
+    addB(11, 4.8, 14.6, 0.46, 0.32, 0.46, 0.44);
+    addB(9, 9.2, -34.2, 0.85, 0.48, 0.32);
+    addB(10, 9.2, -34.2, 0.98, 0.26, 0.42, 0.48);
+
+    return {
+      name: "Taipei City",
+      cam: { target: p.cam.target.slice(), yaw: p.cam.yaw, pitch: p.cam.pitch, distance: p.cam.distance, fov: p.cam.fov },
+      sky: p.sky,
+      roughness: p.roughness,
+      spheres: p.spheres.map(s => s.slice()),
+      materials,
+      tris,
+      textures: []
+    };
+  }
+
   const SCENES = {
     showcase: () => buildSpherePreset("showcase", "Studio Spheres"),
     cornell_orbs: () => buildSpherePreset("cornell_orbs", "Prism Atrium"),
-    crystal_shrine: buildCrystalShrineScene
+    crystal_shrine: buildCrystalShrineScene,
+    taipei_city: buildTaipeiCityScene
   };
 
   // --- app.js ---
@@ -806,7 +912,7 @@
     const rad = Math.max(0.25, 0.5*Math.hypot(bx1-bx0, by1-by0, bz1-bz0));
     customSceneObj = {
       name: objFiles[0].name,
-      cam: { target: [cx, cy, cz], yaw: 0.45, pitch: 0.3, distance: Math.max(1.5, Math.min(35, rad*2.8)), fov: 45 },
+      cam: { target: [cx, cy, cz], yaw: 0.45, pitch: 0.3, distance: Math.max(1.5, Math.min(350, rad*2.8)), fov: 45 },
       sky: 1.0, roughness: 0.08,
       spheres: [
         [cx, by0 - 80, cz, 80, 0.45, 0.47, 0.52, MAT_DIFFUSE, 0, 1, 0, 0],
@@ -867,7 +973,7 @@
     state.frame = 0;
   }
   function zoomCamera(delta) {
-    state.distance = Math.max(1.2, Math.min(40.0, state.distance * Math.exp(-delta * 0.12)));
+    state.distance = Math.max(0.2, Math.min(500.0, state.distance * Math.exp(-delta * 0.12)));
     state.frame = 0;
   }
   function cycleScene() {
@@ -910,7 +1016,7 @@
       const dist = Math.hypot(arr[1].x - arr[0].x, arr[1].y - arr[0].y);
       panCamera(midX - prevMidX, midY - prevMidY);
       if (prevPinchDist > 8 && dist > 8) {
-        state.distance = Math.max(1.2, Math.min(40.0, state.distance * (prevPinchDist / dist)));
+        state.distance = Math.max(0.2, Math.min(500.0, state.distance * (prevPinchDist / dist)));
         state.frame = 0;
       }
       prevMidX = midX; prevMidY = midY; prevPinchDist = dist;
@@ -951,7 +1057,7 @@
   root.addEventListener("keydown", e => {
     shiftHeld = e.shiftKey; if (isTyping(e.target)) return;
     const k = e.key.toLowerCase();
-    const ok = ["arrowup","arrowdown","arrowleft","arrowright","w","a","s","d","q","e","+","=","-","_","r","n","1","2","3","0"].includes(k);
+    const ok = ["arrowup","arrowdown","arrowleft","arrowright","w","a","s","d","q","e","+","=","-","_","r","n","1","2","3","4","0"].includes(k);
     if (!ok) return;
     if (k.startsWith("arrow") || k === "+" || k === "=" || k === "-") e.preventDefault();
     if (k === "r") { loadScene(state.sceneId); return; }
@@ -959,6 +1065,7 @@
     if (k === "1") { sceneSel.value = "showcase"; loadScene("showcase"); return; }
     if (k === "2") { sceneSel.value = "cornell_orbs"; loadScene("cornell_orbs"); return; }
     if (k === "3") { sceneSel.value = "crystal_shrine"; loadScene("crystal_shrine"); return; }
+    if (k === "4") { sceneSel.value = "taipei_city"; loadScene("taipei_city"); return; }
     if (k === "0") { state.frame = 0; return; }
     heldKeys.add(k);
   });
@@ -1026,10 +1133,12 @@ fn sky(rd: vec3<f32>, si: f32) -> vec3<f32> {
   let sun = pow(max(dot(rd, normalize(vec3<f32>(-0.45, 0.65, 0.55))), 0.0), 128.0) * 6.0 * si;
   return s + vec3<f32>(1.0, 0.93, 0.82) * sun;
 }
-fn hit_aabb(bmin: vec3<f32>, bmax: vec3<f32>, ro: vec3<f32>, inv_rd: vec3<f32>, max_t: f32) -> bool {
+fn hit_aabb_t(bmin: vec3<f32>, bmax: vec3<f32>, ro: vec3<f32>, inv_rd: vec3<f32>, max_t: f32) -> f32 {
   let t0 = (bmin - ro) * inv_rd; let t1 = (bmax - ro) * inv_rd;
   let mn = min(t0, t1); let mx = max(t0, t1);
-  return min(min(mx.x, mx.y), min(mx.z, max_t)) >= max(max(mn.x, mn.y), max(mn.z, 0.001));
+  let enter = max(max(mn.x, mn.y), max(mn.z, 0.001));
+  let exit_t = min(min(mx.x, mx.y), min(mx.z, max_t));
+  return select(1e30, enter, exit_t >= enter);
 }
 @compute @workgroup_size(8, 8)
 fn main(@builtin(global_invocation_id) gid: vec3<u32>) {
@@ -1066,10 +1175,12 @@ fn main(@builtin(global_invocation_id) gid: vec3<u32>) {
         select(select(-1e30, 1e30, rd.y >= 0.0), 1.0 / rd.y, abs(rd.y) > 1e-8),
         select(select(-1e30, 1e30, rd.z >= 0.0), 1.0 / rd.z, abs(rd.z) > 1e-8)
       );
-      var st : array<i32, 32>; var sp = 0; st[sp] = 0; sp++;
+      var st : array<i32, 64>; var sp = 0;
+      if (hit_aabb_t(bvh[0].bmin_l.xyz, bvh[0].bmax_c.xyz, ro, inv_rd, best_t) < 1e29) {
+        st[sp] = 0; sp++;
+      }
       while (sp > 0) {
         sp--; let nd = bvh[st[sp]];
-        if (!hit_aabb(nd.bmin_l.xyz, nd.bmax_c.xyz, ro, inv_rd, best_t)) { continue; }
         let cnt = i32(nd.bmax_c.w + 0.5); let off = i32(nd.bmin_l.w + 0.5);
         if (cnt > 0) {
           for (var k = 0; k < cnt; k++) {
@@ -1089,8 +1200,19 @@ fn main(@builtin(global_invocation_id) gid: vec3<u32>) {
               huv = vec2<f32>(tr.v0.w, tr.e1.w) * bw + vec2<f32>(tr.e2.w, tr.n0.w) * bu + vec2<f32>(tr.n1.w, tr.n2.w) * bv;
             }
           }
-        } else if (sp + 2 <= 32) {
-          st[sp] = off; sp++; st[sp] = off + 1; sp++;
+        } else {
+          let tl = hit_aabb_t(bvh[off].bmin_l.xyz, bvh[off].bmax_c.xyz, ro, inv_rd, best_t);
+          let tr_d = hit_aabb_t(bvh[off + 1].bmin_l.xyz, bvh[off + 1].bmax_c.xyz, ro, inv_rd, best_t);
+          if (tl < 1e29 && tr_d < 1e29) {
+            if (sp + 2 <= 64) {
+              if (tl < tr_d) { st[sp] = off + 1; sp++; st[sp] = off; sp++; }
+              else { st[sp] = off; sp++; st[sp] = off + 1; sp++; }
+            }
+          } else if (tl < 1e29) {
+            if (sp + 1 <= 64) { st[sp] = off; sp++; }
+          } else if (tr_d < 1e29) {
+            if (sp + 1 <= 64) { st[sp] = off + 1; sp++; }
+          }
         }
       }
     }

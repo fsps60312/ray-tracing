@@ -1,0 +1,23 @@
+# Taipei City 3D (showcase) — open-data modular 12-district scene
+# Data: © OpenStreetMap contributors (ODbL v1.0). See docs/DATA_LICENSES.md.
+# World scale: 1 unit = 100 m | origin = Taipei Main Station | +X East, +Y Up, -Z North
+camera target 33.0 1.6 10.0 yaw 0.48 pitch 0.21 distance 40.0 fov 42.0
+sky 1.25
+metal_roughness 0.22
+
+mesh ../taipei/terrain.obj
+mesh ../taipei/rivers.obj
+mesh ../taipei/parks.obj
+mesh ../taipei/landmarks.obj
+mesh ../taipei/districts/zhongzheng.obj
+mesh ../taipei/districts/datong.obj
+mesh ../taipei/districts/zhongshan.obj
+mesh ../taipei/districts/songshan.obj
+mesh ../taipei/districts/daan.obj
+mesh ../taipei/districts/wanhua.obj
+mesh ../taipei/districts/xinyi.obj
+mesh ../taipei/districts/shilin.obj
+mesh ../taipei/districts/beitou.obj
+mesh ../taipei/districts/neihu.obj
+mesh ../taipei/districts/nangang.obj
+mesh ../taipei/districts/wenshan.obj

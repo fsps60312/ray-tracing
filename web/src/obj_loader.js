@@ -136,7 +136,7 @@
     const rad = Math.max(0.25, 0.5*Math.hypot(bx1-bx0, by1-by0, bz1-bz0));
     customSceneObj = {
       name: objFiles[0].name,
-      cam: { target: [cx, cy, cz], yaw: 0.45, pitch: 0.3, distance: Math.max(1.5, Math.min(35, rad*2.8)), fov: 45 },
+      cam: { target: [cx, cy, cz], yaw: 0.45, pitch: 0.3, distance: Math.max(1.5, Math.min(350, rad*2.8)), fov: 45 },
       sky: 1.0, roughness: 0.08,
       spheres: [
         [cx, by0 - 80, cz, 80, 0.45, 0.47, 0.52, MAT_DIFFUSE, 0, 1, 0, 0],

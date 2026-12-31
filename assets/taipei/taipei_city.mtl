@@ -1,0 +1,91 @@
+# Procedural zero-trademark materials for Taipei City 3D model
+newmtl taipei_glass_tower
+Kd 1.0 1.0 1.0
+Ks 0.90 0.95 1.0
+Pm 1.0
+Pr 0.22
+map_Kd textures/glass_tower.png
+illum 3
+
+newmtl taipei_commercial
+Kd 1.0 1.0 1.0
+map_Kd textures/commercial_facade.png
+illum 2
+
+newmtl taipei_residential
+Kd 1.0 1.0 1.0
+map_Kd textures/residential_facade.png
+illum 2
+
+newmtl taipei_roof_concrete
+Kd 0.62 0.61 0.58
+illum 2
+
+newmtl taipei_landmark_teal
+Kd 1.0 1.0 1.0
+Ks 0.85 0.98 0.95
+Pm 1.0
+Pr 0.16
+map_Kd textures/landmark_teal.png
+illum 3
+
+newmtl taipei_landmark_stone
+Kd 0.86 0.84 0.80
+illum 2
+
+newmtl taipei_landmark_crimson
+Kd 0.68 0.16 0.14
+illum 2
+
+newmtl taipei_landmark_gold
+Kd 0.92 0.74 0.30
+Ks 1.0 0.9 0.7
+Pm 1.0
+Pr 0.14
+illum 3
+
+newmtl taipei_landmark_roof_blue
+Kd 0.14 0.30 0.62
+illum 2
+
+newmtl taipei_dome_shell
+Kd 0.88 0.90 0.92
+Ks 0.85 0.88 0.92
+Pm 1.0
+Pr 0.28
+illum 3
+
+newmtl taipei_basin_ground
+Kd 1.0 1.0 1.0
+map_Kd textures/terrain_urban.png
+illum 2
+
+newmtl taipei_foothills
+Kd 1.0 1.0 1.0
+map_Kd textures/terrain_foothills.png
+illum 2
+
+newmtl taipei_mountain
+Kd 1.0 1.0 1.0
+map_Kd textures/terrain_mountain.png
+illum 2
+
+newmtl taipei_river
+Kd 1.0 1.0 1.0
+Ks 0.85 0.95 1.0
+Pm 1.0
+Pr 0.14
+map_Kd textures/river_water.png
+illum 3
+
+newmtl taipei_park
+Kd 1.0 1.0 1.0
+map_Kd textures/park_foliage.png
+illum 2
+
+newmtl taipei_spire
+Kd 0.84 0.88 0.92
+Ks 0.95 0.96 0.98
+Pm 1.0
+Pr 0.12
+illum 3

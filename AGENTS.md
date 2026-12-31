@@ -12,9 +12,9 @@ Zero-dependency **C++23** GPU/CPU path tracer (OpenGL 4.3 compute + pure-C++ deb
 ## Key Paths
 - `VERSION` / `src/version.h` / `CHANGELOG.md` — SemVer 2.0.0 (`tools/bump_version.py`).
 - `src/` — `math/`, `io/`, `scene/`, `platform/`, `gfx/`, `ui/`, `tracer/` (each has a `README.md`).
-- `tools/` — `render_cli.cpp` + `render_egl.cpp` (EGL GPU→CPU), `png_util.py`, `ppm_to_png.py`, `build_web.py`, `bump_version.py`, `check_docs.py`.
+- `tools/` — `render_cli.cpp` + `render_egl.cpp` (EGL GPU→CPU), `png_util.py`, `ppm_to_png.py`, `build_web.py`, `bump_version.py`, `check_docs.py`, `taipei/`.
 - `web/` — `src/` sources bundled by `make web` into `index.html` (GitHub Pages) + `blogspot-embed.html` (scoped `.rt-app` CSS).
-- `docs/` — `ARCHITECTURE.md`, `GALLERY.md`, `renders/*.png`.
+- `docs/` — `ARCHITECTURE.md`, `GALLERY.md`, `DATA_LICENSES.md`, `renders/*.png`.
 
 ## One-Line Verification
 ```bash

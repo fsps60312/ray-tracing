@@ -1,6 +1,10 @@
 build/
 .tools/
+data/
+__pycache__/
+*.pyc
 *.o
 *.obj
+!assets/**/*.obj
 *.exe
 .zig-cache/

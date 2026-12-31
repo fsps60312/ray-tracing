@@ -1,6 +1,7 @@
 #include "scene/bvh.h"
 
 #include <algorithm>
+#include <array>
 #include <cmath>
 #include <limits>
 
@@ -8,7 +9,8 @@ namespace rt {
 namespace {
 
 constexpr size_t kLeafSize = 4u;
-constexpr int kMaxDepth = 28;
+constexpr int kMaxDepth = 48;
+constexpr size_t kSahBins = 8u;
 
 struct Aabb {
     Vec3 bmin{std::numeric_limits<float>::max(), std::numeric_limits<float>::max(), std::numeric_limits<float>::max()};
@@ -23,6 +25,16 @@ struct Aabb {
         bmax.z = std::max(bmax.z, p.z);
     }
 
+    void grow(const Aabb& o) noexcept {
+        if (o.bmin.x > o.bmax.x) return;
+        bmin.x = std::min(bmin.x, o.bmin.x);
+        bmin.y = std::min(bmin.y, o.bmin.y);
+        bmin.z = std::min(bmin.z, o.bmin.z);
+        bmax.x = std::max(bmax.x, o.bmax.x);
+        bmax.y = std::max(bmax.y, o.bmax.y);
+        bmax.z = std::max(bmax.z, o.bmax.z);
+    }
+
     void grow_triangle(const GpuTriangle& tri) noexcept {
         const Vec3 v0 = tri.v0_u0.xyz();
         const Vec3 v1 = v0 + tri.e1_v0.xyz();
@@ -33,6 +45,17 @@ struct Aabb {
     }
 
     [[nodiscard]] Vec3 extent() const noexcept { return bmax - bmin; }
+
+    [[nodiscard]] float half_area() const noexcept {
+        if (bmin.x > bmax.x) return 0.0f;
+        const Vec3 e = bmax - bmin;
+        return e.x * e.y + e.y * e.z + e.z * e.x;
+    }
+};
+
+struct SahBin {
+    Aabb bounds{};
+    size_t count = 0u;
 };
 
 [[nodiscard]] Vec3 tri_centroid(const GpuTriangle& tri) noexcept {
@@ -72,27 +95,80 @@ void build_recursive(std::vector<GpuTriangle>& tris,
         return;
     }
 
-    const Vec3 cext = cbox.extent();
-    int axis = 0;
-    if (cext.y > cext.x && cext.y >= cext.z) axis = 1;
-    else if (cext.z > cext.x && cext.z > cext.y) axis = 2;
+    // 8-bin Surface Area Heuristic (SAH) across all 3 axes
+    int best_axis = -1;
+    float best_split_pos = 0.0f;
+    float best_cost = std::numeric_limits<float>::infinity();
 
-    const float split = 0.5f * (axis_val(cbox.bmin, axis) + axis_val(cbox.bmax, axis));
-    auto mid_it = std::partition(tris.begin() + static_cast<ptrdiff_t>(begin),
-                                 tris.begin() + static_cast<ptrdiff_t>(end),
-                                 [axis, split](const GpuTriangle& t) noexcept {
-                                     return axis_val(tri_centroid(t), axis) < split;
-                                 });
-    size_t mid = static_cast<size_t>(mid_it - tris.begin());
+    for (int axis = 0; axis < 3; ++axis) {
+        const float cmin = axis_val(cbox.bmin, axis);
+        const float cmax = axis_val(cbox.bmax, axis);
+        const float span = cmax - cmin;
+        if (span < 1e-6f) continue;
 
-    // Degenerate spatial split fallback: median index split
+        std::array<SahBin, kSahBins> bins{};
+        const float scale = static_cast<float>(kSahBins) / span;
+        for (size_t i = begin; i < end; ++i) {
+            const float c = axis_val(tri_centroid(tris[i]), axis);
+            const size_t b = static_cast<size_t>(clampi(static_cast<int>((c - cmin) * scale),
+                                                        0, static_cast<int>(kSahBins) - 1));
+            bins[b].bounds.grow_triangle(tris[i]);
+            ++bins[b].count;
+        }
+
+        std::array<float, kSahBins - 1u> left_area{};
+        std::array<size_t, kSahBins - 1u> left_count{};
+        Aabb lbox{};
+        size_t lsum = 0u;
+        for (size_t i = 0; i < kSahBins - 1u; ++i) {
+            lbox.grow(bins[i].bounds);
+            lsum += bins[i].count;
+            left_area[i] = lbox.half_area();
+            left_count[i] = lsum;
+        }
+
+        Aabb rbox{};
+        size_t rsum = 0u;
+        for (size_t i = kSahBins - 1u; i > 0u; --i) {
+            rbox.grow(bins[i].bounds);
+            rsum += bins[i].count;
+            const size_t split_idx = i - 1u;
+            const size_t lc = left_count[split_idx];
+            if (lc == 0u || rsum == 0u) continue;
+            const float cost = static_cast<float>(lc) * left_area[split_idx] +
+                               static_cast<float>(rsum) * rbox.half_area();
+            if (cost < best_cost) {
+                best_cost = cost;
+                best_axis = axis;
+                best_split_pos = cmin + (static_cast<float>(i) / static_cast<float>(kSahBins)) * span;
+            }
+        }
+    }
+
+    size_t mid = begin;
+    if (best_axis >= 0) {
+        auto mid_it = std::partition(tris.begin() + static_cast<ptrdiff_t>(begin),
+                                     tris.begin() + static_cast<ptrdiff_t>(end),
+                                     [best_axis, best_split_pos](const GpuTriangle& t) noexcept {
+                                         return axis_val(tri_centroid(t), best_axis) < best_split_pos;
+                                     });
+        mid = static_cast<size_t>(mid_it - tris.begin());
+    }
+
+    // Degenerate spatial split fallback: median index split on longest centroid axis
     if (mid == begin || mid == end) {
+        const Vec3 cext = cbox.extent();
+        int fallback_axis = 0;
+        if (cext.y > cext.x && cext.y >= cext.z) fallback_axis = 1;
+        else if (cext.z > cext.x && cext.z > cext.y) fallback_axis = 2;
+
         mid = begin + count / 2u;
         std::nth_element(tris.begin() + static_cast<ptrdiff_t>(begin),
                          tris.begin() + static_cast<ptrdiff_t>(mid),
                          tris.begin() + static_cast<ptrdiff_t>(end),
-                         [axis](const GpuTriangle& a, const GpuTriangle& b) noexcept {
-                             return axis_val(tri_centroid(a), axis) < axis_val(tri_centroid(b), axis);
+                         [fallback_axis](const GpuTriangle& a, const GpuTriangle& b) noexcept {
+                             return axis_val(tri_centroid(a), fallback_axis) <
+                                    axis_val(tri_centroid(b), fallback_axis);
                          });
     }
 

@@ -39,7 +39,7 @@
     state.frame = 0;
   }
   function zoomCamera(delta) {
-    state.distance = Math.max(1.2, Math.min(40.0, state.distance * Math.exp(-delta * 0.12)));
+    state.distance = Math.max(0.2, Math.min(500.0, state.distance * Math.exp(-delta * 0.12)));
     state.frame = 0;
   }
   function cycleScene() {
@@ -82,7 +82,7 @@
       const dist = Math.hypot(arr[1].x - arr[0].x, arr[1].y - arr[0].y);
       panCamera(midX - prevMidX, midY - prevMidY);
       if (prevPinchDist > 8 && dist > 8) {
-        state.distance = Math.max(1.2, Math.min(40.0, state.distance * (prevPinchDist / dist)));
+        state.distance = Math.max(0.2, Math.min(500.0, state.distance * (prevPinchDist / dist)));
         state.frame = 0;
       }
       prevMidX = midX; prevMidY = midY; prevPinchDist = dist;
@@ -123,7 +123,7 @@
   root.addEventListener("keydown", e => {
     shiftHeld = e.shiftKey; if (isTyping(e.target)) return;
     const k = e.key.toLowerCase();
-    const ok = ["arrowup","arrowdown","arrowleft","arrowright","w","a","s","d","q","e","+","=","-","_","r","n","1","2","3","0"].includes(k);
+    const ok = ["arrowup","arrowdown","arrowleft","arrowright","w","a","s","d","q","e","+","=","-","_","r","n","1","2","3","4","0"].includes(k);
     if (!ok) return;
     if (k.startsWith("arrow") || k === "+" || k === "=" || k === "-") e.preventDefault();
     if (k === "r") { loadScene(state.sceneId); return; }
@@ -131,6 +131,7 @@
     if (k === "1") { sceneSel.value = "showcase"; loadScene("showcase"); return; }
     if (k === "2") { sceneSel.value = "cornell_orbs"; loadScene("cornell_orbs"); return; }
     if (k === "3") { sceneSel.value = "crystal_shrine"; loadScene("crystal_shrine"); return; }
+    if (k === "4") { sceneSel.value = "taipei_city"; loadScene("taipei_city"); return; }
     if (k === "0") { state.frame = 0; return; }
     heldKeys.add(k);
   });

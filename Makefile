@@ -96,7 +96,7 @@ else
 	WIN_CXX :=
 endif
 
-.PHONY: all win linux test test-san render-cli render-examples web check-version check-docs check-all check clean
+.PHONY: all win linux test test-san render-cli render-examples taipei-fetch taipei-showcase taipei-full web check-version check-docs check-all check clean
 
 all: win
 
@@ -168,6 +168,15 @@ test-san: build/test_cpu_tracer_san
 render-examples: build/render_cli
 	./build/render_cli --scene all --backend auto --width 800 --height 450 --spp 512 --bounces 8 --out-dir docs/renders
 	$(PYTHON) tools/ppm_to_png.py --remove-ppm docs/renders
+
+taipei-fetch:
+	$(PYTHON) tools/taipei/fetch_open_data.py --districts all --mode summary
+
+taipei-showcase:
+	$(PYTHON) tools/taipei/build_city.py --profile showcase --out-dir assets/taipei --scene-out assets/scenes/taipei_city.scene
+
+taipei-full:
+	$(PYTHON) tools/taipei/build_city.py --profile full --out-dir build/taipei --scene-out build/taipei/taipei_city.scene
 
 web:
 	$(PYTHON) tools/build_web.py

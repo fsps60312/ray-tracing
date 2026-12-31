@@ -143,8 +143,113 @@
     };
   }
 
+  function buildTaipeiCityScene() {
+    const p = PRESET_DATA.taipei_city;
+    const materials = [
+      { albedo: [0.46, 0.47, 0.45], type: MAT_DIFFUSE, rough: 0, ior: 1.5, emis: 0, texIdx: -1, hasTex: 0, texRect: [0,0,1,1] }, // 0 basin
+      { albedo: [0.19, 0.34, 0.19], type: MAT_DIFFUSE, rough: 0, ior: 1.5, emis: 0, texIdx: -1, hasTex: 0, texRect: [0,0,1,1] }, // 1 mountain
+      { albedo: [0.19, 0.39, 0.52], type: MAT_METAL, rough: 0.14, ior: 1.33, emis: 0, texIdx: -1, hasTex: 0, texRect: [0,0,1,1] }, // 2 river
+      { albedo: [0.22, 0.44, 0.22], type: MAT_DIFFUSE, rough: 0, ior: 1.5, emis: 0, texIdx: -1, hasTex: 0, texRect: [0,0,1,1] }, // 3 park
+      { albedo: [0.50, 0.66, 0.80], type: MAT_METAL, rough: 0.22, ior: 1.5, emis: 0, texIdx: -1, hasTex: 0, texRect: [0,0,1,1] }, // 4 glass tower
+      { albedo: [0.66, 0.65, 0.62], type: MAT_DIFFUSE, rough: 0, ior: 1.5, emis: 0, texIdx: -1, hasTex: 0, texRect: [0,0,1,1] }, // 5 commercial
+      { albedo: [0.76, 0.72, 0.66], type: MAT_DIFFUSE, rough: 0, ior: 1.5, emis: 0, texIdx: -1, hasTex: 0, texRect: [0,0,1,1] }, // 6 residential
+      { albedo: [0.42, 0.72, 0.68], type: MAT_METAL, rough: 0.16, ior: 1.5, emis: 0, texIdx: -1, hasTex: 0, texRect: [0,0,1,1] }, // 7 taipei 101
+      { albedo: [0.88, 0.86, 0.82], type: MAT_DIFFUSE, rough: 0, ior: 1.5, emis: 0, texIdx: -1, hasTex: 0, texRect: [0,0,1,1] }, // 8 stone
+      { albedo: [0.68, 0.16, 0.14], type: MAT_DIFFUSE, rough: 0, ior: 1.5, emis: 0, texIdx: -1, hasTex: 0, texRect: [0,0,1,1] }, // 9 crimson
+      { albedo: [0.92, 0.74, 0.30], type: MAT_METAL, rough: 0.14, ior: 1.5, emis: 0, texIdx: -1, hasTex: 0, texRect: [0,0,1,1] }, // 10 gold
+      { albedo: [0.14, 0.30, 0.62], type: MAT_DIFFUSE, rough: 0, ior: 1.5, emis: 0, texIdx: -1, hasTex: 0, texRect: [0,0,1,1] }  // 11 roof blue
+    ];
+    const tris = [];
+    // Terrain heightfield (Taipei Basin + Yangmingshan/Nangang/Wenshan mountains)
+    const hill = (x, z, cx, cz, rx, rz, a) => a * Math.exp(-(((x-cx)/rx)**2 + ((z-cz)/rz)**2));
+    const groundY = (x, z) => {
+      let h = 5 + hill(x,z,37,-136,56,44,1080) + hill(x,z,-2,-144,48,38,960) +
+              hill(x,z,92,-108,58,42,560) + hill(x,z,62,28,22,16,170) +
+              hill(x,z,108,36,46,38,380) + hill(x,z,58,86,64,38,440) + hill(x,z,9.2,-34.2,11,6.5,62);
+      const d = Math.hypot((x-18)/56, (z+2)/40);
+      if (d < 1) h = 5*(1-d*d) + h*d*d;
+      return h / 100;
+    };
+    const nx = 22, nz = 26, x0 = -72, x1 = 152, z0 = -182, z1 = 102;
+    const dx = (x1 - x0) / nx, dz = (z1 - z0) / nz;
+    for (let iz = 0; iz < nz; iz++) {
+      for (let ix = 0; ix < nx; ix++) {
+        const ax = x0 + ix*dx, bx = ax + dx, az = z0 + iz*dz, bz = az + dz;
+        const p0 = [ax, groundY(ax,bz), bz], p1 = [bx, groundY(bx,bz), bz];
+        const p2 = [bx, groundY(bx,az), az], p3 = [ax, groundY(ax,az), az];
+        const avgY = 0.25*(p0[1]+p1[1]+p2[1]+p3[1]);
+        const mi = avgY > 0.35 ? 1 : 0;
+        const n1 = vNorm(vCross(vSub(p1,p0), vSub(p2,p0)));
+        const n2 = vNorm(vCross(vSub(p2,p0), vSub(p3,p0)));
+        tris.push({ v0:p0, e1:vSub(p1,p0), e2:vSub(p2,p0), n0:n1, n1:n1, n2:n1, uv0:[0,0], uv1:[1,0], uv2:[1,1], matIdx:mi });
+        tris.push({ v0:p0, e1:vSub(p2,p0), e2:vSub(p3,p0), n0:n2, n1:n2, n2:n2, uv0:[0,0], uv1:[1,1], uv2:[0,1], matIdx:mi });
+      }
+    }
+    // Rivers (Tamsui, Keelung, Xindian)
+    const addRibbon = (pts, hw) => {
+      for (let i = 0; i < pts.length - 1; i++) {
+        const [ax,az] = pts[i], [bx,bz] = pts[i+1];
+        const ex = bx-ax, ez = bz-az, el = Math.hypot(ex,ez) || 1;
+        const rx = -ez/el*hw, rz = ex/el*hw;
+        const p0=[ax-rx,groundY(ax-rx,az-rz)+0.04,az-rz], p1=[ax+rx,groundY(ax+rx,az+rz)+0.04,az+rz];
+        const p2=[bx+rx,groundY(bx+rx,bz+rz)+0.04,bz+rz], p3=[bx-rx,groundY(bx-rx,bz-rz)+0.04,bz-rz];
+        const n=[0,1,0];
+        tris.push({ v0:p0, e1:vSub(p1,p0), e2:vSub(p2,p0), n0:n, n1:n, n2:n, uv0:[0,0], uv1:[1,0], uv2:[1,1], matIdx:2 });
+        tris.push({ v0:p0, e1:vSub(p2,p0), e2:vSub(p3,p0), n0:n, n1:n, n2:n, uv0:[0,0], uv1:[1,1], uv2:[0,1], matIdx:2 });
+      }
+    };
+    addRibbon([[-53,-74],[-35,-52],[-17,-27],[-17,0],[-30,25]], 2.4);
+    addRibbon([[-22,-64],[-2,-40],[18,-31],[47,-27],[68,-11],[106,-9]], 1.4);
+    addRibbon([[-30,25],[-5,40],[15,57],[19,84]], 1.4);
+
+    // Compact city-wide skyline blocks across all 12 districts (deterministic pseudo-random)
+    const addB = (mi, cx, cz, hx, h, hz, yOff = 0) => addBoxTris(tris, mi, cx, groundY(cx,cz)+yOff+h*0.5, cz, hx, h*0.5, hz);
+    let seed = 1337;
+    const rnd = () => { seed = (seed * 1664525 + 1013904223) >>> 0; return seed / 4294967296; };
+    const zones = [
+      [48,15,10,9,18,1.8,4], [24,14,14,12,18,0.8,5], [2,2,12,12,16,0.75,5],
+      [18,-18,14,12,16,0.8,5], [46,-6,12,10,14,0.75,5], [-10,16,9,10,12,0.5,6],
+      [-5,-16,8,10,12,0.5,6], [66,-28,16,12,14,0.75,4], [94,6,14,10,12,0.8,4],
+      [12,-58,14,12,12,0.45,6], [-18,-80,14,12,10,0.4,6], [36,52,16,12,12,0.5,6]
+    ];
+    for (const [cx, cz, rx, rz, cnt, maxH, mi] of zones) {
+      for (let i = 0; i < cnt; i++) {
+        const bx = cx + (rnd()*2 - 1)*rx, bz = cz + (rnd()*2 - 1)*rz;
+        if (Math.hypot(bx - 47.8, bz - 15.3) < 2.4) continue;
+        const h = 0.25 + rnd()*rnd()*maxH;
+        const hw = 0.45 + rnd()*0.95;
+        addB(h > 1.1 ? 4 : mi, bx, bz, hw, h, hw*(0.7+rnd()*0.6));
+      }
+    }
+    // Iconic landmarks (Taipei 101, Nan Shan, Sky Tower, Fubon A25, Shin Kong, CKS, Grand Hotel)
+    addB(7, 47.8, 15.3, 0.52, 1.13, 0.52);
+    for (let i = 0; i < 8; i++) addB(7, 47.8, 15.3, 0.34, 0.34, 0.34, 1.13 + i*0.34);
+    addB(8, 47.8, 15.3, 0.08, 1.25, 0.08, 3.85);
+    addB(4, 50.8, 15.0, 0.32, 2.72, 0.28);
+    addB(4, 48.7, 13.2, 0.28, 2.80, 0.25);
+    addB(4, 52.9, 10.0, 0.32, 2.66, 0.26);
+    addB(4, 49.9, 8.8, 0.30, 2.12, 0.25);
+    addB(5, -2.0, 1.7, 0.28, 2.44, 0.24);
+    addB(8, 4.8, 14.6, 0.52, 0.44, 0.52);
+    addB(11, 4.8, 14.6, 0.46, 0.32, 0.46, 0.44);
+    addB(9, 9.2, -34.2, 0.85, 0.48, 0.32);
+    addB(10, 9.2, -34.2, 0.98, 0.26, 0.42, 0.48);
+
+    return {
+      name: "Taipei City",
+      cam: { target: p.cam.target.slice(), yaw: p.cam.yaw, pitch: p.cam.pitch, distance: p.cam.distance, fov: p.cam.fov },
+      sky: p.sky,
+      roughness: p.roughness,
+      spheres: p.spheres.map(s => s.slice()),
+      materials,
+      tris,
+      textures: []
+    };
+  }
+
   const SCENES = {
     showcase: () => buildSpherePreset("showcase", "Studio Spheres"),
     cornell_orbs: () => buildSpherePreset("cornell_orbs", "Prism Atrium"),
-    crystal_shrine: buildCrystalShrineScene
+    crystal_shrine: buildCrystalShrineScene,
+    taipei_city: buildTaipeiCityScene
   };

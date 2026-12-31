@@ -11,13 +11,13 @@ A zero-external-dependency **C++23** GPU/CPU path tracer supporting open/portabl
 | **[Render Gallery](docs/GALLERY.md)** — 512 SPP showcases | **[Workspace Skills](.agents/skills/README.md)** — AI runbooks & learned notes |
 | **[Architecture](docs/ARCHITECTURE.md)** & **[Changelog](CHANGELOG.md)** | **[Releases](https://github.com/fsps60312/ray-tracing/releases)** · **[Docs Index](docs/README.md)** |
 
-## Example Renders (`v0.2.0`)
+## Example Renders
 
-| Crystal Shrine (`crystal_shrine` — OBJ/MTL/PNG/BVH) | Studio Spheres (`showcase`) | Prism Atrium (`cornell_orbs`) |
-| :---: | :---: | :---: |
-| ![Crystal Shrine](docs/renders/crystal_shrine.png) | ![Studio Spheres](docs/renders/showcase.png) | ![Prism Atrium](docs/renders/cornell_orbs.png) |
+| Taipei City (`taipei_city` — 12 Districts, SAH BVH) | Crystal Shrine (`crystal_shrine` — OBJ/MTL/PNG/BVH) | Studio Spheres (`showcase`) | Prism Atrium (`cornell_orbs`) |
+| :---: | :---: | :---: | :---: |
+| ![Taipei City](docs/renders/taipei_city.png) | ![Crystal Shrine](docs/renders/crystal_shrine.png) | ![Studio Spheres](docs/renders/showcase.png) | ![Prism Atrium](docs/renders/cornell_orbs.png) |
 
-See [docs/GALLERY.md](docs/GALLERY.md) for render specs and [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) for architecture & memory layout details.
+See [docs/GALLERY.md](docs/GALLERY.md) for render specs, [docs/DATA_LICENSES.md](docs/DATA_LICENSES.md) for open-data attributions (ODbL v1.0 / OGDL v1.0), and [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) for architecture & memory layout details.
 
 ## Quick Commands (`Makefile`)
 
@@ -30,6 +30,7 @@ See [docs/GALLERY.md](docs/GALLERY.md) for render specs and [docs/ARCHITECTURE.m
 | `make test` | Run CPU tracer unit & `constexpr` layout tests |
 | `make test-san` | Run CPU tracer tests under ASan + UBSan |
 | `make render-examples` | Headlessly render all registered scenes (GPU-accelerated 512 SPP) to `docs/renders/*.png` |
+| `make taipei-fetch` / `make taipei-showcase` / `make taipei-full` | Fetch open-data Taipei OSM (`data/taipei/osm/`, gitignored) and build modular 12-district showcase (`assets/taipei/`) or full city (`build/taipei/`) |
 | `./build/raytracer path/to/model.obj` | Open any standalone `.obj` or `.scene` file directly (also supports `render_cli --file <path>`) |
 | `make web` | Extract and validate `web/blogspot-embed.html` from `web/index.html` |
 | `make clean` | Remove `build/` |

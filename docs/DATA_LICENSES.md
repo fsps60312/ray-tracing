@@ -1,0 +1,38 @@
+# Data Licenses & Attribution
+
+This file separates **geographic/open-data licenses** from the repository's source code license so contributors and downstream users remain legally compliant.
+
+---
+
+## Explicitly Prohibited Data Sources
+
+Do **NOT** commit, import, scrape, or trace any of the following:
+- **Google Maps / Google Earth** (including Photorealistic 3D Tiles, Street View, screenshots, or RenderDoc rips) — prohibited by Google Maps Platform Terms of Service §3 and Map Tiles API Policies.
+- **Taiwan 5 m / 1 m LiDAR DEM (`5公尺/1公尺數值地形模型`)** — classified as restricted government survey data (`管制圖資`) and not licensed for public redistribution.
+- **Unverified third-party 3D models** (e.g., proprietary CAD, CC-NC, or "All Rights Reserved" assets).
+
+---
+
+## Permitted Open-Data Sources Used by `tools/taipei/`
+
+### 1. OpenStreetMap — **ODbL v1.0**
+* **Used in:** `assets/taipei/` (city-wide 12-district showcase) and local cached downloads in `data/taipei/osm/` (gitignored).
+* **Attribution:** **© OpenStreetMap contributors** (<https://www.openstreetmap.org/copyright>).
+* **License:** **Open Database License (ODbL) v1.0** (<https://opendatacommons.org/licenses/odbl/1-0/>).
+* **Key terms:**
+  - Free to use, copy, modify, and redistribute with attribution.
+  - Derivative *databases* redistributed publicly must also be licensed under ODbL v1.0 (this does **not** relicense the C++/Python/Web source code of this ray tracer, nor rendered PNG images produced from the model).
+
+### 2. Taipei City Open Data (`data.taipei`) & Taiwan MOI/NLSC (`data.gov.tw`) — **OGDL v1.0**
+* **Supported optionally in:** `data/taipei/gov/` (building GeoJSON/LOD1) and `data/taipei/dtm/` (20 m grid DTM `全臺灣20公尺網格數值地形模型DTM資料`).
+* **License:** **Open Government Data License, version 1.0 (`政府資料開放授權條款－第1版`)**, compatible with **CC BY 4.0**.
+* **Attribution:** Credit the providing agency (e.g., Taipei City Government / Department of Urban Development / Ministry of the Interior / NLSC) plus dataset name and year.
+
+---
+
+## Taiwan Architectural & Trademark Policy
+
+* **Freedom of Panorama — Taiwan Copyright Act §58 (`著作權法第58條`):** Per TIPO guidance (`智著字第10700027550號`), creating and sharing digital 3D models of building **exteriors** permanently displayed in public outdoor places is permitted fair use (the restriction in §58(1) applies only to physically constructing a copy of the building).
+* **Attribution (§64):** Notable landmark designs (e.g., Taipei 101 by C.Y. Lee & Partners) are modeled purely as simplified architectural silhouettes for identification.
+* **No trademarks or logos:** All building facades under `assets/taipei/textures/` are strictly **procedural** (zero real brand logos, storefront signage, billboards, or commercial advertisements).
+* **Exteriors only:** No private/restricted building interiors and no reproductions of copyrighted outdoor sculptures (§58(4)).

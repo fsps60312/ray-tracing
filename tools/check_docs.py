@@ -20,7 +20,7 @@ import pathlib
 import sys
 
 ROOT = pathlib.Path(__file__).resolve().parent.parent
-EXCLUDED_DIRS = {".git", "build", ".tools", "__pycache__", ".zig-cache"}
+EXCLUDED_DIRS = {".git", "build", "data", ".tools", "__pycache__", ".zig-cache"}
 AGENTS_MD = ROOT / "AGENTS.md"
 AGENTS_MAX_BYTES = 4096
 

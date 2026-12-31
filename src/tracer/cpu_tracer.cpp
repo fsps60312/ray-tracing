@@ -22,9 +22,9 @@ struct CpuHitInfo {
     int idx = -1; // sphere idx or material idx
 };
 
-[[nodiscard]] bool hit_aabb_cpu(const Vec3& bmin, const Vec3& bmax,
-                                const Vec3& ro, const Vec3& inv_rd,
-                                float max_t) noexcept {
+[[nodiscard]] float hit_aabb_cpu_t(const Vec3& bmin, const Vec3& bmax,
+                                   const Vec3& ro, const Vec3& inv_rd,
+                                   float max_t) noexcept {
     const float t0x = (bmin.x - ro.x) * inv_rd.x;
     const float t1x = (bmax.x - ro.x) * inv_rd.x;
     const float t0y = (bmin.y - ro.y) * inv_rd.y;
@@ -34,7 +34,7 @@ struct CpuHitInfo {
 
     const float enter = std::max({std::min(t0x, t1x), std::min(t0y, t1y), std::min(t0z, t1z), 0.001f});
     const float exit_t = std::min({std::max(t0x, t1x), std::max(t0y, t1y), std::max(t0z, t1z), max_t});
-    return exit_t >= enter;
+    return exit_t >= enter ? enter : 1e30f;
 }
 
 [[nodiscard]] Vec3 sample_atlas_linear(const Scene& scene, const Vec4& tex_rect, const Vec2& uv) noexcept {
@@ -114,16 +114,17 @@ struct CpuHitInfo {
             std::fabs(rd.y) > 1e-8f ? (1.0f / rd.y) : (rd.y >= 0.0f ? 1e30f : -1e30f),
             std::fabs(rd.z) > 1e-8f ? (1.0f / rd.z) : (rd.z >= 0.0f ? 1e30f : -1e30f),
         };
-        std::array<int, 32> stack{};
+        std::array<int, 64> stack{};
         int sp = 0;
-        stack[static_cast<size_t>(sp++)] = 0;
+        if (hit_aabb_cpu_t(scene.bvh_nodes[0].bmin_left.xyz(),
+                           scene.bvh_nodes[0].bmax_count.xyz(),
+                           ro, inv_rd, best_t) < 1e29f) {
+            stack[static_cast<size_t>(sp++)] = 0;
+        }
 
         while (sp > 0) {
             const int nidx = stack[static_cast<size_t>(--sp)];
             const GpuBvhNode& node = scene.bvh_nodes[static_cast<size_t>(nidx)];
-            if (!hit_aabb_cpu(node.bmin_left.xyz(), node.bmax_count.xyz(), ro, inv_rd, best_t)) {
-                continue;
-            }
             const int count = static_cast<int>(node.bmax_count.w + 0.5f);
             const int offset = static_cast<int>(node.bmin_left.w + 0.5f);
             if (count > 0) {
@@ -162,9 +163,30 @@ struct CpuHitInfo {
                         };
                     }
                 }
-            } else if (sp + 2 <= 32) {
-                stack[static_cast<size_t>(sp++)] = offset;
-                stack[static_cast<size_t>(sp++)] = offset + 1;
+            } else {
+                const int li = offset;
+                const int ri = offset + 1;
+                const float tl = hit_aabb_cpu_t(scene.bvh_nodes[static_cast<size_t>(li)].bmin_left.xyz(),
+                                                scene.bvh_nodes[static_cast<size_t>(li)].bmax_count.xyz(),
+                                                ro, inv_rd, best_t);
+                const float tr = hit_aabb_cpu_t(scene.bvh_nodes[static_cast<size_t>(ri)].bmin_left.xyz(),
+                                                scene.bvh_nodes[static_cast<size_t>(ri)].bmax_count.xyz(),
+                                                ro, inv_rd, best_t);
+                if (tl < 1e29f && tr < 1e29f) {
+                    if (sp + 2 <= 64) {
+                        if (tl < tr) {
+                            stack[static_cast<size_t>(sp++)] = ri;
+                            stack[static_cast<size_t>(sp++)] = li;
+                        } else {
+                            stack[static_cast<size_t>(sp++)] = li;
+                            stack[static_cast<size_t>(sp++)] = ri;
+                        }
+                    }
+                } else if (tl < 1e29f) {
+                    if (sp + 1 <= 64) stack[static_cast<size_t>(sp++)] = li;
+                } else if (tr < 1e29f) {
+                    if (sp + 1 <= 64) stack[static_cast<size_t>(sp++)] = ri;
+                }
             }
         }
     }

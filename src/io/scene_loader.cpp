@@ -60,7 +60,7 @@ void auto_frame_scene(Scene& scene) noexcept {
     scene.camera.target = center;
     scene.camera.yaw = 0.45f;
     scene.camera.pitch = 0.30f;
-    scene.camera.distance = clampf(radius * 2.8f, 1.5f, 35.0f);
+    scene.camera.distance = clampf(radius * 2.8f, 1.5f, 350.0f);
     scene.camera.fov_deg = 45.0f;
 
     // Add a subtle ground plane and warm key light if loading a standalone mesh

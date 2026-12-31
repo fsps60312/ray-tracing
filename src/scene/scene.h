@@ -128,6 +128,7 @@ struct ScenePreset {
 [[nodiscard]] Scene create_default_scene();
 [[nodiscard]] Scene create_cornell_orbs_scene();
 [[nodiscard]] Scene create_crystal_shrine_scene();
+[[nodiscard]] Scene create_taipei_city_scene();
 [[nodiscard]] std::span<const ScenePreset> get_scene_presets() noexcept;
 [[nodiscard]] std::optional<Scene> create_scene_by_id(std::string_view id);
 

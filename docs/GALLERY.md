@@ -4,6 +4,18 @@ Example renders generated headlessly from the exact same `ScenePreset` definitio
 
 ---
 
+## Taipei City Showcase (Unreleased — Open-Data 12-District Pipeline)
+
+*City-scale 8-bin SAH BVH (`stack[64]`, near-child-first traversal), wider city-scale camera bounds, `.mtl`-relative texture resolution, and modular zero-dependency `tools/taipei/` open-data pipeline.*
+
+### Taipei City (`taipei_city`)
+![Taipei City](renders/taipei_city.png)
+* **Settings:** `800x450`, 512 SPP, 8 bounces, exposure `1.0`, **70,043 triangles (SAH BVH)**, **1,830 real OpenStreetMap buildings** across all 12 districts
+* **Showcases:** Taipei Basin + Yangmingshan/Datunshan/Xiangshan terrain, Tamsui/Keelung/Xindian rivers, Da'an Forest Park & major parks, procedural zero-trademark facade textures, and trademark-free silhouettes for Taipei 101, Nan Shan Plaza, Taipei Sky Tower, Fubon A25, Cathay Landmark, Shin Kong Life Tower, Taipei Dome, CKS Memorial Hall, Grand Hotel, and Miramar Ferris Wheel.
+* **Data License:** © OpenStreetMap contributors (**ODbL v1.0**). See [DATA_LICENSES.md](DATA_LICENSES.md).
+
+---
+
 ## v0.2.0 — 2027-01-01
 
 *Open/portable 3D asset pipeline (`.obj` / `.mtl` / `.png` / `.scene`), BVH triangle acceleration, shelf-packed `RGBA8` texture atlas, and Web drag-and-drop loading.*

@@ -182,6 +182,32 @@ int main() {
     require(solo_obj.has_value() && !solo_obj->triangles.empty() && !solo_obj->bvh_nodes.empty(),
             "load standalone torus_knot.obj with auto-framing");
 
+    // 8. City-scale Taipei City open-data 12-district showcase (SAH BVH + atlas)
+    const auto taipei = load_scene_from_file("assets/scenes/taipei_city.scene");
+    require(taipei.has_value(), "load taipei_city.scene");
+    require(taipei->triangles.size() > 1000u && !taipei->bvh_nodes.empty() && !taipei->materials.empty(),
+            "taipei_city has >1000 triangles, SAH BVH, and materials");
+    CpuTracer city_tracer;
+    city_tracer.resize(64, 36);
+    city_tracer.trace_full_frame(*taipei, 4);
+    double c_sum = 0.0, c_sq = 0.0;
+    for (size_t i = 0; i < kCount; ++i) {
+        const float r = city_tracer.pixels()[i * 4u + 0u];
+        const float g = city_tracer.pixels()[i * 4u + 1u];
+        const float b = city_tracer.pixels()[i * 4u + 2u];
+        require(std::isfinite(r) && std::isfinite(g) && std::isfinite(b),
+                "taipei_city output pixels finite");
+        const double lum = 0.2126 * r + 0.7152 * g + 0.0722 * b;
+        c_sum += lum;
+        c_sq += lum * lum;
+    }
+    const double c_mean = c_sum / static_cast<double>(kCount);
+    const double c_var = (c_sq / static_cast<double>(kCount)) - (c_mean * c_mean);
+    std::printf("[test] taipei_city (%zu tri, %zu bvh, atlas %dx%d): mean=%.4f var=%.4f\n",
+                taipei->triangles.size(), taipei->bvh_nodes.size(),
+                taipei->atlas_width, taipei->atlas_height, c_mean, c_var);
+    require(c_var > 0.001, "taipei_city render has non-trivial variance");
+
     std::printf("ALL TESTS PASSED\n");
     return 0;
 }

@@ -28,6 +28,7 @@ VERSION_FILE = ROOT / "VERSION"
 SHADER_HEADER = ROOT / "src" / "tracer" / "shader_sources.h"
 PRESET_HEADER = ROOT / "src" / "scene" / "preset_scenes.h"
 CRYSTAL_SCENE = ROOT / "assets" / "scenes" / "crystal_shrine.scene"
+TAIPEI_SCENE = ROOT / "assets" / "scenes" / "taipei_city.scene"
 WEB_SRC = ROOT / "web" / "src"
 WEB_INDEX = ROOT / "web" / "index.html"
 BLOGSPOT_OUT = ROOT / "web" / "blogspot-embed.html"
@@ -136,6 +137,7 @@ def build_injected_js(version: str) -> str:
     shader_src = SHADER_HEADER.read_text(encoding="utf-8")
     preset_src = PRESET_HEADER.read_text(encoding="utf-8")
     crystal_src = CRYSTAL_SCENE.read_text(encoding="utf-8")
+    taipei_src = TAIPEI_SCENE.read_text(encoding="utf-8") if TAIPEI_SCENE.exists() else ""
 
     glsl_names = {
         "GLSL_FULLSCREEN_VERT_BODY": "fullscreen_vert_body",
@@ -166,6 +168,12 @@ def build_injected_js(version: str) -> str:
             )
         ),
         "crystal_shrine": parse_scene_manifest(crystal_src),
+        "taipei_city": parse_scene_manifest(taipei_src) if taipei_src else {
+            "cam": {"target": [30.0, 1.4, 8.0], "yaw": 0.62, "pitch": 0.26, "distance": 62.0, "fov": 42.0},
+            "sky": 1.05,
+            "roughness": 0.18,
+            "spheres": [],
+        },
     }
     lines.append(f"  const PRESET_DATA = {json.dumps(presets, separators=(',', ':'))};")
     return "\n".join(lines) + "\n"

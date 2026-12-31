@@ -10,6 +10,7 @@ Zero-dependency developer automation scripts and headless utilities (C++23 + Pyt
 - `gen_assets.py` — stdlib-only parallel generator (`ProcessPoolExecutor`, sequential fallback) for curated portable assets under `assets/` (`.obj`/`.mtl`/`.png`/`.scene`).
 - `ppm_to_png.py` — binary PPM (`P6`) → PNG converter (`--remove-ppm`) backed by `png_util.py`, compressing multiple files concurrently via `ThreadPoolExecutor`.
 - `bump_version.py` — SemVer 2.0.0 version bumper & drift checker (`--check`); invokes `build_web.py` on bump.
+- `taipei/` — modular zero-dep open-data pipeline for all 12 Taipei City districts (`taipei/README.md`).
 - `check_docs.py` — verifies every repo directory has a non-empty `README.md` (`.github/ABOUT.md` for `.github/`, forbidding `.github/README.md`; `SKILL.md` for skill leaf folders) and enforces the `AGENTS.md` 4 KB token-budget cap.
 
 ## Notes

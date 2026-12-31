@@ -82,6 +82,7 @@ struct MtlDef {
     float d = 1.0f;
     int illum = 2;
     std::string map_kd;
+    std::filesystem::path source_dir;
 };
 
 [[nodiscard]] std::optional<int> resolve_obj_index(int raw_idx, size_t count) noexcept {
@@ -166,6 +167,7 @@ void parse_mtl_file(const std::filesystem::path& mtl_path,
     std::ifstream in(mtl_path);
     if (!in) return;
 
+    const std::filesystem::path mtl_dir = mtl_path.parent_path();
     std::string line;
     std::string current_name;
     while (std::getline(in, line)) {
@@ -180,7 +182,9 @@ void parse_mtl_file(const std::filesystem::path& mtl_path,
             std::getline(iss, rest);
             current_name = trim(rest);
             if (!current_name.empty()) {
-                out_mtls[current_name] = MtlDef{};
+                MtlDef def{};
+                def.source_dir = mtl_dir;
+                out_mtls[current_name] = std::move(def);
             }
         } else if (current_name.empty()) {
             continue;
@@ -312,7 +316,8 @@ bool append_obj_to_scene(Scene& scene,
                 def = it->second;
             }
         }
-        active_mat = register_mtl(scene, base_dir, def, mat_override, tex_cache);
+        const std::filesystem::path tex_dir = def.source_dir.empty() ? base_dir : def.source_dir;
+        active_mat = register_mtl(scene, tex_dir, def, mat_override, tex_cache);
         mat_cache[key] = active_mat;
         return active_mat;
     };

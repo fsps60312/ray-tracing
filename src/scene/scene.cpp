@@ -55,7 +55,7 @@ void OrbitCamera::pan(float dx, float dy) noexcept {
 }
 
 void OrbitCamera::zoom(float delta) noexcept {
-    distance = clampf(distance * std::exp(-delta * 0.12f), 1.2f, 40.0f);
+    distance = clampf(distance * std::exp(-delta * 0.12f), 0.2f, 500.0f);
 }
 
 void OrbitCamera::move_target(float forward_amt, float right_amt, float up_amt) noexcept {
@@ -188,7 +188,16 @@ Scene create_crystal_shrine_scene() {
     return create_default_scene();
 }
 
-static constexpr std::array<ScenePreset, 3> kScenePresets = {{
+Scene create_taipei_city_scene() {
+    std::string err;
+    if (auto s = load_scene_from_file("assets/scenes/taipei_city.scene", &err)) {
+        return std::move(*s);
+    }
+    std::fprintf(stderr, "[scene] WARN: taipei_city fallback (%s)\n", err.c_str());
+    return create_default_scene();
+}
+
+static constexpr std::array<ScenePreset, 4> kScenePresets = {{
     {"showcase", "Studio Spheres",
      "Open sky hero study with brushed gold metal, dielectric glass, terracotta diffuse, and dual emissive accents.",
      &create_default_scene},
@@ -198,6 +207,9 @@ static constexpr std::array<ScenePreset, 3> kScenePresets = {{
     {"crystal_shrine", "Crystal Shrine",
      "Portable OBJ/MTL/PNG scene: veined marble floor, walnut plinth, smooth-shaded gold torus, faceted crystal gem, and arch light.",
      &create_crystal_shrine_scene},
+    {"taipei_city", "Taipei City",
+     "Open-data 3D model of all 12 Taipei City districts, basin & mountain terrain, Tamsui/Keelung/Xindian rivers, and skyline landmarks.",
+     &create_taipei_city_scene},
 }};
 
 std::span<const ScenePreset> get_scene_presets() noexcept {

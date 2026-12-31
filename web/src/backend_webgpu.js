@@ -36,10 +36,12 @@ fn sky(rd: vec3<f32>, si: f32) -> vec3<f32> {
   let sun = pow(max(dot(rd, normalize(vec3<f32>(-0.45, 0.65, 0.55))), 0.0), 128.0) * 6.0 * si;
   return s + vec3<f32>(1.0, 0.93, 0.82) * sun;
 }
-fn hit_aabb(bmin: vec3<f32>, bmax: vec3<f32>, ro: vec3<f32>, inv_rd: vec3<f32>, max_t: f32) -> bool {
+fn hit_aabb_t(bmin: vec3<f32>, bmax: vec3<f32>, ro: vec3<f32>, inv_rd: vec3<f32>, max_t: f32) -> f32 {
   let t0 = (bmin - ro) * inv_rd; let t1 = (bmax - ro) * inv_rd;
   let mn = min(t0, t1); let mx = max(t0, t1);
-  return min(min(mx.x, mx.y), min(mx.z, max_t)) >= max(max(mn.x, mn.y), max(mn.z, 0.001));
+  let enter = max(max(mn.x, mn.y), max(mn.z, 0.001));
+  let exit_t = min(min(mx.x, mx.y), min(mx.z, max_t));
+  return select(1e30, enter, exit_t >= enter);
 }
 @compute @workgroup_size(8, 8)
 fn main(@builtin(global_invocation_id) gid: vec3<u32>) {
@@ -76,10 +78,12 @@ fn main(@builtin(global_invocation_id) gid: vec3<u32>) {
         select(select(-1e30, 1e30, rd.y >= 0.0), 1.0 / rd.y, abs(rd.y) > 1e-8),
         select(select(-1e30, 1e30, rd.z >= 0.0), 1.0 / rd.z, abs(rd.z) > 1e-8)
       );
-      var st : array<i32, 32>; var sp = 0; st[sp] = 0; sp++;
+      var st : array<i32, 64>; var sp = 0;
+      if (hit_aabb_t(bvh[0].bmin_l.xyz, bvh[0].bmax_c.xyz, ro, inv_rd, best_t) < 1e29) {
+        st[sp] = 0; sp++;
+      }
       while (sp > 0) {
         sp--; let nd = bvh[st[sp]];
-        if (!hit_aabb(nd.bmin_l.xyz, nd.bmax_c.xyz, ro, inv_rd, best_t)) { continue; }
         let cnt = i32(nd.bmax_c.w + 0.5); let off = i32(nd.bmin_l.w + 0.5);
         if (cnt > 0) {
           for (var k = 0; k < cnt; k++) {
@@ -99,8 +103,19 @@ fn main(@builtin(global_invocation_id) gid: vec3<u32>) {
               huv = vec2<f32>(tr.v0.w, tr.e1.w) * bw + vec2<f32>(tr.e2.w, tr.n0.w) * bu + vec2<f32>(tr.n1.w, tr.n2.w) * bv;
             }
           }
-        } else if (sp + 2 <= 32) {
-          st[sp] = off; sp++; st[sp] = off + 1; sp++;
+        } else {
+          let tl = hit_aabb_t(bvh[off].bmin_l.xyz, bvh[off].bmax_c.xyz, ro, inv_rd, best_t);
+          let tr_d = hit_aabb_t(bvh[off + 1].bmin_l.xyz, bvh[off + 1].bmax_c.xyz, ro, inv_rd, best_t);
+          if (tl < 1e29 && tr_d < 1e29) {
+            if (sp + 2 <= 64) {
+              if (tl < tr_d) { st[sp] = off + 1; sp++; st[sp] = off; sp++; }
+              else { st[sp] = off; sp++; st[sp] = off + 1; sp++; }
+            }
+          } else if (tl < 1e29) {
+            if (sp + 1 <= 64) { st[sp] = off; sp++; }
+          } else if (tr_d < 1e29) {
+            if (sp + 1 <= 64) { st[sp] = off + 1; sp++; }
+          }
         }
       }
     }

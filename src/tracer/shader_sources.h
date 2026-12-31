@@ -152,14 +152,14 @@ vec3 sample_sky(vec3 rd) {
     float sun = pow(max(dot(rd, sun_dir), 0.0), 128.0) * 6.0 * u_sky_intensity;
     return sky + vec3(1.0, 0.93, 0.82) * sun;
 }
-bool hit_aabb(vec3 bmin, vec3 bmax, vec3 ro, vec3 inv_rd, float max_t) {
+float hit_aabb_t(vec3 bmin, vec3 bmax, vec3 ro, vec3 inv_rd, float max_t) {
     vec3 t0 = (bmin - ro) * inv_rd;
     vec3 t1 = (bmax - ro) * inv_rd;
     vec3 tmin = min(t0, t1);
     vec3 tmax = max(t0, t1);
     float enter = max(max(tmin.x, tmin.y), max(tmin.z, 0.001));
     float exit_t = min(min(tmax.x, tmax.y), min(tmax.z, max_t));
-    return exit_t >= enter;
+    return exit_t >= enter ? enter : 1e30;
 }
 vec3 rt_primary_ray_dir(vec2 uv) {
     vec2 ndc = uv * 2.0 - 1.0;
@@ -214,20 +214,21 @@ vec3 trace_ray(vec3 ro, vec3 rd, inout uint rng) {
                 abs(rd.y) > 1e-8 ? 1.0 / rd.y : (rd.y >= 0.0 ? 1e30 : -1e30),
                 abs(rd.z) > 1e-8 ? 1.0 / rd.z : (rd.z >= 0.0 ? 1e30 : -1e30)
             );
-            int stack[32];
+            int stack[64];
             int sp = 0;
-            stack[sp++] = 0;
+            if (hit_aabb_t(rt_bvh_min_l(0).xyz, rt_bvh_max_c(0).xyz, ro, inv_rd, best_t) < 1e29) {
+                stack[sp++] = 0;
+            }
 
-            for (int iter = 0; iter < 512; ++iter) {
+            for (int iter = 0; iter < 2048; ++iter) {
                 if (sp <= 0) break;
                 int nidx = stack[--sp];
                 vec4 bmin_l = rt_bvh_min_l(nidx);
                 vec4 bmax_c = rt_bvh_max_c(nidx);
-                if (!hit_aabb(bmin_l.xyz, bmax_c.xyz, ro, inv_rd, best_t)) continue;
                 int count = int(bmax_c.w + 0.5);
                 int offset = int(bmin_l.w + 0.5);
                 if (count > 0) {
-                    for (int k = 0; k < 8; ++k) {
+                    for (int k = 0; k < 16; ++k) {
                         if (k >= count) break;
                         int ti = offset + k;
                         vec4 v0_u0 = rt_tri_w(ti, 0);
@@ -262,9 +263,21 @@ vec3 trace_ray(vec3 ro, vec3 rd, inout uint rng) {
                                      vec2(n1_u2.w, n2_v2.w) * v;
                         }
                     }
-                } else if (sp + 2 <= 32) {
-                    stack[sp++] = offset;
-                    stack[sp++] = offset + 1;
+                } else {
+                    int li = offset;
+                    int ri = offset + 1;
+                    float tl = hit_aabb_t(rt_bvh_min_l(li).xyz, rt_bvh_max_c(li).xyz, ro, inv_rd, best_t);
+                    float tr = hit_aabb_t(rt_bvh_min_l(ri).xyz, rt_bvh_max_c(ri).xyz, ro, inv_rd, best_t);
+                    if (tl < 1e29 && tr < 1e29) {
+                        if (sp + 2 <= 64) {
+                            if (tl < tr) { stack[sp++] = ri; stack[sp++] = li; }
+                            else { stack[sp++] = li; stack[sp++] = ri; }
+                        }
+                    } else if (tl < 1e29) {
+                        if (sp + 1 <= 64) stack[sp++] = li;
+                    } else if (tr < 1e29) {
+                        if (sp + 1 <= 64) stack[sp++] = ri;
+                    }
                 }
             }
         }
