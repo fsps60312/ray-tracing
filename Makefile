@@ -193,6 +193,12 @@ taipei-full: pack-rtb
 	./build/pack_rtb build/taipei/taipei_city.scene build/taipei/taipei_city.rtb
 	$(PYTHON) tools/compress_rtb.py build/taipei/taipei_city.rtb
 
+preview-taipei-views: render-cli
+	$(PYTHON) tools/render_views.py --config assets/scenes/taipei_views.json --profile preview --all
+
+render-taipei-views: render-cli
+	$(PYTHON) tools/render_views.py --config assets/scenes/taipei_views.json --profile official --all
+
 web:
 	$(PYTHON) tools/build_web.py
 

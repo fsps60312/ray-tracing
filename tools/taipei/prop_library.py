@@ -1,0 +1,720 @@
+"""Modular, zero-trademark 1 cm-precision reusable 3D street-prop & unit library.
+
+Generates 19 standalone Wavefront .obj files under assets/props/ plus props.mtl.
+Every unit is saved ONCE on disk and instanced across scenes via .scene manifests
+(powered by ObjAssetCache + `include` in src/io/).
+
+World scale: 1.0 unit = 100 m => 0.0100 = 1.0 m, 0.0010 = 10 cm, 0.0001 = 1 cm.
+"""
+
+from __future__ import annotations
+
+import math
+import pathlib
+
+from .geometry import ObjBuilder
+
+
+def _add_prism(
+    ob: ObjBuilder,
+    mat: str,
+    cx: float,
+    cz: float,
+    y0: float,
+    y1: float,
+    r0: float,
+    r1: float,
+    segs: int = 8,
+    cap_top: bool = True,
+    cap_bot: bool = False,
+    top_mat: str | None = None,
+) -> None:
+    for i in range(segs):
+        a0 = (i / segs) * 2.0 * math.pi
+        a1 = ((i + 1) / segs) * 2.0 * math.pi
+        c0, s0 = math.cos(a0), math.sin(a0)
+        c1, s1 = math.cos(a1), math.sin(a1)
+        p0 = (cx + r0 * c0, y0, cz + r0 * s0)
+        p1 = (cx + r0 * c1, y0, cz + r0 * s1)
+        p2 = (cx + r1 * c1, y1, cz + r1 * s1)
+        p3 = (cx + r1 * c0, y1, cz + r1 * s0)
+        ob.add_quad(mat, p0, p1, p2, p3)
+    if cap_top and r1 > 1e-6:
+        tm = top_mat or mat
+        center = (cx, y1, cz)
+        for i in range(segs):
+            a0 = (i / segs) * 2.0 * math.pi
+            a1 = ((i + 1) / segs) * 2.0 * math.pi
+            p0 = (cx + r1 * math.cos(a0), y1, cz + r1 * math.sin(a0))
+            p1 = (cx + r1 * math.cos(a1), y1, cz + r1 * math.sin(a1))
+            ob.add_tri(tm, p0, p1, center, normal=(0, 1, 0))
+    if cap_bot and r0 > 1e-6:
+        center = (cx, y0, cz)
+        for i in range(segs):
+            a0 = (i / segs) * 2.0 * math.pi
+            a1 = ((i + 1) / segs) * 2.0 * math.pi
+            p0 = (cx + r0 * math.cos(a0), y0, cz + r0 * math.sin(a0))
+            p1 = (cx + r0 * math.cos(a1), y0, cz + r0 * math.sin(a1))
+            ob.add_tri(mat, p1, p0, center, normal=(0, -1, 0))
+
+
+def _add_tube_segment(
+    ob: ObjBuilder,
+    mat: str,
+    p0: tuple[float, float, float],
+    p1: tuple[float, float, float],
+    r0: float,
+    r1: float,
+    segs: int = 8,
+    cap_end: bool = False,
+) -> None:
+    dx, dy, dz = p1[0] - p0[0], p1[1] - p0[1], p1[2] - p0[2]
+    L = math.sqrt(dx * dx + dy * dy + dz * dz)
+    if L < 1e-7:
+        return
+    tx, ty, tz = dx / L, dy / L, dz / L
+    # Choose orthonormal frame (u, v) perpendicular to tangent t
+    if abs(ty) < 0.9:
+        rx, ry, rz = 0.0, 1.0, 0.0
+    else:
+        rx, ry, rz = 1.0, 0.0, 0.0
+    ux = ty * rz - tz * ry
+    uy = tz * rx - tx * rz
+    uz = tx * ry - ty * rx
+    ul = math.sqrt(ux * ux + uy * uy + uz * uz)
+    ux, uy, uz = ux / ul, uy / ul, uz / ul
+    vx = ty * uz - tz * uy
+    vy = tz * ux - tx * uz
+    vz = tx * uy - ty * ux
+
+    def ring_pt(base, r, ang):
+        ca, sa = math.cos(ang), math.sin(ang)
+        return (
+            base[0] + r * (ca * ux + sa * vx),
+            base[1] + r * (ca * uy + sa * vy),
+            base[2] + r * (ca * uz + sa * vz),
+        )
+
+    for i in range(segs):
+        a0 = (i / segs) * 2.0 * math.pi
+        a1 = ((i + 1) / segs) * 2.0 * math.pi
+        q0 = ring_pt(p0, r0, a0)
+        q1 = ring_pt(p0, r0, a1)
+        q2 = ring_pt(p1, r1, a1)
+        q3 = ring_pt(p1, r1, a0)
+        ob.add_quad(mat, q0, q1, q2, q3)
+    if cap_end and r1 > 1e-6:
+        for i in range(segs):
+            a0 = (i / segs) * 2.0 * math.pi
+            a1 = ((i + 1) / segs) * 2.0 * math.pi
+            ob.add_tri(mat, ring_pt(p1, r1, a0), ring_pt(p1, r1, a1), p1, normal=(tx, ty, tz))
+
+
+def _add_box_bounds(
+    ob: ObjBuilder,
+    mat: str,
+    x0: float,
+    x1: float,
+    y0: float,
+    y1: float,
+    z0: float,
+    z1: float,
+    top_mat: str | None = None,
+) -> None:
+    if x1 <= x0 or y1 <= y0 or z1 <= z0:
+        return
+    ob.add_box(
+        mat,
+        0.5 * (x0 + x1),
+        y0,
+        0.5 * (z0 + z1),
+        0.5 * (x1 - x0),
+        y1 - y0,
+        0.5 * (z1 - z0),
+        roof_mat=top_mat or mat,
+        uv_tile_u=0.02,
+        uv_tile_v=0.02,
+    )
+
+
+def _add_wheel_x(
+    ob: ObjBuilder,
+    tire_mat: str,
+    hub_mat: str,
+    cx: float,
+    cy: float,
+    cz: float,
+    r_outer: float,
+    r_rim: float,
+    half_w: float,
+    segs: int = 12,
+) -> None:
+    """Wheel rolling along X (axle along Z)."""
+    for i in range(segs):
+        a0 = (i / segs) * 2.0 * math.pi
+        a1 = ((i + 1) / segs) * 2.0 * math.pi
+        x0, y0 = cx + r_outer * math.cos(a0), cy + r_outer * math.sin(a0)
+        x1, y1 = cx + r_outer * math.cos(a1), cy + r_outer * math.sin(a1)
+        ix0, iy0 = cx + r_rim * math.cos(a0), cy + r_rim * math.sin(a0)
+        ix1, iy1 = cx + r_rim * math.cos(a1), cy + r_rim * math.sin(a1)
+        # Tread
+        ob.add_quad(tire_mat, (x0, y0, cz - half_w), (x1, y1, cz - half_w), (x1, y1, cz + half_w), (x0, y0, cz + half_w))
+        # Sidewalls
+        ob.add_quad(tire_mat, (ix0, iy0, cz + half_w), (ix1, iy1, cz + half_w), (x1, y1, cz + half_w), (x0, y0, cz + half_w), normal=(0, 0, 1))
+        ob.add_quad(tire_mat, (x0, y0, cz - half_w), (x1, y1, cz - half_w), (ix1, iy1, cz - half_w), (ix0, iy0, cz - half_w), normal=(0, 0, -1))
+        # Alloy hub disc
+        hw = half_w * 0.72
+        ob.add_tri(hub_mat, (cx, cy, cz + hw), (ix0, iy0, cz + hw), (ix1, iy1, cz + hw), normal=(0, 0, 1))
+        ob.add_tri(hub_mat, (cx, cy, cz - hw), (ix1, iy1, cz - hw), (ix0, iy0, cz - hw), normal=(0, 0, -1))
+
+
+def _add_ellipsoid(
+    ob: ObjBuilder,
+    mat: str,
+    cx: float,
+    cy: float,
+    cz: float,
+    rx: float,
+    ry: float,
+    rz: float,
+    segs: int = 9,
+    rings: int = 5,
+) -> None:
+    for r in range(rings):
+        p0 = (r / rings) * math.pi - math.pi * 0.5
+        p1 = ((r + 1) / rings) * math.pi - math.pi * 0.5
+        cp0, sp0 = math.cos(p0), math.sin(p0)
+        cp1, sp1 = math.cos(p1), math.sin(p1)
+        for s in range(segs):
+            a0 = (s / segs) * 2.0 * math.pi
+            a1 = ((s + 1) / segs) * 2.0 * math.pi
+            v00 = (cx + rx * cp0 * math.cos(a0), cy + ry * sp0, cz + rz * cp0 * math.sin(a0))
+            v10 = (cx + rx * cp0 * math.cos(a1), cy + ry * sp0, cz + rz * cp0 * math.sin(a1))
+            v11 = (cx + rx * cp1 * math.cos(a1), cy + ry * sp1, cz + rz * cp1 * math.sin(a1))
+            v01 = (cx + rx * cp1 * math.cos(a0), cy + ry * sp1, cz + rz * cp1 * math.sin(a0))
+            ob.add_quad(mat, v00, v10, v11, v01)
+
+
+def _write_props_mtl(out_dir: pathlib.Path) -> None:
+    mtl = """# Shared zero-trademark materials for reusable 3D street-prop units (assets/props/)
+newmtl prop_concrete
+Kd 0.58 0.57 0.54
+illum 2
+
+newmtl prop_curb_dark
+Kd 0.36 0.36 0.35
+illum 2
+
+newmtl prop_steel_dark
+Kd 0.17 0.19 0.22
+Ks 0.65 0.68 0.72
+Pm 0.85
+Pr 0.30
+illum 3
+
+newmtl prop_steel_bright
+Kd 0.76 0.78 0.80
+Ks 0.90 0.92 0.95
+Pm 0.95
+Pr 0.20
+illum 3
+
+newmtl prop_galvanized
+Kd 0.52 0.54 0.56
+Ks 0.72 0.74 0.76
+Pm 0.82
+Pr 0.36
+illum 3
+
+newmtl prop_signal_body
+Kd 0.08 0.09 0.10
+Ks 0.35 0.35 0.35
+Pm 0.15
+Pr 0.45
+illum 2
+
+newmtl prop_lens_off
+Kd 0.06 0.07 0.07
+Ks 0.90 0.92 0.95
+Pm 0.0
+Pr 0.08
+Ni 1.52
+illum 2
+
+newmtl prop_signal_red
+Kd 1.0 0.04 0.02
+Ke 12.0 0.14 0.04
+illum 2
+
+newmtl prop_white
+Kd 0.92 0.92 0.90
+illum 2
+
+newmtl prop_yellow_tactile
+Kd 0.90 0.70 0.10
+illum 2
+
+newmtl prop_sign_green
+Kd 0.06 0.40 0.24
+Ks 0.55 0.65 0.60
+Pm 0.0
+Pr 0.24
+Ni 1.48
+illum 2
+
+newmtl prop_lamp_glow
+Kd 1.0 0.96 0.88
+Ke 2.8 2.4 1.8
+illum 2
+
+newmtl prop_panel_glow
+Kd 0.96 0.98 1.0
+Ke 1.6 1.8 2.1
+illum 2
+
+newmtl prop_utility_sage
+Kd 0.42 0.50 0.44
+Ks 0.45 0.48 0.46
+Pm 0.10
+Pr 0.35
+illum 2
+
+newmtl prop_hydrant_red
+Kd 0.76 0.10 0.08
+Ks 0.88 0.80 0.78
+Pm 0.0
+Pr 0.18
+Ni 1.50
+illum 2
+
+newmtl prop_glass_tint
+Kd 0.18 0.28 0.34
+Ks 0.92 0.96 1.0
+Pm 0.0
+Pr 0.06
+Ni 1.52
+illum 2
+
+newmtl prop_wood_slat
+Kd 0.46 0.31 0.19
+illum 2
+
+newmtl prop_rubber
+Kd 0.09 0.09 0.10
+illum 2
+
+newmtl prop_scooter_body
+Kd 0.86 0.88 0.90
+Ks 0.92 0.94 0.96
+Pm 0.0
+Pr 0.12
+Ni 1.52
+illum 2
+
+newmtl prop_scooter_accent
+Kd 0.12 0.26 0.44
+Ks 0.85 0.88 0.92
+Pm 0.0
+Pr 0.18
+Ni 1.50
+illum 2
+
+newmtl prop_badge_blue
+Kd 0.14 0.42 0.78
+illum 2
+
+newmtl prop_badge_green
+Kd 0.16 0.56 0.30
+illum 2
+
+newmtl prop_soil
+Kd 0.24 0.19 0.14
+illum 2
+
+newmtl prop_bark
+Kd 0.28 0.21 0.15
+illum 2
+
+newmtl prop_leaf_dark
+Kd 0.12 0.31 0.13
+illum 2
+
+newmtl prop_leaf_bright
+Kd 0.20 0.43 0.18
+illum 2
+"""
+    (out_dir / "props.mtl").write_text(mtl, encoding="utf-8")
+
+
+def _new_ob() -> ObjBuilder:
+    return ObjBuilder("props.mtl", xz_decimals=4, y_decimals=4)
+
+
+def _gen_pole_base_plinth(out_dir: pathlib.Path) -> int:
+    ob = _new_ob()
+    # Octagonal beveled concrete footing (r=0.38m -> 0.30m, h=0.38m)
+    _add_prism(ob, "prop_concrete", 0, 0, 0.0, 0.0032, 0.0038, 0.0036, segs=8, cap_top=True)
+    _add_prism(ob, "prop_curb_dark", 0, 0, 0.0032, 0.0040, 0.0036, 0.0030, segs=8, cap_top=True)
+    # Bolted steel flange plate
+    _add_prism(ob, "prop_steel_dark", 0, 0, 0.0040, 0.0046, 0.0028, 0.0028, segs=8, cap_top=True)
+    for bx, bz in ((0.0019, 0.0019), (-0.0019, 0.0019), (0.0019, -0.0019), (-0.0019, -0.0019)):
+        _add_prism(ob, "prop_steel_bright", bx, bz, 0.0046, 0.0052, 0.00035, 0.00035, segs=6, cap_top=True)
+    return ob.write(out_dir / "pole_base_plinth.obj", "Shared octagonal pole footing + steel flange + 4 anchor bolts")
+
+
+def _gen_traffic_mast_cantilever(out_dir: pathlib.Path) -> int:
+    ob = _new_ob()
+    # Tapered 12-sided 6.2m mast sitting on plinth top (y=0.0042 -> 0.0660)
+    _add_prism(ob, "prop_steel_dark", 0, 0, 0.0042, 0.0660, 0.0020, 0.0013, segs=12, cap_top=True)
+    # Decorative/reinforcing collar rings
+    for cy, cr in ((0.0048, 0.0022), (0.0290, 0.0019), (0.0550, 0.0018), (0.0580, 0.0018), (0.0652, 0.0016)):
+        _add_prism(ob, "prop_galvanized", 0, 0, cy, cy + 0.0008, cr, cr, segs=10, cap_top=True)
+    # Side electrical junction box
+    _add_box_bounds(ob, "prop_galvanized", -0.0013, 0.0013, 0.0135, 0.0200, 0.0018, 0.0034)
+    # Gusset collar at cantilever shoulder
+    _add_box_bounds(ob, "prop_steel_dark", -0.0018, 0.0018, 0.0540, 0.0595, -0.0040, 0.0020)
+    # Tapered cantilever arm extending along local -Z (7.4 m reach)
+    _add_tube_segment(ob, "prop_steel_dark", (0.0, 0.0565, -0.0010), (0.0, 0.0565, -0.0740), 0.00135, 0.00085, segs=10, cap_end=True)
+    # Upper diagonal tension strut + clamp sleeve
+    _add_tube_segment(ob, "prop_galvanized", (0.0, 0.0630, -0.0005), (0.0, 0.0568, -0.0440), 0.00055, 0.00045, segs=8, cap_end=True)
+    _add_prism(ob, "prop_steel_dark", 0, 0, 0.0658, 0.0672, 0.0015, 0.0005, segs=8, cap_top=True)
+    return ob.write(out_dir / "traffic_mast_cantilever.obj", "Taiwanese cantilever traffic mast (arm spans local -Z, 7.4 m)")
+
+
+def _gen_traffic_signal_housing_3(out_dir: pathlib.Path) -> int:
+    ob = _new_ob()
+    # Faces local -X. Origin at housing center.
+    # Retroreflective white-edged black backplate (反光背板)
+    _add_box_bounds(ob, "prop_white", -0.0005, 0.0002, -0.0036, 0.0036, -0.0089, 0.0089)
+    _add_box_bounds(ob, "prop_signal_body", -0.0007, 0.0004, -0.0032, 0.0032, -0.0085, 0.0085)
+    # Main dark aluminum 3-aspect housing body
+    _add_box_bounds(ob, "prop_signal_body", -0.0020, 0.0018, -0.0024, 0.0024, -0.0076, 0.0076)
+    # Top mounting clamp brackets reaching up to mast arm centerline
+    for cz in (-0.0040, 0.0040):
+        _add_box_bounds(ob, "prop_galvanized", -0.0008, 0.0008, 0.0024, 0.0044, cz - 0.0006, cz + 0.0006)
+    # 3 recessed rings + curved 10-segment arched sun-hood visors extending toward -X
+    for cz in (-0.0048, 0.0, 0.0048):
+        r_in = 0.00175
+        r_out = 0.00205
+        # Bezel ring on face (-X)
+        for i in range(10):
+            a0 = (i / 10) * 2.0 * math.pi
+            a1 = ((i + 1) / 10) * 2.0 * math.pi
+            p0 = (-0.0021, r_in * math.sin(a0), cz + r_in * math.cos(a0))
+            p1 = (-0.0021, r_in * math.sin(a1), cz + r_in * math.cos(a1))
+            p2 = (-0.0021, r_out * math.sin(a1), cz + r_out * math.cos(a1))
+            p3 = (-0.0021, r_out * math.sin(a0), cz + r_out * math.cos(a0))
+            ob.add_quad("prop_steel_dark", p0, p1, p2, p3, normal=(-1, 0, 0))
+        # Upper arched visor hood (0..pi in upper semicircle)
+        hood_segs = 8
+        for i in range(hood_segs):
+            a0 = (i / hood_segs) * math.pi
+            a1 = ((i + 1) / hood_segs) * math.pi
+            y0, z0 = r_out * math.sin(a0), cz + r_out * math.cos(a0)
+            y1, z1 = r_out * math.sin(a1), cz + r_out * math.cos(a1)
+            x_tip0 = -0.0048 if math.sin(a0) > 0.35 else -0.0036
+            x_tip1 = -0.0048 if math.sin(a1) > 0.35 else -0.0036
+            ob.add_quad("prop_signal_body", (-0.0020, y0, z0), (-0.0020, y1, z1), (x_tip1, y1, z1), (x_tip0, y0, z0))
+            ob.add_quad("prop_signal_body", (x_tip0, y0 * 0.94, cz + (z0 - cz) * 0.94), (x_tip1, y1 * 0.94, cz + (z1 - cz) * 0.94), (-0.0020, y1 * 0.94, cz + (z1 - cz) * 0.94), (-0.0020, y0 * 0.94, cz + (z0 - cz) * 0.94))
+    return ob.write(out_dir / "traffic_signal_housing_3.obj", "Taiwanese horizontal 3-aspect traffic signal housing (faces -X)")
+
+
+def _gen_signal_lens(out_dir: pathlib.Path) -> int:
+    ob = _new_ob()
+    # Single-material reusable domed Fresnel lens disc facing -X (radius 15.5 cm)
+    segs = 12
+    r_base = 0.00160
+    r_mid = 0.00105
+    apex = (-0.00042, 0.0, 0.0)
+    for i in range(segs):
+        a0 = (i / segs) * 2.0 * math.pi
+        a1 = ((i + 1) / segs) * 2.0 * math.pi
+        b0 = (0.0, r_base * math.sin(a0), r_base * math.cos(a0))
+        b1 = (0.0, r_base * math.sin(a1), r_base * math.cos(a1))
+        m0 = (-0.00028, r_mid * math.sin(a0), r_mid * math.cos(a0))
+        m1 = (-0.00028, r_mid * math.sin(a1), r_mid * math.cos(a1))
+        ob.add_quad("prop_lens_off", b0, m0, m1, b1)
+        ob.add_tri("prop_lens_off", m0, apex, m1)
+    return ob.write(out_dir / "signal_lens.obj", "Reusable domed Fresnel traffic signal lens (single material, faces -X)")
+
+
+def _gen_pedestrian_signal_post(out_dir: pathlib.Path) -> int:
+    ob = _new_ob()
+    # Base flange + 3.65m galvanized pole
+    _add_prism(ob, "prop_steel_dark", 0, 0, 0.0, 0.0012, 0.0018, 0.0018, segs=8, cap_top=True)
+    _add_prism(ob, "prop_galvanized", 0, 0, 0.0012, 0.0368, 0.0011, 0.00095, segs=10, cap_top=True)
+    # Side push-button crossing box at 1.15 m
+    _add_box_bounds(ob, "prop_yellow_tactile", -0.0018, -0.0008, 0.0108, 0.0130, -0.0009, 0.0009)
+    # Dual-chamber vertical pedestrian housing facing -X (2.68 m .. 3.62 m)
+    _add_box_bounds(ob, "prop_signal_body", -0.0019, 0.0017, 0.0268, 0.0362, -0.0024, 0.0024)
+    # White backplate border
+    _add_box_bounds(ob, "prop_white", -0.0006, -0.0002, 0.0263, 0.0367, -0.0028, 0.0028)
+    # Upper panel: vivid RED emissive stop aspect + overhanging hood visor
+    ob.add_quad("prop_signal_red", (-0.0021, 0.0318, -0.0018), (-0.0021, 0.0318, 0.0018), (-0.0021, 0.0354, 0.0018), (-0.0021, 0.0354, -0.0018), normal=(-1, 0, 0))
+    _add_box_bounds(ob, "prop_signal_body", -0.0038, -0.0019, 0.0354, 0.0360, -0.0022, 0.0022)
+    # Lower panel: dark smoked countdown aspect + visor
+    ob.add_quad("prop_lens_off", (-0.0021, 0.0276, -0.0018), (-0.0021, 0.0276, 0.0018), (-0.0021, 0.0310, 0.0018), (-0.0021, 0.0310, -0.0018), normal=(-1, 0, 0))
+    _add_box_bounds(ob, "prop_signal_body", -0.0038, -0.0019, 0.0310, 0.0315, -0.0022, 0.0022)
+    # Top cap
+    _add_prism(ob, "prop_steel_dark", 0, 0, 0.0368, 0.0375, 0.0011, 0.0004, segs=8, cap_top=True)
+    return ob.write(out_dir / "pedestrian_signal_post.obj", "Taiwanese dual-panel pedestrian red signal pole with push-button box")
+
+
+def _gen_street_sign_blade(out_dir: pathlib.Path) -> int:
+    ob = _new_ob()
+    # Emerald green reflective street-name sign plate (2.1 m wide x 0.46 m tall, facing -X)
+    _add_box_bounds(ob, "prop_white", -0.0003, 0.0003, -0.0023, 0.0023, -0.0105, 0.0105)
+    _add_box_bounds(ob, "prop_sign_green", -0.0004, 0.0004, -0.0020, 0.0020, -0.0102, 0.0102)
+    # Crisp white graphic glyph bars (suggesting road name + section text cleanly)
+    for gz0, gz1 in ((-0.0080, -0.0052), (-0.0044, -0.0014), (-0.0006, 0.0024), (0.0034, 0.0078)):
+        ob.add_quad("prop_white", (-0.0005, 0.0003, gz0), (-0.0005, 0.0003, gz1), (-0.0005, 0.0012, gz1), (-0.0005, 0.0012, gz0), normal=(-1, 0, 0))
+    ob.add_quad("prop_white", (-0.0005, -0.0011, -0.0068), (-0.0005, -0.0011, 0.0068), (-0.0005, -0.0005, 0.0068), (-0.0005, -0.0005, -0.0068), normal=(-1, 0, 0))
+    # Mounting pipe clamps
+    for cz in (-0.0060, 0.0060):
+        _add_box_bounds(ob, "prop_galvanized", -0.0006, 0.0008, 0.0020, 0.0034, cz - 0.0005, cz + 0.0005)
+    return ob.write(out_dir / "street_sign_blade.obj", "Taipei emerald-green reflective street-name sign plate (faces -X)")
+
+
+def _gen_street_lamp_pole(out_dir: pathlib.Path) -> int:
+    ob = _new_ob()
+    # Tapered 10-sided 7.0 m shaft starting at plinth top (y=0.0042..0.0740)
+    _add_prism(ob, "prop_steel_dark", 0, 0, 0.0042, 0.0736, 0.00155, 0.00085, segs=10, cap_top=True)
+    # Inspection hatch door + collar rings + finial
+    _add_box_bounds(ob, "prop_galvanized", -0.0006, 0.0006, 0.0105, 0.0165, -0.0017, -0.0012)
+    _add_prism(ob, "prop_galvanized", 0, 0, 0.0046, 0.0053, 0.00175, 0.00175, segs=10, cap_top=True)
+    _add_prism(ob, "prop_galvanized", 0, 0, 0.0694, 0.0704, 0.00115, 0.00115, segs=10, cap_top=True)
+    _add_prism(ob, "prop_steel_dark", 0, 0, 0.0736, 0.0752, 0.0010, 0.0003, segs=8, cap_top=True)
+    return ob.write(out_dir / "street_lamp_pole.obj", "Shared arterial street lamp pole (accepts 1x sidewalk or 2x median lamp arms)")
+
+
+def _gen_street_lamp_arm(out_dir: pathlib.Path) -> int:
+    ob = _new_ob()
+    # 5-segment curved gooseneck arm curving outward along local -Z (2.2 m reach)
+    pts = [
+        (0.0, 0.0, 0.0),
+        (0.0, 0.0028, -0.0055),
+        (0.0, 0.0050, -0.0115),
+        (0.0, 0.0062, -0.0170),
+        (0.0, 0.0064, -0.0215),
+    ]
+    for i in range(len(pts) - 1):
+        r0 = 0.00072 - i * 0.00007
+        r1 = 0.00065 - i * 0.00007
+        _add_tube_segment(ob, "prop_steel_dark", pts[i], pts[i + 1], r0, r1, segs=8, cap_end=(i == len(pts) - 2))
+    # Sculpted cobra-head LED luminaire
+    _add_box_bounds(ob, "prop_steel_dark", -0.0022, 0.0022, 0.0054, 0.0074, -0.0268, -0.0196)
+    _add_box_bounds(ob, "prop_galvanized", -0.0018, 0.0018, 0.0072, 0.0078, -0.0258, -0.0204)
+    # Frosted LED diffuser lens underneath
+    ob.add_quad("prop_lamp_glow", (-0.0016, 0.0052, -0.0258), (0.0016, 0.0052, -0.0258), (0.0016, 0.0052, -0.0208), (-0.0016, 0.0052, -0.0208), normal=(0, -1, 0))
+    return ob.write(out_dir / "street_lamp_arm.obj", "Curved gooseneck LED luminaire arm (extends local -Z; double for median)")
+
+
+def _gen_bollard_post(out_dir: pathlib.Path) -> int:
+    ob = _new_ob()
+    _add_prism(ob, "prop_steel_dark", 0, 0, 0.0, 0.0007, 0.00125, 0.00110, segs=10, cap_top=True)
+    _add_prism(ob, "prop_steel_bright", 0, 0, 0.0007, 0.0068, 0.00080, 0.00078, segs=10, cap_top=False)
+    _add_prism(ob, "prop_yellow_tactile", 0, 0, 0.0068, 0.0075, 0.00081, 0.00081, segs=10, cap_top=False)
+    _add_prism(ob, "prop_steel_bright", 0, 0, 0.0075, 0.0080, 0.00079, 0.00079, segs=10, cap_top=False)
+    _add_prism(ob, "prop_white", 0, 0, 0.0080, 0.0085, 0.00081, 0.00081, segs=10, cap_top=False)
+    _add_prism(ob, "prop_steel_bright", 0, 0, 0.0085, 0.0092, 0.00078, 0.00038, segs=10, cap_top=True)
+    return ob.write(out_dir / "bollard_post.obj", "Brushed stainless bollard with yellow/white reflective bands (0.92 m)")
+
+
+def _gen_tactile_tile_unit(out_dir: pathlib.Path) -> int:
+    ob = _new_ob()
+    # 2.0 m long (Z) x 0.60 m wide (X), beveled base + 5 raised guide ribs
+    _add_box_bounds(ob, "prop_yellow_tactile", -0.0030, 0.0030, 0.0, 0.00025, -0.0100, 0.0100)
+    for rx in (-0.0022, -0.0011, 0.0, 0.0011, 0.0022):
+        _add_box_bounds(ob, "prop_yellow_tactile", rx - 0.00022, rx + 0.00022, 0.00025, 0.00048, -0.0096, 0.0096)
+    return ob.write(out_dir / "tactile_tile_unit.obj", "Taipei yellow tactile paving module (2.0 x 0.6 m, guide ribs along Z)")
+
+
+def _gen_zebra_stripe_unit(out_dir: pathlib.Path) -> int:
+    ob = _new_ob()
+    # 3.6 m long (X) x 0.54 m wide (Z) x 4 cm beveled paint stripe
+    _add_box_bounds(ob, "prop_white", -0.0180, 0.0180, 0.0, 0.00042, -0.0027, 0.0027)
+    return ob.write(out_dir / "zebra_stripe_unit.obj", "Crosswalk zebra stripe unit (3.6 x 0.54 m along X)")
+
+
+def _gen_utility_box_taipei(out_dir: pathlib.Path) -> int:
+    ob = _new_ob()
+    # Concrete plinth (1.36 x 0.88 x 0.24 m)
+    _add_box_bounds(ob, "prop_concrete", -0.0068, 0.0068, 0.0, 0.0024, -0.0044, 0.0044)
+    # Sage-green cabinet body
+    _add_box_bounds(ob, "prop_utility_sage", -0.0062, 0.0062, 0.0024, 0.0144, -0.0038, 0.0038)
+    # Sloped overhanging rain cap
+    _add_box_bounds(ob, "prop_curb_dark", -0.0066, 0.0066, 0.0144, 0.0154, -0.0042, 0.0042)
+    # Recessed double doors & vent louvers on -Z and +Z faces
+    for side in (-1.0, 1.0):
+        z_f = side * 0.0039
+        ob.add_quad("prop_curb_dark", (-0.0002, 0.0030, z_f), (0.0002, 0.0030, z_f), (0.0002, 0.0138, z_f), (-0.0002, 0.0138, z_f))
+        for vy in (0.0044, 0.0052, 0.0060, 0.0112, 0.0120):
+            _add_box_bounds(ob, "prop_curb_dark", -0.0050, -0.0014, vy, vy + 0.0004, min(side * 0.0038, side * 0.0041), max(side * 0.0038, side * 0.0041))
+            _add_box_bounds(ob, "prop_curb_dark", 0.0014, 0.0050, vy, vy + 0.0004, min(side * 0.0038, side * 0.0041), max(side * 0.0038, side * 0.0041))
+        # Door handles
+        _add_box_bounds(ob, "prop_steel_bright", -0.0012, -0.0008, 0.0080, 0.0094, min(side * 0.0038, side * 0.0043), max(side * 0.0038, side * 0.0043))
+        _add_box_bounds(ob, "prop_steel_bright", 0.0008, 0.0012, 0.0080, 0.0094, min(side * 0.0038, side * 0.0043), max(side * 0.0038, side * 0.0043))
+    return ob.write(out_dir / "utility_box_taipei.obj", "Taipei sage-green sidewalk transformer/signal cabinet")
+
+
+def _gen_bus_shelter_unit(out_dir: pathlib.Path) -> int:
+    ob = _new_ob()
+    # 4.6 m wide (X), 1.7 m deep (Z), open toward local -Z
+    for px in (-0.0200, 0.0, 0.0200):
+        _add_box_bounds(ob, "prop_steel_dark", px - 0.0008, px + 0.0008, 0.0, 0.0256, 0.0056, 0.0072)
+    # Cantilevered roof frame + tinted skylight glass panel
+    _add_box_bounds(ob, "prop_steel_dark", -0.0230, 0.0230, 0.0256, 0.0274, -0.0095, 0.0085)
+    _add_box_bounds(ob, "prop_glass_tint", -0.0218, 0.0218, 0.0252, 0.0258, -0.0084, 0.0074)
+    # Rear clearcoat wind-screen glass panel
+    _add_box_bounds(ob, "prop_glass_tint", -0.0192, 0.0192, 0.0020, 0.0238, 0.0061, 0.0066)
+    _add_box_bounds(ob, "prop_steel_dark", -0.0200, 0.0200, 0.0016, 0.0022, 0.0058, 0.0070)
+    # Side backlit route-map lightbox (+X end)
+    _add_box_bounds(ob, "prop_steel_dark", 0.0204, 0.0226, 0.0024, 0.0242, -0.0050, 0.0074)
+    _add_box_bounds(ob, "prop_panel_glow", 0.0202, 0.0228, 0.0040, 0.0224, -0.0038, 0.0062)
+    # Slatted bench along rear wall
+    for lx in (-0.0140, 0.0140):
+        _add_box_bounds(ob, "prop_steel_dark", lx - 0.0005, lx + 0.0005, 0.0, 0.0044, 0.0006, 0.0048)
+    for sz in (0.0004, 0.0018, 0.0032):
+        _add_box_bounds(ob, "prop_wood_slat", -0.0165, 0.0165, 0.0044, 0.0049, sz, sz + 0.0011)
+    return ob.write(out_dir / "bus_shelter_unit.obj", "Modern Taipei cantilevered steel & glass bus shelter (open local -Z)")
+
+
+def _gen_hydrant_taipei(out_dir: pathlib.Path) -> int:
+    ob = _new_ob()
+    _add_prism(ob, "prop_hydrant_red", 0, 0, 0.0, 0.0008, 0.0019, 0.0017, segs=10, cap_top=True)
+    _add_prism(ob, "prop_hydrant_red", 0, 0, 0.0008, 0.0064, 0.00125, 0.00115, segs=10, cap_top=False)
+    _add_prism(ob, "prop_hydrant_red", 0, 0, 0.0064, 0.0078, 0.00135, 0.00085, segs=10, cap_top=True)
+    _add_prism(ob, "prop_steel_bright", 0, 0, 0.0078, 0.0085, 0.00045, 0.00040, segs=6, cap_top=True)
+    # Side & front nozzle caps
+    _add_tube_segment(ob, "prop_hydrant_red", (-0.0019, 0.0050, 0.0), (0.0019, 0.0050, 0.0), 0.00048, 0.00048, segs=8, cap_end=True)
+    _add_tube_segment(ob, "prop_hydrant_red", (0.0, 0.0046, 0.0), (0.0, 0.0046, -0.0020), 0.00062, 0.00062, segs=8, cap_end=True)
+    return ob.write(out_dir / "hydrant_taipei.obj", "Crimson Taipei fire hydrant with side nozzle caps (0.85 m)")
+
+
+def _gen_trash_bin_taipei(out_dir: pathlib.Path) -> int:
+    ob = _new_ob()
+    _add_box_bounds(ob, "prop_curb_dark", -0.0044, 0.0044, 0.0, 0.0008, -0.0022, 0.0022)
+    _add_box_bounds(ob, "prop_steel_bright", -0.0045, 0.0045, 0.0008, 0.0086, -0.0023, 0.0023)
+    # Recycling / waste colored badges on both long faces
+    for side in (-1.0, 1.0):
+        z0 = min(side * 0.0023, side * 0.0025)
+        z1 = max(side * 0.0023, side * 0.0025)
+        _add_box_bounds(ob, "prop_badge_blue", -0.0038, -0.0004, 0.0044, 0.0068, z0, z1)
+        _add_box_bounds(ob, "prop_badge_green", 0.0004, 0.0038, 0.0044, 0.0068, z0, z1)
+    # Hooded dark top cap
+    _add_box_bounds(ob, "prop_steel_dark", -0.0047, 0.0047, 0.0086, 0.0108, -0.0024, 0.0024)
+    return ob.write(out_dir / "trash_bin_taipei.obj", "Dual-compartment brushed stainless Taipei sidewalk trash/recycling bin")
+
+
+def _gen_scooter_taipei(out_dir: pathlib.Path) -> int:
+    ob = _new_ob()
+    # Faces local +X (East); glowing red taillight faces -X (West toward waiting pedestrian!)
+    # Front and rear tires + alloy hubs
+    _add_wheel_x(ob, "prop_rubber", "prop_steel_bright", -0.0056, 0.0022, 0.0, 0.0022, 0.0012, 0.00065, segs=12)
+    _add_wheel_x(ob, "prop_rubber", "prop_steel_bright", 0.0062, 0.0022, 0.0, 0.0022, 0.0012, 0.00060, segs=12)
+    # Lower footrest deck & underbody frame
+    _add_box_bounds(ob, "prop_signal_body", -0.0042, 0.0042, 0.0022, 0.0034, -0.0020, 0.0020)
+    # Front telescopic forks + front fender
+    _add_tube_segment(ob, "prop_steel_bright", (0.0062, 0.0022, -0.0011), (0.0044, 0.0094, -0.0010), 0.00032, 0.00030, segs=6)
+    _add_tube_segment(ob, "prop_steel_bright", (0.0062, 0.0022, 0.0011), (0.0044, 0.0094, 0.0010), 0.00032, 0.00030, segs=6)
+    _add_box_bounds(ob, "prop_scooter_body", 0.0046, 0.0082, 0.0042, 0.0050, -0.0011, 0.0011)
+    # Sculpted front leg-shield fairing (two-tone pearl white + navy accent)
+    _add_box_bounds(ob, "prop_scooter_body", 0.0034, 0.0064, 0.0034, 0.0094, -0.0023, 0.0023)
+    _add_box_bounds(ob, "prop_scooter_accent", 0.0058, 0.0067, 0.0052, 0.0088, -0.0018, 0.0018)
+    # Rear sculpted clearcoat body panels
+    _add_box_bounds(ob, "prop_scooter_body", -0.0076, -0.0004, 0.0032, 0.0068, -0.0025, 0.0025)
+    _add_box_bounds(ob, "prop_scooter_accent", -0.0072, -0.0010, 0.0036, 0.0052, -0.0026, 0.0026)
+    # Leather saddle seat + rear chrome grab rail
+    _add_box_bounds(ob, "prop_rubber", -0.0066, 0.0002, 0.0068, 0.0081, -0.0019, 0.0019)
+    _add_tube_segment(ob, "prop_steel_bright", (-0.0068, 0.0076, -0.0018), (-0.0082, 0.0080, -0.0012), 0.00025, 0.00025, segs=6)
+    _add_tube_segment(ob, "prop_steel_bright", (-0.0068, 0.0076, 0.0018), (-0.0082, 0.0080, 0.0012), 0.00025, 0.00025, segs=6)
+    _add_tube_segment(ob, "prop_steel_bright", (-0.0082, 0.0080, -0.0012), (-0.0082, 0.0080, 0.0012), 0.00025, 0.00025, segs=6)
+    # Handlebars, headlight cowl, and wing mirrors
+    _add_box_bounds(ob, "prop_scooter_body", 0.0036, 0.0054, 0.0094, 0.0108, -0.0018, 0.0018)
+    _add_tube_segment(ob, "prop_rubber", (0.0042, 0.0101, -0.0036), (0.0042, 0.0101, 0.0036), 0.00032, 0.00032, segs=6, cap_end=True)
+    _add_tube_segment(ob, "prop_steel_dark", (0.0043, 0.0104, -0.0024), (0.0042, 0.0124, -0.0034), 0.00018, 0.00018, segs=5)
+    _add_tube_segment(ob, "prop_steel_dark", (0.0043, 0.0104, 0.0024), (0.0042, 0.0124, 0.0034), 0.00018, 0.00018, segs=5)
+    _add_ellipsoid(ob, "prop_steel_dark", 0.0042, 0.0126, -0.0036, 0.0003, 0.0006, 0.0008, segs=6, rings=3)
+    _add_ellipsoid(ob, "prop_steel_dark", 0.0042, 0.0126, 0.0036, 0.0003, 0.0006, 0.0008, segs=6, rings=3)
+    # Headlight (+X) & vivid emissive RED taillight bar (-X)
+    ob.add_quad("prop_lamp_glow", (0.0056, 0.0096, 0.0010), (0.0056, 0.0096, -0.0010), (0.0056, 0.0105, -0.0010), (0.0056, 0.0105, 0.0010), normal=(1, 0, 0))
+    ob.add_quad("prop_signal_red", (-0.0078, 0.0054, -0.0016), (-0.0078, 0.0054, 0.0016), (-0.0078, 0.0066, 0.0016), (-0.0078, 0.0066, -0.0016), normal=(-1, 0, 0))
+    # Rear license plate flap & exhaust pipe
+    _add_box_bounds(ob, "prop_white", -0.0080, -0.0076, 0.0032, 0.0045, -0.0010, 0.0010)
+    _add_tube_segment(ob, "prop_steel_dark", (-0.0020, 0.0022, 0.0022), (-0.0068, 0.0030, 0.0026), 0.00048, 0.00058, segs=6, cap_end=True)
+    return ob.write(out_dir / "scooter_taipei.obj", "Taiwanese commuter scooter (faces +X; red taillight faces -X)")
+
+
+def _gen_tree_trunk_unit(out_dir: pathlib.Path) -> int:
+    ob = _new_ob()
+    # Granite sidewalk tree-pit curb frame (1.8 x 1.8 m) + dark soil bed
+    _add_box_bounds(ob, "prop_soil", -0.0082, 0.0082, 0.0, 0.0006, -0.0082, 0.0082)
+    _add_box_bounds(ob, "prop_concrete", -0.0092, 0.0092, 0.0, 0.0012, 0.0080, 0.0092)
+    _add_box_bounds(ob, "prop_concrete", -0.0092, 0.0092, 0.0, 0.0012, -0.0092, -0.0080)
+    _add_box_bounds(ob, "prop_concrete", -0.0092, -0.0080, 0.0, 0.0012, -0.0080, 0.0080)
+    _add_box_bounds(ob, "prop_concrete", 0.0080, 0.0092, 0.0, 0.0012, -0.0080, 0.0080)
+    # Flared root collar + organic tapered curved trunk + 3 upper limbs
+    _add_prism(ob, "prop_bark", 0, 0, 0.0005, 0.0065, 0.0034, 0.0022, segs=8)
+    _add_tube_segment(ob, "prop_bark", (0.0, 0.0060, 0.0), (0.0008, 0.0200, -0.0005), 0.0022, 0.0017, segs=7)
+    _add_tube_segment(ob, "prop_bark", (0.0008, 0.0195, -0.0005), (0.0, 0.0320, 0.0004), 0.0017, 0.0013, segs=7)
+    _add_tube_segment(ob, "prop_bark", (0.0002, 0.0260, 0.0), (0.0110, 0.0390, 0.0070), 0.0011, 0.0006, segs=6, cap_end=True)
+    _add_tube_segment(ob, "prop_bark", (0.0, 0.0275, 0.0002), (-0.0105, 0.0410, 0.0055), 0.0010, 0.0006, segs=6, cap_end=True)
+    _add_tube_segment(ob, "prop_bark", (0.0, 0.0285, 0.0), (-0.0015, 0.0420, -0.0100), 0.0010, 0.0006, segs=6, cap_end=True)
+    return ob.write(out_dir / "tree_trunk_unit.obj", "Granite tree pit + flared branching boulevard trunk (3.2-4.2 m)")
+
+
+def _gen_tree_canopy_unit(out_dir: pathlib.Path) -> int:
+    ob = _new_ob()
+    # Multi-lobe organic foliage cluster anchored near lower center (0, 0, 0)
+    _add_ellipsoid(ob, "prop_leaf_dark", 0.0, 0.0120, 0.0, 0.0200, 0.0140, 0.0195, segs=9, rings=5)
+    _add_ellipsoid(ob, "prop_leaf_bright", 0.0105, 0.0155, 0.0080, 0.0145, 0.0115, 0.0140, segs=8, rings=4)
+    _add_ellipsoid(ob, "prop_leaf_dark", -0.0110, 0.0105, -0.0075, 0.0150, 0.0110, 0.0145, segs=8, rings=4)
+    _add_ellipsoid(ob, "prop_leaf_bright", -0.0040, 0.0205, 0.0065, 0.0135, 0.0100, 0.0125, segs=7, rings=4)
+    return ob.write(out_dir / "tree_canopy_unit.obj", "Composable multi-lobe tree foliage cluster (2 green tones)")
+
+
+def _gen_rooftop_water_tank(out_dir: pathlib.Path) -> int:
+    ob = _new_ob()
+    # Classic Taipei stainless-steel cylindrical rooftop water tank (白鐵水塔)
+    leg_pts = ((0.0048, 0.0048), (-0.0048, 0.0048), (0.0048, -0.0048), (-0.0048, -0.0048))
+    for lx, lz in leg_pts:
+        _add_tube_segment(ob, "prop_steel_dark", (lx * 1.15, 0.0, lz * 1.15), (lx * 0.85, 0.0075, lz * 0.85), 0.00042, 0.00038, segs=6)
+    _add_prism(ob, "prop_steel_bright", 0, 0, 0.0072, 0.0215, 0.0068, 0.0068, segs=12, cap_top=True, cap_bot=True)
+    # Stiffening horizontal ribs
+    for ry in (0.0105, 0.0145, 0.0185):
+        _add_prism(ob, "prop_galvanized", 0, 0, ry, ry + 0.0006, 0.0071, 0.0071, segs=12, cap_top=False)
+    # Conical stainless top cap + inspection hatch
+    _add_prism(ob, "prop_steel_bright", 0, 0, 0.0215, 0.0248, 0.0070, 0.0008, segs=12, cap_top=True)
+    _add_prism(ob, "prop_galvanized", 0.0028, 0.0020, 0.0224, 0.0242, 0.0014, 0.0014, segs=6, cap_top=True)
+    return ob.write(out_dir / "rooftop_water_tank.obj", "Taipei stainless cylindrical rooftop water tank on 4 angled legs")
+
+
+def generate_prop_library(out_dir: pathlib.Path) -> dict[str, int]:
+    """Generate all 19 reusable street-prop & unit OBJs and return {filename: tri_count}."""
+    out_dir.mkdir(parents=True, exist_ok=True)
+    _write_props_mtl(out_dir)
+    generators = (
+        ("pole_base_plinth.obj", _gen_pole_base_plinth),
+        ("traffic_mast_cantilever.obj", _gen_traffic_mast_cantilever),
+        ("traffic_signal_housing_3.obj", _gen_traffic_signal_housing_3),
+        ("signal_lens.obj", _gen_signal_lens),
+        ("pedestrian_signal_post.obj", _gen_pedestrian_signal_post),
+        ("street_sign_blade.obj", _gen_street_sign_blade),
+        ("street_lamp_pole.obj", _gen_street_lamp_pole),
+        ("street_lamp_arm.obj", _gen_street_lamp_arm),
+        ("bollard_post.obj", _gen_bollard_post),
+        ("tactile_tile_unit.obj", _gen_tactile_tile_unit),
+        ("zebra_stripe_unit.obj", _gen_zebra_stripe_unit),
+        ("utility_box_taipei.obj", _gen_utility_box_taipei),
+        ("bus_shelter_unit.obj", _gen_bus_shelter_unit),
+        ("hydrant_taipei.obj", _gen_hydrant_taipei),
+        ("trash_bin_taipei.obj", _gen_trash_bin_taipei),
+        ("scooter_taipei.obj", _gen_scooter_taipei),
+        ("tree_trunk_unit.obj", _gen_tree_trunk_unit),
+        ("tree_canopy_unit.obj", _gen_tree_canopy_unit),
+        ("rooftop_water_tank.obj", _gen_rooftop_water_tank),
+    )
+    stats: dict[str, int] = {}
+    for fname, fn in generators:
+        stats[fname] = fn(out_dir)
+    return stats

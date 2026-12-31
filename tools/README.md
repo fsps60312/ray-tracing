@@ -3,7 +3,8 @@
 Zero-dependency developer automation scripts and headless utilities (C++23 + Python 3 stdlib only).
 
 ## Files
-- `render_cli.cpp` — headless CLI (`--scene <id|all>` or `--file <path.obj|path.scene>`), `--gpu-info` JSON probe, multi-threaded CPU renderer, and PPM writer using `src/math/color.h`.
+- `render_cli.cpp` — headless CLI (`--scene <id|all>` or `--file <path.obj|path.scene>`), `--cam`, `--ground-res`, `--sun/--sky/--haze/--sun-direct` lighting overrides, `--gpu-info` JSON probe, multi-threaded CPU renderer, and PPM writer using `src/math/color.h`.
+- `render_views.py` — replayable JSON-driven multi-view render runner wrapping `render_cli` + `ppm_to_png.py` (`orbit`/`look_at` cameras, lighting presets, `preview`/`official` profiles, `render_manifest.json`).
 - `render_egl.h/.cpp` — headless EGL GPU backend (GL 4.3 Compute → GL 3.3+ Fragment FBO) reusing `src/gfx/gl_defs.h` and `src/tracer/shader_sources.h`.
 - `png_util.py` — stdlib-only (`zlib` + `struct`) RGB/RGBA PNG encoder & decoder shared by `ppm_to_png.py`, `gen_assets.py`, `compress_rtb.py`, and `taipei/`.
 - `pack_rtb.cpp` — packs any `.scene`/`.obj` into a raw `RTB1` binary with prebuilt C++ 8-bin SAH BVH and deduplicated indexed vertices.

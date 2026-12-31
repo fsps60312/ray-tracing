@@ -1,0 +1,58 @@
+{
+  "version": 1,
+  "description": "Version-controlled streetscape geometry, camera, and prop-instance layout for Xinyi Rd Sec. 4 & Keelung Rd.",
+  "intersection": {
+    "x": 43.04,
+    "z": 16.165,
+    "road_half_z": 0.155,
+    "cross_half_x": 0.130,
+    "sw_depth": 0.100,
+    "curb_h": 0.0020,
+    "mark_lift": 0.0004,
+    "skirt_drop": 0.035,
+    "pad_half_x": 0.36,
+    "pad_half_z": 0.285,
+    "east_blend_dist": 2.40,
+    "east_end_x": 46.60,
+    "west_end_x": 42.20
+  },
+  "pedestrian_camera": {
+    "eye_back_x": 0.078,
+    "eye_height": 0.0170,
+    "eye_sidewalk_z": 0.042,
+    "az_blend": 0.72,
+    "look_pitch_deg": 11.8,
+    "fov_deg": 65.0
+  },
+  "boulevard_lamps_x": [43.46, 43.86, 44.28, 44.72, 45.16, 45.60, 46.06],
+  "median_lamps_x": [44.08, 44.62, 45.16, 45.72],
+  "south_trees_x": [43.54, 43.94, 44.36, 44.80, 45.26, 45.74, 46.20],
+  "north_trees_x": [43.48, 43.88, 44.30, 44.74, 45.20, 45.68, 46.16],
+  "median_trees_x": [43.82, 44.34, 44.88, 45.44, 46.02],
+  "bus_shelters": [
+    {"x": 43.62, "side": "south", "z_offset": 0.056, "rot_y": 0.0},
+    {"x": 43.78, "side": "north", "z_offset": -0.056, "rot_y": 180.0}
+  ],
+  "scooters": [
+    {"kind": "road", "dx_from_cross_x0": 0.055, "dz_from_road_z1": -0.095, "rot_y": 90.0},
+    {"kind": "sidewalk", "x": 43.235, "dz_from_road_z1": 0.052, "rot_y": -82.0},
+    {"kind": "sidewalk", "x": 43.255, "dz_from_road_z1": 0.052, "rot_y": -78.0},
+    {"kind": "sidewalk", "x": 43.275, "dz_from_road_z1": 0.052, "rot_y": -74.0}
+  ],
+  "water_tank_bounds": {
+    "x_min": 43.3,
+    "x_max": 46.0,
+    "z_min": 15.0,
+    "z_max": 16.7,
+    "h_min_m": 10.0,
+    "h_max_m": 32.0,
+    "min_spacing": 0.22,
+    "max_roofs": 6
+  },
+  "dazhi_promenade": {
+    "xs": [32.2, 33.2, 34.2, 35.2],
+    "z": -28.05,
+    "min_terrain_y": 0.14,
+    "y_lift": 0.020
+  }
+}

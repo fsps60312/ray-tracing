@@ -82,32 +82,19 @@ void auto_frame_scene(Scene& scene) noexcept {
     }
 }
 
-[[nodiscard]] std::optional<Scene> load_manifest_scene(const std::filesystem::path& path,
-                                                       std::string* out_error,
-                                                       int ground_res) {
-    std::ifstream in(path);
-    if (!in) {
-        if (out_error) *out_error = "Failed to open scene file: " + path.string();
-        return std::nullopt;
+[[nodiscard]] bool parse_scene_stream(std::string_view text,
+                                      const std::filesystem::path& base_dir,
+                                      Scene& scene,
+                                      ObjAssetCache& cache,
+                                      bool& has_camera,
+                                      int depth,
+                                      std::string* out_error) {
+    if (depth > 8) {
+        if (out_error) *out_error = "Scene include nesting limit exceeded (> 8)";
+        return false;
     }
-    std::ostringstream ss;
-    ss << in.rdbuf();
-    return load_scene_from_text(ss.str(), path.parent_path(), out_error, ground_res);
-}
 
-} // namespace
-
-std::optional<Scene> load_scene_from_text(std::string_view text,
-                                          const std::filesystem::path& base_dir,
-                                          std::string* out_error,
-                                          int ground_res) {
     std::istringstream in{std::string(text)};
-    Scene scene;
-    scene.dirty = true;
-    scene.ground_tex_res = std::clamp(ground_res, 256, 4096);
-    bool has_camera = false;
-    std::unordered_map<std::string, int> tex_cache;
-
     std::string line;
     while (std::getline(in, line)) {
         if (const size_t hash = line.find('#'); hash != std::string::npos) {
@@ -171,6 +158,20 @@ std::optional<Scene> load_scene_from_text(std::string_view text,
                 .albedo_type = Vec4(albedo, static_cast<float>(std::to_underlying(mtype))),
                 .params = Vec4(rough, ior, emission, 0.0f),
             });
+        } else if (cmd == "include") {
+            std::string rel;
+            if (!(iss >> rel)) continue;
+            const std::filesystem::path inc_path = resolve_asset_path(rel, base_dir);
+            std::ifstream inc_in(inc_path);
+            if (!inc_in) {
+                if (out_error) *out_error = "Failed to open included scene file: " + inc_path.string();
+                return false;
+            }
+            std::ostringstream inc_ss;
+            inc_ss << inc_in.rdbuf();
+            if (!parse_scene_stream(inc_ss.str(), inc_path.parent_path(), scene, cache, has_camera, depth + 1, out_error)) {
+                return false;
+            }
         } else if (cmd == "mesh") {
             std::string rel;
             if (!(iss >> rel)) continue;
@@ -199,12 +200,42 @@ std::optional<Scene> load_scene_from_text(std::string_view text,
                 }
             }
             const std::filesystem::path obj_path = resolve_asset_path(rel, base_dir);
-            if (!append_obj_to_scene(scene, obj_path, xf, ov, out_error, &tex_cache)) {
-                return std::nullopt;
+            if (!append_obj_to_scene(scene, obj_path, xf, ov, out_error, &cache)) {
+                return false;
             }
         }
     }
+    return true;
+}
 
+[[nodiscard]] std::optional<Scene> load_manifest_scene(const std::filesystem::path& path,
+                                                       std::string* out_error,
+                                                       int ground_res) {
+    std::ifstream in(path);
+    if (!in) {
+        if (out_error) *out_error = "Failed to open scene file: " + path.string();
+        return std::nullopt;
+    }
+    std::ostringstream ss;
+    ss << in.rdbuf();
+    return load_scene_from_text(ss.str(), path.parent_path(), out_error, ground_res);
+}
+
+} // namespace
+
+std::optional<Scene> load_scene_from_text(std::string_view text,
+                                          const std::filesystem::path& base_dir,
+                                          std::string* out_error,
+                                          int ground_res) {
+    Scene scene;
+    scene.dirty = true;
+    scene.ground_tex_res = std::clamp(ground_res, 256, 4096);
+    bool has_camera = false;
+    ObjAssetCache cache;
+
+    if (!parse_scene_stream(text, base_dir, scene, cache, has_camera, 0, out_error)) {
+        return std::nullopt;
+    }
     if (scene.spheres.empty() && scene.triangles.empty()) {
         if (out_error) *out_error = "Scene manifest contains no geometry";
         return std::nullopt;

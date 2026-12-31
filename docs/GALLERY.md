@@ -4,6 +4,30 @@ Example renders generated headlessly from the exact same `ScenePreset` definitio
 
 ---
 
+## v0.4.0 — 2027-01-01
+
+*Modular reusable 1 cm-precision prop library (`assets/props/`, 19 units / `2,948` unique tris instanced `290×` via `ObjAssetCache` + `.scene` `include`, cutting deduplicated materials `137 → 52`), replayable JSON configs (`assets/scenes/taipei_views.json`, `tools/taipei/street_config.json`, `tools/render_views.py`), and CLI lighting overrides (`--sun/--sky/--haze/--sun-direct`).*
+
+### Taipei City — Pedestrian Red-Light View (`taipei_street_view`, Afternoon Sun)
+![Taipei Street View](renders/taipei_street_view.png)
+* **Version:** `v0.4.0` | **Settings:** `800x450`, 512 SPP, 8 bounces, `afternoon_sun`, `--ground-res 4096`, full **71,389-building** `build/taipei/taipei_city.rtb` (**1,335,950 tris**, **834,377 SAH BVH nodes**, **52 deduplicated materials**, `22.79 MB`) in `98.74 s` on Intel Iris Xe EGL GPU.
+* **Showcases:** True `1.70 m` SW sidewalk corner view at Xinyi Rd Sec. 4 & Keelung Rd with brushed stainless bollards, yellow tactile paving ribs, dual-compartment recycling bin, crimson fire hydrant, northbound commuter scooter, zebra crosswalks, Taiwanese cantilever traffic light (white-edged backplate, arched visors, vivid emissive **RED** lens, emerald street-name sign), dual red pedestrian signals, rooftop water tanks, and Taipei 101 framed to its spire.
+
+### Taipei City — Xinyi Boulevard Twilight (`taipei_street_twilight`, Blue-Hour Twilight)
+![Taipei Boulevard Twilight](renders/taipei_street_twilight.png)
+* **Version:** `v0.4.0` | **Settings:** `800x450`, 512 SPP, 8 bounces, `blue_hour_twilight` (`exposure 1.65`), `--ground-res 4096`, `114.72 s` on Intel Iris Xe EGL GPU.
+* **Showcases:** Reused arterial gooseneck LED streetlamp (`pole_base_plinth` + `street_lamp_pole` + `street_lamp_arm`) & double-arm median lamps, backlit Taipei bus shelters on both sidewalks, branching tree pit + 3-cluster canopy, and full Taipei 101 silhouette against a cobalt twilight sky.
+
+### Taipei City — Keelung River & Dazhi Bridge (`taipei_dazhi_bridge`, Midday Sun)
+![Taipei Dazhi Bridge](renders/taipei_dazhi_bridge.png)
+* **Version:** `v0.4.0` | **Settings:** `800x450`, 512 SPP, 8 bounces, `midday_crisp`, `--ground-res 4096`, `25.80 s` on Intel Iris Xe EGL GPU.
+* **Showcases:** Waterfront angle across the Fresnel-reflective Keelung River framing the crimson tilted arch of **Dazhi Bridge (`大直橋`)**, **Grand Hotel (`圓山大飯店`)** directly under the arch, forested foothills, Songshan Airport, and cross-district reused riverside promenade props.
+
+* **Replay all shots:** `python3 tools/render_views.py --config assets/scenes/taipei_views.json --profile official --all` (or `make render-taipei-views`).
+* **Data License:** © OpenStreetMap contributors (**ODbL v1.0**) · Terrain: Mapzen / Tilezen (NASA/USGS SRTM, GMTED2010, ETOPO1). See [DATA_LICENSES.md](DATA_LICENSES.md).
+
+---
+
 ## v0.3.0 — 2027-01-01
 
 *City-scale 8-bin SAH BVH (`stack[64]`, near-child-first traversal), `.rtb` (`RTB1`) prebuilt-SAH-BVH binary format (zlib + embedded PNG atlas), Direct Sun NEE shadows (`u_sun_direct`), Fresnel `Coat` glass/water (`MaterialType::Coat`), golden-hour sky & exponential distance haze (`u_sun_dir_haze`), 2-tier OBB urban fabric, and modular zero-dependency `tools/taipei/` open-data pipeline.*
@@ -12,14 +36,7 @@ Example renders generated headlessly from the exact same `ScenePreset` definitio
 ![Taipei City](renders/taipei_city.png)
 * **Version:** `v0.3.0` | **Settings (official render):** `800x450`, 512 SPP, 8 bounces, exposure `1.0`, **`--ground-res 4096`** on-the-fly synthesized ground/roads, rendered from full **71,389-building** `build/taipei/taipei_city.rtb` (**1,298,619 valid triangles**, **809,141 SAH BVH nodes**, 22.73 MB compressed) in 54.15 s on Intel Iris Xe EGL GPU.
 * **Showcases:** Direct Sun NEE golden-hour shadows across the entire basin, **558 KB `RTG1` vector ground map** synthesizing **19,344 detailed OSM road ways** (motorways, ramps, arterials, medians, residential streets, alleys, roundabouts, lane markings, Songshan RWY 10/28) + 1,356 parks + green riverside parks (`河濱公園`) + forested SRTM `z=12` DEM hills **on the fly at 1K/2K/4K**, Fresnel-reflective rivers & glass towers, authentic Taipei rooftops (concrete + waterproof green paint), **9 real 3D bridges** (crimson Dazhi Bridge arch), and **15 trademark-free landmarks**.
-* **Live Web Demo:** GitHub Pages (`web/index.html`) ships the compact **16,580-building** showcase (`assets/taipei/taipei_city.rtb`, **6.50 MB**, 305,117 tris, embedded 558 KB `RTG1` + prebuilt SAH BVH) fetched in one request via **Load Real OSM**, with an interactive **Ground 1K / 2K / 4K** on-the-fly HTML5 `<canvas>` road-texture synthesizer; users can also drag-and-drop any `.rtb` (including the 22.73 MB full city!). `web/blogspot-embed.html` stays 100% self-contained.
-* **Data License:** © OpenStreetMap contributors (**ODbL v1.0**) · Terrain: Mapzen / Tilezen (NASA/USGS SRTM, GMTED2010, ETOPO1). See [DATA_LICENSES.md](DATA_LICENSES.md).
-
-### Taipei City — Street View (`taipei_street_view`)
-![Taipei Street View](renders/taipei_street_view.png)
-* **Version:** `v0.3.1` | **Settings:** `800x450`, 512 SPP, 8 bounces, exposure `1.0`, **`--ground-res 4096`** on-the-fly synthesized ground/roads, rendered from full **71,389-building** `build/taipei/taipei_city.rtb` (**1,303,491 valid triangles**, **812,407 SAH BVH nodes**, **4,872-tri 1 cm intersection streetscape**) in 99.17 s on Intel Iris Xe EGL GPU.
-* **Command:** `./build/render_cli --file build/taipei/taipei_city.rtb --ground-res 4096 --cam 43.7969,0.7225,16.1972,-1.4016,-0.2059,1.00,65.0 --out-name taipei_street_view --out-dir docs/renders --backend auto --width 800 --height 450 --spp 512 --bounces 8`
-* **Showcases:** True **1.70 m pedestrian eye-level view** standing on the SW sidewalk corner of Xinyi Rd Sec. 4 & Keelung Rd waiting for a red light: foreground concrete sidewalk, yellow tactile paving (`導盲磚`), steel bollards, raised 20 cm curb, crisp white zebra crosswalk (`斑馬線`), Taiwanese cantilever horizontal traffic light & dual far-corner pedestrian signals glowing vivid emissive **RED**, boulevard street trees & curved lamps, and Taipei 101 towering straight up to its spire inside the frame.
+* **Live Web Demo:** GitHub Pages (`web/index.html`) ships the compact **16,580-building** showcase (`assets/taipei/taipei_city.rtb`, **7.26 MB**, 341,972 tris, embedded 558 KB `RTG1` + prebuilt SAH BVH + 290 instanced street props) fetched in one request via **Load Real OSM**, with an interactive **Ground 1K / 2K / 4K** on-the-fly HTML5 `<canvas>` road-texture synthesizer; users can also drag-and-drop any `.rtb` (including the 22.79 MB full city!). `web/blogspot-embed.html` stays 100% self-contained.
 * **Data License:** © OpenStreetMap contributors (**ODbL v1.0**) · Terrain: Mapzen / Tilezen (NASA/USGS SRTM, GMTED2010, ETOPO1). See [DATA_LICENSES.md](DATA_LICENSES.md).
 
 ---

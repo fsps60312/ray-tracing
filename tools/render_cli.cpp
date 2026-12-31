@@ -109,6 +109,10 @@ int main(int argc, char** argv) {
     int max_bounces = 8;
     int ground_res = 2048;
     float exposure = 1.0f;
+    std::string sun_arg;
+    std::optional<float> sky_override;
+    std::optional<float> haze_override;
+    std::optional<float> sun_direct_override;
     bool gpu_info_only = false;
     std::string out_dir = "docs/renders";
 
@@ -144,6 +148,10 @@ int main(int argc, char** argv) {
         else if (arg == "--bounces") max_bounces = std::atoi(next_val());
         else if (arg == "--ground-res") ground_res = std::atoi(next_val());
         else if (arg == "--exposure") exposure = static_cast<float>(std::atof(next_val()));
+        else if (arg == "--sun") sun_arg = next_val();
+        else if (arg == "--sky") sky_override = static_cast<float>(std::atof(next_val()));
+        else if (arg == "--haze") haze_override = static_cast<float>(std::atof(next_val()));
+        else if (arg == "--sun-direct") sun_direct_override = static_cast<float>(std::atof(next_val()));
         else if (arg == "--gpu-info") gpu_info_only = true;
         else if (arg == "--out-dir") out_dir = next_val();
         else {
@@ -151,6 +159,7 @@ int main(int argc, char** argv) {
                          "Usage: render_cli [--scene <id|all> | --file <path.obj|path.scene>] "
                          "[--backend <auto|gpu|cpu>] [--width W] [--height H] [--spp N] "
                          "[--bounces B] [--ground-res N] [--exposure E] [--cam tx,ty,tz,yaw,pitch,dist,fov] "
+                         "[--sun x,y,z] [--sky S] [--haze H] [--sun-direct D] "
                          "[--out-name NAME] [--out-dir DIR] [--gpu-info]\n");
             return 2;
         }
@@ -230,19 +239,32 @@ int main(int argc, char** argv) {
         return true;
     };
 
-    auto apply_cam_override = [&](rt::Scene& scene) -> bool {
-        if (cam_arg.empty()) return true;
-        float tx = 0, ty = 0, tz = 0, yaw = 0, pitch = 0, dist = 0, fov = 45;
-        if (std::sscanf(cam_arg.c_str(), "%f,%f,%f,%f,%f,%f,%f",
-                        &tx, &ty, &tz, &yaw, &pitch, &dist, &fov) != 7) {
-            std::fprintf(stderr, "[render_cli] ERROR: --cam expects tx,ty,tz,yaw,pitch,dist,fov\n");
-            return false;
+    auto apply_scene_overrides = [&](rt::Scene& scene) -> bool {
+        if (!cam_arg.empty()) {
+            float tx = 0, ty = 0, tz = 0, yaw = 0, pitch = 0, dist = 0, fov = 45;
+            if (std::sscanf(cam_arg.c_str(), "%f,%f,%f,%f,%f,%f,%f",
+                            &tx, &ty, &tz, &yaw, &pitch, &dist, &fov) != 7) {
+                std::fprintf(stderr, "[render_cli] ERROR: --cam expects tx,ty,tz,yaw,pitch,dist,fov\n");
+                return false;
+            }
+            scene.camera.target = {tx, ty, tz};
+            scene.camera.yaw = yaw;
+            scene.camera.pitch = pitch;
+            scene.camera.distance = dist;
+            scene.camera.fov_deg = fov;
         }
-        scene.camera.target = {tx, ty, tz};
-        scene.camera.yaw = yaw;
-        scene.camera.pitch = pitch;
-        scene.camera.distance = dist;
-        scene.camera.fov_deg = fov;
+        if (!sun_arg.empty()) {
+            float sx = 0, sy = 0, sz = 0;
+            if (std::sscanf(sun_arg.c_str(), "%f,%f,%f", &sx, &sy, &sz) != 3) {
+                std::fprintf(stderr, "[render_cli] ERROR: --sun expects x,y,z\n");
+                return false;
+            }
+            const rt::Vec3 s{sx, sy, sz};
+            if (rt::length_sq(s) > 1e-8f) scene.sun_dir = rt::normalize(s);
+        }
+        if (sky_override) scene.sky_intensity = std::max(0.0f, *sky_override);
+        if (haze_override) scene.haze_density = std::max(0.0f, *haze_override);
+        if (sun_direct_override) scene.sun_direct = std::max(0.0f, *sun_direct_override);
         return true;
     };
 
@@ -253,7 +275,7 @@ int main(int argc, char** argv) {
             std::fprintf(stderr, "[render_cli] ERROR: %s\n", err.c_str());
             return 1;
         }
-        if (!apply_cam_override(*scene)) return 2;
+        if (!apply_scene_overrides(*scene)) return 2;
         const std::string stem = out_name_arg.empty()
                                      ? std::filesystem::path(file_arg).stem().string()
                                      : out_name_arg;
@@ -266,7 +288,7 @@ int main(int argc, char** argv) {
         if (scene_arg != "all" && scene_arg != preset.id) continue;
         rendered_any = true;
         rt::Scene sc = preset.build();
-        if (!apply_cam_override(sc)) return 2;
+        if (!apply_scene_overrides(sc)) return 2;
         const std::string stem = (!out_name_arg.empty() && scene_arg != "all")
                                      ? out_name_arg
                                      : std::string(preset.id);

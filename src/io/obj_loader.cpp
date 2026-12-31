@@ -309,54 +309,80 @@ void parse_mtl_file(const std::filesystem::path& mtl_path,
     return mat_idx;
 }
 
+struct ParsedRawTri {
+    Vec3 p0, p1, p2;
+    Vec3 n0, n1, n2;
+    Vec2 uv0, uv1, uv2;
+    bool has_n0 = false;
+    bool has_n1 = false;
+    bool has_n2 = false;
+    size_t mtl_slot = 0u;
+};
+
+[[nodiscard]] std::string canonical_key(const std::filesystem::path& p) {
+    std::error_code ec;
+    const auto wc = std::filesystem::weakly_canonical(p, ec);
+    return (ec ? p.lexically_normal() : wc).generic_string();
+}
+
+[[nodiscard]] std::string make_material_cache_key(const std::filesystem::path& tex_dir,
+                                                  const std::string& mtl_name,
+                                                  const MaterialOverride& ov) {
+    std::string key = canonical_key(tex_dir) + "::" + mtl_name;
+    if (ov.type || ov.albedo || ov.roughness || ov.ior || ov.emission) {
+        char buf[160];
+        std::snprintf(
+            buf, sizeof(buf),
+            "::ov:%d:%d:%.4f,%.4f,%.4f:%d:%.4f:%d:%.4f:%d:%.4f",
+            ov.type ? static_cast<int>(*ov.type) : -1,
+            ov.albedo ? 1 : 0,
+            ov.albedo ? ov.albedo->x : 0.0f,
+            ov.albedo ? ov.albedo->y : 0.0f,
+            ov.albedo ? ov.albedo->z : 0.0f,
+            ov.roughness ? 1 : 0, ov.roughness.value_or(0.0f),
+            ov.ior ? 1 : 0, ov.ior.value_or(0.0f),
+            ov.emission ? 1 : 0, ov.emission.value_or(0.0f));
+        key += buf;
+    }
+    return key;
+}
+
 } // namespace
 
-bool append_obj_to_scene(Scene& scene,
-                         const std::filesystem::path& obj_path,
-                         const MeshTransform& xform,
-                         const MaterialOverride& mat_override,
-                         std::string* out_error,
-                         std::unordered_map<std::string, int>* shared_tex_cache) {
+struct ParsedObjData {
+    std::filesystem::path base_dir;
+    std::unordered_map<std::string, MtlDef> mtl_defs;
+    std::vector<std::string> mtl_names;
+    std::vector<ParsedRawTri> tris;
+};
+
+namespace {
+
+[[nodiscard]] std::shared_ptr<ParsedObjData> parse_obj_file(const std::filesystem::path& obj_path,
+                                                            std::string* out_error) {
     std::ifstream in(obj_path);
     if (!in) {
         if (out_error) *out_error = "Failed to open OBJ file: " + obj_path.string();
-        return false;
+        return nullptr;
     }
 
-    const std::filesystem::path base_dir = obj_path.parent_path();
-    const Mat3 rot = euler_xyz_deg(xform.rotate_deg);
+    auto parsed = std::make_shared<ParsedObjData>();
+    parsed->base_dir = obj_path.parent_path();
 
     std::vector<Vec3> positions;
     std::vector<Vec2> texcoords;
     std::vector<Vec3> normals;
-    std::unordered_map<std::string, MtlDef> mtl_defs;
-    std::unordered_map<std::string, int> mat_cache;
-    std::unordered_map<std::string, int> local_tex_cache;
-    auto& tex_cache = shared_tex_cache ? *shared_tex_cache : local_tex_cache;
+    std::unordered_map<std::string, size_t> slot_map;
 
-    int active_mat = -1;
-    std::string active_mtl_name;
-
-    auto ensure_material = [&]() -> int {
-        if (active_mat >= 0) return active_mat;
-        const std::string key = active_mtl_name;
-        if (const auto it = mat_cache.find(key); it != mat_cache.end()) {
-            active_mat = it->second;
-            return active_mat;
-        }
-        MtlDef def{};
-        if (!key.empty()) {
-            if (const auto it = mtl_defs.find(key); it != mtl_defs.end()) {
-                def = it->second;
-            }
-        }
-        const std::filesystem::path tex_dir = def.source_dir.empty() ? base_dir : def.source_dir;
-        active_mat = register_mtl(scene, tex_dir, def, mat_override, tex_cache);
-        mat_cache[key] = active_mat;
-        return active_mat;
+    auto get_slot = [&](const std::string& name) -> size_t {
+        if (const auto it = slot_map.find(name); it != slot_map.end()) return it->second;
+        const size_t idx = parsed->mtl_names.size();
+        parsed->mtl_names.push_back(name);
+        slot_map[name] = idx;
+        return idx;
     };
 
-    const size_t initial_tris = scene.triangles.size();
+    size_t active_slot = get_slot("");
     std::string line;
     std::vector<FaceVert> face;
 
@@ -371,7 +397,7 @@ bool append_obj_to_scene(Scene& scene,
         if (key == "v") {
             Vec3 p{};
             if (iss >> p.x >> p.y >> p.z) {
-                positions.push_back(transform_point(p, rot, xform));
+                positions.push_back(p);
             }
         } else if (key == "vt") {
             Vec2 uv{};
@@ -381,20 +407,19 @@ bool append_obj_to_scene(Scene& scene,
         } else if (key == "vn") {
             Vec3 n{};
             if (iss >> n.x >> n.y >> n.z) {
-                normals.push_back(transform_normal(n, rot, xform));
+                normals.push_back(n);
             }
         } else if (key == "mtllib") {
             std::string rest;
             std::getline(iss, rest);
             const std::string mtl_name = trim(rest);
             if (!mtl_name.empty()) {
-                parse_mtl_file(base_dir / mtl_name, mtl_defs);
+                parse_mtl_file(parsed->base_dir / mtl_name, parsed->mtl_defs);
             }
         } else if (key == "usemtl") {
             std::string rest;
             std::getline(iss, rest);
-            active_mtl_name = trim(rest);
-            active_mat = -1;
+            active_slot = get_slot(trim(rest));
         } else if (key == "f") {
             face.clear();
             std::string tok;
@@ -406,47 +431,109 @@ bool append_obj_to_scene(Scene& scene,
             }
             if (face.size() < 3u) continue;
 
-            const int mat_idx = ensure_material();
             for (size_t i = 1u; i + 1u < face.size(); ++i) {
                 const FaceVert& f0 = face[0];
                 const FaceVert& f1 = face[i];
                 const FaceVert& f2 = face[i + 1u];
 
-                const Vec3& p0 = positions[static_cast<size_t>(f0.v)];
-                const Vec3& p1 = positions[static_cast<size_t>(f1.v)];
-                const Vec3& p2 = positions[static_cast<size_t>(f2.v)];
-                const Vec3 e1 = p1 - p0;
-                const Vec3 e2 = p2 - p0;
-                const Vec3 face_cross = cross(e1, e2);
-                const float area2 = length(face_cross);
-                if (area2 < 1e-8f) continue; // skip degenerate triangle
-                const Vec3 flat_n = face_cross * (1.0f / area2);
-
-                const Vec3 n0 = (f0.vn >= 0 && length_sq(normals[static_cast<size_t>(f0.vn)]) > 1e-6f)
-                                    ? normals[static_cast<size_t>(f0.vn)]
-                                    : flat_n;
-                const Vec3 n1 = (f1.vn >= 0 && length_sq(normals[static_cast<size_t>(f1.vn)]) > 1e-6f)
-                                    ? normals[static_cast<size_t>(f1.vn)]
-                                    : flat_n;
-                const Vec3 n2 = (f2.vn >= 0 && length_sq(normals[static_cast<size_t>(f2.vn)]) > 1e-6f)
-                                    ? normals[static_cast<size_t>(f2.vn)]
-                                    : flat_n;
-
-                const Vec2 uv0 = (f0.vt >= 0) ? texcoords[static_cast<size_t>(f0.vt)] : Vec2{0.0f, 0.0f};
-                const Vec2 uv1 = (f1.vt >= 0) ? texcoords[static_cast<size_t>(f1.vt)] : Vec2{0.0f, 0.0f};
-                const Vec2 uv2 = (f2.vt >= 0) ? texcoords[static_cast<size_t>(f2.vt)] : Vec2{0.0f, 0.0f};
-
-                scene.triangles.push_back(GpuTriangle{
-                    .v0_u0 = Vec4(p0, uv0.x),
-                    .e1_v0 = Vec4(e1, uv0.y),
-                    .e2_u1 = Vec4(e2, uv1.x),
-                    .n0_v1 = Vec4(n0, uv1.y),
-                    .n1_u2 = Vec4(n1, uv2.x),
-                    .n2_v2 = Vec4(n2, uv2.y),
-                    .mat_pad = Vec4(static_cast<float>(mat_idx), 0.0f, 0.0f, 0.0f),
-                });
+                ParsedRawTri tri{};
+                tri.p0 = positions[static_cast<size_t>(f0.v)];
+                tri.p1 = positions[static_cast<size_t>(f1.v)];
+                tri.p2 = positions[static_cast<size_t>(f2.v)];
+                tri.has_n0 = (f0.vn >= 0 && length_sq(normals[static_cast<size_t>(f0.vn)]) > 1e-6f);
+                tri.has_n1 = (f1.vn >= 0 && length_sq(normals[static_cast<size_t>(f1.vn)]) > 1e-6f);
+                tri.has_n2 = (f2.vn >= 0 && length_sq(normals[static_cast<size_t>(f2.vn)]) > 1e-6f);
+                if (tri.has_n0) tri.n0 = normals[static_cast<size_t>(f0.vn)];
+                if (tri.has_n1) tri.n1 = normals[static_cast<size_t>(f1.vn)];
+                if (tri.has_n2) tri.n2 = normals[static_cast<size_t>(f2.vn)];
+                tri.uv0 = (f0.vt >= 0) ? texcoords[static_cast<size_t>(f0.vt)] : Vec2{0.0f, 0.0f};
+                tri.uv1 = (f1.vt >= 0) ? texcoords[static_cast<size_t>(f1.vt)] : Vec2{0.0f, 0.0f};
+                tri.uv2 = (f2.vt >= 0) ? texcoords[static_cast<size_t>(f2.vt)] : Vec2{0.0f, 0.0f};
+                tri.mtl_slot = active_slot;
+                parsed->tris.push_back(tri);
             }
         }
+    }
+
+    if (parsed->tris.empty()) {
+        if (out_error) *out_error = "No valid triangles loaded from: " + obj_path.string();
+        return nullptr;
+    }
+    return parsed;
+}
+
+} // namespace
+
+bool append_obj_to_scene(Scene& scene,
+                         const std::filesystem::path& obj_path,
+                         const MeshTransform& xform,
+                         const MaterialOverride& mat_override,
+                         std::string* out_error,
+                         ObjAssetCache* asset_cache) {
+    ObjAssetCache local_cache;
+    ObjAssetCache& cache = asset_cache ? *asset_cache : local_cache;
+
+    const std::string obj_key = canonical_key(obj_path);
+    std::shared_ptr<ParsedObjData> parsed;
+    if (const auto it = cache.obj_cache.find(obj_key); it != cache.obj_cache.end()) {
+        parsed = it->second;
+    } else {
+        parsed = parse_obj_file(obj_path, out_error);
+        if (!parsed) return false;
+        cache.obj_cache[obj_key] = parsed;
+    }
+
+    std::vector<int> slot_to_mat(parsed->mtl_names.size(), -1);
+    auto resolve_slot_mat = [&](size_t slot) -> int {
+        int& cached_idx = slot_to_mat[slot];
+        if (cached_idx >= 0) return cached_idx;
+        const std::string& mtl_name = parsed->mtl_names[slot];
+        MtlDef def{};
+        if (!mtl_name.empty()) {
+            if (const auto it = parsed->mtl_defs.find(mtl_name); it != parsed->mtl_defs.end()) {
+                def = it->second;
+            }
+        }
+        const std::filesystem::path tex_dir = def.source_dir.empty() ? parsed->base_dir : def.source_dir;
+        const std::string mkey = make_material_cache_key(tex_dir, mtl_name, mat_override);
+        if (const auto it = cache.mat_cache.find(mkey); it != cache.mat_cache.end()) {
+            cached_idx = it->second;
+            return cached_idx;
+        }
+        cached_idx = register_mtl(scene, tex_dir, def, mat_override, cache.tex_cache);
+        cache.mat_cache[mkey] = cached_idx;
+        return cached_idx;
+    };
+
+    const Mat3 rot = euler_xyz_deg(xform.rotate_deg);
+    const size_t initial_tris = scene.triangles.size();
+    scene.triangles.reserve(initial_tris + parsed->tris.size());
+
+    for (const ParsedRawTri& rt : parsed->tris) {
+        const Vec3 p0 = transform_point(rt.p0, rot, xform);
+        const Vec3 p1 = transform_point(rt.p1, rot, xform);
+        const Vec3 p2 = transform_point(rt.p2, rot, xform);
+        const Vec3 e1 = p1 - p0;
+        const Vec3 e2 = p2 - p0;
+        const Vec3 face_cross = cross(e1, e2);
+        const float area2 = length(face_cross);
+        if (area2 < 1e-11f) continue; // skip degenerate triangle (preserves mm/cm prop details)
+        const Vec3 flat_n = face_cross * (1.0f / area2);
+
+        const Vec3 n0 = rt.has_n0 ? transform_normal(rt.n0, rot, xform) : flat_n;
+        const Vec3 n1 = rt.has_n1 ? transform_normal(rt.n1, rot, xform) : flat_n;
+        const Vec3 n2 = rt.has_n2 ? transform_normal(rt.n2, rot, xform) : flat_n;
+        const int mat_idx = resolve_slot_mat(rt.mtl_slot);
+
+        scene.triangles.push_back(GpuTriangle{
+            .v0_u0 = Vec4(p0, rt.uv0.x),
+            .e1_v0 = Vec4(e1, rt.uv0.y),
+            .e2_u1 = Vec4(e2, rt.uv1.x),
+            .n0_v1 = Vec4(n0, rt.uv1.y),
+            .n1_u2 = Vec4(n1, rt.uv2.x),
+            .n2_v2 = Vec4(n2, rt.uv2.y),
+            .mat_pad = Vec4(static_cast<float>(mat_idx), 0.0f, 0.0f, 0.0f),
+        });
     }
 
     if (scene.triangles.size() == initial_tris) {
@@ -455,6 +542,22 @@ bool append_obj_to_scene(Scene& scene,
     }
     scene.dirty = true;
     return true;
+}
+
+bool append_obj_to_scene(Scene& scene,
+                         const std::filesystem::path& obj_path,
+                         const MeshTransform& xform,
+                         const MaterialOverride& mat_override,
+                         std::string* out_error,
+                         std::unordered_map<std::string, int>* shared_tex_cache) {
+    if (!shared_tex_cache) {
+        return append_obj_to_scene(scene, obj_path, xform, mat_override, out_error, static_cast<ObjAssetCache*>(nullptr));
+    }
+    ObjAssetCache cache;
+    cache.tex_cache = *shared_tex_cache;
+    const bool ok = append_obj_to_scene(scene, obj_path, xform, mat_override, out_error, &cache);
+    *shared_tex_cache = std::move(cache.tex_cache);
+    return ok;
 }
 
 } // namespace rt

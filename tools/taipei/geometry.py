@@ -226,7 +226,7 @@ class ObjBuilder:
 
     def _add_norm(self, nx: float, ny: float, nz: float) -> int:
         nl = math.sqrt(nx * nx + ny * ny + nz * nz)
-        if nl < 1e-9:
+        if nl < 1e-15:
             nx, ny, nz = 0.0, 1.0, 0.0
         else:
             nx, ny, nz = nx / nl, ny / nl, nz / nl
@@ -255,7 +255,7 @@ class ObjBuilder:
         cx = e1y * e2z - e1z * e2y
         cy = e1z * e2x - e1x * e2z
         cz = e1x * e2y - e1y * e2x
-        if cx * cx + cy * cy + cz * cz < 1e-12:
+        if cx * cx + cy * cy + cz * cz < 1e-22:
             return
         ni = self._add_norm(*(normal if normal is not None else (cx, cy, cz)))
         v0 = self._add_vert(*p0)
@@ -288,14 +288,14 @@ class ObjBuilder:
         c2x = e2y * e3z - e2z * e3y
         c2y = e2z * e3x - e2x * e3z
         c2z = e2x * e3y - e2y * e3x
-        ok1 = (c1x * c1x + c1y * c1y + c1z * c1z) >= 1e-12
-        ok2 = (c2x * c2x + c2y * c2y + c2z * c2z) >= 1e-12
+        ok1 = (c1x * c1x + c1y * c1y + c1z * c1z) >= 1e-22
+        ok2 = (c2x * c2x + c2y * c2y + c2z * c2z) >= 1e-22
         if ok1 and ok2:
             if normal is not None:
                 n = normal
             else:
                 n = (c1x + c2x, c1y + c2y, c1z + c2z)
-                if n[0] * n[0] + n[1] * n[1] + n[2] * n[2] < 1e-12:
+                if n[0] * n[0] + n[1] * n[1] + n[2] * n[2] < 1e-22:
                     n = (c1x, c1y, c1z)
             ni = self._add_norm(*n)
             v0 = self._add_vert(*p0)

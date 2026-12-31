@@ -1,0 +1,146 @@
+# Shared zero-trademark materials for reusable 3D street-prop units (assets/props/)
+newmtl prop_concrete
+Kd 0.58 0.57 0.54
+illum 2
+
+newmtl prop_curb_dark
+Kd 0.36 0.36 0.35
+illum 2
+
+newmtl prop_steel_dark
+Kd 0.17 0.19 0.22
+Ks 0.65 0.68 0.72
+Pm 0.85
+Pr 0.30
+illum 3
+
+newmtl prop_steel_bright
+Kd 0.76 0.78 0.80
+Ks 0.90 0.92 0.95
+Pm 0.95
+Pr 0.20
+illum 3
+
+newmtl prop_galvanized
+Kd 0.52 0.54 0.56
+Ks 0.72 0.74 0.76
+Pm 0.82
+Pr 0.36
+illum 3
+
+newmtl prop_signal_body
+Kd 0.08 0.09 0.10
+Ks 0.35 0.35 0.35
+Pm 0.15
+Pr 0.45
+illum 2
+
+newmtl prop_lens_off
+Kd 0.06 0.07 0.07
+Ks 0.90 0.92 0.95
+Pm 0.0
+Pr 0.08
+Ni 1.52
+illum 2
+
+newmtl prop_signal_red
+Kd 1.0 0.04 0.02
+Ke 12.0 0.14 0.04
+illum 2
+
+newmtl prop_white
+Kd 0.92 0.92 0.90
+illum 2
+
+newmtl prop_yellow_tactile
+Kd 0.90 0.70 0.10
+illum 2
+
+newmtl prop_sign_green
+Kd 0.06 0.40 0.24
+Ks 0.55 0.65 0.60
+Pm 0.0
+Pr 0.24
+Ni 1.48
+illum 2
+
+newmtl prop_lamp_glow
+Kd 1.0 0.96 0.88
+Ke 2.8 2.4 1.8
+illum 2
+
+newmtl prop_panel_glow
+Kd 0.96 0.98 1.0
+Ke 1.6 1.8 2.1
+illum 2
+
+newmtl prop_utility_sage
+Kd 0.42 0.50 0.44
+Ks 0.45 0.48 0.46
+Pm 0.10
+Pr 0.35
+illum 2
+
+newmtl prop_hydrant_red
+Kd 0.76 0.10 0.08
+Ks 0.88 0.80 0.78
+Pm 0.0
+Pr 0.18
+Ni 1.50
+illum 2
+
+newmtl prop_glass_tint
+Kd 0.18 0.28 0.34
+Ks 0.92 0.96 1.0
+Pm 0.0
+Pr 0.06
+Ni 1.52
+illum 2
+
+newmtl prop_wood_slat
+Kd 0.46 0.31 0.19
+illum 2
+
+newmtl prop_rubber
+Kd 0.09 0.09 0.10
+illum 2
+
+newmtl prop_scooter_body
+Kd 0.86 0.88 0.90
+Ks 0.92 0.94 0.96
+Pm 0.0
+Pr 0.12
+Ni 1.52
+illum 2
+
+newmtl prop_scooter_accent
+Kd 0.12 0.26 0.44
+Ks 0.85 0.88 0.92
+Pm 0.0
+Pr 0.18
+Ni 1.50
+illum 2
+
+newmtl prop_badge_blue
+Kd 0.14 0.42 0.78
+illum 2
+
+newmtl prop_badge_green
+Kd 0.16 0.56 0.30
+illum 2
+
+newmtl prop_soil
+Kd 0.24 0.19 0.14
+illum 2
+
+newmtl prop_bark
+Kd 0.28 0.21 0.15
+illum 2
+
+newmtl prop_leaf_dark
+Kd 0.12 0.31 0.13
+illum 2
+
+newmtl prop_leaf_bright
+Kd 0.20 0.43 0.18
+illum 2

@@ -7,6 +7,21 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.4.0] - 2027-01-01
+
+### Added
+- `ObjAssetCache` in `src/io/obj_loader.{h,cpp}` for single-parse OBJ/MTL/PNG caching and material deduplication (reducing Taipei materials `137 → 52`, `-62%`), plus recursive `.scene` `include` directive in `src/io/scene_loader.cpp` (`depth <= 8`).
+- Modular zero-trademark 1 cm-precision reusable prop & sub-unit library (`tools/taipei/prop_library.py` → `assets/props/`, 19 standalone `.obj` units / `2,948` unique tris): `pole_base_plinth`, `traffic_mast_cantilever`, `traffic_signal_housing_3`, `signal_lens`, `pedestrian_signal_post`, `street_sign_blade`, `street_lamp_pole`, `street_lamp_arm`, `bollard_post`, `tactile_tile_unit`, `zebra_stripe_unit`, `utility_box_taipei`, `bus_shelter_unit`, `hydrant_taipei`, `trash_bin_taipei`, `scooter_taipei`, `tree_trunk_unit`, `tree_canopy_unit`, and `rooftop_water_tank`.
+- Version-controlled JSON configuration & replayable multi-view render pipeline: `tools/taipei/street_config.json`, `assets/scenes/taipei_views.json`, `tools/render_views.py`, `Makefile` targets `preview-taipei-views` / `render-taipei-views`, and `render_cli` `--sun/--sky/--haze/--sun-direct` lighting overrides.
+- Official 512 SPP multi-location/multi-lighting Taipei showcase in `docs/GALLERY.md` and `README.md`: `taipei_street_view.png` (afternoon sun, SW red-light sidewalk), `taipei_street_twilight.png` (blue-hour twilight boulevard & glowing bus shelters/lamps), and `taipei_dazhi_bridge.png` (midday Keelung River waterfront → crimson Dazhi Bridge → Grand Hotel).
+
+### Changed
+- Refactored `tools/taipei/street_detail.py` to emit compact continuous roadway slabs (`868` tris) plus `street_instances.scene` (`290` prop instances across Xinyi & Keelung, nearby low-rise rooftops, and the Dazhi Bridge riverside promenade).
+- Rebuilt `assets/taipei/taipei_city.rtb` (`7.26 MB`, 341,972 tris, 52 mats) and `build/taipei/taipei_city.rtb` (`22.79 MB`, 1,335,950 tris, 52 mats).
+
+### Fixed
+- Lowered degenerate-triangle thresholds (`1e-11f` in `obj_loader.cpp`, `1e-22` squared cross in `tools/taipei/geometry.py`) so millimeter/centimeter-scale prop geometry such as `signal_lens.obj` is never dropped.
+
 ## [0.3.1] - 2027-01-01
 
 ### Added

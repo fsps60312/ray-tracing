@@ -43,6 +43,7 @@ from tools.taipei.loaders import (
     load_osm_polygons,
 )
 from tools.taipei.materials import generate_taipei_materials
+from tools.taipei.prop_library import generate_prop_library
 from tools.taipei.street_detail import build_street_detail_obj
 
 OSM_DIR = _ROOT / "data" / "taipei" / "osm"
@@ -275,6 +276,7 @@ def _write_scene_manifest(scene_out: pathlib.Path, out_dir: pathlib.Path, profil
         f"mesh {rel}/bridges.obj",
         f"mesh {rel}/landmarks.obj",
         f"mesh {rel}/street_detail.obj",
+        f"include {rel}/street_instances.scene",
     ]
     for d in DISTRICTS:
         lines.append(f"mesh {rel}/districts/{d.slug}.obj")
@@ -287,15 +289,19 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument("--profile", choices=("showcase", "full"), default="showcase")
     ap.add_argument("--out-dir", default="assets/taipei")
     ap.add_argument("--scene-out", default="assets/scenes/taipei_city.scene")
+    ap.add_argument("--street-config", default="tools/taipei/street_config.json")
     args = ap.parse_args(argv)
 
     out_dir = _ROOT / args.out_dir
     scene_out = _ROOT / args.scene_out
+    street_cfg = _ROOT / args.street_config
     (out_dir / "districts").mkdir(parents=True, exist_ok=True)
 
     terrain = TerrainSampler(DTM_DIR, DEM_DIR)
     print(f"[taipei] Terrain source: {terrain.mode}")
     generate_taipei_materials(out_dir, tex_size=128)
+    prop_stats = generate_prop_library(_ROOT / "assets" / "props")
+    print(f"[taipei] Prop library: {len(prop_stats)} reusable OBJ units ({sum(prop_stats.values())} unique tri)")
 
     park_polys: list[list[tuple[float, float]]] = []
     park_path = OSM_DIR / "taipei_parks.json"
@@ -319,10 +325,11 @@ def main(argv: list[str] | None = None) -> int:
     r_tris = _build_rivers(out_dir, terrain, args.profile)
     b_tris = build_bridges_obj(out_dir, terrain)
     l_tris = build_landmarks_obj(out_dir, terrain)
-    s_tris, ped_cam = build_street_detail_obj(
-        out_dir, terrain, t_nx, t_nz, TERRAIN_X0, TERRAIN_X1, TERRAIN_Z0, TERRAIN_Z1
+    s_tris, s_inst, ped_cam = build_street_detail_obj(
+        out_dir, _ROOT / "assets" / "props", terrain, t_nx, t_nz, TERRAIN_X0, TERRAIN_X1, TERRAIN_Z0, TERRAIN_Z1,
+        config_path=street_cfg,
     )
-    print(f"[taipei] Context: terrain={t_tris} tri, rivers={r_tris} tri, bridges={b_tris} tri, landmarks={l_tris} tri, street_detail={s_tris} tri")
+    print(f"[taipei] Context: terrain={t_tris} tri, rivers={r_tris} tri, bridges={b_tris} tri, landmarks={l_tris} tri, street_detail={s_tris} tri (+{s_inst} prop instances)")
     print(f"[taipei] Pedestrian street-view --cam {ped_cam}")
 
     # Export compact real-DEM preview grid for offline Web preview bundling

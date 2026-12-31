@@ -1,0 +1,178 @@
+#!/usr/bin/env python3
+"""Zero-dependency replayable JSON-driven render runner wrapping render_cli + ppm_to_png.
+
+Usage:
+  python3 tools/render_views.py --config assets/scenes/taipei_views.json --profile preview --all
+  python3 tools/render_views.py --config assets/scenes/taipei_views.json --profile official --view taipei_street_view
+  python3 tools/render_views.py --config assets/scenes/taipei_views.json --profile preview --all --dry-run
+"""
+
+from __future__ import annotations
+
+import argparse
+import json
+import math
+import pathlib
+import subprocess
+import sys
+import time
+
+ROOT = pathlib.Path(__file__).resolve().parent.parent
+
+
+def _camera_to_arg(cam: dict) -> str:
+    mode = cam.get("mode", "orbit")
+    fov = float(cam.get("fov", 45.0))
+    if mode == "orbit":
+        tx, ty, tz = (float(v) for v in cam["target"])
+        yaw = float(cam["yaw"])
+        pitch = float(cam["pitch"])
+        dist = float(cam["distance"])
+        return f"{tx:.4f},{ty:.4f},{tz:.4f},{yaw:.4f},{pitch:.4f},{dist:.4f},{fov:.1f}"
+    if mode == "look_at":
+        ex, ey, ez = (float(v) for v in cam["eye"])
+        tx, ty, tz = (float(v) for v in cam["target"])
+        dx, dy, dz = tx - ex, ty - ey, tz - ez
+        dist = math.sqrt(dx * dx + dy * dy + dz * dz)
+        if dist < 1e-6:
+            raise ValueError("look_at camera eye and target must differ")
+        ux, uy, uz = dx / dist, dy / dist, dz / dist
+        pitch = -math.asin(max(-1.0, min(1.0, uy)))
+        yaw = math.atan2(-ux, -uz)
+        return f"{tx:.4f},{ty:.4f},{tz:.4f},{yaw:.4f},{pitch:.4f},{dist:.4f},{fov:.1f}"
+    raise ValueError(f"Unsupported camera mode: {mode}")
+
+
+def _resolve_scene_file(cfg: dict) -> pathlib.Path:
+    primary = ROOT / cfg["scene_file"]
+    if primary.exists():
+        return primary
+    fb = cfg.get("fallback_scene_file")
+    if fb:
+        fb_p = ROOT / fb
+        if fb_p.exists():
+            return fb_p
+    return primary
+
+
+def main(argv: list[str] | None = None) -> int:
+    ap = argparse.ArgumentParser(description="Replayable JSON-configured multi-view render runner.")
+    ap.add_argument("--config", default="assets/scenes/taipei_views.json")
+    ap.add_argument("--profile", default="preview")
+    ap.add_argument("--view", action="append", default=[], help="View id to render (repeatable).")
+    ap.add_argument("--all", action="store_true", help="Render every view in the config.")
+    ap.add_argument("--dry-run", action="store_true", help="Print commands without executing.")
+    ap.add_argument("--skip-png", action="store_true", help="Skip PPM->PNG conversion.")
+    args = ap.parse_args(argv)
+
+    cfg_path = pathlib.Path(args.config)
+    if not cfg_path.is_absolute():
+        cfg_path = ROOT / cfg_path
+    data = json.loads(cfg_path.read_text(encoding="utf-8"))
+
+    defaults = dict(data.get("defaults", {}))
+    profiles = data.get("profiles", {})
+    if args.profile not in profiles:
+        print(f"[render_views] ERROR: unknown profile '{args.profile}' (choices: {list(profiles)})", file=sys.stderr)
+        return 2
+    prof = profiles[args.profile]
+    lights = data.get("lighting_presets", {})
+    all_views = data.get("views", [])
+
+    if args.all or not args.view:
+        selected = all_views
+    else:
+        wanted = set(args.view)
+        selected = [v for v in all_views if v["id"] in wanted]
+        missing = wanted - {v["id"] for v in selected}
+        if missing:
+            print(f"[render_views] ERROR: unknown view ids: {sorted(missing)}", file=sys.stderr)
+            return 2
+
+    scene_path = _resolve_scene_file(defaults)
+    out_dir = ROOT / prof.get("out_dir", "build/taipei/previews")
+    render_cli = ROOT / "build" / "render_cli"
+    manifest_entries: list[dict] = []
+
+    for view in selected:
+        vid = view["id"]
+        merged = dict(defaults)
+        merged.update(prof)
+        lname = view.get("lighting")
+        if lname:
+            if lname not in lights:
+                print(f"[render_views] ERROR: view '{vid}' references unknown lighting '{lname}'", file=sys.stderr)
+                return 2
+            merged.update(lights[lname])
+        for k, v in view.items():
+            if k not in ("id", "title", "lighting", "camera"):
+                merged[k] = v
+
+        cam_arg = _camera_to_arg(view["camera"])
+        sun_vals = merged.get("sun")
+        cmd = [
+            str(render_cli),
+            "--file", str(scene_path.relative_to(ROOT)),
+            "--ground-res", str(int(merged["ground_res"])),
+            "--cam", cam_arg,
+            "--out-name", vid,
+            "--out-dir", str(out_dir.relative_to(ROOT)),
+            "--backend", str(merged.get("backend", "auto")),
+            "--width", str(int(merged["width"])),
+            "--height", str(int(merged["height"])),
+            "--spp", str(int(merged["spp"])),
+            "--bounces", str(int(merged["bounces"])),
+            "--exposure", f"{float(merged.get('exposure', 1.0)):.3f}",
+        ]
+        if sun_vals:
+            cmd += ["--sun", ",".join(f"{float(s):.4f}" for s in sun_vals)]
+        if "sky" in merged:
+            cmd += ["--sky", f"{float(merged['sky']):.3f}"]
+        if "haze" in merged:
+            cmd += ["--haze", f"{float(merged['haze']):.5f}"]
+        if "sun_direct" in merged:
+            cmd += ["--sun-direct", f"{float(merged['sun_direct']):.3f}"]
+
+        rel_cmd = [cmd[0].replace(str(ROOT) + "/", "./"), *cmd[1:]]
+        print(f"[render_views] {vid} ({args.profile} | {lname or 'default'}): {' '.join(rel_cmd)}", flush=True)
+        elapsed = 0.0
+        if not args.dry_run:
+            out_dir.mkdir(parents=True, exist_ok=True)
+            t0 = time.monotonic()
+            r = subprocess.run(cmd, cwd=ROOT)
+            if r.returncode != 0:
+                print(f"[render_views] ERROR: render_cli failed for {vid} (rc={r.returncode})", file=sys.stderr)
+                return r.returncode
+            elapsed = round(time.monotonic() - t0, 2)
+            if not args.skip_png:
+                p_cmd = [sys.executable, str(ROOT / "tools" / "ppm_to_png.py"), "--remove-ppm", str(out_dir)]
+                rp = subprocess.run(p_cmd, cwd=ROOT)
+                if rp.returncode != 0:
+                    return rp.returncode
+
+        manifest_entries.append({
+            "id": vid,
+            "title": view.get("title", vid),
+            "profile": args.profile,
+            "lighting": lname,
+            "elapsed_s": elapsed,
+            "output": str((out_dir / f"{vid}.png").relative_to(ROOT)),
+            "command": " ".join(rel_cmd),
+        })
+
+    if not args.dry_run:
+        mpath = ROOT / "build" / "taipei" / "render_manifest.json"
+        mpath.parent.mkdir(parents=True, exist_ok=True)
+        mpath.write_text(json.dumps({
+            "config": str(cfg_path.relative_to(ROOT)),
+            "profile": args.profile,
+            "scene_file": str(scene_path.relative_to(ROOT)),
+            "generated_at": time.strftime("%Y-%m-%dT%H:%M:%S%z"),
+            "renders": manifest_entries,
+        }, indent=2) + "\n", encoding="utf-8")
+        print(f"[render_views] Wrote {mpath.relative_to(ROOT)} ({len(manifest_entries)} views)")
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())
