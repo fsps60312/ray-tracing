@@ -7,6 +7,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.8.1] - 2027-01-01
+
+### Changed
+- Made `WASDQE` movement strictly **camera-relative** along the full orthonormal camera basis (`forward`, `right`, `up`) across both native C++ (`OrbitCamera::move_target` in `src/scene/scene.cpp`) and Web (`applyKeyboardCamera` in `web/src/controls.js`).
+- Renamed `OrbitCamera cam;` → `look_cam;` in `tests/test_cpu_tracer.cpp` (eliminating `-Wshadow` warning) and added exact camera-relative `forward` / `right` / `up` displacement assertions on a pitched camera.
+- Updated `README.md` version heading to `v0.8.1`.
+
 ## [0.8.0] - 2027-01-01
 
 ### Added

@@ -186,13 +186,10 @@
     const up  = (heldKeys.has("e")?1:0) - (heldKeys.has("q")?1:0);
     if (fwd || rgt || up) {
       const cam = computeCamera(canvas.width / canvas.height);
-      const fx = cam.forward_aspect[0], fz = cam.forward_aspect[2], fl = Math.hypot(fx, fz);
-      const dfx = fl > 1e-4 ? fx / fl : -Math.sin(state.yaw);
-      const dfz = fl > 1e-4 ? fz / fl : -Math.cos(state.yaw);
       const spd = state.moveSpeed * dt * mul;
-      state.target[0] += dfx * fwd * spd + cam.right[0] * rgt * spd;
-      state.target[1] += up * spd;
-      state.target[2] += dfz * fwd * spd + cam.right[2] * rgt * spd;
+      for (let i = 0; i < 3; i++) {
+        state.target[i] += (cam.forward_aspect[i] * fwd + cam.right[i] * rgt + cam.up[i] * up) * spd;
+      }
       state.frame = 0;
     }
     const zd = ((heldKeys.has("+")||heldKeys.has("="))?1:0) - ((heldKeys.has("-")||heldKeys.has("_"))?1:0);

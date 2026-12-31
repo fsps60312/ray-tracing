@@ -73,13 +73,7 @@ void OrbitCamera::zoom(float delta) noexcept {
 }
 
 void OrbitCamera::move_target(float forward_amt, float right_amt, float up_amt) noexcept {
-    const Vec3 f = forward();
-    const Vec3 flat_raw{f.x, 0.0f, f.z};
-    const Vec3 flat_f = (length_sq(flat_raw) > 1e-6f)
-                            ? normalize(flat_raw)
-                            : Vec3{-std::sin(yaw), 0.0f, -std::cos(yaw)};
-    const Vec3 r = right();
-    target += flat_f * forward_amt + r * right_amt + Vec3(0.0f, up_amt, 0.0f);
+    target += forward() * forward_amt + right() * right_amt + up() * up_amt;
 }
 
 GpuCamera OrbitCamera::compute_gpu_camera(float aspect) const noexcept {

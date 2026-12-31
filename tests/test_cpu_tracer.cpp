@@ -247,26 +247,42 @@ int main() {
     }
     require(has_emissive_map, "taipei_city uses generic map_Ke emissive textures");
 
-    // 11. Eye-fixed camera look() + steep-pitch move_target() + R2 sub-pixel jitter
+    // 11. Eye-fixed camera look() + camera-relative move_target() + R2 sub-pixel jitter
     {
-        OrbitCamera cam;
-        cam.target = {1.0f, 1.5f, 2.0f};
-        cam.yaw = 0.4f;
-        cam.pitch = 0.2f;
-        cam.distance = 8.0f;
-        const Vec3 eye_before = cam.position();
-        const Vec3 fwd_before = cam.forward();
-        cam.look(120.0f, -60.0f);
-        const Vec3 eye_after = cam.position();
-        const Vec3 fwd_after = cam.forward();
+        OrbitCamera look_cam;
+        look_cam.target = {1.0f, 1.5f, 2.0f};
+        look_cam.yaw = 0.4f;
+        look_cam.pitch = 0.2f;
+        look_cam.distance = 8.0f;
+        const Vec3 eye_before = look_cam.position();
+        const Vec3 fwd_before = look_cam.forward();
+        look_cam.look(120.0f, -60.0f);
+        const Vec3 eye_after = look_cam.position();
+        const Vec3 fwd_after = look_cam.forward();
         require(length(eye_after - eye_before) < 1e-4f, "camera look() keeps eye position fixed");
         require(length(fwd_after - fwd_before) > 0.05f, "camera look() rotates view direction");
 
-        cam.pitch = 1.44f;
-        cam.move_target(2.0f, -1.0f, 0.5f);
-        require(std::isfinite(cam.target.x) && std::isfinite(cam.target.y) && std::isfinite(cam.target.z),
+        // Camera-relative movement along pitched forward/right/up basis
+        look_cam.yaw = 0.6f;
+        look_cam.pitch = 0.5f;
+        const Vec3 cf = look_cam.forward();
+        const Vec3 cr = look_cam.right();
+        const Vec3 cu = look_cam.up();
+        Vec3 p0 = look_cam.position();
+        look_cam.move_target(2.0f, 0.0f, 0.0f);
+        require(length((look_cam.position() - p0) - cf * 2.0f) < 1e-4f, "move_target forward follows camera forward");
+        p0 = look_cam.position();
+        look_cam.move_target(0.0f, 1.5f, 0.0f);
+        require(length((look_cam.position() - p0) - cr * 1.5f) < 1e-4f, "move_target right follows camera right");
+        p0 = look_cam.position();
+        look_cam.move_target(0.0f, 0.0f, 1.0f);
+        require(length((look_cam.position() - p0) - cu * 1.0f) < 1e-4f, "move_target up follows camera up");
+
+        look_cam.pitch = 1.44f;
+        look_cam.move_target(2.0f, -1.0f, 0.5f);
+        require(std::isfinite(look_cam.target.x) && std::isfinite(look_cam.target.y) && std::isfinite(look_cam.target.z),
                 "steep-pitch move_target() stays finite");
-        const Vec3 pos_steep = cam.position();
+        const Vec3 pos_steep = look_cam.position();
         require(std::isfinite(pos_steep.x) && std::isfinite(pos_steep.y) && std::isfinite(pos_steep.z),
                 "steep-pitch camera position stays finite");
 
