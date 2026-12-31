@@ -37,13 +37,20 @@ fn eval_sun_col(sun_dir: vec3<f32>) -> vec3<f32> {
 fn sky(rd: vec3<f32>, si: f32, raw_sun: vec3<f32>, sun_direct: f32, allow_sun: bool) -> vec3<f32> {
   let sun_dir = normalize(raw_sun);
   let warm = clamp((0.55 - sun_dir.y) / 0.35, 0.0, 1.0);
+  let twilight = clamp((0.24 - sun_dir.y) / 0.18, 0.0, 1.0);
   let t_def = clamp(0.5 * (rd.y + 1.0), 0.0, 1.0);
   let t_warm = pow(clamp(rd.y * 3.2, 0.0, 1.0), 0.65);
-  let t = mix(t_def, t_warm, warm);
-  let horizon = mix(vec3<f32>(0.82, 0.88, 0.96), vec3<f32>(0.92, 0.72, 0.52), warm);
-  let zenith  = mix(vec3<f32>(0.22, 0.42, 0.78), vec3<f32>(0.10, 0.28, 0.68), warm);
-  let s = mix(horizon, zenith, t) * si;
+  let t = mix(t_def, t_warm, max(warm, twilight));
+  var horizon = mix(vec3<f32>(0.82, 0.88, 0.96), vec3<f32>(0.92, 0.72, 0.52), warm);
+  horizon = mix(horizon, vec3<f32>(0.95, 0.50, 0.32), twilight * 0.78);
+  var zenith  = mix(vec3<f32>(0.22, 0.42, 0.78), vec3<f32>(0.10, 0.28, 0.68), warm);
+  zenith = mix(zenith, vec3<f32>(0.04, 0.10, 0.28), twilight);
   let sd = max(dot(rd, sun_dir), 0.0);
+  var s = mix(horizon, zenith, t) * si;
+  if (twilight > 0.0) {
+    let band = exp(-abs(rd.y) * 9.0) * (0.28 + 0.72 * pow(sd, 3.0));
+    s += vec3<f32>(1.0, 0.48, 0.26) * (band * twilight * 0.55 * si);
+  }
   let sun = select(0.0, pow(sd, 128.0) * 6.0 * si, allow_sun || sun_direct <= 0.0);
   let halo = pow(sd, 16.0) * 0.26 * warm * si;
   return s + eval_sun_col(sun_dir) * (sun + halo);

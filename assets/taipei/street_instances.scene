@@ -189,6 +189,8 @@ mesh ../props/bus_shelter_unit.obj pos 43.7800 0.6101 15.9540 rot 0 180.0 0
 # Taipei commuter scooters (waiting near intersection & parked on sidewalk bay)
 mesh ../props/scooter_taipei.obj pos 42.9650 0.6211 16.2250 rot 0 90.0 0
 mesh ../props/scooter_taipei.obj pos 43.1950 0.6211 16.2840
+mesh ../props/scooter_taipei.obj pos 43.2050 0.6211 16.2680 rot 0 4.0 0
+mesh ../props/scooter_taipei.obj pos 43.1880 0.6211 16.2520 rot 0 -3.0 0
 mesh ../props/scooter_taipei.obj pos 43.2350 0.6231 16.3720 rot 0 -82.0 0
 mesh ../props/scooter_taipei.obj pos 43.2550 0.6231 16.3720 rot 0 -78.0 0
 mesh ../props/scooter_taipei.obj pos 43.2750 0.6231 16.3720 rot 0 -74.0 0
@@ -281,7 +283,13 @@ mesh ../props/planter_hedge_unit.obj pos 45.9200 0.2496 16.1650
 mesh ../props/sedan_taxi_taipei.obj pos 43.0920 0.6211 16.1780 rot 0 90.0 0
 mesh ../props/sedan_taxi_taipei.obj pos 43.4700 0.6208 16.2460
 mesh ../props/sedan_car_taipei.obj pos 43.6400 0.6165 16.0860 rot 0 180.0 0
+mesh ../props/sedan_taxi_taipei.obj pos 43.9200 0.5959 16.2380
+mesh ../props/sedan_car_taipei.obj pos 44.1400 0.5646 16.0880 rot 0 180.0 0
 mesh ../props/city_bus_taipei.obj pos 43.8200 0.6056 16.2720
+
+# Overhead arterial directional road gantries & MRT entrance canopies
+mesh ../props/overhead_gantry_sign.obj pos 43.7600 0.6100 16.2420
+mesh ../props/mrt_entrance_canopy.obj pos 43.5800 0.6206 15.9580
 
 # Taipei YouBike 2.0 bike-share docks
 mesh ../props/youbike_rack_unit.obj pos 43.3300 0.6231 16.3640
@@ -291,13 +299,19 @@ mesh ../props/shopfront_arcade_unit.obj pos 43.4900 0.6226 16.3880
 mesh ../props/shopfront_arcade_unit.obj pos 43.4600 0.6229 15.9420 rot 0 180.0 0
 mesh ../props/shopfront_arcade_unit.obj pos 43.5800 0.6205 15.9420 rot 0 180.0 0
 mesh ../props/shopfront_arcade_unit.obj pos 43.7000 0.6154 15.9420 rot 0 180.0 0
-# Taiwanese vertical projecting backlit signs (直式招牌)
-mesh ../props/vertical_sign_unit.obj pos 43.3300 0.6791 16.3680 mat emissive albedo 1.00 0.20 0.16 emission 3.40
-mesh ../props/vertical_sign_unit.obj pos 43.4450 0.6930 16.3680 mat emissive albedo 0.16 0.56 1.00 emission 3.20
-mesh ../props/vertical_sign_unit.obj pos 43.5550 0.6794 16.3680 mat emissive albedo 0.16 0.86 0.44 emission 3.00
-mesh ../props/vertical_sign_unit.obj pos 43.4150 0.6831 15.9620 mat emissive albedo 1.00 0.72 0.12 emission 3.40
-mesh ../props/vertical_sign_unit.obj pos 43.5400 0.6976 15.9620 mat emissive albedo 1.00 0.24 0.22 emission 3.20
-mesh ../props/vertical_sign_unit.obj pos 43.6700 0.6750 15.9620 mat emissive albedo 0.98 0.94 0.86 emission 2.80
+# Taiwanese vertical projecting backlit signs (直式招牌) + steel frames
+mesh ../props/vertical_sign_frame.obj pos 43.3300 0.6791 16.3680
+mesh ../props/vertical_sign_unit.obj pos 43.3300 0.6791 16.3680 mat emissive albedo 0.95 0.16 0.12 emission 1.65
+mesh ../props/vertical_sign_frame.obj pos 43.4450 0.6930 16.3680
+mesh ../props/vertical_sign_unit.obj pos 43.4450 0.6930 16.3680 mat emissive albedo 0.14 0.48 0.96 emission 1.55
+mesh ../props/vertical_sign_frame.obj pos 43.5550 0.6794 16.3680
+mesh ../props/vertical_sign_unit.obj pos 43.5550 0.6794 16.3680 mat emissive albedo 0.14 0.78 0.36 emission 1.50
+mesh ../props/vertical_sign_frame.obj pos 43.4150 0.6831 15.9620
+mesh ../props/vertical_sign_unit.obj pos 43.4150 0.6831 15.9620 mat emissive albedo 0.98 0.64 0.08 emission 1.75
+mesh ../props/vertical_sign_frame.obj pos 43.5400 0.6976 15.9620
+mesh ../props/vertical_sign_unit.obj pos 43.5400 0.6976 15.9620 mat emissive albedo 0.96 0.18 0.16 emission 1.65
+mesh ../props/vertical_sign_frame.obj pos 43.6700 0.6750 15.9620
+mesh ../props/vertical_sign_unit.obj pos 43.6700 0.6750 15.9620 mat emissive albedo 0.96 0.90 0.76 emission 1.35
 # Lane direction arrows, roadside storm-drain grates, and manhole covers
 mesh ../props/lane_arrow_unit.obj pos 43.3100 0.6211 16.2450
 mesh ../props/lane_arrow_unit.obj pos 43.3100 0.6211 16.2920
@@ -326,16 +340,115 @@ mesh ../props/rooftop_water_tank.obj pos 45.9559 0.5469 15.7213 rot 0 300.0 0 sc
 mesh ../props/rooftop_water_tank.obj pos 45.3962 0.3830 15.9222 rot 0 225.0 0
 mesh ../props/rooftop_water_tank.obj pos 45.4202 0.3830 15.9382 rot 0 345.0 0 scale 0.880 0.880 0.880
 
-# Keelung River south embankment promenade near Dazhi Bridge (cross-district prop reuse)
+# Hero-zone 3D building facade relief (balcony slabs + split-AC condensers)
+mesh ../props/balcony_bay_unit.obj pos 43.5276 0.5630 16.4015 rot 0 -1.1 0
+mesh ../props/ac_unit_taipei.obj pos 43.5156 0.5670 16.4012 rot 0 -1.1 0
+mesh ../props/ac_unit_taipei.obj pos 43.4484 0.5670 16.3999 rot 0 -1.1 0
+mesh ../props/balcony_bay_unit.obj pos 43.3931 0.5630 16.3989 rot 0 -1.1 0
+mesh ../props/ac_unit_taipei.obj pos 43.3811 0.5670 16.3986 rot 0 -1.1 0
+mesh ../props/ac_unit_taipei.obj pos 43.5156 0.6010 16.4012 rot 0 -1.1 0
+mesh ../props/balcony_bay_unit.obj pos 43.4604 0.5970 16.4002 rot 0 -1.1 0
+mesh ../props/ac_unit_taipei.obj pos 43.4484 0.6010 16.3999 rot 0 -1.1 0
+mesh ../props/ac_unit_taipei.obj pos 43.3811 0.6010 16.3986 rot 0 -1.1 0
+mesh ../props/balcony_bay_unit.obj pos 43.5276 0.6310 16.4015 rot 0 -1.1 0
+mesh ../props/ac_unit_taipei.obj pos 43.5156 0.6350 16.4012 rot 0 -1.1 0
+mesh ../props/ac_unit_taipei.obj pos 43.4484 0.6350 16.3999 rot 0 -1.1 0
+mesh ../props/balcony_bay_unit.obj pos 43.3931 0.6310 16.3989 rot 0 -1.1 0
+mesh ../props/ac_unit_taipei.obj pos 43.3811 0.6350 16.3986 rot 0 -1.1 0
+mesh ../props/ac_unit_taipei.obj pos 43.5156 0.6690 16.4012 rot 0 -1.1 0
+mesh ../props/balcony_bay_unit.obj pos 43.4604 0.6650 16.4002 rot 0 -1.1 0
+mesh ../props/ac_unit_taipei.obj pos 43.4484 0.6690 16.3999 rot 0 -1.1 0
+mesh ../props/ac_unit_taipei.obj pos 43.3811 0.6690 16.3986 rot 0 -1.1 0
+mesh ../props/balcony_bay_unit.obj pos 43.5276 0.6990 16.4015 rot 0 -1.1 0
+mesh ../props/ac_unit_taipei.obj pos 43.5156 0.7030 16.4012 rot 0 -1.1 0
+mesh ../props/ac_unit_taipei.obj pos 43.4484 0.7030 16.3999 rot 0 -1.1 0
+mesh ../props/balcony_bay_unit.obj pos 43.3931 0.6990 16.3989 rot 0 -1.1 0
+mesh ../props/ac_unit_taipei.obj pos 43.3811 0.7030 16.3986 rot 0 -1.1 0
+mesh ../props/balcony_bay_unit.obj pos 44.2164 0.4003 16.3940 rot 0 0.5 0
+mesh ../props/ac_unit_taipei.obj pos 44.2044 0.4043 16.3942 rot 0 0.5 0
+mesh ../props/ac_unit_taipei.obj pos 44.2044 0.4383 16.3942 rot 0 0.5 0
+mesh ../props/balcony_bay_unit.obj pos 44.2164 0.4683 16.3940 rot 0 0.5 0
+mesh ../props/ac_unit_taipei.obj pos 44.2044 0.4723 16.3942 rot 0 0.5 0
+mesh ../props/ac_unit_taipei.obj pos 44.2044 0.5063 16.3942 rot 0 0.5 0
+mesh ../props/balcony_bay_unit.obj pos 44.2164 0.5363 16.3940 rot 0 0.5 0
+mesh ../props/ac_unit_taipei.obj pos 44.2044 0.5403 16.3942 rot 0 0.5 0
+mesh ../props/balcony_bay_unit.obj pos 43.8541 0.2956 15.8170 rot 0 179.0 0
+mesh ../props/ac_unit_taipei.obj pos 43.8661 0.2996 15.8172 rot 0 179.0 0
+mesh ../props/ac_unit_taipei.obj pos 43.9045 0.2996 15.8179 rot 0 179.0 0
+mesh ../props/ac_unit_taipei.obj pos 43.8661 0.3336 15.8172 rot 0 179.0 0
+mesh ../props/balcony_bay_unit.obj pos 43.8925 0.3296 15.8177 rot 0 179.0 0
+mesh ../props/ac_unit_taipei.obj pos 43.9045 0.3336 15.8179 rot 0 179.0 0
+mesh ../props/balcony_bay_unit.obj pos 43.9854 0.3250 15.8428 rot 0 179.0 0
+mesh ../props/ac_unit_taipei.obj pos 43.9734 0.3290 15.8426 rot 0 179.0 0
+mesh ../props/ac_unit_taipei.obj pos 43.9734 0.3630 15.8426 rot 0 179.0 0
+mesh ../props/balcony_bay_unit.obj pos 43.9854 0.3930 15.8428 rot 0 179.0 0
+mesh ../props/ac_unit_taipei.obj pos 43.9734 0.3970 15.8426 rot 0 179.0 0
+mesh ../props/ac_unit_taipei.obj pos 43.9734 0.4310 15.8426 rot 0 179.0 0
+mesh ../props/balcony_bay_unit.obj pos 43.9854 0.4610 15.8428 rot 0 179.0 0
+mesh ../props/ac_unit_taipei.obj pos 43.9734 0.4650 15.8426 rot 0 179.0 0
+mesh ../props/balcony_bay_unit.obj pos 44.2686 0.3797 15.9525 rot 0 179.0 0
+mesh ../props/ac_unit_taipei.obj pos 44.2806 0.3837 15.9527 rot 0 179.0 0
+mesh ../props/ac_unit_taipei.obj pos 44.3177 0.3837 15.9533 rot 0 179.0 0
+mesh ../props/balcony_bay_unit.obj pos 44.3429 0.3797 15.9538 rot 0 179.0 0
+mesh ../props/ac_unit_taipei.obj pos 44.3548 0.3837 15.9540 rot 0 179.0 0
+mesh ../props/ac_unit_taipei.obj pos 44.2806 0.4177 15.9527 rot 0 179.0 0
+mesh ../props/balcony_bay_unit.obj pos 44.3057 0.4137 15.9531 rot 0 179.0 0
+mesh ../props/ac_unit_taipei.obj pos 44.3177 0.4177 15.9533 rot 0 179.0 0
+mesh ../props/ac_unit_taipei.obj pos 44.3548 0.4177 15.9540 rot 0 179.0 0
+mesh ../props/balcony_bay_unit.obj pos 44.0733 0.3500 15.9489 rot 0 179.0 0
+mesh ../props/ac_unit_taipei.obj pos 44.0853 0.3540 15.9491 rot 0 179.0 0
+mesh ../props/ac_unit_taipei.obj pos 44.0853 0.3880 15.9491 rot 0 179.0 0
+mesh ../props/balcony_bay_unit.obj pos 44.6280 0.3799 15.9588 rot 0 179.0 0
+mesh ../props/ac_unit_taipei.obj pos 44.6400 0.3839 15.9590 rot 0 179.0 0
+mesh ../props/ac_unit_taipei.obj pos 44.6400 0.4179 15.9590 rot 0 179.0 0
+mesh ../props/balcony_bay_unit.obj pos 44.6280 0.4479 15.9588 rot 0 179.0 0
+mesh ../props/ac_unit_taipei.obj pos 44.6400 0.4519 15.9590 rot 0 179.0 0
+mesh ../props/balcony_bay_unit.obj pos 44.1651 0.3607 15.8460 rot 0 179.0 0
+mesh ../props/ac_unit_taipei.obj pos 44.1771 0.3647 15.8462 rot 0 179.0 0
+mesh ../props/ac_unit_taipei.obj pos 44.1771 0.3987 15.8462 rot 0 179.0 0
+mesh ../props/balcony_bay_unit.obj pos 44.1651 0.4287 15.8460 rot 0 179.0 0
+mesh ../props/ac_unit_taipei.obj pos 44.1771 0.4327 15.8462 rot 0 179.0 0
+mesh ../props/ac_unit_taipei.obj pos 44.1771 0.4667 15.8462 rot 0 179.0 0
+mesh ../props/balcony_bay_unit.obj pos 44.1651 0.4967 15.8460 rot 0 179.0 0
+mesh ../props/ac_unit_taipei.obj pos 44.1771 0.5007 15.8462 rot 0 179.0 0
+mesh ../props/balcony_bay_unit.obj pos 43.5276 0.5630 16.4015 rot 0 -1.1 0
+mesh ../props/ac_unit_taipei.obj pos 43.5156 0.5670 16.4012 rot 0 -1.1 0
+mesh ../props/ac_unit_taipei.obj pos 43.4484 0.5670 16.3999 rot 0 -1.1 0
+mesh ../props/balcony_bay_unit.obj pos 43.3931 0.5630 16.3989 rot 0 -1.1 0
+mesh ../props/ac_unit_taipei.obj pos 43.3811 0.5670 16.3986 rot 0 -1.1 0
+mesh ../props/ac_unit_taipei.obj pos 43.5156 0.6010 16.4012 rot 0 -1.1 0
+mesh ../props/balcony_bay_unit.obj pos 43.4604 0.5970 16.4002 rot 0 -1.1 0
+mesh ../props/ac_unit_taipei.obj pos 43.4484 0.6010 16.3999 rot 0 -1.1 0
+mesh ../props/ac_unit_taipei.obj pos 43.3811 0.6010 16.3986 rot 0 -1.1 0
+mesh ../props/balcony_bay_unit.obj pos 43.5276 0.6310 16.4015 rot 0 -1.1 0
+mesh ../props/ac_unit_taipei.obj pos 43.5156 0.6350 16.4012 rot 0 -1.1 0
+mesh ../props/ac_unit_taipei.obj pos 43.4484 0.6350 16.3999 rot 0 -1.1 0
+mesh ../props/balcony_bay_unit.obj pos 43.3931 0.6310 16.3989 rot 0 -1.1 0
+mesh ../props/ac_unit_taipei.obj pos 43.3811 0.6350 16.3986 rot 0 -1.1 0
+mesh ../props/ac_unit_taipei.obj pos 43.5156 0.6690 16.4012 rot 0 -1.1 0
+mesh ../props/balcony_bay_unit.obj pos 43.4604 0.6650 16.4002 rot 0 -1.1 0
+mesh ../props/ac_unit_taipei.obj pos 43.4484 0.6690 16.3999 rot 0 -1.1 0
+mesh ../props/ac_unit_taipei.obj pos 43.3811 0.6690 16.3986 rot 0 -1.1 0
+mesh ../props/balcony_bay_unit.obj pos 43.5276 0.6990 16.4015 rot 0 -1.1 0
+mesh ../props/ac_unit_taipei.obj pos 43.5156 0.7030 16.4012 rot 0 -1.1 0
+mesh ../props/ac_unit_taipei.obj pos 43.4484 0.7030 16.3999 rot 0 -1.1 0
+mesh ../props/balcony_bay_unit.obj pos 43.3931 0.6990 16.3989 rot 0 -1.1 0
+mesh ../props/ac_unit_taipei.obj pos 43.3811 0.7030 16.3986 rot 0 -1.1 0
+mesh ../props/balcony_bay_unit.obj pos 44.2164 0.4003 16.3940 rot 0 0.5 0
+mesh ../props/ac_unit_taipei.obj pos 44.2044 0.4043 16.3942 rot 0 0.5 0
+mesh ../props/ac_unit_taipei.obj pos 44.2044 0.4383 16.3942 rot 0 0.5 0
+mesh ../props/balcony_bay_unit.obj pos 44.2164 0.4683 16.3940 rot 0 0.5 0
+mesh ../props/ac_unit_taipei.obj pos 44.2044 0.4723 16.3942 rot 0 0.5 0
+mesh ../props/ac_unit_taipei.obj pos 44.2044 0.5063 16.3942 rot 0 0.5 0
+mesh ../props/balcony_bay_unit.obj pos 44.2164 0.5363 16.3940 rot 0 0.5 0
+mesh ../props/ac_unit_taipei.obj pos 44.2044 0.5403 16.3942 rot 0 0.5 0
+
+# Keelung River embankment promenade & park trees near Dazhi Bridge (cross-district reuse)
 mesh ../props/pole_base_plinth.obj pos 32.2000 0.1600 -28.0500 scale 0.800 0.800 0.800
 mesh ../props/street_lamp_pole.obj pos 32.2000 0.1600 -28.0500
 mesh ../props/street_lamp_arm.obj pos 32.2000 0.2295 -28.0500
 mesh ../props/bollard_post.obj pos 32.2400 0.1600 -28.0800
 mesh ../props/bollard_post.obj pos 32.1600 0.1600 -28.0800
-mesh ../props/tree_trunk_unit.obj pos 32.3800 0.1600 -27.9700 rot 0 280.0 0 scale 0.920 0.920 0.920
-mesh ../props/tree_canopy_unit.obj pos 32.3800 0.1876 -27.9700 rot 0 280.0 0 scale 0.966 0.966 0.966
-mesh ../props/tree_canopy_unit.obj pos 32.3901 0.1913 -27.9645 rot 0 35.0 0 scale 0.736 0.736 0.736
-mesh ../props/tree_canopy_unit.obj pos 32.3708 0.1894 -27.9764 rot 0 150.0 0 scale 0.718 0.718 0.718
 mesh ../props/pole_base_plinth.obj pos 33.2000 0.1600 -28.0500 scale 0.800 0.800 0.800
 mesh ../props/street_lamp_pole.obj pos 33.2000 0.1600 -28.0500
 mesh ../props/street_lamp_arm.obj pos 33.2000 0.2295 -28.0500
@@ -346,13 +459,137 @@ mesh ../props/street_lamp_pole.obj pos 34.2000 0.1600 -28.0500
 mesh ../props/street_lamp_arm.obj pos 34.2000 0.2295 -28.0500
 mesh ../props/bollard_post.obj pos 34.2400 0.1600 -28.0800
 mesh ../props/bollard_post.obj pos 34.1600 0.1600 -28.0800
-mesh ../props/tree_trunk_unit.obj pos 34.3800 0.1600 -27.9700 rot 0 26.0 0 scale 0.920 0.920 0.920
-mesh ../props/tree_canopy_unit.obj pos 34.3800 0.1876 -27.9700 rot 0 26.0 0 scale 0.966 0.966 0.966
-mesh ../props/tree_canopy_unit.obj pos 34.3901 0.1913 -27.9645 rot 0 141.0 0 scale 0.736 0.736 0.736
-mesh ../props/tree_canopy_unit.obj pos 34.3708 0.1894 -27.9764 rot 0 256.0 0 scale 0.718 0.718 0.718
 mesh ../props/pole_base_plinth.obj pos 35.2000 0.1600 -28.0500 scale 0.800 0.800 0.800
 mesh ../props/street_lamp_pole.obj pos 35.2000 0.1600 -28.0500
 mesh ../props/street_lamp_arm.obj pos 35.2000 0.2295 -28.0500
 mesh ../props/bollard_post.obj pos 35.2400 0.1600 -28.0800
 mesh ../props/bollard_post.obj pos 35.1600 0.1600 -28.0800
+mesh ../props/tree_trunk_unit.obj pos 26.8000 0.1520 -27.5500 rot 0 280.0 0 scale 1.150 1.150 1.150
+mesh ../props/tree_canopy_unit.obj pos 26.8000 0.1865 -27.5500 rot 0 280.0 0 scale 1.208 1.208 1.208
+mesh ../props/tree_canopy_unit.obj pos 26.8127 0.1911 -27.5431 rot 0 35.0 0 scale 0.920 0.920 0.920
+mesh ../props/tree_canopy_unit.obj pos 26.7885 0.1888 -27.5581 rot 0 150.0 0 scale 0.897 0.897 0.897
+mesh ../props/tree_trunk_unit.obj pos 27.1500 0.1520 -27.0500 rot 0 70.0 0 scale 1.050 1.050 1.050
+mesh ../props/tree_canopy_unit.obj pos 27.1500 0.1835 -27.0500 rot 0 70.0 0 scale 1.103 1.103 1.103
+mesh ../props/tree_canopy_unit.obj pos 27.1616 0.1877 -27.0437 rot 0 185.0 0 scale 0.840 0.840 0.840
+mesh ../props/tree_canopy_unit.obj pos 27.1395 0.1856 -27.0573 rot 0 300.0 0 scale 0.819 0.819 0.819
+mesh ../props/tree_trunk_unit.obj pos 27.6000 0.1520 -27.5500 rot 0 333.0 0 scale 1.330 1.330 1.330
+mesh ../props/tree_canopy_unit.obj pos 27.6000 0.1919 -27.5500 rot 0 333.0 0 scale 1.396 1.396 1.396
+mesh ../props/tree_canopy_unit.obj pos 27.6146 0.1972 -27.5420 rot 0 88.0 0 scale 1.064 1.064 1.064
+mesh ../props/tree_canopy_unit.obj pos 27.5867 0.1946 -27.5593 rot 0 203.0 0 scale 1.037 1.037 1.037
+mesh ../props/tree_trunk_unit.obj pos 28.5000 0.1520 -27.5500 rot 0 26.0 0 scale 1.510 1.510 1.510
+mesh ../props/tree_canopy_unit.obj pos 28.5000 0.1973 -27.5500 rot 0 26.0 0 scale 1.585 1.585 1.585
+mesh ../props/tree_canopy_unit.obj pos 28.5166 0.2033 -27.5409 rot 0 141.0 0 scale 1.208 1.208 1.208
+mesh ../props/tree_canopy_unit.obj pos 28.4849 0.2003 -27.5606 rot 0 256.0 0 scale 1.178 1.178 1.178
+mesh ../props/tree_trunk_unit.obj pos 28.8500 0.1520 -27.0500 rot 0 176.0 0 scale 1.050 1.050 1.050
+mesh ../props/tree_canopy_unit.obj pos 28.8500 0.1835 -27.0500 rot 0 176.0 0 scale 1.103 1.103 1.103
+mesh ../props/tree_canopy_unit.obj pos 28.8616 0.1877 -27.0437 rot 0 291.0 0 scale 0.840 0.840 0.840
+mesh ../props/tree_canopy_unit.obj pos 28.8395 0.1856 -27.0573 rot 0 46.0 0 scale 0.819 0.819 0.819
+mesh ../props/tree_trunk_unit.obj pos 29.8000 0.1520 -27.5500 rot 0 79.0 0 scale 1.150 1.150 1.150
+mesh ../props/tree_canopy_unit.obj pos 29.8000 0.1865 -27.5500 rot 0 79.0 0 scale 1.208 1.208 1.208
+mesh ../props/tree_canopy_unit.obj pos 29.8127 0.1911 -27.5431 rot 0 194.0 0 scale 0.920 0.920 0.920
+mesh ../props/tree_canopy_unit.obj pos 29.7885 0.1888 -27.5581 rot 0 309.0 0 scale 0.897 0.897 0.897
+mesh ../props/tree_trunk_unit.obj pos 30.7000 0.1520 -27.5500 rot 0 132.0 0 scale 1.330 1.330 1.330
+mesh ../props/tree_canopy_unit.obj pos 30.7000 0.1919 -27.5500 rot 0 132.0 0 scale 1.396 1.396 1.396
+mesh ../props/tree_canopy_unit.obj pos 30.7146 0.1972 -27.5420 rot 0 247.0 0 scale 1.064 1.064 1.064
+mesh ../props/tree_canopy_unit.obj pos 30.6867 0.1946 -27.5593 rot 0 2.0 0 scale 1.037 1.037 1.037
+mesh ../props/tree_trunk_unit.obj pos 31.0500 0.1520 -27.0500 rot 0 282.0 0 scale 1.050 1.050 1.050
+mesh ../props/tree_canopy_unit.obj pos 31.0500 0.1835 -27.0500 rot 0 282.0 0 scale 1.103 1.103 1.103
+mesh ../props/tree_canopy_unit.obj pos 31.0616 0.1877 -27.0437 rot 0 37.0 0 scale 0.840 0.840 0.840
+mesh ../props/tree_canopy_unit.obj pos 31.0395 0.1856 -27.0573 rot 0 152.0 0 scale 0.819 0.819 0.819
+mesh ../props/tree_trunk_unit.obj pos 31.6000 0.1520 -27.5500 rot 0 185.0 0 scale 1.510 1.510 1.510
+mesh ../props/tree_canopy_unit.obj pos 31.6000 0.1973 -27.5500 rot 0 185.0 0 scale 1.585 1.585 1.585
+mesh ../props/tree_canopy_unit.obj pos 31.6166 0.2033 -27.5409 rot 0 300.0 0 scale 1.208 1.208 1.208
+mesh ../props/tree_canopy_unit.obj pos 31.5849 0.2003 -27.5606 rot 0 55.0 0 scale 1.178 1.178 1.178
+mesh ../props/tree_trunk_unit.obj pos 32.6000 0.1520 -27.5500 rot 0 238.0 0 scale 1.150 1.150 1.150
+mesh ../props/tree_canopy_unit.obj pos 32.6000 0.1865 -27.5500 rot 0 238.0 0 scale 1.208 1.208 1.208
+mesh ../props/tree_canopy_unit.obj pos 32.6127 0.1911 -27.5431 rot 0 353.0 0 scale 0.920 0.920 0.920
+mesh ../props/tree_canopy_unit.obj pos 32.5885 0.1888 -27.5581 rot 0 108.0 0 scale 0.897 0.897 0.897
+mesh ../props/tree_trunk_unit.obj pos 32.9500 0.1520 -27.0500 rot 0 28.0 0 scale 1.050 1.050 1.050
+mesh ../props/tree_canopy_unit.obj pos 32.9500 0.1835 -27.0500 rot 0 28.0 0 scale 1.103 1.103 1.103
+mesh ../props/tree_canopy_unit.obj pos 32.9616 0.1877 -27.0437 rot 0 143.0 0 scale 0.840 0.840 0.840
+mesh ../props/tree_canopy_unit.obj pos 32.9395 0.1856 -27.0573 rot 0 258.0 0 scale 0.819 0.819 0.819
+mesh ../props/tree_trunk_unit.obj pos 33.4000 0.1520 -27.5500 rot 0 291.0 0 scale 1.330 1.330 1.330
+mesh ../props/tree_canopy_unit.obj pos 33.4000 0.1919 -27.5500 rot 0 291.0 0 scale 1.396 1.396 1.396
+mesh ../props/tree_canopy_unit.obj pos 33.4146 0.1972 -27.5420 rot 0 46.0 0 scale 1.064 1.064 1.064
+mesh ../props/tree_canopy_unit.obj pos 33.3867 0.1946 -27.5593 rot 0 161.0 0 scale 1.037 1.037 1.037
+mesh ../props/tree_trunk_unit.obj pos 34.4000 0.1520 -27.5500 rot 0 344.0 0 scale 1.510 1.510 1.510
+mesh ../props/tree_canopy_unit.obj pos 34.4000 0.1973 -27.5500 rot 0 344.0 0 scale 1.585 1.585 1.585
+mesh ../props/tree_canopy_unit.obj pos 34.4166 0.2033 -27.5409 rot 0 99.0 0 scale 1.208 1.208 1.208
+mesh ../props/tree_canopy_unit.obj pos 34.3849 0.2003 -27.5606 rot 0 214.0 0 scale 1.178 1.178 1.178
+mesh ../props/tree_trunk_unit.obj pos 34.7500 0.1520 -27.0500 rot 0 134.0 0 scale 1.050 1.050 1.050
+mesh ../props/tree_canopy_unit.obj pos 34.7500 0.1835 -27.0500 rot 0 134.0 0 scale 1.103 1.103 1.103
+mesh ../props/tree_canopy_unit.obj pos 34.7615 0.1877 -27.0437 rot 0 249.0 0 scale 0.840 0.840 0.840
+mesh ../props/tree_canopy_unit.obj pos 34.7395 0.1856 -27.0573 rot 0 4.0 0 scale 0.819 0.819 0.819
+mesh ../props/tree_trunk_unit.obj pos 35.3000 0.1520 -27.5500 rot 0 37.0 0 scale 1.150 1.150 1.150
+mesh ../props/tree_canopy_unit.obj pos 35.3000 0.1865 -27.5500 rot 0 37.0 0 scale 1.208 1.208 1.208
+mesh ../props/tree_canopy_unit.obj pos 35.3126 0.1911 -27.5431 rot 0 152.0 0 scale 0.920 0.920 0.920
+mesh ../props/tree_canopy_unit.obj pos 35.2885 0.1888 -27.5581 rot 0 267.0 0 scale 0.897 0.897 0.897
+mesh ../props/tree_trunk_unit.obj pos 30.4000 0.1502 -31.8000 rot 0 200.0 0 scale 1.550 1.550 1.550
+mesh ../props/tree_canopy_unit.obj pos 30.4000 0.1967 -31.8000 rot 0 200.0 0 scale 1.628 1.628 1.628
+mesh ../props/tree_canopy_unit.obj pos 30.4170 0.2029 -31.7907 rot 0 315.0 0 scale 1.240 1.240 1.240
+mesh ../props/tree_canopy_unit.obj pos 30.3845 0.1998 -31.8109 rot 0 70.0 0 scale 1.209 1.209 1.209
+mesh ../props/tree_trunk_unit.obj pos 31.3000 0.1500 -31.5000 rot 0 253.0 0 scale 1.800 1.800 1.800
+mesh ../props/tree_canopy_unit.obj pos 31.3000 0.2040 -31.5000 rot 0 253.0 0 scale 1.890 1.890 1.890
+mesh ../props/tree_canopy_unit.obj pos 31.3198 0.2112 -31.4892 rot 0 8.0 0 scale 1.440 1.440 1.440
+mesh ../props/tree_canopy_unit.obj pos 31.2820 0.2076 -31.5126 rot 0 123.0 0 scale 1.404 1.404 1.404
+mesh ../props/tree_trunk_unit.obj pos 32.2000 0.1500 -31.4000 rot 0 306.0 0 scale 2.050 2.050 2.050
+mesh ../props/tree_canopy_unit.obj pos 32.2000 0.2115 -31.4000 rot 0 306.0 0 scale 2.152 2.152 2.152
+mesh ../props/tree_canopy_unit.obj pos 32.2226 0.2197 -31.3877 rot 0 61.0 0 scale 1.640 1.640 1.640
+mesh ../props/tree_canopy_unit.obj pos 32.1795 0.2156 -31.4143 rot 0 176.0 0 scale 1.599 1.599 1.599
+mesh ../props/tree_trunk_unit.obj pos 33.0000 0.1500 -31.7000 rot 0 359.0 0 scale 1.550 1.550 1.550
+mesh ../props/tree_canopy_unit.obj pos 33.0000 0.1965 -31.7000 rot 0 359.0 0 scale 1.628 1.628 1.628
+mesh ../props/tree_canopy_unit.obj pos 33.0170 0.2027 -31.6907 rot 0 114.0 0 scale 1.240 1.240 1.240
+mesh ../props/tree_canopy_unit.obj pos 32.9845 0.1996 -31.7109 rot 0 229.0 0 scale 1.209 1.209 1.209
+mesh ../props/tree_trunk_unit.obj pos 29.8000 0.1500 -32.2000 rot 0 52.0 0 scale 1.800 1.800 1.800
+mesh ../props/tree_canopy_unit.obj pos 29.8000 0.2040 -32.2000 rot 0 52.0 0 scale 1.890 1.890 1.890
+mesh ../props/tree_canopy_unit.obj pos 29.8198 0.2112 -32.1892 rot 0 167.0 0 scale 1.440 1.440 1.440
+mesh ../props/tree_canopy_unit.obj pos 29.7820 0.2076 -32.2126 rot 0 282.0 0 scale 1.404 1.404 1.404
+mesh ../props/tree_trunk_unit.obj pos 30.8000 0.1500 -32.4000 rot 0 105.0 0 scale 2.050 2.050 2.050
+mesh ../props/tree_canopy_unit.obj pos 30.8000 0.2115 -32.4000 rot 0 105.0 0 scale 2.152 2.152 2.152
+mesh ../props/tree_canopy_unit.obj pos 30.8225 0.2197 -32.3877 rot 0 220.0 0 scale 1.640 1.640 1.640
+mesh ../props/tree_canopy_unit.obj pos 30.7795 0.2156 -32.4143 rot 0 335.0 0 scale 1.599 1.599 1.599
+mesh ../props/tree_trunk_unit.obj pos 32.6000 0.1500 -32.3000 rot 0 158.0 0 scale 1.550 1.550 1.550
+mesh ../props/tree_canopy_unit.obj pos 32.6000 0.1965 -32.3000 rot 0 158.0 0 scale 1.628 1.628 1.628
+mesh ../props/tree_canopy_unit.obj pos 32.6170 0.2027 -32.2907 rot 0 273.0 0 scale 1.240 1.240 1.240
+mesh ../props/tree_canopy_unit.obj pos 32.5845 0.1996 -32.3108 rot 0 28.0 0 scale 1.209 1.209 1.209
+mesh ../props/tree_trunk_unit.obj pos 30.6000 0.1500 -28.4000 rot 0 211.0 0 scale 1.800 1.800 1.800
+mesh ../props/tree_canopy_unit.obj pos 30.6000 0.2040 -28.4000 rot 0 211.0 0 scale 1.890 1.890 1.890
+mesh ../props/tree_canopy_unit.obj pos 30.6198 0.2112 -28.3892 rot 0 326.0 0 scale 1.440 1.440 1.440
+mesh ../props/tree_canopy_unit.obj pos 30.5820 0.2076 -28.4126 rot 0 81.0 0 scale 1.404 1.404 1.404
+mesh ../props/tree_trunk_unit.obj pos 31.8000 0.1500 -28.3000 rot 0 264.0 0 scale 2.050 2.050 2.050
+mesh ../props/tree_canopy_unit.obj pos 31.8000 0.2115 -28.3000 rot 0 264.0 0 scale 2.152 2.152 2.152
+mesh ../props/tree_canopy_unit.obj pos 31.8225 0.2197 -28.2877 rot 0 19.0 0 scale 1.640 1.640 1.640
+mesh ../props/tree_canopy_unit.obj pos 31.7795 0.2156 -28.3144 rot 0 134.0 0 scale 1.599 1.599 1.599
+mesh ../props/tree_trunk_unit.obj pos 32.9000 0.1500 -28.5000 rot 0 317.0 0 scale 1.550 1.550 1.550
+mesh ../props/tree_canopy_unit.obj pos 32.9000 0.1965 -28.5000 rot 0 317.0 0 scale 1.628 1.628 1.628
+mesh ../props/tree_canopy_unit.obj pos 32.9170 0.2027 -28.4907 rot 0 72.0 0 scale 1.240 1.240 1.240
+mesh ../props/tree_canopy_unit.obj pos 32.8845 0.1996 -28.5109 rot 0 187.0 0 scale 1.209 1.209 1.209
+mesh ../props/tree_trunk_unit.obj pos 26.5000 0.1520 -33.6000 rot 0 220.0 0 scale 1.180 1.180 1.180
+mesh ../props/tree_canopy_unit.obj pos 26.5000 0.1874 -33.6000 rot 0 220.0 0 scale 1.239 1.239 1.239
+mesh ../props/tree_canopy_unit.obj pos 26.5130 0.1921 -33.5929 rot 0 335.0 0 scale 0.944 0.944 0.944
+mesh ../props/tree_canopy_unit.obj pos 26.4882 0.1898 -33.6083 rot 0 90.0 0 scale 0.920 0.920 0.920
+mesh ../props/tree_trunk_unit.obj pos 27.8000 0.1520 -33.6000 rot 0 273.0 0 scale 1.330 1.330 1.330
+mesh ../props/tree_canopy_unit.obj pos 27.8000 0.1919 -33.6000 rot 0 273.0 0 scale 1.396 1.396 1.396
+mesh ../props/tree_canopy_unit.obj pos 27.8146 0.1972 -33.5920 rot 0 28.0 0 scale 1.064 1.064 1.064
+mesh ../props/tree_canopy_unit.obj pos 27.7867 0.1946 -33.6093 rot 0 143.0 0 scale 1.037 1.037 1.037
+mesh ../props/tree_trunk_unit.obj pos 29.1000 0.1597 -33.6000 rot 0 326.0 0 scale 1.180 1.180 1.180
+mesh ../props/tree_canopy_unit.obj pos 29.1000 0.1951 -33.6000 rot 0 326.0 0 scale 1.239 1.239 1.239
+mesh ../props/tree_canopy_unit.obj pos 29.1130 0.1999 -33.5929 rot 0 81.0 0 scale 0.944 0.944 0.944
+mesh ../props/tree_canopy_unit.obj pos 29.0882 0.1975 -33.6083 rot 0 196.0 0 scale 0.920 0.920 0.920
+mesh ../props/tree_trunk_unit.obj pos 31.2000 0.1769 -33.6000 rot 0 19.0 0 scale 1.330 1.330 1.330
+mesh ../props/tree_canopy_unit.obj pos 31.2000 0.2168 -33.6000 rot 0 19.0 0 scale 1.396 1.396 1.396
+mesh ../props/tree_canopy_unit.obj pos 31.2146 0.2221 -33.5920 rot 0 134.0 0 scale 1.064 1.064 1.064
+mesh ../props/tree_canopy_unit.obj pos 31.1867 0.2194 -33.6093 rot 0 249.0 0 scale 1.037 1.037 1.037
+mesh ../props/tree_trunk_unit.obj pos 32.5000 0.2439 -33.6000 rot 0 72.0 0 scale 1.180 1.180 1.180
+mesh ../props/tree_canopy_unit.obj pos 32.5000 0.2793 -33.6000 rot 0 72.0 0 scale 1.239 1.239 1.239
+mesh ../props/tree_canopy_unit.obj pos 32.5130 0.2840 -33.5929 rot 0 187.0 0 scale 0.944 0.944 0.944
+mesh ../props/tree_canopy_unit.obj pos 32.4882 0.2817 -33.6083 rot 0 302.0 0 scale 0.920 0.920 0.920
+mesh ../props/tree_trunk_unit.obj pos 33.8000 0.1731 -33.6000 rot 0 125.0 0 scale 1.330 1.330 1.330
+mesh ../props/tree_canopy_unit.obj pos 33.8000 0.2130 -33.6000 rot 0 125.0 0 scale 1.396 1.396 1.396
+mesh ../props/tree_canopy_unit.obj pos 33.8146 0.2184 -33.5920 rot 0 240.0 0 scale 1.064 1.064 1.064
+mesh ../props/tree_canopy_unit.obj pos 33.7867 0.2157 -33.6093 rot 0 355.0 0 scale 1.037 1.037 1.037
+mesh ../props/tree_trunk_unit.obj pos 35.0000 0.1520 -33.6000 rot 0 178.0 0 scale 1.180 1.180 1.180
+mesh ../props/tree_canopy_unit.obj pos 35.0000 0.1874 -33.6000 rot 0 178.0 0 scale 1.239 1.239 1.239
+mesh ../props/tree_canopy_unit.obj pos 35.0130 0.1921 -33.5929 rot 0 293.0 0 scale 0.944 0.944 0.944
+mesh ../props/tree_canopy_unit.obj pos 34.9882 0.1898 -33.6083 rot 0 48.0 0 scale 0.920 0.920 0.920
 

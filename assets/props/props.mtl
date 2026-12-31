@@ -98,18 +98,34 @@ Ni 1.50
 illum 2
 
 newmtl prop_arcade_warm
-Kd 1.0 0.92 0.76
-Ke 2.8 2.4 1.8
+Kd 1.0 0.90 0.72
+Ke 2.8 2.1 1.1
 illum 2
 
 newmtl prop_shop_interior
-Kd 0.95 0.84 0.64
-Ke 1.8 1.4 0.9
+Kd 0.92 0.78 0.56
+Ke 0.85 0.62 0.35
 illum 2
 
 newmtl prop_sign_panel
 Kd 0.95 0.22 0.18
-Ke 3.6 0.7 0.5
+Ke 1.65 0.45 0.35
+illum 2
+
+newmtl prop_mrt_blue
+Kd 0.06 0.34 0.68
+Ks 0.65 0.75 0.88
+Pm 0.0
+Pr 0.20
+Ni 1.50
+illum 2
+
+newmtl prop_ac_body
+Kd 0.82 0.81 0.78
+illum 2
+
+newmtl prop_leaf_deep
+Kd 0.07 0.18 0.08
 illum 2
 
 newmtl prop_youbike_yellow

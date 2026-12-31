@@ -4,6 +4,37 @@ Example renders generated headlessly from the exact same `ScenePreset` definitio
 
 ---
 
+## v0.6.0 — 2027-01-01
+
+*Strictly generic ray-tracer overhaul + real-photo Taipei City realism upgrade (P1–P4 + 5th Xiangshan Dusk showcase view): removed all scene-specific shader heuristics so effects live purely in portable `.obj`/`.mtl`/`.scene` data (emissive `taipei_window_lit`, `taipei_landmark_glow`, `taipei_landmark_beacon`, smooth-normal `vn` rippled river grids, rough Fresnel `Coat` asphalt). Added accurate **asymmetrical tilted crimson fishhook Dazhi Bridge (`釣竿式斜張橋`)** with 22 fan stay cables & bridge-footprint exclusion, `RTG1` terracotta riverside bike paths & concrete floodwalls, sculpted Xinyi skyline crowns & two-tiered Grand Hotel, **34 reusable 1 cm-precision prop units** (`557` instances incl. overhead directional gantry, MRT entrance canopy, AC units, balconies, framed vertical signs, discrete 4-panel *qilou* LED ceilings, 18-tuft organic trees), and deterministic basin infill (**82,025 buildings**, **1,640,819 tris**).*
+
+### Taipei City — Basin Panorama (`taipei_city`, Golden Hour)
+![Taipei City](renders/taipei_city.png)
+* **Version:** `v0.6.0` | **Settings:** `800x450`, 512 SPP, 8 bounces, `golden_hour`, `--ground-res 4096`, `build/taipei/taipei_city.rtb` (**82,025 buildings**, **1,640,819 tris**, **75 deduplicated materials**) in `90.80 s` on Intel Iris Xe EGL GPU.
+* **Showcases:** Dense basin infill filling OSM gaps, golden-hour direct sun shadows, sculpted Xinyi CBD crowns with glowing uplights & red aviation beacons, terraced Grand Hotel across Keelung River, and riverside floodwalls/bikeways.
+
+### Taipei City — Pedestrian Red-Light View (`taipei_street_view`, Afternoon Sun)
+![Taipei Street View](renders/taipei_street_view.png)
+* **Version:** `v0.6.0` | **Settings:** `800x450`, 512 SPP, 8 bounces, `afternoon_sun`, `--ground-res 4096`, `124.89 s` on Intel Iris Xe EGL GPU.
+* **Showcases:** Weathered mineral-gray `Coat` asphalt (`Pr 0.68`), realistic glass curtain walls, interlocking concrete pavers, yellow tactile ribs, emerald-green crosswalk backing strips, waiting scooter queue, yellow taxi, cantilever red traffic light + countdown timer, **overhead emerald directional gantry**, framed vertical signs, 18-tuft organic trees, and Taipei 101 to its red spire beacon.
+
+### Taipei City — Xinyi Boulevard Twilight (`taipei_street_twilight`, Blue-Hour Twilight)
+![Taipei Boulevard Twilight](renders/taipei_street_twilight.png)
+* **Version:** `v0.6.0` | **Settings:** `800x450`, 512 SPP, 8 bounces, `blue_hour_twilight` (`exposure 1.65`), `--ground-res 4096`, `178.65 s` on Intel Iris Xe EGL GPU.
+* **Showcases:** Deep cobalt-to-apricot analytical twilight sky, **4 discrete recessed warm-LED ceiling light panels** inside the *qilou* (`騎樓`) arcade, **framed segmented backlit vertical signs**, Taipei 101 golden tiered lighting + red beacon, overhead directional gantry, and yellow taxi taillights shimmering across weathered asphalt.
+
+### Taipei City — Keelung River & Dazhi Bridge (`taipei_dazhi_bridge`, Midday Sun)
+![Taipei Dazhi Bridge](renders/taipei_dazhi_bridge.png)
+* **Version:** `v0.6.0` | **Settings:** `800x450`, 512 SPP, 8 bounces, `midday_crisp`, `--ground-res 4096`, `35.65 s` on Intel Iris Xe EGL GPU.
+* **Showcases:** Accurate **asymmetrical tilted crimson fishhook Dazhi Bridge (`釣竿式斜張橋`)** with white box-girder deck, flared main pier, 22 taut fan stay cables, zero abutment building overlap, **rippled Keelung River** via smooth `.obj` vertex normals (`vn`), **concrete floodwall levee (`堤防`)**, **terracotta riverside bike path (`河濱自行車道`)**, riverside park trees, and the **two-tiered golden Grand Hotel** framed under the arch.
+
+### Taipei City — Xiangshan (Elephant Mountain) Dusk (`taipei_xiangshan_twilight`, New 5th View)
+![Taipei Xiangshan Dusk](renders/taipei_xiangshan_twilight.png)
+* **Version:** `v0.6.0` | **Settings:** `800x450`, 512 SPP, 8 bounces, `xiangshan_dusk` (`exposure 1.48`), `--ground-res 4096`, `73.68 s` on Intel Iris Xe EGL GPU.
+* **Showcases:** Iconic **Xiangshan (Elephant Mountain)** vantage framing **Taipei 101** golden tiered uplights & spire beacon, **Nan Shan Plaza** folded crystal peak, **Taipei Sky Tower**, **Fubon A25**, **Cathay Landmark**, and hundreds of pure-data `taipei_window_lit` interior windows across the dusk basin.
+
+---
+
 ## v0.5.0 — 2027-01-01
 
 *Real-reference Taipei streetscape overhaul: `256×256` procedural granular asphalt, interlocking `30 cm` concrete sidewalk pavers & granite curbs; **29 reusable 1 cm-precision prop units** (`5,955` unique tris, `324` instances, `69` deduplicated materials); iconic vehicles (yellow taxis, silver sedan, low-floor city bus), *qilou* (`騎樓`) arcades, backlit vertical projecting signs, YouBike 2.0 dock, emerald-green crosswalk backing strips, red curb lines, storm drains, manhole covers, lane arrows, digital countdown timer, organic 3-tone banyan trees, median hedges, and a **24-segment cable-stayed Dazhi Bridge**.*

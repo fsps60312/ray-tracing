@@ -281,13 +281,20 @@ struct CpuHitInfo {
                                   bool allow_sun_disc) noexcept {
     const Vec3 sun_dir = normalize(raw_sun_dir);
     const float warm = clampf((0.55f - sun_dir.y) / 0.35f, 0.0f, 1.0f);
+    const float twilight = clampf((0.24f - sun_dir.y) / 0.18f, 0.0f, 1.0f);
     const float t_def = clampf(0.5f * (rd.y + 1.0f), 0.0f, 1.0f);
     const float t_warm = std::pow(clampf(rd.y * 3.2f, 0.0f, 1.0f), 0.65f);
-    const float t = lerpf(t_def, t_warm, warm);
-    const Vec3 horizon = lerp(Vec3(0.82f, 0.88f, 0.96f), Vec3(0.92f, 0.72f, 0.52f), warm);
-    const Vec3 zenith = lerp(Vec3(0.22f, 0.42f, 0.78f), Vec3(0.10f, 0.28f, 0.68f), warm);
-    const Vec3 sky = lerp(horizon, zenith, t) * sky_intensity;
+    const float t = lerpf(t_def, t_warm, std::max(warm, twilight));
+    Vec3 horizon = lerp(Vec3(0.82f, 0.88f, 0.96f), Vec3(0.92f, 0.72f, 0.52f), warm);
+    horizon = lerp(horizon, Vec3(0.95f, 0.50f, 0.32f), twilight * 0.78f);
+    Vec3 zenith = lerp(Vec3(0.22f, 0.42f, 0.78f), Vec3(0.10f, 0.28f, 0.68f), warm);
+    zenith = lerp(zenith, Vec3(0.04f, 0.10f, 0.28f), twilight);
     const float sd = std::max(dot(rd, sun_dir), 0.0f);
+    Vec3 sky = lerp(horizon, zenith, t) * sky_intensity;
+    if (twilight > 0.0f) {
+        const float band = std::exp(-std::fabs(rd.y) * 9.0f) * (0.28f + 0.72f * std::pow(sd, 3.0f));
+        sky += Vec3(1.0f, 0.48f, 0.26f) * (band * twilight * 0.55f * sky_intensity);
+    }
     const float sun = (allow_sun_disc || sun_direct <= 0.0f) ? (std::pow(sd, 128.0f) * 6.0f * sky_intensity) : 0.0f;
     const float halo = std::pow(sd, 16.0f) * 0.26f * warm * sky_intensity;
     const Vec3 sun_col = eval_sun_color_cpu(sun_dir);

@@ -281,8 +281,8 @@ def build_street_detail_obj(
         blend = max(0.0, min(1.0, d / 0.30))
         return y_road * (1.0 - blend) + (mesh_y(x, z) + 0.0120) * blend
 
-    _add_sloped_deck_z(ob, "taipei_asphalt", "taipei_curb", cross_x0, cross_x1, 15.45, pad_z0, cross_elev)
-    _add_sloped_deck_z(ob, "taipei_asphalt", "taipei_curb", cross_x0, cross_x1, pad_z1, 16.85, cross_elev)
+    _add_sloped_deck_z(ob, "taipei_asphalt", "taipei_curb", cross_x0, cross_x1, 14.80, pad_z0, cross_elev)
+    _add_sloped_deck_z(ob, "taipei_asphalt", "taipei_curb", cross_x0, cross_x1, pad_z1, 17.40, cross_elev)
 
     # 3. Four raised corner sidewalk slabs (tiled concrete pavers)
     _add_slab(ob, "taipei_sidewalk", pad_x0, cross_x0, road_z1, pad_z1, y_bot, y_sw, side_mat="taipei_curb", top_uv_scale=_UV_PAVER)
@@ -307,6 +307,9 @@ def build_street_detail_obj(
     _add_flat_quad_top(ob, "taipei_road_white", cross_x0 - 0.118, cross_x0 - 0.114, inter_z + 0.006, road_z1 - 0.004, y_mark)
     _add_flat_quad_top(ob, "taipei_road_white", cross_x0 - 0.118, cross_x0 - 0.056, inter_z + 0.006, inter_z + 0.010, y_mark)
     _add_flat_quad_top(ob, "taipei_road_white", cross_x0 - 0.118, cross_x0 - 0.056, road_z1 - 0.008, road_z1 - 0.004, y_mark)
+
+    # Subtle 3D concrete floodwall levee berm along south embankment near Dazhi Bridge
+    _add_slab(ob, "taipei_curb", 26.2, 36.2, -28.02, -27.94, 0.0, 0.195, side_mat="taipei_curb", top_uv_scale=_UV_CURB)
 
     tris = ob.write(
         out_dir / "street_detail.obj",
@@ -513,6 +516,17 @@ def build_street_detail_obj(
         place(v["obj"], vx, elev_by_mode(vx, vz, v.get("mode", "road")), vz, rot_y=float(v.get("rot_y", 0.0)))
     lines.append("")
 
+    lines.append("# Overhead arterial directional road gantries & MRT entrance canopies")
+    for og in cfg.get("overhead_gantries", []):
+        gx, gz = float(og["x"]), float(og["z"])
+        place("overhead_gantry_sign.obj", gx, elev_by_mode(gx, gz, og.get("mode", "east")), gz, rot_y=float(og.get("rot_y", 0.0)))
+    for mr in cfg.get("mrt_entrances", []):
+        mx = float(mr["x"])
+        mz = (road_z1 if mr["side"] == "south" else road_z0) + float(mr["z_offset"])
+        my = y_sw if mx <= pad_x1 else (road_elev_east(mx, mz) + curb_h)
+        place("mrt_entrance_canopy.obj", mx, my, mz, rot_y=float(mr.get("rot_y", 0.0)))
+    lines.append("")
+
     # --- H3. YouBike 2.0 stations, qilou arcades, vertical backlit signs & road details ---
     lines.append("# Taipei YouBike 2.0 bike-share docks")
     for yb in cfg.get("youbike_stations", []):
@@ -528,15 +542,18 @@ def build_street_detail_obj(
         qy = y_sw if qa.get("mode") == "sw" else (road_elev_east(qx, qz) + curb_h)
         place("shopfront_arcade_unit.obj", qx, qy, qz, rot_y=float(qa.get("rot_y", 0.0)))
 
-    lines.append("# Taiwanese vertical projecting backlit signs (直式招牌)")
+    lines.append("# Taiwanese vertical projecting backlit signs (直式招牌) + steel frames")
     for sg in cfg.get("vertical_signs", []):
         sx = float(sg["x"])
         sz = (road_z1 if sg["side"] == "south" else road_z0) + float(sg["z_offset"])
         base_y = y_sw if sx <= pad_x1 else (road_elev_east(sx, sz) + curb_h)
-        alb = sg.get("albedo", [1.0, 0.25, 0.20])
-        em = float(sg.get("emission", 3.2))
+        sy = base_y + float(sg["y_off"])
+        ry = float(sg.get("rot_y", 0.0))
+        alb = sg.get("albedo", [0.95, 0.20, 0.16])
+        em = float(sg.get("emission", 1.65))
         extra = f"mat emissive albedo {alb[0]:.2f} {alb[1]:.2f} {alb[2]:.2f} emission {em:.2f}"
-        place("vertical_sign_unit.obj", sx, base_y + float(sg["y_off"]), sz, rot_y=float(sg.get("rot_y", 0.0)), extra=extra)
+        place("vertical_sign_frame.obj", sx, sy, sz, rot_y=ry)
+        place("vertical_sign_unit.obj", sx, sy, sz, rot_y=ry, extra=extra)
 
     lines.append("# Lane direction arrows, roadside storm-drain grates, and manhole covers")
     for la in cfg.get("lane_arrows", []):
@@ -573,8 +590,61 @@ def build_street_detail_obj(
         place("rooftop_water_tank.obj", rx + 0.012, ry, rz + 0.008, rot_y=float((idx * 45 + 120) % 360), scale=0.88)
     lines.append("")
 
+    # --- I2. Hero-zone 3D facade relief (balconies & split-AC units on street-facing walls) ---
+    lines.append("# Hero-zone 3D building facade relief (balcony slabs + split-AC condensers)")
+    hero_faces_added = 0
+    for slug in ("xinyi", "daan"):
+        p_sum = osm_dir / f"{slug}_summary.json"
+        if not p_sum.exists():
+            continue
+        for b in load_osm_buildings(p_sum, 18.0):
+            if hero_faces_added >= 10:
+                break
+            bx, bz = b.center_xz
+            if not (42.85 <= bx <= 44.30 and 15.70 <= bz <= 16.65 and b.height_m >= 12.0):
+                continue
+            pts = b.poly_xz
+            best_edge = None
+            best_dist = 1e9
+            for ei in range(len(pts)):
+                ax, az = pts[ei]
+                cx, cz = pts[(ei + 1) % len(pts)]
+                ex, ez = cx - ax, cz - az
+                elen = math.hypot(ex, ez)
+                if elen < 0.045:
+                    continue
+                mx, mz = 0.5 * (ax + cx), 0.5 * (az + cz)
+                # Keep edge closest to Xinyi Rd centerline (inter_z)
+                d = abs(mz - inter_z)
+                if 0.19 <= d <= 0.36 and d < best_dist:
+                    best_dist = d
+                    best_edge = (ax, az, cx, cz, mx, mz, ex, ez, elen)
+            if not best_edge:
+                continue
+            ax, az, cx, cz, mx, mz, ex, ez, elen = best_edge
+            # Outward normal pointing toward inter_z
+            nx, nz = -ez / elen, ex / elen
+            if nx * 0.0 + nz * (inter_z - mz) < 0.0:
+                nx, nz = -nx, -nz
+            # Prop front is local -Z; rotate so local -Z maps to (nx, nz): (-sin(ry), -cos(ry)) = (nx, nz)
+            rot_y = math.degrees(math.atan2(-nx, -nz))
+            by0 = terrain.sample_y(bx, bz)
+            max_fl = min(6, max(2, int(b.height_m // 3.4) - 1))
+            n_cols = min(3, max(1, int(elen / 0.055)))
+            for fl in range(2, max_fl + 1):
+                fy = by0 + meters_to_world(fl * 3.4)
+                for ci in range(n_cols):
+                    ft = (ci + 0.5) / n_cols
+                    px = ax + ex * (0.18 + 0.64 * ft) + nx * 0.002
+                    pz = az + ez * (0.18 + 0.64 * ft) + nz * 0.002
+                    if (fl + ci) % 2 == 0:
+                        place("balcony_bay_unit.obj", px, fy, pz, rot_y=rot_y)
+                    place("ac_unit_taipei.obj", px + (ex / elen) * 0.012, fy + 0.004, pz + (ez / elen) * 0.012, rot_y=rot_y)
+            hero_faces_added += 1
+    lines.append("")
+
     # --- J. Dazhi Bridge Keelung River promenade (reuses exact same assets/props/ units!) ---
-    lines.append("# Keelung River south embankment promenade near Dazhi Bridge (cross-district prop reuse)")
+    lines.append("# Keelung River embankment promenade & park trees near Dazhi Bridge (cross-district reuse)")
     dp = cfg["dazhi_promenade"]
     for idx, px in enumerate(dp["xs"]):
         pz = float(dp["z"])
@@ -584,8 +654,23 @@ def build_street_detail_obj(
         place("street_lamp_arm.obj", px, py + 0.0695, pz, rot_y=0.0)
         place("bollard_post.obj", px + 0.04, py, pz - 0.03)
         place("bollard_post.obj", px - 0.04, py, pz - 0.03)
+    # Lush riverside park tree clusters along visible south & north Keelung River banks (east/west of Dazhi Bridge)
+    for idx, tx in enumerate((26.8, 27.6, 28.5, 29.8, 30.7, 31.6, 32.6, 33.4, 34.4, 35.3)):
+        ty = max(terrain.sample_y(tx, -27.55), 0.14) + 0.012
+        place_tree(tx, ty, -27.55, 1.15 + 0.18 * (idx % 3), idx + 80)
         if idx % 2 == 0:
-            place_tree(px + 0.18, py, pz + 0.08, 0.92, idx + 80)
+            place_tree(tx + 0.35, ty, -27.05, 1.05, idx + 110)
+    # Foreground riverside park rows framing Dazhi Bridge from Dajia Riverside viewpoint
+    for idx, (tx, tz) in enumerate((
+        (30.4, -31.8), (31.3, -31.5), (32.2, -31.4), (33.0, -31.7),
+        (29.8, -32.2), (30.8, -32.4), (32.6, -32.3),
+        (30.6, -28.4), (31.8, -28.3), (32.9, -28.5),
+    )):
+        ty = max(terrain.sample_y(tx, tz), 0.14) + 0.010
+        place_tree(tx, ty, tz, 1.55 + 0.25 * (idx % 3), idx + 160)
+    for idx, tx in enumerate((26.5, 27.8, 29.1, 31.2, 32.5, 33.8, 35.0)):
+        ty = max(terrain.sample_y(tx, -33.60), 0.14) + 0.012
+        place_tree(tx, ty, -33.60, 1.18 + 0.15 * (idx % 2), idx + 140)
     lines.append("")
 
     (out_dir / "street_instances.scene").write_text("\n".join(lines) + "\n", encoding="utf-8")

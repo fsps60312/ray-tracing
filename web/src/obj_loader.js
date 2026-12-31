@@ -244,16 +244,44 @@
       if (close) ctx.closePath();
     };
 
-    // Pass 2: Riverside parks & OSM parks
+    // Pass 2: Riverside parks, terracotta bike paths, concrete floodwalls & OSM parks
+    const wToPx = sz / spanX;
     ctx.lineCap = "round"; ctx.lineJoin = "round";
-    ctx.strokeStyle = "rgba(74, 122, 62, 0.90)";
+    ctx.strokeStyle = "rgba(72, 108, 62, 0.90)";
     for (let i = 0; i < riverCount; i++) {
       const o = riversOff + i * 12;
       const pOff = pdv.getUint32(o, true), pCnt = pdv.getUint32(o + 4, true), hw = pdv.getFloat32(o + 8, true);
       if (pCnt < 2) continue;
-      ctx.lineWidth = (hw + 1.45) * 2 * sz / spanX;
+      ctx.lineWidth = (hw + 1.45) * 2 * wToPx;
       tracePath(pOff, pCnt, false);
       ctx.stroke();
+
+      const bikeOffPx = (hw + 0.48) * wToPx;
+      const wallOffPx = (hw + 1.32) * wToPx;
+      const bikeLw = Math.max(1.7, 0.14 * wToPx);
+      const wallLw = Math.max(2.2, 0.22 * wToPx);
+      for (let k = 0; k + 1 < pCnt; k++) {
+        const x0 = ptsQ[(pOff + k) * 2] * qToPx, y0 = ptsQ[(pOff + k) * 2 + 1] * qToPx;
+        const x1 = ptsQ[(pOff + k + 1) * 2] * qToPx, y1 = ptsQ[(pOff + k + 1) * 2 + 1] * qToPx;
+        const dx = x1 - x0, dy = y1 - y0, len = Math.hypot(dx, dy);
+        if (len < 1e-3) continue;
+        const nx = -dy / len, ny = dx / len;
+        for (const side of [-1, 1]) {
+          ctx.strokeStyle = "rgba(164, 78, 68, 0.88)";
+          ctx.lineWidth = bikeLw;
+          ctx.beginPath();
+          ctx.moveTo(x0 + nx * bikeOffPx * side, y0 + ny * bikeOffPx * side);
+          ctx.lineTo(x1 + nx * bikeOffPx * side, y1 + ny * bikeOffPx * side);
+          ctx.stroke();
+          ctx.strokeStyle = "rgba(172, 170, 164, 0.92)";
+          ctx.lineWidth = wallLw;
+          ctx.beginPath();
+          ctx.moveTo(x0 + nx * wallOffPx * side, y0 + ny * wallOffPx * side);
+          ctx.lineTo(x1 + nx * wallOffPx * side, y1 + ny * wallOffPx * side);
+          ctx.stroke();
+        }
+      }
+      ctx.strokeStyle = "rgba(72, 108, 62, 0.90)";
     }
     ctx.fillStyle = "rgba(68, 118, 60, 0.84)";
     for (let i = 0; i < parkCount; i++) {

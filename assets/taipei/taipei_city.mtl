@@ -121,8 +121,27 @@ Pm 1.0
 Pr 0.12
 illum 3
 
+newmtl taipei_landmark_beacon
+Kd 1.0 0.08 0.06
+Ke 9.5 0.35 0.20
+illum 2
+
+newmtl taipei_landmark_glow
+Kd 1.0 0.84 0.48
+Ke 2.8 1.9 0.85
+illum 2
+
+newmtl taipei_window_lit
+Kd 1.0 0.86 0.54
+Ke 1.45 1.05 0.50
+illum 2
+
 newmtl taipei_asphalt
 Kd 1.0 1.0 1.0
+Ks 0.28 0.29 0.30
+Pm 0.0
+Pr 0.68
+Ni 1.38
 map_Kd textures/asphalt_road.png
 illum 2
 

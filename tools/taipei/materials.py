@@ -55,7 +55,7 @@ def _gen_window_grid(
                 g = glass_a[1] * (1.0 - t) + glass_b[1] * t
                 b = glass_a[2] * (1.0 - t) + glass_b[2] * t
                 if h < lit_prob:
-                    mix = 0.40 + 0.32 * (h / max(lit_prob, 1e-4))
+                    mix = 0.28 + 0.20 * (h / max(lit_prob, 1e-4))
                     r = r * (1.0 - mix) + lit_rgb[0] * mix
                     g = g * (1.0 - mix) + lit_rgb[1] * mix
                     b = b * (1.0 - mix) + lit_rgb[2] * mix
@@ -128,21 +128,21 @@ def _gen_asphalt_tex(path: pathlib.Path, size: int = 256) -> None:
     buf = bytearray(size * size * 3)
     for y in range(size):
         v = y / size
-        # Subtle longitudinal tire-wear tracks (U along road, V across lane)
+        # Subtle longitudinal tire-wear polish tracks (U along road, V across lane)
         wear = 0.045 * math.exp(-((v - 0.28) / 0.11) ** 2) + 0.045 * math.exp(-((v - 0.72) / 0.11) ** 2)
-        seam = -0.04 if (y % 128 < 2) else 0.0
+        seam = -0.05 if (y % 128 < 2) else 0.0
         for x in range(size):
             u = x / size
             h1 = _hash2(x, y)
             h2 = _hash2(x // 2, y // 2)
             h3 = _hash2(x // 8, y // 8)
-            patch = 0.03 * math.sin(2.0 * math.pi * (u * 2.0 + v * 1.0)) * math.cos(2.0 * math.pi * u * 3.0)
-            grain = (h1 - 0.5) * 0.085 + (h2 - 0.5) * 0.055 + (h3 - 0.5) * 0.040
-            base = 0.145 + grain + wear + seam + patch
+            patch = 0.032 * math.sin(2.0 * math.pi * (u * 2.0 + v * 1.0)) * math.cos(2.0 * math.pi * u * 3.0)
+            grain = (h1 - 0.5) * 0.095 + (h2 - 0.5) * 0.060 + (h3 - 0.5) * 0.042
+            base = 0.36 + grain + wear + seam + patch
             idx = (y * size + x) * 3
-            buf[idx + 0] = _clamp_b(base * 0.96)
-            buf[idx + 1] = _clamp_b(base * 0.98)
-            buf[idx + 2] = _clamp_b(base * 1.06)
+            buf[idx + 0] = _clamp_b(base * 0.98)
+            buf[idx + 1] = _clamp_b(base * 0.99)
+            buf[idx + 2] = _clamp_b(base * 1.03)
     write_png_rgb(path, size, size, bytes(buf))
 
 
@@ -199,55 +199,62 @@ def generate_taipei_materials(out_dir: pathlib.Path, tex_size: int = 256) -> Non
     tex_dir = out_dir / "textures"
     tex_dir.mkdir(parents=True, exist_ok=True)
 
-    # 7 distinct zero-trademark Taipei facade palettes
+    # 7 distinct zero-trademark Taipei facade palettes (subtle warm daylight panes; emissive night glow lives in taipei_window_lit quads)
     _gen_window_grid(
         tex_dir / "glass_blue.png", tex_size, cols=8, rows=12,
         frame_rgb=(0.56, 0.64, 0.72),
         glass_a=(0.76, 0.88, 0.96),
         glass_b=(0.48, 0.68, 0.86),
-        mullion_u=0.09, mullion_v=0.16, lit_prob=0.18,
+        mullion_u=0.09, mullion_v=0.16, lit_prob=0.16,
+        lit_rgb=(0.78, 0.74, 0.66),
     )
     _gen_window_grid(
         tex_dir / "glass_bronze.png", tex_size, cols=8, rows=12,
         frame_rgb=(0.58, 0.52, 0.46),
         glass_a=(0.76, 0.72, 0.64),
         glass_b=(0.52, 0.46, 0.38),
-        mullion_u=0.10, mullion_v=0.16, lit_prob=0.22,
+        mullion_u=0.10, mullion_v=0.16, lit_prob=0.18,
+        lit_rgb=(0.78, 0.72, 0.60),
     )
     _gen_window_grid(
         tex_dir / "modern_white.png", tex_size, cols=6, rows=10,
         frame_rgb=(0.90, 0.90, 0.88),
         glass_a=(0.46, 0.54, 0.62),
         glass_b=(0.34, 0.42, 0.50),
-        mullion_u=0.22, mullion_v=0.30, lit_prob=0.16,
+        mullion_u=0.22, mullion_v=0.30, lit_prob=0.14,
+        lit_rgb=(0.74, 0.72, 0.66),
     )
     _gen_window_grid(
         tex_dir / "commercial_facade.png", tex_size, cols=6, rows=10,
         frame_rgb=(0.78, 0.77, 0.74),
         glass_a=(0.44, 0.54, 0.64),
         glass_b=(0.32, 0.42, 0.52),
-        mullion_u=0.18, mullion_v=0.28, lit_prob=0.20,
+        mullion_u=0.18, mullion_v=0.28, lit_prob=0.16,
+        lit_rgb=(0.74, 0.71, 0.64),
     )
     _gen_window_grid(
         tex_dir / "residential_cream.png", tex_size, cols=5, rows=8,
         frame_rgb=(0.88, 0.83, 0.74),
         glass_a=(0.44, 0.48, 0.52),
         glass_b=(0.34, 0.38, 0.42),
-        mullion_u=0.22, mullion_v=0.34, lit_prob=0.14,
+        mullion_u=0.22, mullion_v=0.34, lit_prob=0.12,
+        lit_rgb=(0.72, 0.68, 0.60),
     )
     _gen_window_grid(
         tex_dir / "residential_warm.png", tex_size, cols=5, rows=8,
         frame_rgb=(0.78, 0.62, 0.52),
         glass_a=(0.42, 0.44, 0.48),
         glass_b=(0.32, 0.34, 0.38),
-        mullion_u=0.24, mullion_v=0.35, lit_prob=0.12,
+        mullion_u=0.24, mullion_v=0.35, lit_prob=0.10,
+        lit_rgb=(0.70, 0.66, 0.58),
     )
     _gen_window_grid(
         tex_dir / "residential_slate.png", tex_size, cols=5, rows=8,
         frame_rgb=(0.68, 0.70, 0.72),
         glass_a=(0.42, 0.48, 0.54),
         glass_b=(0.32, 0.36, 0.42),
-        mullion_u=0.22, mullion_v=0.34, lit_prob=0.16,
+        mullion_u=0.22, mullion_v=0.34, lit_prob=0.14,
+        lit_rgb=(0.72, 0.69, 0.62),
     )
     _gen_window_grid(
         tex_dir / "landmark_teal.png", tex_size, cols=8, rows=10,
@@ -255,6 +262,7 @@ def generate_taipei_materials(out_dir: pathlib.Path, tex_size: int = 256) -> Non
         glass_a=(0.68, 0.90, 0.86),
         glass_b=(0.44, 0.74, 0.74),
         mullion_u=0.09, mullion_v=0.16, lit_prob=0.14,
+        lit_rgb=(0.78, 0.82, 0.76),
     )
     _gen_noise_tex(tex_dir / "park_foliage.png", tex_size, (0.22, 0.44, 0.23), (0.30, 0.52, 0.27), 3.0, 4.0)
     _gen_noise_tex(tex_dir / "river_water.png", tex_size, (0.18, 0.42, 0.58), (0.26, 0.52, 0.68), 2.0, 4.0)
@@ -387,8 +395,27 @@ Pm 1.0
 Pr 0.12
 illum 3
 
+newmtl taipei_landmark_beacon
+Kd 1.0 0.08 0.06
+Ke 9.5 0.35 0.20
+illum 2
+
+newmtl taipei_landmark_glow
+Kd 1.0 0.84 0.48
+Ke 2.8 1.9 0.85
+illum 2
+
+newmtl taipei_window_lit
+Kd 1.0 0.86 0.54
+Ke 1.45 1.05 0.50
+illum 2
+
 newmtl taipei_asphalt
 Kd 1.0 1.0 1.0
+Ks 0.28 0.29 0.30
+Pm 0.0
+Pr 0.68
+Ni 1.38
 map_Kd textures/asphalt_road.png
 illum 2
 

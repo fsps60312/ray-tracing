@@ -14,7 +14,7 @@
     "pad_half_z": 0.285,
     "east_blend_dist": 2.40,
     "east_end_x": 46.60,
-    "west_end_x": 42.20
+    "west_end_x": 41.40
   },
   "pedestrian_camera": {
     "eye_back_x": 0.078,
@@ -37,6 +37,8 @@
   "scooters": [
     {"kind": "road", "dx_from_cross_x0": 0.055, "dz_from_road_z1": -0.095, "rot_y": 90.0},
     {"kind": "road", "dx_from_cross_x0": 0.285, "dz_from_road_z1": -0.036, "rot_y": 0.0},
+    {"kind": "road", "dx_from_cross_x0": 0.295, "dz_from_road_z1": -0.052, "rot_y": 4.0},
+    {"kind": "road", "dx_from_cross_x0": 0.278, "dz_from_road_z1": -0.068, "rot_y": -3.0},
     {"kind": "sidewalk", "x": 43.235, "dz_from_road_z1": 0.052, "rot_y": -82.0},
     {"kind": "sidewalk", "x": 43.255, "dz_from_road_z1": 0.052, "rot_y": -78.0},
     {"kind": "sidewalk", "x": 43.275, "dz_from_road_z1": 0.052, "rot_y": -74.0}
@@ -45,7 +47,15 @@
     {"obj": "sedan_taxi_taipei.obj", "x": 43.092, "z": 16.178, "rot_y": 90.0, "mode": "road"},
     {"obj": "sedan_taxi_taipei.obj", "x": 43.470, "z": 16.246, "rot_y": 0.0, "mode": "east"},
     {"obj": "sedan_car_taipei.obj", "x": 43.640, "z": 16.086, "rot_y": 180.0, "mode": "east"},
+    {"obj": "sedan_taxi_taipei.obj", "x": 43.920, "z": 16.238, "rot_y": 0.0, "mode": "east"},
+    {"obj": "sedan_car_taipei.obj", "x": 44.140, "z": 16.088, "rot_y": 180.0, "mode": "east"},
     {"obj": "city_bus_taipei.obj", "x": 43.820, "z": 16.272, "rot_y": 0.0, "mode": "east"}
+  ],
+  "overhead_gantries": [
+    {"x": 43.760, "z": 16.242, "rot_y": 0.0, "mode": "east"}
+  ],
+  "mrt_entrances": [
+    {"x": 43.580, "side": "north", "z_offset": -0.052, "rot_y": 0.0}
   ],
   "youbike_stations": [
     {"x": 43.330, "side": "south", "z_offset": 0.044, "rot_y": 0.0}
@@ -58,12 +68,12 @@
     {"x": 43.700, "side": "north", "z_offset": -0.068, "rot_y": 180.0, "mode": "east"}
   ],
   "vertical_signs": [
-    {"x": 43.330, "side": "south", "z_offset": 0.048, "y_off": 0.056, "rot_y": 0.0, "albedo": [1.0, 0.20, 0.16], "emission": 3.4},
-    {"x": 43.445, "side": "south", "z_offset": 0.048, "y_off": 0.070, "rot_y": 0.0, "albedo": [0.16, 0.56, 1.0], "emission": 3.2},
-    {"x": 43.555, "side": "south", "z_offset": 0.048, "y_off": 0.058, "rot_y": 0.0, "albedo": [0.16, 0.86, 0.44], "emission": 3.0},
-    {"x": 43.415, "side": "north", "z_offset": -0.048, "y_off": 0.060, "rot_y": 0.0, "albedo": [1.0, 0.72, 0.12], "emission": 3.4},
-    {"x": 43.540, "side": "north", "z_offset": -0.048, "y_off": 0.076, "rot_y": 0.0, "albedo": [1.0, 0.24, 0.22], "emission": 3.2},
-    {"x": 43.670, "side": "north", "z_offset": -0.048, "y_off": 0.058, "rot_y": 0.0, "albedo": [0.98, 0.94, 0.86], "emission": 2.8}
+    {"x": 43.330, "side": "south", "z_offset": 0.048, "y_off": 0.056, "rot_y": 0.0, "albedo": [0.95, 0.16, 0.12], "emission": 1.65},
+    {"x": 43.445, "side": "south", "z_offset": 0.048, "y_off": 0.070, "rot_y": 0.0, "albedo": [0.14, 0.48, 0.96], "emission": 1.55},
+    {"x": 43.555, "side": "south", "z_offset": 0.048, "y_off": 0.058, "rot_y": 0.0, "albedo": [0.14, 0.78, 0.36], "emission": 1.50},
+    {"x": 43.415, "side": "north", "z_offset": -0.048, "y_off": 0.060, "rot_y": 0.0, "albedo": [0.98, 0.64, 0.08], "emission": 1.75},
+    {"x": 43.540, "side": "north", "z_offset": -0.048, "y_off": 0.076, "rot_y": 0.0, "albedo": [0.96, 0.18, 0.16], "emission": 1.65},
+    {"x": 43.670, "side": "north", "z_offset": -0.048, "y_off": 0.058, "rot_y": 0.0, "albedo": [0.96, 0.90, 0.76], "emission": 1.35}
   ],
   "lane_arrows": [
     {"x": 43.310, "z": 16.245, "rot_y": 0.0, "mode": "road"},

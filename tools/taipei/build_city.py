@@ -27,7 +27,7 @@ _ROOT = pathlib.Path(__file__).resolve().parent.parent.parent
 if str(_ROOT) not in sys.path:
     sys.path.insert(0, str(_ROOT))
 
-from tools.taipei.bridges import build_bridges_obj
+from tools.taipei.bridges import build_bridges_obj, is_excluded_by_bridge
 from tools.taipei.coords import meters_to_world, wgs84_to_world_xz
 from tools.taipei.districts import DISTRICTS, DistrictInfo
 from tools.taipei.geometry import ObjBuilder, signed_area_2d
@@ -105,8 +105,42 @@ def _build_terrain(out_dir: pathlib.Path, terrain: TerrainSampler, nx: int, nz: 
     return ob.write(out_dir / "terrain.obj", f"Taipei Basin & mountain terrain ({terrain.mode})")
 
 
-def _build_ribbon_river(ob: ObjBuilder, pts_xz: list[tuple[float, float]], half_w: float, terrain: TerrainSampler) -> int:
+def _wave_normal(x: float, z: float) -> tuple[float, float, float]:
+    w1 = math.cos(x * 42.0 + z * 28.0) * 0.024
+    w2 = math.cos(x * 19.0 - z * 53.0) * 0.018
+    w3 = math.sin(x * 91.0 + z * 77.0) * 0.012
+    nx = w1 + w2 + w3
+    nz = w1 * 0.8 - w2 * 1.1 + w3 * 0.6
+    nl = math.sqrt(nx * nx + 1.0 + nz * nz)
+    return (nx / nl, 1.0 / nl, nz / nl)
+
+
+def _add_wave_tri(
+    ob: ObjBuilder,
+    mat: str,
+    p0: tuple[float, float, float],
+    p1: tuple[float, float, float],
+    p2: tuple[float, float, float],
+    uv0: tuple[float, float],
+    uv1: tuple[float, float],
+    uv2: tuple[float, float],
+) -> None:
+    vi0 = ob._add_vert(*p0)
+    vi1 = ob._add_vert(*p1)
+    vi2 = ob._add_vert(*p2)
+    ti0 = ob._add_uv(*uv0)
+    ti1 = ob._add_uv(*uv1)
+    ti2 = ob._add_uv(*uv2)
+    ni0 = ob._add_norm(*_wave_normal(p0[0], p0[2]))
+    ni1 = ob._add_norm(*_wave_normal(p1[0], p1[2]))
+    ni2 = ob._add_norm(*_wave_normal(p2[0], p2[2]))
+    ob.faces.append((mat, [(vi0, ti0, ni0), (vi1, ti1, ni1), (vi2, ti2, ni2)]))
+
+
+def _build_ribbon_river(ob: ObjBuilder, pts_xz: list[tuple[float, float]], half_w: float, terrain: TerrainSampler, profile: str) -> int:
     tris = 0
+    fine_step = 0.24 if profile == "showcase" else 0.14
+    coarse_step = 1.20 if profile == "showcase" else 0.70
     for i in range(len(pts_xz) - 1):
         ax, az = pts_xz[i]
         bx, bz = pts_xz[i + 1]
@@ -114,17 +148,36 @@ def _build_ribbon_river(ob: ObjBuilder, pts_xz: list[tuple[float, float]], half_
         elen = math.hypot(ex, ez)
         if elen < 1e-4:
             continue
-        nx, nz = -ez / elen * half_w, ex / elen * half_w
-        y0l = min(terrain.sample_y(ax - nx, az - nz), 0.14) + 0.055
-        y0r = min(terrain.sample_y(ax + nx, az + nz), 0.14) + 0.055
-        y1r = min(terrain.sample_y(bx + nx, bz + nz), 0.14) + 0.055
-        y1l = min(terrain.sample_y(bx - nx, bz - nz), 0.14) + 0.055
-        p0 = (ax - nx, y0l, az - nz)
-        p1 = (ax + nx, y0r, az + nz)
-        p2 = (bx + nx, y1r, bz + nz)
-        p3 = (bx - nx, y1l, bz - nz)
-        ob.add_quad("taipei_river", p0, p1, p2, p3, (0, 0), (1, 0), (1, elen * 0.1), (0, elen * 0.1), (0, 1, 0))
-        tris += 2
+        nx_v, nz_v = -ez / elen * half_w, ex / elen * half_w
+        # Fine smooth-normal wave grid along Keelung River Dazhi Bridge view (generic .obj vn!)
+        mid_x, mid_z = 0.5 * (ax + bx), 0.5 * (az + bz)
+        fine = (20.0 <= mid_x <= 39.0 and -37.0 <= mid_z <= -24.0)
+        step = fine_step if fine else coarse_step
+        n_len = max(2, int(math.ceil(elen / step)))
+        n_wid = max(2, int(math.ceil((half_w * 2.0) / step)))
+        for il in range(n_len):
+            t0 = il / n_len
+            t1 = (il + 1) / n_len
+            for iw in range(n_wid):
+                s0 = -1.0 + 2.0 * (iw / n_wid)
+                s1 = -1.0 + 2.0 * ((iw + 1) / n_wid)
+                x00 = ax + ex * t0 + nx_v * s0
+                z00 = az + ez * t0 + nz_v * s0
+                x10 = ax + ex * t0 + nx_v * s1
+                z10 = az + ez * t0 + nz_v * s1
+                x11 = ax + ex * t1 + nx_v * s1
+                z11 = az + ez * t1 + nz_v * s1
+                x01 = ax + ex * t1 + nx_v * s0
+                z01 = az + ez * t1 + nz_v * s0
+                p0 = (x00, min(terrain.sample_y(x00, z00), 0.14) + 0.058, z00)
+                p1 = (x10, min(terrain.sample_y(x10, z10), 0.14) + 0.058, z10)
+                p2 = (x11, min(terrain.sample_y(x11, z11), 0.14) + 0.058, z11)
+                p3 = (x01, min(terrain.sample_y(x01, z01), 0.14) + 0.058, z01)
+                u0, u1 = (s0 + 1.0) * 0.5, (s1 + 1.0) * 0.5
+                v0, v1 = t0 * elen * 0.1, t1 * elen * 0.1
+                _add_wave_tri(ob, "taipei_river", p0, p1, p2, (u0, v0), (u1, v0), (u1, v1))
+                _add_wave_tri(ob, "taipei_river", p0, p2, p3, (u0, v0), (u1, v1), (u0, v1))
+                tris += 2
     return tris
 
 
@@ -146,7 +199,7 @@ def _build_rivers(out_dir: pathlib.Path, terrain: TerrainSampler, profile: str) 
             count += ob.add_flat_polygon(p, lambda x, z: min(terrain.sample_y(x, z), 0.14), "taipei_river", y_offset=0.050, uv_scale=0.06)
 
     for pts, hw in MAJOR_RIVER_CHANNELS:
-        count += _build_ribbon_river(ob, pts, hw, terrain)
+        count += _build_ribbon_river(ob, pts, hw, terrain, profile)
     return ob.write(out_dir / "rivers.obj", "Taipei rivers (Tamsui, Keelung, Xindian) — © OpenStreetMap contributors")
 
 
@@ -191,6 +244,148 @@ def _select_showcase_buildings(blds: list[BuildingFootprint], cap: int) -> list[
     return chosen
 
 
+def _point_near_river(x: float, z: float, pad: float = 0.55) -> bool:
+    for pts, hw in MAJOR_RIVER_CHANNELS:
+        lim = hw + pad
+        for i in range(len(pts) - 1):
+            ax, az = pts[i]
+            bx, bz = pts[i + 1]
+            ex, ez = bx - ax, bz - az
+            l2 = ex * ex + ez * ez
+            if l2 < 1e-8:
+                continue
+            t = max(0.0, min(1.0, ((x - ax) * ex + (z - az) * ez) / l2))
+            if math.hypot(x - (ax + t * ex), z - (az + t * ez)) < lim:
+                return True
+    return False
+
+
+def _add_building_lit_windows(ob: ObjBuilder, b: BuildingFootprint, y_base: float, y_top: float) -> None:
+    """Emit a few flush-offset emissive interior window strips on tall hero buildings (pure .obj data)."""
+    if y_top - y_base < 0.24 or len(b.poly_xz) < 3:
+        return
+    pts = b.poly_xz
+    seed = abs(int(round(b.center_xz[0] * 131.0 + b.center_xz[1] * 257.0)))
+    # Choose up to 2 longest facade edges
+    edges: list[tuple[float, tuple[float, float], tuple[float, float]]] = []
+    for i in range(len(pts)):
+        a = pts[i]
+        c = pts[(i + 1) % len(pts)]
+        elen = math.hypot(c[0] - a[0], c[1] - a[1])
+        if elen >= 0.08:
+            edges.append((elen, a, c))
+    edges.sort(key=lambda t: t[0], reverse=True)
+    # Outward normal orientation helper
+    cx, cz = b.center_xz
+    floors = max(2, min(8, int((y_top - y_base) / 0.055)))
+    fh = (y_top - y_base) / floors
+    eps = 0.003
+    for e_idx, (elen, a, c) in enumerate(edges[:2]):
+        ex, ez = c[0] - a[0], c[1] - a[1]
+        nx, nz = -ez / elen, ex / elen
+        mx, mz = 0.5 * (a[0] + c[0]), 0.5 * (a[1] + c[1])
+        if nx * (mx - cx) + nz * (mz - cz) < 0.0:
+            nx, nz = -nx, -nz
+        cols = min(3, max(1, int(elen / 0.09)))
+        for fl in range(1, floors):
+            wy0 = y_base + fl * fh + fh * 0.26
+            wy1 = wy0 + fh * 0.42
+            for ci in range(cols):
+                h = ((seed * 73856093) ^ (e_idx * 19349663) ^ (fl * 83492791) ^ (ci * 2654435761)) & 0xFFFF
+                if (h / 65535.0) >= 0.30:
+                    continue
+                t0 = 0.14 + 0.72 * (ci / cols) + 0.04
+                t1 = 0.14 + 0.72 * ((ci + 1) / cols) - 0.04
+                p0 = (a[0] + ex * t0 + nx * eps, wy0, a[1] + ez * t0 + nz * eps)
+                p1 = (a[0] + ex * t1 + nx * eps, wy0, a[1] + ez * t1 + nz * eps)
+                p2 = (a[0] + ex * t1 + nx * eps, wy1, a[1] + ez * t1 + nz * eps)
+                p3 = (a[0] + ex * t0 + nx * eps, wy1, a[1] + ez * t0 + nz * eps)
+                ob.add_quad("taipei_window_lit", p0, p1, p2, p3, normal=(nx, 0.0, nz))
+
+
+def _synthesize_urban_infill(
+    existing: list[BuildingFootprint],
+    bbox_xz: tuple[float, float, float, float],
+    terrain: TerrainSampler,
+    park_boxes: list[tuple[float, float, float, float]],
+    max_infill: int,
+    slug: str,
+) -> list[BuildingFootprint]:
+    """Deterministically fill empty flat Taipei Basin gaps near real OSM buildings (excluding parks/rivers/airports)."""
+    if not existing or max_infill <= 0:
+        return []
+    bx0, bz0, bx1, bz1 = bbox_xz
+    cell = 0.55  # 55 m cell
+    nx = max(1, int(math.ceil((bx1 - bx0) / cell)))
+    nz = max(1, int(math.ceil((bz1 - bz0) / cell)))
+    occupied: set[tuple[int, int]] = set()
+    real_cells: list[tuple[int, int]] = []
+    for b in existing:
+        cx, cz = b.center_xz
+        ix = int(math.floor((cx - bx0) / cell))
+        iz = int(math.floor((cz - bz0) / cell))
+        if 0 <= ix < nx and 0 <= iz < nz:
+            if (ix, iz) not in occupied:
+                occupied.add((ix, iz))
+                real_cells.append((ix, iz))
+
+    # Mark cells near real OSM buildings (<= 3.2 units = 320 m -> radius 6 cells)
+    near_real: set[tuple[int, int]] = set()
+    for rx, rz in real_cells:
+        for dz in range(-5, 6):
+            for dx in range(-5, 6):
+                if dx * dx + dz * dz <= 32:
+                    ix, iz = rx + dx, rz + dz
+                    if 0 <= ix < nx and 0 <= iz < nz:
+                        near_real.add((ix, iz))
+
+    # Songshan Airport exclusion box (WGS84 25.062..25.075, 121.535..121.569)
+    ap_x0, ap_z1 = wgs84_to_world_xz(25.062, 121.535)
+    ap_x1, ap_z0 = wgs84_to_world_xz(25.075, 121.569)
+
+    slug_seed = sum(ord(ch) * (i + 17) for i, ch in enumerate(slug))
+    out: list[BuildingFootprint] = []
+    candidates = sorted(near_real - occupied)
+    # Deterministic spatial spread so capped showcase infill fills the whole basin evenly
+    candidates.sort(key=lambda c: ((c[0] * 73856093) ^ (c[1] * 19349663) ^ slug_seed) & 0xFFFFF)
+    for ix, iz in candidates:
+        if len(out) >= max_infill:
+            break
+        cx = bx0 + (ix + 0.5) * cell
+        cz = bz0 + (iz + 0.5) * cell
+        if ap_x0 <= cx <= ap_x1 and ap_z0 <= cz <= ap_z1:
+            continue
+        if 42.0 <= cx <= 46.8 and 15.3 <= cz <= 17.0:
+            continue
+        if is_excluded_by_landmark(cx, cz) or is_excluded_by_bridge(cx, cz, extra_pad=0.35):
+            continue
+        if _point_near_river(cx, cz, pad=0.65):
+            continue
+        if any(px0 <= cx <= px1 and pz0 <= cz <= pz1 for px0, pz0, px1, pz1 in park_boxes):
+            continue
+        if terrain.sample_y(cx, cz) >= 0.28:
+            continue
+        h = ((ix * 374761393) ^ (iz * 668265263) ^ slug_seed) & 0xFFFF
+        hw = 0.14 + 0.08 * ((h & 0xFF) / 255.0)
+        hd = 0.14 + 0.08 * (((h >> 8) & 0xFF) / 255.0)
+        height_m = 14.0 + 12.0 * (((h * 31) & 0xFF) / 255.0)
+        ox = cx + (((h >> 3) & 15) / 15.0 - 0.5) * 0.12
+        oz = cz + (((h >> 7) & 15) / 15.0 - 0.5) * 0.12
+        poly = [(ox - hw, oz - hd), (ox + hw, oz - hd), (ox + hw, oz + hd), (ox - hw, oz + hd)]
+        out.append(
+            BuildingFootprint(
+                poly_xz=poly,
+                height_m=height_m,
+                min_height_m=0.0,
+                roof_shape="flat",
+                kind="residential" if height_m < 22.0 else "commercial",
+                source="infill",
+                center_xz=(ox, oz),
+            )
+        )
+    return out
+
+
 def _build_district_worker(args: tuple[str, str, str]) -> tuple[str, int, int]:
     slug, profile, out_dir_str = args
     out_dir = pathlib.Path(out_dir_str)
@@ -217,9 +412,23 @@ def _build_district_worker(args: tuple[str, str, str]) -> tuple[str, int, int]:
         cx, cz = b.center_xz
         if not (bx0 <= cx <= bx1 and bz0 <= cz <= bz1):
             continue
-        if is_excluded_by_landmark(cx, cz):
+        if is_excluded_by_landmark(cx, cz) or is_excluded_by_bridge(cx, cz):
             continue
         filtered.append(b)
+
+    # Park bounding boxes for clean urban infill exclusion
+    park_boxes: list[tuple[float, float, float, float]] = []
+    park_path = OSM_DIR / "taipei_parks.json"
+    if park_path.exists():
+        for p in load_osm_polygons(park_path, lambda t: t.get("leisure") == "park"):
+            pxs = [pt[0] for pt in p]
+            pzs = [pt[1] for pt in p]
+            px0, px1, pz0, pz1 = min(pxs), max(pxs), min(pzs), max(pzs)
+            if px1 >= bx0 and px0 <= bx1 and pz1 >= bz0 and pz0 <= bz1:
+                park_boxes.append((px0, pz0, px1, pz1))
+
+    infill_cap = 90 if profile == "showcase" else 900
+    infill = _synthesize_urban_infill(filtered, (bx0, bz0, bx1, bz1), terrain, park_boxes, infill_cap, slug)
 
     tier_items: list[tuple[BuildingFootprint, bool]] = []
     if profile == "showcase":
@@ -229,10 +438,10 @@ def _build_district_worker(args: tuple[str, str, str]) -> tuple[str, int, int]:
         # Deterministic spatial shuffle so OBB urban fabric spreads evenly across all streets
         rest.sort(key=lambda b: abs(int(round(b.center_xz[0] * 7919.0 + b.center_xz[1] * 104729.0))) % 999983)
         fabric = rest[: d.fabric_cap]
-        tier_items = [(b, False) for b in hero] + [(b, True) for b in fabric]
+        tier_items = [(b, False) for b in hero] + [(b, True) for b in fabric] + [(b, True) for b in infill]
     else:
-        # Full city: LOD2 exact polygons >= 20m, LOD1 OBB < 20m (fits all 72k+ buildings in <1M tri!)
-        tier_items = [(b, b.height_m < 20.0) for b in filtered]
+        # Full city: LOD2 exact polygons >= 20m, LOD1 OBB < 20m + deterministic basin infill
+        tier_items = [(b, b.height_m < 20.0) for b in filtered] + [(b, True) for b in infill]
 
     ob = ObjBuilder("../taipei_city.mtl")
     for b, use_obb in tier_items:
@@ -246,11 +455,13 @@ def _build_district_worker(args: tuple[str, str, str]) -> tuple[str, int, int]:
             wall_mat=_pick_facade_mat(b),
             roof_mat=_pick_roof_mat(b),
             roof_shape=b.roof_shape,
-            uv_scale_u=0.36 if b.kind == "tower" else 0.28,
-            uv_scale_v=0.40 if b.kind == "tower" else 0.30,
+            uv_scale_u=0.42 if b.kind == "tower" else 0.45,
+            uv_scale_v=0.46 if b.kind == "tower" else 0.48,
             add_crown=(not use_obb and b.height_m >= 26.0),
             simplify_obb=use_obb,
         )
+        if not use_obb and b.height_m >= 26.0:
+            _add_building_lit_windows(ob, b, y_base + 0.16, y_top)
 
     tris = ob.write(
         out_dir / "districts" / f"{slug}.obj",

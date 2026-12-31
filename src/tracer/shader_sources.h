@@ -154,13 +154,20 @@ vec3 eval_sun_color(vec3 sun_dir) {
 vec3 sample_sky(vec3 rd, bool allow_sun_disc) {
     vec3 sun_dir = normalize(u_sun_dir_haze.xyz);
     float warm = clamp((0.55 - sun_dir.y) / 0.35, 0.0, 1.0);
+    float twilight = clamp((0.24 - sun_dir.y) / 0.18, 0.0, 1.0);
     float t_def = clamp(0.5 * (rd.y + 1.0), 0.0, 1.0);
     float t_warm = pow(clamp(rd.y * 3.2, 0.0, 1.0), 0.65);
-    float t = mix(t_def, t_warm, warm);
+    float t = mix(t_def, t_warm, max(warm, twilight));
     vec3 horizon = mix(vec3(0.82, 0.88, 0.96), vec3(0.92, 0.72, 0.52), warm);
+    horizon = mix(horizon, vec3(0.95, 0.50, 0.32), twilight * 0.78);
     vec3 zenith  = mix(vec3(0.22, 0.42, 0.78), vec3(0.10, 0.28, 0.68), warm);
-    vec3 sky = mix(horizon, zenith, t) * u_sky_intensity;
+    zenith = mix(zenith, vec3(0.04, 0.10, 0.28), twilight);
     float sd = max(dot(rd, sun_dir), 0.0);
+    vec3 sky = mix(horizon, zenith, t) * u_sky_intensity;
+    if (twilight > 0.0) {
+        float band = exp(-abs(rd.y) * 9.0) * (0.28 + 0.72 * pow(sd, 3.0));
+        sky += vec3(1.0, 0.48, 0.26) * (band * twilight * 0.55 * u_sky_intensity);
+    }
     float sun = (allow_sun_disc || u_sun_direct <= 0.0) ? (pow(sd, 128.0) * 6.0 * u_sky_intensity) : 0.0;
     float halo = pow(sd, 16.0) * 0.26 * warm * u_sky_intensity;
     vec3 sun_col = eval_sun_color(sun_dir);

@@ -314,14 +314,39 @@ std::optional<ImageRgba8> rasterize_rtg_bytes(std::span<const uint8_t> bytes,
         };
     };
 
-    // Pass 2a: Riverside park strips
+    // Pass 2a: Riverside park strips, terracotta bike paths (河濱自行車道), & concrete floodwalls (堤防)
+    const float w_to_px = static_cast<float>(sz) / span_x;
     for (const auto& rv : rivers) {
         if (static_cast<uint64_t>(rv.pt_offset) + rv.pt_count > hdr.total_points || rv.pt_count < 2u) continue;
-        const float half_px = (rv.half_width + 1.45f) * static_cast<float>(sz) / span_x;
+        const float half_px = (rv.half_width + 1.45f) * w_to_px;
         for (uint32_t i = 0u; i + 1u < rv.pt_count; ++i) {
             const auto [x0, y0] = get_px(rv.pt_offset + i);
             const auto [x1, y1] = get_px(rv.pt_offset + i + 1u);
-            draw_capsule_aa(rgba, sz, sz, x0, y0, x1, y1, half_px, 74.0f, 122.0f, 62.0f, 0.90f);
+            draw_capsule_aa(rgba, sz, sz, x0, y0, x1, y1, half_px, 72.0f, 108.0f, 62.0f, 0.90f);
+        }
+        const float bike_off_px = (rv.half_width + 0.48f) * w_to_px;
+        const float wall_off_px = (rv.half_width + 1.32f) * w_to_px;
+        const float bike_hw = std::max(0.85f, 0.07f * w_to_px);
+        const float wall_hw = std::max(1.1f, 0.11f * w_to_px);
+        for (uint32_t i = 0u; i + 1u < rv.pt_count; ++i) {
+            const auto [x0, y0] = get_px(rv.pt_offset + i);
+            const auto [x1, y1] = get_px(rv.pt_offset + i + 1u);
+            const float dx = x1 - x0;
+            const float dy = y1 - y0;
+            const float len = std::hypot(dx, dy);
+            if (len < 1e-3f) continue;
+            const float nx = -dy / len;
+            const float ny = dx / len;
+            for (const float side : {-1.0f, 1.0f}) {
+                const float bx = nx * bike_off_px * side;
+                const float by = ny * bike_off_px * side;
+                draw_capsule_aa(rgba, sz, sz, x0 + bx, y0 + by, x1 + bx, y1 + by,
+                                bike_hw, 164.0f, 78.0f, 68.0f, 0.88f);
+                const float wx = nx * wall_off_px * side;
+                const float wy = ny * wall_off_px * side;
+                draw_capsule_aa(rgba, sz, sz, x0 + wx, y0 + wy, x1 + wx, y1 + wy,
+                                wall_hw, 172.0f, 170.0f, 164.0f, 0.92f);
+            }
         }
     }
 

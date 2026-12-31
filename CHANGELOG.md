@@ -7,6 +7,23 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.6.0] - 2027-01-01
+
+### Added
+- Generic analytical twilight sky gradient driven purely by sun elevation across GLSL 430, GLSL 330, WebGL 2 (`src/tracer/shader_sources.h`), WebGPU (`web/src/backend_webgpu.js`), and CPU (`src/tracer/cpu_tracer.cpp`) — zero scene-specific heuristics in the ray tracer.
+- 5th official Taipei showcase viewpoint **`taipei_xiangshan_twilight`** (Xiangshan / Elephant Mountain dusk skyline) and `xiangshan_dusk` lighting preset in `assets/scenes/taipei_views.json`.
+- Pure-data emissive architectural lighting materials (`taipei_window_lit`, `taipei_landmark_glow`, `taipei_landmark_beacon`) in `tools/taipei/materials.py`, plus flush interior lit-window strips on Xinyi skyscrapers (`landmarks.py`) and tall hero buildings (`build_city.py`).
+- Smooth-normal (`vn`) subdivided river wave grids along major rivers (Keelung River around Dazhi Bridge) in `tools/taipei/build_city.py`.
+- Generic `RTG1` riverside park terracotta bike paths (`河濱自行車道`) and light-gray concrete floodwall levees (`堤防`) in `src/io/ground_gen.cpp` and `web/src/obj_loader.js`.
+- Expanded modular prop library to **34 reusable 1 cm-precision units** (`assets/props/`, `6,731` unique tris, `557` instances): added `vertical_sign_frame`, `ac_unit_taipei` (`冷氣室外機`), `balcony_bay_unit`, `overhead_gantry_sign`, and `mrt_entrance_canopy`, plus hero-zone street-facing 3D balconies/ACs and Dazhi riverside floodwall/park trees in `tools/taipei/street_detail.py`.
+- Bridge-corridor exclusion (`is_excluded_by_bridge()`) in `tools/taipei/bridges.py` and deterministic flat-basin urban infill synthesis (`_synthesize_urban_infill()`) in `tools/taipei/build_city.py`.
+
+### Changed
+- Rebuilt **Dazhi Bridge (`大直橋`)** as the accurate **asymmetrical tilted crimson fishhook arch (`釣竿式斜張橋`)** with white concrete box-girder deck, flared main pylon pier, and 22 taut fan stay cables.
+- Upgraded Xinyi skyline silhouettes (`tools/taipei/landmarks.py`): Taipei 101 golden tiered uplights & spire beacon, Nan Shan Plaza folded split-crystal crown, Taipei Sky Tower stepped pleated massing, Fubon A25 & Cathay Landmark setbacks/beacons, and raised two-tiered golden **Grand Hotel (`圓山大飯店`)** with white marble balcony bands & palace wings.
+- Refined procedural weathered asphalt (`0.36` sRGB, dry mineral `Coat` `Pr 0.68`, `Ks 0.28`), cooler realistic daylight window textures, discrete 4-panel recessed warm-LED *qilou* (`騎樓`) ceilings, steel-framed lower-emission vertical signs, fine twig forks & 18-tuft organic 4-green tree canopies, and tightened building UV scaling.
+- Re-rendered all 5 official 512 SPP renders (`taipei_city`, `taipei_street_view`, `taipei_street_twilight`, `taipei_dazhi_bridge`, `taipei_xiangshan_twilight`) into `docs/renders/` and updated `docs/GALLERY.md` + `README.md`.
+
 ## [0.5.1] - 2027-01-01
 
 ### Fixed

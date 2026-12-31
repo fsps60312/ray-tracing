@@ -1,6 +1,6 @@
 """Modular, zero-trademark 1 cm-precision reusable 3D street-prop & unit library.
 
-Generates 19 standalone Wavefront .obj files under assets/props/ plus props.mtl.
+Generates 34 standalone Wavefront .obj files under assets/props/ plus props.mtl.
 Every unit is saved ONCE on disk and instanced across scenes via .scene manifests
 (powered by ObjAssetCache + `include` in src/io/).
 
@@ -296,18 +296,34 @@ Ni 1.50
 illum 2
 
 newmtl prop_arcade_warm
-Kd 1.0 0.92 0.76
-Ke 2.8 2.4 1.8
+Kd 1.0 0.90 0.72
+Ke 2.8 2.1 1.1
 illum 2
 
 newmtl prop_shop_interior
-Kd 0.95 0.84 0.64
-Ke 1.8 1.4 0.9
+Kd 0.92 0.78 0.56
+Ke 0.85 0.62 0.35
 illum 2
 
 newmtl prop_sign_panel
 Kd 0.95 0.22 0.18
-Ke 3.6 0.7 0.5
+Ke 1.65 0.45 0.35
+illum 2
+
+newmtl prop_mrt_blue
+Kd 0.06 0.34 0.68
+Ks 0.65 0.75 0.88
+Pm 0.0
+Pr 0.20
+Ni 1.50
+illum 2
+
+newmtl prop_ac_body
+Kd 0.82 0.81 0.78
+illum 2
+
+newmtl prop_leaf_deep
+Kd 0.07 0.18 0.08
 illum 2
 
 newmtl prop_youbike_yellow
@@ -719,32 +735,56 @@ def _gen_tree_trunk_unit(out_dir: pathlib.Path) -> int:
     _add_box_bounds(ob, "prop_concrete", -0.0092, 0.0092, 0.0, 0.0012, -0.0092, -0.0080)
     _add_box_bounds(ob, "prop_concrete", -0.0092, -0.0080, 0.0, 0.0012, -0.0080, 0.0080)
     _add_box_bounds(ob, "prop_concrete", 0.0080, 0.0092, 0.0, 0.0012, -0.0080, 0.0080)
-    # Flared root collar + organic tapered curved trunk + 3 upper limbs
+    # Flared root collar + organic tapered curved trunk + 3 upper limbs + 6 fine fork twigs
     _add_prism(ob, "prop_bark", 0, 0, 0.0005, 0.0065, 0.0034, 0.0022, segs=8)
     _add_tube_segment(ob, "prop_bark", (0.0, 0.0060, 0.0), (0.0008, 0.0200, -0.0005), 0.0022, 0.0017, segs=7)
     _add_tube_segment(ob, "prop_bark", (0.0008, 0.0195, -0.0005), (0.0, 0.0320, 0.0004), 0.0017, 0.0013, segs=7)
-    _add_tube_segment(ob, "prop_bark", (0.0002, 0.0260, 0.0), (0.0110, 0.0390, 0.0070), 0.0011, 0.0006, segs=6, cap_end=True)
-    _add_tube_segment(ob, "prop_bark", (0.0, 0.0275, 0.0002), (-0.0105, 0.0410, 0.0055), 0.0010, 0.0006, segs=6, cap_end=True)
-    _add_tube_segment(ob, "prop_bark", (0.0, 0.0285, 0.0), (-0.0015, 0.0420, -0.0100), 0.0010, 0.0006, segs=6, cap_end=True)
-    return ob.write(out_dir / "tree_trunk_unit.obj", "Granite tree pit + flared branching boulevard trunk (3.2-4.2 m)")
+    limbs = (
+        ((0.0002, 0.0260, 0.0), (0.0110, 0.0390, 0.0070), 0.0011, 0.0006),
+        ((0.0, 0.0275, 0.0002), (-0.0105, 0.0410, 0.0055), 0.0010, 0.0006),
+        ((0.0, 0.0285, 0.0), (-0.0015, 0.0420, -0.0100), 0.0010, 0.0006),
+    )
+    twigs = (
+        ((0.0070, 0.0340, 0.0045), (0.0165, 0.0445, 0.0020)),
+        ((0.0085, 0.0360, 0.0055), (0.0095, 0.0460, 0.0135)),
+        ((-0.0065, 0.0355, 0.0035), (-0.0160, 0.0455, 0.0090)),
+        ((-0.0080, 0.0375, 0.0040), (-0.0135, 0.0470, -0.0030)),
+        ((-0.0010, 0.0370, -0.0060), (0.0065, 0.0465, -0.0135)),
+        ((-0.0012, 0.0385, -0.0075), (-0.0085, 0.0475, -0.0145)),
+    )
+    for p0, p1, r0, r1 in limbs:
+        _add_tube_segment(ob, "prop_bark", p0, p1, r0, r1, segs=6, cap_end=True)
+    for p0, p1 in twigs:
+        _add_tube_segment(ob, "prop_bark", p0, p1, 0.00050, 0.00025, segs=5, cap_end=True)
+    return ob.write(out_dir / "tree_trunk_unit.obj", "Granite tree pit + flared branching boulevard trunk with twigs")
 
 
 def _gen_tree_canopy_unit(out_dir: pathlib.Path) -> int:
     ob = _new_ob()
-    # Organic 8-lobe layered subtropical banyan/camphor foliage cluster in 3 natural greens
-    lobes = (
-        ("prop_leaf_dark",   0.0000, 0.0110,  0.0000, 0.0195, 0.0125, 0.0185),
-        ("prop_leaf_dark",  -0.0125, 0.0095, -0.0085, 0.0140, 0.0095, 0.0135),
-        ("prop_leaf_dark",   0.0110, 0.0088, -0.0095, 0.0135, 0.0090, 0.0130),
-        ("prop_leaf_bright", 0.0115, 0.0155,  0.0085, 0.0145, 0.0105, 0.0140),
-        ("prop_leaf_bright",-0.0095, 0.0165,  0.0090, 0.0130, 0.0100, 0.0125),
-        ("prop_leaf_bright", 0.0035, 0.0190, -0.0070, 0.0125, 0.0095, 0.0120),
-        ("prop_leaf_sun",   -0.0035, 0.0225,  0.0055, 0.0115, 0.0085, 0.0110),
-        ("prop_leaf_sun",    0.0080, 0.0210,  0.0010, 0.0105, 0.0078, 0.0100),
+    # Organic 18-tuft broken-silhouette subtropical banyan/camphor foliage cluster in 4 natural greens
+    tufts = (
+        ("prop_leaf_deep",    0.0000, 0.0090,  0.0000, 0.0125, 0.0080, 0.0115),
+        ("prop_leaf_deep",   -0.0105, 0.0075, -0.0075, 0.0095, 0.0065, 0.0090),
+        ("prop_leaf_deep",    0.0105, 0.0078, -0.0065, 0.0092, 0.0062, 0.0088),
+        ("prop_leaf_deep",    0.0015, 0.0070,  0.0110, 0.0090, 0.0060, 0.0082),
+        ("prop_leaf_dark",   -0.0145, 0.0115,  0.0045, 0.0088, 0.0068, 0.0082),
+        ("prop_leaf_dark",    0.0148, 0.0120,  0.0038, 0.0086, 0.0066, 0.0085),
+        ("prop_leaf_dark",   -0.0040, 0.0128, -0.0140, 0.0092, 0.0068, 0.0080),
+        ("prop_leaf_dark",    0.0068, 0.0132,  0.0122, 0.0084, 0.0065, 0.0082),
+        ("prop_leaf_dark",   -0.0095, 0.0142, -0.0020, 0.0082, 0.0068, 0.0078),
+        ("prop_leaf_bright",  0.0098, 0.0165,  0.0065, 0.0086, 0.0066, 0.0082),
+        ("prop_leaf_bright", -0.0088, 0.0172,  0.0082, 0.0080, 0.0064, 0.0078),
+        ("prop_leaf_bright",  0.0028, 0.0178, -0.0085, 0.0084, 0.0065, 0.0076),
+        ("prop_leaf_bright", -0.0132, 0.0155, -0.0080, 0.0072, 0.0056, 0.0070),
+        ("prop_leaf_bright",  0.0135, 0.0158, -0.0068, 0.0074, 0.0058, 0.0068),
+        ("prop_leaf_sun",    -0.0025, 0.0222,  0.0045, 0.0076, 0.0058, 0.0072),
+        ("prop_leaf_sun",     0.0072, 0.0212,  0.0005, 0.0070, 0.0054, 0.0066),
+        ("prop_leaf_sun",    -0.0078, 0.0205, -0.0038, 0.0068, 0.0052, 0.0064),
+        ("prop_leaf_sun",     0.0018, 0.0235, -0.0042, 0.0062, 0.0048, 0.0060),
     )
-    for mat, cx, cy, cz, rx, ry, rz in lobes:
-        _add_ellipsoid(ob, mat, cx, cy, cz, rx, ry, rz, segs=8, rings=4)
-    return ob.write(out_dir / "tree_canopy_unit.obj", "Organic 8-lobe subtropical tree foliage cluster (3 natural greens)")
+    for mat, cx, cy, cz, rx, ry, rz in tufts:
+        _add_ellipsoid(ob, mat, cx, cy, cz, rx, ry, rz, segs=5, rings=2)
+    return ob.write(out_dir / "tree_canopy_unit.obj", "Organic 18-tuft subtropical tree foliage cluster (4 natural greens)")
 
 
 def _build_sedan(out_dir: pathlib.Path, fname: str, body_mat: str, is_taxi: bool) -> int:
@@ -837,22 +877,140 @@ def _gen_shopfront_arcade_unit(out_dir: pathlib.Path) -> int:
         _add_box_bounds(ob, "prop_curb_dark", px - 0.0038, px + 0.0038, 0.0010, 0.0070, -0.0197, -0.0123)
     # Upper overhanging fascia beam + dark transom
     _add_box_bounds(ob, "prop_curb_dark", -0.0500, 0.0500, 0.0310, 0.0385, -0.0205, 0.0200)
-    # Warm recessed illuminated qilou arcade ceiling
-    ob.add_quad("prop_arcade_warm", (-0.0480, 0.0308, -0.0160), (0.0480, 0.0308, -0.0160), (0.0480, 0.0308, 0.0180), (-0.0480, 0.0308, 0.0180), normal=(0, -1, 0))
-    # Rear warm-lit shop interior backdrop behind tinted glass storefront
+    # Matte plaster ceiling inlaid with 4 discrete recessed square warm-LED ceiling light panels (0.60x0.60m)
+    ob.add_quad("prop_concrete", (-0.0480, 0.0309, -0.0160), (0.0480, 0.0309, -0.0160), (0.0480, 0.0309, 0.0180), (-0.0480, 0.0309, 0.0180), normal=(0, -1, 0))
+    for lx in (-0.033, -0.011, 0.011, 0.033):
+        _add_box_bounds(ob, "prop_steel_dark", lx - 0.0036, lx + 0.0036, 0.0304, 0.0309, -0.0036, 0.0036)
+        ob.add_quad("prop_arcade_warm", (lx - 0.0030, 0.0303, -0.0030), (lx + 0.0030, 0.0303, -0.0030), (lx + 0.0030, 0.0303, 0.0030), (lx - 0.0030, 0.0303, 0.0030), normal=(0, -1, 0))
+    # Rear warm-lit shop interior backdrop behind tinted glass storefront + dark vertical shelf mullions
     _add_box_bounds(ob, "prop_shop_interior", -0.0480, 0.0480, 0.0010, 0.0300, 0.0145, 0.0185)
+    for sx in (-0.0345, -0.0115, 0.0115, 0.0345):
+        _add_box_bounds(ob, "prop_curb_dark", sx - 0.0012, sx + 0.0012, 0.0010, 0.0285, 0.0140, 0.0148)
     # Storefront mullion dividers + tinted glass display front
     _add_box_bounds(ob, "prop_glass_tint", -0.0460, 0.0460, 0.0030, 0.0275, 0.0122, 0.0128)
     for mx in (-0.0460, -0.0230, 0.0, 0.0230, 0.0460):
         _add_box_bounds(ob, "prop_signal_body", mx - 0.0008, mx + 0.0008, 0.0010, 0.0300, 0.0118, 0.0136)
-    return ob.write(out_dir / "shopfront_arcade_unit.obj", "Taipei qilou (騎樓) ground-floor shopfront arcade bay (open -Z)")
+    return ob.write(out_dir / "shopfront_arcade_unit.obj", "Taipei qilou (騎樓) arcade with 4 discrete recessed LED panels (open -Z)")
 
 
 def _gen_vertical_sign_unit(out_dir: pathlib.Path) -> int:
     ob = _new_ob()
-    # Single-material glowing panel lightbox (0.72 x 2.80 m) so .scene overrides paint crimson/cobalt/emerald/amber/white!
-    _add_box_bounds(ob, "prop_sign_panel", -0.0016, 0.0016, -0.0140, 0.0140, -0.0036, 0.0036)
-    return ob.write(out_dir / "vertical_sign_unit.obj", "Taiwanese vertical projecting backlit signboard (single-material overrideable)")
+    # Single-material recessed glowing panel lightbox (0.64 x 2.66 m) slightly inset inside vertical_sign_frame.obj
+    _add_box_bounds(ob, "prop_sign_panel", -0.0013, 0.0013, -0.0133, 0.0133, -0.0032, 0.0032)
+    return ob.write(out_dir / "vertical_sign_unit.obj", "Taiwanese vertical projecting backlit signboard panel (single-material)")
+
+
+def _gen_vertical_sign_frame(out_dir: pathlib.Path) -> int:
+    ob = _new_ob()
+    # Dark galvanized perimeter frame, top rain hood, iron wall brackets, & graphic divider bars
+    _add_box_bounds(ob, "prop_steel_dark", -0.0018, 0.0018, 0.0133, 0.0145, -0.0039, 0.0039)
+    _add_box_bounds(ob, "prop_steel_dark", -0.0018, 0.0018, -0.0145, -0.0133, -0.0039, 0.0039)
+    _add_box_bounds(ob, "prop_steel_dark", -0.0018, 0.0018, -0.0133, 0.0133, -0.0039, -0.0032)
+    _add_box_bounds(ob, "prop_steel_dark", -0.0018, 0.0018, -0.0133, 0.0133, 0.0032, 0.0039)
+    # Overhanging rain hood & wall mounting brackets (+Z side)
+    _add_box_bounds(ob, "prop_curb_dark", -0.0024, 0.0024, 0.0145, 0.0151, -0.0044, 0.0046)
+    for by in (-0.0095, 0.0095):
+        _add_box_bounds(ob, "prop_iron_dark", -0.0008, 0.0008, by - 0.0007, by + 0.0007, 0.0039, 0.0085)
+    # Subtle horizontal graphic divider bars suggesting segmented Taiwanese shop sign typography
+    for gy in (-0.0068, 0.0, 0.0068):
+        _add_box_bounds(ob, "prop_signal_body", -0.0016, 0.0016, gy - 0.0005, gy + 0.0005, -0.0033, 0.0033)
+    return ob.write(out_dir / "vertical_sign_frame.obj", "Galvanized steel frame & mounting brackets for vertical projecting sign")
+
+
+def _gen_ac_unit_taipei(out_dir: pathlib.Path) -> int:
+    ob = _new_ob()
+    # Taiwanese split-AC outdoor condenser (冷氣室外機, 0.85 x 0.65 x 0.35 m), front faces -Z
+    _add_box_bounds(ob, "prop_ac_body", -0.00425, 0.00425, 0.0, 0.0065, -0.00175, 0.00175)
+    _add_box_bounds(ob, "prop_curb_dark", -0.0044, 0.0044, 0.0064, 0.0069, -0.0019, 0.0019)
+    # Dark circular fan grille on front (-Z)
+    segs = 10
+    cx, cy, r = -0.0012, 0.0033, 0.0022
+    for i in range(segs):
+        a0 = (i / segs) * 2.0 * math.pi
+        a1 = ((i + 1) / segs) * 2.0 * math.pi
+        ob.add_tri(
+            "prop_signal_body",
+            (cx, cy, -0.00182),
+            (cx + r * math.cos(a1), cy + r * math.sin(a1), -0.00182),
+            (cx + r * math.cos(a0), cy + r * math.sin(a0), -0.00182),
+            normal=(0, 0, -1),
+        )
+    # Side louver ribs & steel L-brackets
+    for ly in (0.0016, 0.0028, 0.0040, 0.0052):
+        _add_box_bounds(ob, "prop_curb_dark", 0.0018, 0.0036, ly, ly + 0.0004, -0.00185, -0.00175)
+    for bx in (-0.0032, 0.0032):
+        _add_box_bounds(ob, "prop_steel_dark", bx - 0.0003, bx + 0.0003, -0.0006, 0.0, -0.0016, 0.0022)
+        _add_box_bounds(ob, "prop_steel_dark", bx - 0.0003, bx + 0.0003, -0.0034, 0.0004, 0.0018, 0.0024)
+    return ob.write(out_dir / "ac_unit_taipei.obj", "Taiwanese split-AC outdoor condenser unit (冷氣室外機, front -Z)")
+
+
+def _gen_balcony_bay_unit(out_dir: pathlib.Path) -> int:
+    ob = _new_ob()
+    # 3.6 m wide x 1.1 m deep recessed balcony/window ledge with dark metal railing, front faces -Z
+    _add_box_bounds(ob, "prop_concrete", -0.0180, 0.0180, 0.0, 0.0022, -0.0110, 0.0)
+    # Overhanging subtle drip cap
+    _add_box_bounds(ob, "prop_curb_dark", -0.0182, 0.0182, -0.0005, 0.0002, -0.0112, -0.0098)
+    # Top rail, bottom rail, end posts & balusters
+    _add_box_bounds(ob, "prop_steel_dark", -0.0178, 0.0178, 0.0108, 0.0118, -0.0108, -0.0098)
+    _add_box_bounds(ob, "prop_steel_dark", -0.0178, 0.0178, 0.0022, 0.0030, -0.0107, -0.0099)
+    for bx in (-0.0175, -0.0125, -0.0075, -0.0025, 0.0025, 0.0075, 0.0125, 0.0175):
+        _add_box_bounds(ob, "prop_steel_dark", bx - 0.00035, bx + 0.00035, 0.0022, 0.0112, -0.0106, -0.0100)
+    for sx in (-0.0175, 0.0175):
+        _add_box_bounds(ob, "prop_steel_dark", sx - 0.0004, sx + 0.0004, 0.0108, 0.0116, -0.0106, 0.0)
+    return ob.write(out_dir / "balcony_bay_unit.obj", "3D concrete apartment balcony slab with dark metal safety railing (front -Z)")
+
+
+def _gen_overhead_gantry_sign(out_dir: pathlib.Path) -> int:
+    ob = _new_ob()
+    # Taiwanese emerald-green overhead arterial directional gantry (13.5 m wide along Z, 6.2 m clear height)
+    # Sign face looks toward -X (Westbound eye approaching from intersection).
+    hz = 0.0675
+    y_clear = 0.0620
+    # Dual galvanized steel gantry legs & octagonal base collars at +/-Z
+    for sz in (-hz, hz):
+        _add_prism(ob, "prop_concrete", 0, sz, 0.0, 0.0040, 0.0045, 0.0038, segs=8, cap_top=True)
+        _add_prism(ob, "prop_galvanized", 0, sz, 0.0040, y_clear + 0.0180, 0.0022, 0.0019, segs=10, cap_top=True)
+    # Twin horizontal truss beams spanning Z
+    for ty in (y_clear + 0.0025, y_clear + 0.0145):
+        _add_box_bounds(ob, "prop_galvanized", -0.0014, 0.0014, ty - 0.0014, ty + 0.0014, -hz, hz)
+    for dz in (-0.052, -0.032, -0.012, 0.008, 0.028, 0.048):
+        _add_box_bounds(ob, "prop_steel_dark", -0.0010, 0.0010, y_clear + 0.0025, y_clear + 0.0145, dz - 0.0006, dz + 0.0006)
+    # Two large emerald-green reflective directional sign boards facing -X
+    for cz in (-0.028, 0.022):
+        _add_box_bounds(ob, "prop_white", -0.0030, -0.0016, y_clear + 0.0010, y_clear + 0.0195, cz - 0.0215, cz + 0.0215)
+        _add_box_bounds(ob, "prop_sign_green", -0.0032, -0.0015, y_clear + 0.0016, y_clear + 0.0189, cz - 0.0209, cz + 0.0209)
+        # White directional text bars + upward lane arrow
+        ob.add_quad("prop_white", (-0.0033, y_clear + 0.0128, cz - 0.015), (-0.0033, y_clear + 0.0128, cz + 0.015), (-0.0033, y_clear + 0.0154, cz + 0.015), (-0.0033, y_clear + 0.0154, cz - 0.015), normal=(-1, 0, 0))
+        ob.add_quad("prop_white", (-0.0033, y_clear + 0.0092, cz - 0.010), (-0.0033, y_clear + 0.0092, cz + 0.010), (-0.0033, y_clear + 0.0110, cz + 0.010), (-0.0033, y_clear + 0.0110, cz - 0.010), normal=(-1, 0, 0))
+        ob.add_quad("prop_white", (-0.0033, y_clear + 0.0028, cz - 0.0016), (-0.0033, y_clear + 0.0028, cz + 0.0016), (-0.0033, y_clear + 0.0066, cz + 0.0016), (-0.0033, y_clear + 0.0066, cz - 0.0016), normal=(-1, 0, 0))
+        ob.add_tri("prop_white", (-0.0033, y_clear + 0.0058, cz - 0.0040), (-0.0033, y_clear + 0.0058, cz + 0.0040), (-0.0033, y_clear + 0.0086, cz), normal=(-1, 0, 0))
+    return ob.write(out_dir / "overhead_gantry_sign.obj", "Taiwanese emerald-green overhead arterial directional gantry (faces -X)")
+
+
+def _gen_mrt_entrance_canopy(out_dir: pathlib.Path) -> int:
+    ob = _new_ob()
+    # Taipei Metro curved steel-and-glass escalator entrance canopy (5.8 m X x 3.0 m Z x 3.4 m Y)
+    _add_box_bounds(ob, "prop_concrete", -0.0290, 0.0290, 0.0, 0.0020, -0.0150, 0.0150)
+    # Dark parapet curb walls flanking stairwell (-X open for entry)
+    _add_box_bounds(ob, "prop_curb_dark", -0.0260, 0.0280, 0.0020, 0.0110, 0.0118, 0.0145)
+    _add_box_bounds(ob, "prop_curb_dark", -0.0260, 0.0280, 0.0020, 0.0110, -0.0145, -0.0118)
+    _add_box_bounds(ob, "prop_curb_dark", 0.0255, 0.0285, 0.0020, 0.0110, -0.0145, 0.0145)
+    # Steel portal ribs + tinted glass side panels
+    for px in (-0.024, -0.008, 0.008, 0.024):
+        _add_box_bounds(ob, "prop_steel_dark", px - 0.0009, px + 0.0009, 0.0108, 0.0320, 0.0124, 0.0140)
+        _add_box_bounds(ob, "prop_steel_dark", px - 0.0009, px + 0.0009, 0.0108, 0.0320, -0.0140, -0.0124)
+    _add_box_bounds(ob, "prop_glass_tint", -0.024, 0.024, 0.0112, 0.0300, 0.0128, 0.0135)
+    _add_box_bounds(ob, "prop_glass_tint", -0.024, 0.024, 0.0112, 0.0300, -0.0135, -0.0128)
+    # Gently arched cantilevered canopy roof + Taipei Metro blue-accent fascia strip
+    _add_box_bounds(ob, "prop_steel_dark", -0.0295, 0.0295, 0.0315, 0.0338, -0.0165, 0.0165)
+    _add_box_bounds(ob, "prop_glass_tint", -0.0280, 0.0280, 0.0338, 0.0346, -0.0145, 0.0145)
+    _add_box_bounds(ob, "prop_mrt_blue", -0.0298, -0.0288, 0.0310, 0.0342, -0.0166, 0.0166)
+    _add_box_bounds(ob, "prop_panel_glow", -0.0299, -0.0295, 0.0316, 0.0335, -0.0090, 0.0090)
+    # Iconic Metro station totem pillar next to entry (-X, -Z)
+    _add_box_bounds(ob, "prop_steel_dark", -0.0355, -0.0310, 0.0, 0.0390, -0.0165, -0.0125)
+    _add_box_bounds(ob, "prop_mrt_blue", -0.0357, -0.0308, 0.0285, 0.0378, -0.0167, -0.0123)
+    _add_box_bounds(ob, "prop_hydrant_red", -0.0358, -0.0307, 0.0240, 0.0280, -0.0168, -0.0122)
+    return ob.write(out_dir / "mrt_entrance_canopy.obj", "Taipei Metro curved steel-and-glass entrance canopy with totem pillar")
 
 
 def _gen_youbike_rack_unit(out_dir: pathlib.Path) -> int:
@@ -956,6 +1114,11 @@ def generate_prop_library(out_dir: pathlib.Path) -> dict[str, int]:
         ("city_bus_taipei.obj", _gen_city_bus_taipei),
         ("shopfront_arcade_unit.obj", _gen_shopfront_arcade_unit),
         ("vertical_sign_unit.obj", _gen_vertical_sign_unit),
+        ("vertical_sign_frame.obj", _gen_vertical_sign_frame),
+        ("ac_unit_taipei.obj", _gen_ac_unit_taipei),
+        ("balcony_bay_unit.obj", _gen_balcony_bay_unit),
+        ("overhead_gantry_sign.obj", _gen_overhead_gantry_sign),
+        ("mrt_entrance_canopy.obj", _gen_mrt_entrance_canopy),
         ("youbike_rack_unit.obj", _gen_youbike_rack_unit),
         ("planter_hedge_unit.obj", _gen_planter_hedge_unit),
         ("drain_grate_unit.obj", _gen_drain_grate_unit),
