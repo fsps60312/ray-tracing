@@ -1,0 +1,30 @@
+---
+name: maintain-docs-and-skills
+description: >-
+  Use this skill when adding new folders, updating architecture/docs, recording
+  newly discovered pitfalls or workflow notes for future AI sessions, or building
+  zero-dependency automation scripts in tools/.
+---
+
+# Maintain Docs and Skills
+
+## Standing Rules
+1. **Every folder at every depth** must contain a concise `README.md` (skill leaf folders under `.agents/skills/<name>/` use `SKILL.md` instead).
+2. **Keep `AGENTS.md` lean (< 4 KB)** so always-on context stays cheap; put detailed procedures and learned edge cases in `.agents/skills/<name>/SKILL.md` (or `references/`).
+3. **Zero-dependency tools:** Prefer small stdlib-only Python scripts in `tools/` or C++23 CLI utilities wired into `Makefile` so repetitive tasks become one command.
+
+## Checklist When Adding a Folder or Discovering a Pitfall
+1. Add a concise `README.md` (10–25 lines) with:
+   - **Purpose** (1 sentence)
+   - **Files** (table or bullet list, no brittle line numbers)
+   - **Invariants / Notes** (anything that breaks if ignored)
+2. If you solved a non-obvious compiler, driver, OS, or tooling quirk, append a 1–2 line bullet under `## Learned Notes` in the matching skill (`build-and-verify`, `add-render-scene`, `release-version`, or a new skill).
+3. Run the automated audit:
+   ```bash
+   python3 tools/check_docs.py
+   ```
+   *(Also runs automatically as part of `make check`.)*
+
+## Learned Notes
+- Exclude exact directory name `.git` (not glob `*.git*`) when walking the repo so `.github/` and `.github/workflows/` are audited too.
+- Check `AGENTS.md` byte size automatically in `tools/check_docs.py` (4096 B cap) to prevent silent prompt bloat.

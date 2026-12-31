@@ -1,0 +1,11 @@
+# `docs/`
+
+Project architecture documentation, release render gallery, and generated showcase images.
+
+## Contents
+- `ARCHITECTURE.md` — module index, render dataflow diagram, `GpuSphere`/`GpuCamera` memory layout, porting notes.
+- `GALLERY.md` — versioned showcase of rendered example scenes with exact settings.
+- [`renders/`](renders/README.md) — generated PNG renders referenced by `GALLERY.md` and root `README.md`.
+
+## Notes
+- Update `GALLERY.md` and regenerate `renders/` whenever a new visual feature ships (`make render-examples`).

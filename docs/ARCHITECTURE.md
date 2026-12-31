@@ -23,6 +23,7 @@ A minimal, zero-dependency C++23 path tracer engineered around **1:1 GPU/CPU/Web
 | `tools/ppm_to_png.py` | Zero-dependency stdlib (`zlib`/`struct`) PPM → PNG converter. |
 | `tools/build_web.py` | Extracts & validates `web/blogspot-embed.html` from `web/index.html`. |
 | `tools/bump_version.py` | SemVer 2.0.0 bumper & drift checker (`--check`). |
+| `tools/check_docs.py` | Verifies every folder has `README.md` (or `SKILL.md`) and `AGENTS.md` stays <= 4 KB. |
 | `web/index.html` | Single-file WebGPU compute + WebGL 2 fallback interactive preview (GitHub Pages). |
 
 ## Render Dataflow

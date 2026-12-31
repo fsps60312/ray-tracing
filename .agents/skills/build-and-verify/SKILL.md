@@ -44,3 +44,11 @@ sub=struct.unpack_from("<H",d,pe+24+68)[0]
 print(f"machine=0x{m:x} magic=0x{mg:x} subsystem={sub} size={len(d)}")
 '
 ```
+
+## Learned Notes
+- **WSL2 9p stall:** Extracting Zig onto `/mnt/c` stalls (>120s); extracting to `/tmp/zig` finishes in ~12s and keeps `ZIG_GLOBAL_CACHE_DIR`/`ZIG_LOCAL_CACHE_DIR` fast.
+- **GCC 11.4.0 DWARF+ASan hang:** Stack-allocated 16 KB `constexpr` arrays (e.g., `build_font_atlas()`) hang `g++ -g -fsanitize=address,undefined`; always mark them `static constexpr`.
+- **GCC 11 C++23 subset:** `<expected>`, `<format>`, and `<print>` are unavailable (Zig also omits `<print>` by default). Stick to `<span>`, `<numbers>`, `<bit>`, `<concepts>`, `<optional>`, `<array>`, `<string_view>`, and `std::to_underlying`.
+- **Zig Windows subsystem:** Zig ignores `-mwindows` with a warning and emits `subsystem=3` (console); pass `-Wl,--subsystem,windows` for a clean GUI binary (`subsystem=2`).
+- **Mesa GLX typedef clash:** `/usr/include/GL/glxext.h` declares `PFNGLXSWAPINTERVALEXTPROC` returning `void`. Prefix custom GLX typedefs with `RT_`.
+

@@ -14,7 +14,8 @@ See [docs/GALLERY.md](docs/GALLERY.md) for render specs and [docs/ARCHITECTURE.m
 
 | Command | Action |
 | :--- | :--- |
-| `make check` | Full gate: version sync check, unit tests, ASan+UBSan, Linux build, Windows `.exe` cross-compile, and web embed build/validation |
+| `make check` | Full gate: version sync check, docs audit, unit tests, ASan+UBSan, Linux build, Windows `.exe` cross-compile, `render-cli`, and web embed build/validation |
+| `make check-docs` | Verify every folder has a `README.md` (or `SKILL.md`) and `AGENTS.md` stays <= 4 KB |
 | `make win` | Build standalone `build/raytracer.exe` (no Visual Studio; links only `opengl32`, `gdi32`, `user32`) |
 | `make linux` | Build native Linux X11/GLX `build/raytracer` |
 | `make test` | Run CPU tracer unit & `constexpr` layout tests |

@@ -33,3 +33,9 @@ description: >-
    git tag -a vX.Y.Z -m "Release vX.Y.Z"
    git push origin main --tags
    ```
+
+## Learned Notes
+- Run `make render-examples` **before** `make check` when visuals changed so updated PNGs are verified alongside code.
+- `make check` enforces both `tools/bump_version.py --check` (SemVer 2.0.0 sync) and `tools/check_docs.py` (every folder documented + `AGENTS.md` byte cap).
+- In sandboxed environments, `.git/` writes (`commit`/`tag`) and SSH (`push`) must run outside the sandbox.
+

@@ -6,7 +6,7 @@
 #   make test-san        - Build and run CPU tracer test with ASan + UBSan
 #   make render-examples - Render all ScenePresets headlessly to docs/renders/*.png
 #   make web             - Extract and validate web/blogspot-embed.html
-#   make check           - Full gate: version sync, test, test-san, linux, win, web
+#   make check           - Full gate: version sync, docs audit, test, test-san, linux, win, render-cli, web
 #   make clean           - Remove build/
 
 CXX_LINUX := g++
@@ -71,7 +71,7 @@ else
 	WIN_CXX :=
 endif
 
-.PHONY: all win linux test test-san render-cli render-examples web check clean
+.PHONY: all win linux test test-san render-cli render-examples web check-docs check clean
 
 all: win
 
@@ -112,8 +112,12 @@ render-examples: render-cli
 web:
 	$(PYTHON) tools/build_web.py
 
+check-docs:
+	$(PYTHON) tools/check_docs.py
+
 check:
 	$(PYTHON) tools/bump_version.py --check
+	$(MAKE) check-docs
 	$(MAKE) test
 	$(MAKE) test-san
 	$(MAKE) linux

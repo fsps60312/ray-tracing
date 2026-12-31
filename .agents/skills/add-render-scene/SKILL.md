@@ -26,3 +26,9 @@ description: >-
    - Append an entry (version, settings, showcased features) to `docs/GALLERY.md`.
    - Optionally add the thumbnail to the `README.md` table.
    - Run `make check` to validate native builds and `web/blogspot-embed.html`.
+
+## Learned Notes
+- **WSL2 Mesa D3D12 GPU path:** Headless EGL exposes `D3D12 (Intel(R) Iris(R) Xe Graphics)` at OpenGL 4.1 Core (no GL 4.3 compute). `render_cli` automatically picks the **GL 3.3+ Fragment FBO** path (`RGBA32F` additive blend, up to 64 spheres) — rendering `800x450` at 512 SPP in ~3.2s total (~14× faster than 8-thread CPU's ~45s).
+- **Float32 sphere precision:** Use `radius = 60.0f..100.0f` (never `1000.0f`) for Cornell walls/floors to avoid single-precision intersection acne.
+- **Visual parity check:** Always open every regenerated PNG via `read_file` before committing; verify +Y-up orientation (GL/CPU bottom-left flipped for PPM, WebGPU flips `uv.y = 1.0 - ...`), exposure, and absence of black/NaN artifacts.
+
