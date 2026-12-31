@@ -14,11 +14,14 @@ from __future__ import annotations
 
 import argparse
 import collections
+import csv
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 import json
 import mimetypes
 import os
 import pathlib
+import re
+import shutil
 import subprocess
 import sys
 import threading
@@ -203,6 +206,515 @@ def _list_renders() -> list[dict]:
     return items
 
 
+_TYPEPERF_ENGINE_RE = re.compile(r"luid_([^_]+_[^_]+).*engtype_([^)\\\"]*)", re.IGNORECASE)
+_TYPEPERF_TS_RE = re.compile(r"^\d{2}/\d{2}/\d{4}\s")
+_TYPEPERF_EXE = pathlib.Path("/mnt/c/Windows/System32/typeperf.exe")
+
+
+def _read_cpu_model() -> str:
+    try:
+        with open("/proc/cpuinfo", encoding="utf-8", errors="ignore") as f:
+            for line in f:
+                if line.startswith("model name") and ":" in line:
+                    return line.split(":", 1)[1].strip()
+    except OSError:
+        pass
+    return "Unknown CPU"
+
+
+def _read_proc_stat_ticks() -> dict[str, tuple[int, int, int, int]]:
+    """Return mapping of cpu name -> (total, user_like, sys_like, iowait)."""
+    out: dict[str, tuple[int, int, int, int]] = {}
+    try:
+        with open("/proc/stat", encoding="utf-8", errors="ignore") as f:
+            for line in f:
+                if not line.startswith("cpu"):
+                    break
+                parts = line.split()
+                if len(parts) < 5:
+                    continue
+                name = parts[0]
+                if name != "cpu" and not name[3:].isdigit():
+                    continue
+                nums = [int(x) for x in parts[1:]]
+                user = nums[0] + (nums[1] if len(nums) > 1 else 0)
+                system = nums[2] + (nums[5] if len(nums) > 5 else 0) + (nums[6] if len(nums) > 6 else 0)
+                idle = nums[3]
+                iowait = nums[4] if len(nums) > 4 else 0
+                total = sum(nums[:8]) if len(nums) >= 8 else sum(nums)
+                out[name] = (total, user, system, iowait)
+    except (OSError, ValueError):
+        pass
+    return out
+
+
+def _read_loadavg() -> list[float]:
+    try:
+        parts = pathlib.Path("/proc/loadavg").read_text(encoding="utf-8").split()
+        return [round(float(parts[0]), 2), round(float(parts[1]), 2), round(float(parts[2]), 2)]
+    except (OSError, ValueError, IndexError):
+        return [0.0, 0.0, 0.0]
+
+
+def _read_meminfo() -> dict:
+    vals: dict[str, int] = {}
+    try:
+        with open("/proc/meminfo", encoding="utf-8", errors="ignore") as f:
+            for line in f:
+                if ":" not in line:
+                    continue
+                k, v = line.split(":", 1)
+                num = v.strip().split()[0]
+                if num.isdigit():
+                    vals[k.strip()] = int(num)  # kB
+    except OSError:
+        pass
+    total_kb = vals.get("MemTotal", 0)
+    avail_kb = vals.get("MemAvailable", vals.get("MemFree", 0))
+    used_kb = max(0, total_kb - avail_kb)
+    swap_total_kb = vals.get("SwapTotal", 0)
+    swap_free_kb = vals.get("SwapFree", 0)
+    swap_used_kb = max(0, swap_total_kb - swap_free_kb)
+    used_pct = round((used_kb / total_kb) * 100.0, 1) if total_kb > 0 else 0.0
+    return {
+        "total_mb": round(total_kb / 1024.0, 1),
+        "used_mb": round(used_kb / 1024.0, 1),
+        "avail_mb": round(avail_kb / 1024.0, 1),
+        "used_pct": used_pct,
+        "swap_total_mb": round(swap_total_kb / 1024.0, 1),
+        "swap_used_mb": round(swap_used_kb / 1024.0, 1),
+    }
+
+
+def _find_nvidia_smi() -> str | None:
+    found = shutil.which("nvidia-smi")
+    if found:
+        return found
+    wsl_nvsmi = pathlib.Path("/usr/lib/wsl/lib/nvidia-smi")
+    if wsl_nvsmi.exists() and os.access(wsl_nvsmi, os.X_OK):
+        return str(wsl_nvsmi)
+    return None
+
+
+def _find_drm_busy_node() -> pathlib.Path | None:
+    drm = pathlib.Path("/sys/class/drm")
+    if not drm.exists():
+        return None
+    for card in sorted(drm.glob("card[0-9]*")):
+        busy = card / "device" / "gpu_busy_percent"
+        if busy.exists():
+            try:
+                _ = busy.read_text(encoding="utf-8").strip()
+                return card / "device"
+            except OSError:
+                continue
+    return None
+
+
+class SystemMonitor:
+    def __init__(self) -> None:
+        self._stop = threading.Event()
+        self._lock = threading.Lock()
+        self._gpu_proc_lock = threading.Lock()
+        self._gpu_proc: subprocess.Popen[str] | None = None
+
+        self.cpu_model = _read_cpu_model()
+        self.cpu_cores = os.cpu_count() or 1
+        self.has_dxg = pathlib.Path("/dev/dxg").exists()
+        drm_dir = pathlib.Path("/sys/class/drm")
+        self.drm_nodes = sorted(p.name for p in drm_dir.glob("renderD*")) if drm_dir.exists() else []
+
+        self.cpu_total_pct = 0.0
+        self.cpu_user_pct = 0.0
+        self.cpu_sys_pct = 0.0
+        self.cpu_iowait_pct = 0.0
+        self.cpu_per_core: list[dict] = [{"core": i, "pct": 0.0} for i in range(self.cpu_cores)]
+        self.cpu_loadavg: list[float] = _read_loadavg()
+        self.cpu_history: collections.deque[float] = collections.deque(maxlen=60)
+        self.mem: dict = _read_meminfo()
+
+        self.egl_info: dict = {
+            "egl_compiled": False,
+            "gpu_available": False,
+            "has_compute": False,
+            "renderer": "",
+        }
+        self._egl_probed_at = 0.0
+
+        self.gpu_source = "egl+proc"
+        self.gpu_name = ""
+        self.gpu_util_pct: float | None = None
+        self.gpu_engines: dict[str, float] = {}
+        self.gpu_mem_shared_mb: float | None = None
+        self.gpu_mem_dedicated_mb: float | None = None
+        self.gpu_mem_total_mb: float | None = None
+        self.gpu_temp_c: float | None = None
+        self.gpu_history: collections.deque[float] = collections.deque(maxlen=60)
+        self.gpu_updated_at: float | None = None
+
+        self._cpu_thread = threading.Thread(target=self._cpu_loop, daemon=True)
+        self._gpu_thread = threading.Thread(target=self._gpu_loop, daemon=True)
+        self._cpu_thread.start()
+        self._gpu_thread.start()
+
+    def stop(self) -> None:
+        self._stop.set()
+        with self._gpu_proc_lock:
+            proc = self._gpu_proc
+            self._gpu_proc = None
+        if proc is not None and proc.poll() is None:
+            try:
+                proc.terminate()
+                proc.wait(timeout=2)
+            except Exception:
+                try:
+                    proc.kill()
+                except Exception:
+                    pass
+
+    def _maybe_probe_egl(self) -> None:
+        now = time.time()
+        with self._lock:
+            if self.egl_info.get("gpu_available") and self.egl_info.get("renderer"):
+                return
+            if now - self._egl_probed_at < 30.0:
+                return
+            self._egl_probed_at = now
+        cli = ROOT / "build" / "render_cli"
+        if not cli.exists():
+            return
+        try:
+            r = subprocess.run([str(cli), "--gpu-info"], cwd=ROOT, capture_output=True, text=True, timeout=5)
+            if r.returncode == 0 and r.stdout.strip():
+                line = r.stdout.strip().splitlines()[-1]
+                data = json.loads(line)
+                if isinstance(data, dict):
+                    with self._lock:
+                        self.egl_info = {
+                            "egl_compiled": bool(data.get("egl_compiled", False)),
+                            "gpu_available": bool(data.get("gpu_available", False)),
+                            "has_compute": bool(data.get("has_compute", False)),
+                            "renderer": str(data.get("renderer", "")),
+                        }
+        except Exception:
+            pass
+
+    def _cpu_loop(self) -> None:
+        prev = _read_proc_stat_ticks()
+        # Brief initial delay for first valid delta without waiting full 1s on cold boot.
+        self._stop.wait(0.25)
+        while not self._stop.is_set():
+            curr = _read_proc_stat_ticks()
+            loadavg = _read_loadavg()
+            mem = _read_meminfo()
+
+            tot_pct = self.cpu_total_pct
+            usr_pct = self.cpu_user_pct
+            sys_pct = self.cpu_sys_pct
+            iow_pct = self.cpu_iowait_pct
+            per_core: list[dict] = []
+
+            if "cpu" in prev and "cpu" in curr:
+                dt = curr["cpu"][0] - prev["cpu"][0]
+                if dt > 0:
+                    du = max(0, curr["cpu"][1] - prev["cpu"][1])
+                    ds = max(0, curr["cpu"][2] - prev["cpu"][2])
+                    di = max(0, curr["cpu"][3] - prev["cpu"][3])
+                    usr_pct = round(min(100.0, (du / dt) * 100.0), 1)
+                    sys_pct = round(min(100.0, (ds / dt) * 100.0), 1)
+                    iow_pct = round(min(100.0, (di / dt) * 100.0), 1)
+                    tot_pct = round(min(100.0, ((du + ds + di) / dt) * 100.0), 1)
+
+            core_keys = sorted(
+                (k for k in curr if k.startswith("cpu") and k[3:].isdigit()),
+                key=lambda k: int(k[3:]),
+            )
+            for k in core_keys:
+                pct = 0.0
+                if k in prev:
+                    dt = curr[k][0] - prev[k][0]
+                    if dt > 0:
+                        busy = max(0, (curr[k][1] + curr[k][2] + curr[k][3]) - (prev[k][1] + prev[k][2] + prev[k][3]))
+                        pct = round(min(100.0, (busy / dt) * 100.0), 1)
+                per_core.append({"core": int(k[3:]), "pct": pct})
+
+            with self._lock:
+                self.cpu_total_pct = tot_pct
+                self.cpu_user_pct = usr_pct
+                self.cpu_sys_pct = sys_pct
+                self.cpu_iowait_pct = iow_pct
+                if per_core:
+                    self.cpu_per_core = per_core
+                self.cpu_loadavg = loadavg
+                self.cpu_history.append(tot_pct)
+                self.mem = mem
+
+            prev = curr
+            self._stop.wait(1.0)
+
+    def _run_nvidia_smi(self, exe: str) -> None:
+        with self._lock:
+            self.gpu_source = "nvidia-smi"
+        while not self._stop.is_set():
+            try:
+                r = subprocess.run(
+                    [
+                        exe,
+                        "--query-gpu=name,utilization.gpu,memory.used,memory.total,temperature.gpu",
+                        "--format=csv,noheader,nounits",
+                    ],
+                    capture_output=True,
+                    text=True,
+                    timeout=3,
+                )
+                if r.returncode == 0 and r.stdout.strip():
+                    parts = [p.strip() for p in r.stdout.strip().splitlines()[0].split(",")]
+                    if len(parts) >= 5:
+                        name = parts[0]
+                        util = round(max(0.0, min(100.0, float(parts[1]))), 1)
+                        mem_used = round(float(parts[2]), 1)
+                        mem_total = round(float(parts[3]), 1)
+                        temp = round(float(parts[4]), 1)
+                        with self._lock:
+                            self.gpu_name = name
+                            self.gpu_util_pct = util
+                            self.gpu_mem_dedicated_mb = mem_used
+                            self.gpu_mem_total_mb = mem_total
+                            self.gpu_temp_c = temp
+                            self.gpu_engines = {"GPU": util}
+                            self.gpu_history.append(util)
+                            self.gpu_updated_at = time.time()
+            except Exception:
+                pass
+            self._stop.wait(2.0)
+
+    def _run_drm_sysfs(self, dev_dir: pathlib.Path) -> None:
+        with self._lock:
+            self.gpu_source = "drm-sysfs"
+        busy_file = dev_dir / "gpu_busy_percent"
+        vram_used_file = dev_dir / "mem_info_vram_used"
+        vram_total_file = dev_dir / "mem_info_vram_total"
+        while not self._stop.is_set():
+            try:
+                util = round(max(0.0, min(100.0, float(busy_file.read_text(encoding="utf-8").strip()))), 1)
+                vused = None
+                vtot = None
+                if vram_used_file.exists():
+                    vused = round(int(vram_used_file.read_text(encoding="utf-8").strip()) / 1048576.0, 1)
+                if vram_total_file.exists():
+                    vtot = round(int(vram_total_file.read_text(encoding="utf-8").strip()) / 1048576.0, 1)
+                with self._lock:
+                    self.gpu_util_pct = util
+                    self.gpu_mem_dedicated_mb = vused
+                    self.gpu_mem_total_mb = vtot
+                    self.gpu_engines = {"GPU": util}
+                    self.gpu_history.append(util)
+                    self.gpu_updated_at = time.time()
+            except Exception:
+                pass
+            self._stop.wait(1.0)
+
+    def _run_wsl2_typeperf(self) -> None:
+        cmd = [
+            str(_TYPEPERF_EXE),
+            "-si", "2",
+            "-sc", "15",
+            r"\GPU Engine(*)\Utilization Percentage",
+            r"\GPU Adapter Memory(*)\Shared Usage",
+            r"\GPU Adapter Memory(*)\Dedicated Usage",
+        ]
+        while not self._stop.is_set():
+            samples_seen = 0
+            try:
+                proc = subprocess.Popen(
+                    cmd,
+                    stdout=subprocess.PIPE,
+                    stderr=subprocess.DEVNULL,
+                    text=True,
+                    errors="replace",
+                )
+            except OSError:
+                break
+            with self._gpu_proc_lock:
+                self._gpu_proc = proc
+
+            eng_cols: list[tuple[int, str, str]] = []
+            shared_cols: list[int] = []
+            ded_cols: list[int] = []
+            header_parsed = False
+
+            try:
+                assert proc.stdout is not None
+                for raw_line in proc.stdout:
+                    if self._stop.is_set():
+                        break
+                    line = raw_line.strip()
+                    if not line:
+                        continue
+                    if not header_parsed and line.startswith('"(PDH-CSV'):
+                        cols = next(csv.reader([line]), [])
+                        for idx, col in enumerate(cols[1:], start=1):
+                            if "Utilization Percentage" in col:
+                                m = _TYPEPERF_ENGINE_RE.search(col)
+                                if m:
+                                    luid = m.group(1)
+                                    eng = m.group(2).strip() or "Other"
+                                    eng_cols.append((idx, luid, eng))
+                            elif "\\Shared Usage" in col:
+                                shared_cols.append(idx)
+                            elif "\\Dedicated Usage" in col:
+                                ded_cols.append(idx)
+                        header_parsed = True
+                        continue
+                    if not header_parsed:
+                        continue
+                    if not line.startswith('"'):
+                        continue
+                    row = next(csv.reader([line]), [])
+                    if len(row) < 2 or not _TYPEPERF_TS_RE.match(row[0]):
+                        continue
+
+                    per_luid_eng: dict[tuple[str, str], float] = {}
+                    for idx, luid, eng in eng_cols:
+                        if idx >= len(row):
+                            continue
+                        try:
+                            val = float(row[idx])
+                        except ValueError:
+                            continue
+                        if val > 0.0:
+                            key = (luid, eng)
+                            per_luid_eng[key] = per_luid_eng.get(key, 0.0) + val
+
+                    engines: dict[str, float] = {}
+                    for (_, eng), total in per_luid_eng.items():
+                        clamped = round(min(100.0, total), 1)
+                        if clamped > engines.get(eng, 0.0):
+                            engines[eng] = clamped
+                    # Keep key engines visible even when idle at 0%.
+                    for keep in ("3D", "Copy", "VideoDecode", "VideoProcessing"):
+                        engines.setdefault(keep, 0.0)
+
+                    shared_bytes = 0.0
+                    for idx in shared_cols:
+                        if idx < len(row):
+                            try:
+                                v = float(row[idx])
+                                if v > 0.0:
+                                    shared_bytes += v
+                            except ValueError:
+                                pass
+                    ded_bytes = 0.0
+                    for idx in ded_cols:
+                        if idx < len(row):
+                            try:
+                                v = float(row[idx])
+                                if v > 0.0:
+                                    ded_bytes += v
+                            except ValueError:
+                                pass
+
+                    util_pct = round(min(100.0, max(engines.values(), default=0.0)), 1)
+                    with self._lock:
+                        self.gpu_source = "wsl2-typeperf"
+                        self.gpu_util_pct = util_pct
+                        self.gpu_engines = dict(sorted(engines.items(), key=lambda kv: (-kv[1], kv[0])))
+                        self.gpu_mem_shared_mb = round(shared_bytes / 1048576.0, 1)
+                        self.gpu_mem_dedicated_mb = round(ded_bytes / 1048576.0, 1)
+                        self.gpu_history.append(util_pct)
+                        self.gpu_updated_at = time.time()
+                    samples_seen += 1
+            finally:
+                with self._gpu_proc_lock:
+                    if self._gpu_proc is proc:
+                        self._gpu_proc = None
+                if proc.poll() is None:
+                    try:
+                        proc.terminate()
+                        proc.wait(timeout=2)
+                    except Exception:
+                        try:
+                            proc.kill()
+                        except Exception:
+                            pass
+
+            if self._stop.is_set():
+                break
+            if samples_seen == 0:
+                # typeperf failed immediately (e.g. localized counters or blocked); fall back gracefully.
+                with self._lock:
+                    if self.gpu_source == "wsl2-typeperf":
+                        self.gpu_source = "egl+proc"
+                break
+            self._stop.wait(0.2)
+
+    def _gpu_loop(self) -> None:
+        self._maybe_probe_egl()
+        if self._stop.is_set():
+            return
+
+        nvsmi = _find_nvidia_smi()
+        if nvsmi:
+            self._run_nvidia_smi(nvsmi)
+            return
+
+        drm_dev = _find_drm_busy_node()
+        if drm_dev is not None:
+            self._run_drm_sysfs(drm_dev)
+            return
+
+        if _TYPEPERF_EXE.exists() and os.access(_TYPEPERF_EXE, os.X_OK):
+            self._run_wsl2_typeperf()
+            return
+
+        # Fallback: periodically retry EGL probe if render_cli was built after dashboard started.
+        while not self._stop.is_set():
+            self._maybe_probe_egl()
+            self._stop.wait(30.0)
+
+    def snapshot(self, active_procs: list[dict]) -> dict:
+        gpu_procs = [
+            {"pid": p["pid"], "name": p["name"], "rss_mb": p["rss_mb"]}
+            for p in active_procs
+            if p.get("name") in ("render_cli", "raytracer")
+        ]
+        with self._lock:
+            egl = dict(self.egl_info)
+            renderer = self.gpu_name or egl.get("renderer") or ("WSL2 /dev/dxg GPU" if self.has_dxg else "Unknown GPU")
+            return {
+                "cpu": {
+                    "model": self.cpu_model,
+                    "cores": self.cpu_cores,
+                    "total_pct": self.cpu_total_pct,
+                    "user_pct": self.cpu_user_pct,
+                    "sys_pct": self.cpu_sys_pct,
+                    "iowait_pct": self.cpu_iowait_pct,
+                    "loadavg": list(self.cpu_loadavg),
+                    "per_core": list(self.cpu_per_core),
+                    "history": list(self.cpu_history),
+                },
+                "mem": dict(self.mem),
+                "gpu": {
+                    "renderer": renderer,
+                    "source": self.gpu_source,
+                    "egl_compiled": egl.get("egl_compiled", False),
+                    "gpu_available": egl.get("gpu_available", False),
+                    "has_compute": egl.get("has_compute", False),
+                    "has_dxg": self.has_dxg,
+                    "drm_nodes": list(self.drm_nodes),
+                    "util_pct": self.gpu_util_pct,
+                    "engines": dict(self.gpu_engines),
+                    "mem_shared_mb": self.gpu_mem_shared_mb,
+                    "mem_dedicated_mb": self.gpu_mem_dedicated_mb,
+                    "mem_total_mb": self.gpu_mem_total_mb,
+                    "temp_c": self.gpu_temp_c,
+                    "history": list(self.gpu_history),
+                    "updated_at": self.gpu_updated_at,
+                    "active_procs": gpu_procs,
+                },
+            }
+
+
 class DashboardState:
     def __init__(self, extra_log_dirs: list[pathlib.Path]) -> None:
         self.extra_log_dirs = [d for d in extra_log_dirs if d.exists()]
@@ -212,6 +724,10 @@ class DashboardState:
         self.repo_cache: dict = {}
         self.repo_cache_at = 0.0
         BUILD_LOG_DIR.mkdir(parents=True, exist_ok=True)
+        self.monitor = SystemMonitor()
+
+    def shutdown(self) -> None:
+        self.monitor.stop()
 
     def get_repo_info(self) -> dict:
         now = time.time()
@@ -358,10 +874,12 @@ class DashboardState:
     def status_payload(self) -> dict:
         with self.lock:
             jobs_list = [j.to_dict() for j in reversed(list(self.jobs.values()))]
+        procs = _scan_processes()
         return {
             "ts": time.time(),
             "repo": self.get_repo_info(),
-            "processes": _scan_processes(),
+            "system": self.monitor.snapshot(procs),
+            "processes": procs,
             "jobs": jobs_list[:20],
             "external_logs": self.list_external_logs(),
             "renders": _list_renders(),
@@ -428,6 +946,21 @@ DASHBOARD_HTML = r"""<!DOCTYPE html>
     padding: 20px; z-index: 50; flex-direction: column; gap: 10px; }
   .modal.open { display: flex; }
   .modal img { max-width: 95vw; max-height: 85vh; border-radius: 6px; border: 1px solid var(--border); }
+  .tel-top { display: flex; justify-content: space-between; align-items: flex-start; gap: 12px; margin-bottom: 10px; }
+  .tel-big { font-size: 30px; font-weight: 700; line-height: 1; font-variant-numeric: tabular-nums; letter-spacing: -0.02em; }
+  .tel-sub { color: var(--muted); font-size: 11.5px; margin-top: 4px; }
+  .tel-meta { text-align: right; display: grid; gap: 3px; justify-items: end; }
+  .spark { width: 100%; height: 64px; background: #0a0e16; border: 1px solid #1f2a3e; border-radius: 6px; display: block; }
+  .cores { display: grid; grid-template-columns: repeat(auto-fit, minmax(46px, 1fr)); gap: 6px; margin-top: 10px; }
+  .core-box { background: #0d121c; border: 1px solid #1f293b; border-radius: 5px; padding: 4px 5px; font-size: 10.5px; font-variant-numeric: tabular-nums; }
+  .core-head { display: flex; justify-content: space-between; color: var(--muted); margin-bottom: 3px; }
+  .bar-bg { height: 6px; background: #182132; border-radius: 999px; overflow: hidden; }
+  .bar-fill { height: 100%; border-radius: 999px; transition: width 0.35s ease; }
+  .mem-row { margin-top: 10px; }
+  .mem-head { display: flex; justify-content: space-between; align-items: center; font-size: 11.5px; margin-bottom: 4px; }
+  .eng-grid { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 10px; }
+  .eng-pill { background: #0d121c; border: 1px solid #223047; border-radius: 6px; padding: 4px 8px; font-size: 11px; min-width: 96px; font-variant-numeric: tabular-nums; }
+  .eng-head { display: flex; justify-content: space-between; gap: 6px; margin-bottom: 3px; }
   @media (max-width: 720px) { .grid2, .compare-grid { grid-template-columns: 1fr; } }
 </style>
 </head>
@@ -438,6 +971,8 @@ DASHBOARD_HTML = r"""<!DOCTYPE html>
     <span class="pill" id="verPill">v?</span>
     <span class="pill" id="gitPill">git</span>
     <span class="pill" id="zigPill">zig</span>
+    <span class="pill" id="cpuPill">CPU --%</span>
+    <span class="pill" id="gpuPill">GPU --</span>
   </div>
   <div class="actions">
     <a class="btn primary" href="/web/" target="_blank">Open Web Preview</a>
@@ -447,6 +982,61 @@ DASHBOARD_HTML = r"""<!DOCTYPE html>
 </header>
 
 <main>
+  <div class="grid2">
+    <div class="card">
+      <h2>
+        <span>Live CPU &amp; Memory</span>
+        <span class="muted" id="cpuLoadTxt">load —</span>
+      </h2>
+      <div class="body">
+        <div class="tel-top">
+          <div>
+            <div class="tel-big" id="cpuPctBig" style="color:var(--ok)">--%</div>
+            <div class="tel-sub" id="cpuModelTxt">Detecting CPU...</div>
+          </div>
+          <div class="tel-meta">
+            <span class="pill" id="cpuBreakPill">usr -- · sys -- · io --</span>
+            <span class="muted" id="cpuCoresTxt">— cores</span>
+          </div>
+        </div>
+        <svg class="spark" id="cpuSpark" viewBox="0 0 300 64" preserveAspectRatio="none"></svg>
+        <div class="cores" id="cpuCoresGrid"></div>
+        <div class="mem-row">
+          <div class="mem-head">
+            <span><b>RAM</b> <span class="muted" id="ramTxt">—</span></span>
+            <span class="muted" id="swapTxt"></span>
+          </div>
+          <div class="bar-bg"><div class="bar-fill" id="ramBar" style="width:0%;background:var(--accent)"></div></div>
+        </div>
+      </div>
+    </div>
+
+    <div class="card">
+      <h2>
+        <span>Live GPU Status</span>
+        <span class="actions" style="gap:5px">
+          <span class="pill" id="gpuModePill">EGL</span>
+          <span class="pill" id="gpuSrcPill">probe</span>
+        </span>
+      </h2>
+      <div class="body">
+        <div class="tel-top">
+          <div>
+            <div class="tel-big" id="gpuPctBig" style="color:var(--ok)">--</div>
+            <div class="tel-sub" id="gpuNameTxt">Detecting GPU...</div>
+          </div>
+          <div class="tel-meta">
+            <span class="pill" id="gpuActivePill">Idle</span>
+            <span class="muted" id="gpuMemTxt">VRAM —</span>
+          </div>
+        </div>
+        <svg class="spark" id="gpuSpark" viewBox="0 0 300 64" preserveAspectRatio="none"></svg>
+        <div class="eng-grid" id="gpuEnginesGrid"></div>
+        <div class="tel-sub" id="gpuFootTxt" style="margin-top:8px"></div>
+      </div>
+    </div>
+  </div>
+
   <div class="card">
     <h2>
       <span>Quick Actions &amp; Build Artifacts</span>
@@ -546,6 +1136,150 @@ function pillClass(st) {
   return 'err';
 }
 
+function pctColor(p) {
+  if (p >= 85) return '#f87171';
+  if (p >= 60) return '#fbbf24';
+  return '#34d399';
+}
+
+function pctTone(p) {
+  if (p >= 85) return 'err';
+  if (p >= 60) return 'warn';
+  return 'ok';
+}
+
+function fmtMb(mb) {
+  if (mb == null) return '—';
+  return mb >= 1024 ? (mb / 1024).toFixed(2) + ' GB' : Math.round(mb) + ' MB';
+}
+
+function renderSparkline(svgEl, samples, color, emptyLabel) {
+  const W = 300, H = 64, pad = 3;
+  const grid = `<line x1="0" y1="${H*0.25}" x2="${W}" y2="${H*0.25}" stroke="#1a2333" stroke-width="1"/>` +
+               `<line x1="0" y1="${H*0.50}" x2="${W}" y2="${H*0.50}" stroke="#1f2b3f" stroke-width="1"/>` +
+               `<line x1="0" y1="${H*0.75}" x2="${W}" y2="${H*0.75}" stroke="#1a2333" stroke-width="1"/>`;
+  if (!samples || samples.length === 0) {
+    svgEl.innerHTML = grid + `<text x="${W/2}" y="${H/2+4}" fill="#6c7f99" font-size="11" text-anchor="middle">${esc(emptyLabel || 'Sampling...')}</text>`;
+    return;
+  }
+  const n = Math.max(samples.length, 2);
+  const step = W / (n - 1);
+  const pts = (samples.length === 1 ? [samples[0], samples[0]] : samples).map((v, i) => {
+    const clamped = Math.max(0, Math.min(100, Number(v) || 0));
+    const x = (i * step).toFixed(1);
+    const y = (H - pad - (clamped / 100) * (H - pad * 2)).toFixed(1);
+    return `${x},${y}`;
+  });
+  const line = pts.join(' ');
+  const area = `0,${H} ${line} ${W},${H}`;
+  svgEl.innerHTML = grid +
+    `<polygon points="${area}" fill="${color}" fill-opacity="0.18"/>` +
+    `<polyline points="${line}" fill="none" stroke="${color}" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"/>`;
+}
+
+function updateSystemTelemetry(sys) {
+  if (!sys) return;
+  const cpu = sys.cpu || {};
+  const mem = sys.mem || {};
+  const gpu = sys.gpu || {};
+
+  const cpuPct = Number(cpu.total_pct || 0);
+  const cp = document.getElementById('cpuPill');
+  cp.textContent = `CPU ${cpuPct.toFixed(0)}%`;
+  cp.className = 'pill ' + pctTone(cpuPct);
+
+  const bigC = document.getElementById('cpuPctBig');
+  bigC.textContent = `${cpuPct.toFixed(1)}%`;
+  bigC.style.color = pctColor(cpuPct);
+  document.getElementById('cpuModelTxt').textContent = cpu.model || 'Unknown CPU';
+  document.getElementById('cpuCoresTxt').textContent = `${cpu.cores || 1} logical cores`;
+  document.getElementById('cpuBreakPill').textContent = `usr ${Number(cpu.user_pct||0).toFixed(0)}% · sys ${Number(cpu.sys_pct||0).toFixed(0)}% · io ${Number(cpu.iowait_pct||0).toFixed(0)}%`;
+  const la = cpu.loadavg || [];
+  document.getElementById('cpuLoadTxt').textContent = la.length === 3 ? `load ${la[0]} / ${la[1]} / ${la[2]}` : 'load —';
+
+  renderSparkline(document.getElementById('cpuSpark'), cpu.history, pctColor(cpuPct), 'Sampling /proc/stat...');
+  document.getElementById('cpuCoresGrid').innerHTML = (cpu.per_core || []).map(c => {
+    const col = pctColor(c.pct);
+    return `<div class="core-box"><div class="core-head"><span>C${c.core}</span><span>${Math.round(c.pct)}%</span></div><div class="bar-bg"><div class="bar-fill" style="width:${Math.min(100, c.pct)}%;background:${col}"></div></div></div>`;
+  }).join('');
+
+  const memPct = Number(mem.used_pct || 0);
+  document.getElementById('ramTxt').textContent = `${fmtMb(mem.used_mb)} / ${fmtMb(mem.total_mb)} (${memPct.toFixed(1)}%)`;
+  document.getElementById('swapTxt').textContent = (mem.swap_total_mb > 0) ? `Swap ${fmtMb(mem.swap_used_mb)} / ${fmtMb(mem.swap_total_mb)}` : '';
+  const rb = document.getElementById('ramBar');
+  rb.style.width = `${Math.min(100, memPct)}%`;
+  rb.style.background = memPct >= 85 ? '#f87171' : (memPct >= 70 ? '#fbbf24' : '#4f9cf9');
+
+  // GPU
+  const hasUtil = gpu.util_pct !== null && gpu.util_pct !== undefined;
+  const gActiveProcs = gpu.active_procs || [];
+  const gp = document.getElementById('gpuPill');
+  const bigG = document.getElementById('gpuPctBig');
+  if (hasUtil) {
+    const gVal = Number(gpu.util_pct);
+    gp.textContent = `GPU ${gVal.toFixed(0)}%`;
+    gp.className = 'pill ' + pctTone(gVal);
+    bigG.textContent = `${gVal.toFixed(1)}%`;
+    bigG.style.color = pctColor(gVal);
+  } else if (gActiveProcs.length > 0) {
+    gp.textContent = 'GPU BUSY';
+    gp.className = 'pill run';
+    bigG.textContent = 'ACTIVE';
+    bigG.style.color = '#93c5fd';
+  } else {
+    gp.textContent = 'GPU IDLE';
+    gp.className = 'pill ok';
+    bigG.textContent = 'IDLE';
+    bigG.style.color = '#34d399';
+  }
+
+  document.getElementById('gpuNameTxt').textContent = gpu.renderer || 'Unknown GPU';
+  const modePill = document.getElementById('gpuModePill');
+  if (gpu.gpu_available && gpu.has_compute) { modePill.textContent = 'EGL Compute'; modePill.className = 'pill ok'; }
+  else if (gpu.gpu_available) { modePill.textContent = 'EGL FBO'; modePill.className = 'pill ok'; }
+  else if (gpu.has_dxg) { modePill.textContent = 'WSL2 /dev/dxg'; modePill.className = 'pill warn'; }
+  else { modePill.textContent = 'CPU Fallback'; modePill.className = 'pill warn'; }
+
+  document.getElementById('gpuSrcPill').textContent = gpu.source || 'egl+proc';
+  const gap = document.getElementById('gpuActivePill');
+  if (gActiveProcs.length > 0) {
+    gap.textContent = `Busy: ${gActiveProcs.map(p => `${p.name} (${p.pid})`).join(', ')}`;
+    gap.className = 'pill run';
+  } else {
+    gap.textContent = 'No active GPU render';
+    gap.className = 'pill';
+  }
+
+  const memParts = [];
+  if (gpu.mem_dedicated_mb != null && gpu.mem_total_mb != null) memParts.push(`VRAM ${fmtMb(gpu.mem_dedicated_mb)} / ${fmtMb(gpu.mem_total_mb)}`);
+  else {
+    if (gpu.mem_shared_mb != null) memParts.push(`Shared ${fmtMb(gpu.mem_shared_mb)}`);
+    if (gpu.mem_dedicated_mb != null && gpu.mem_dedicated_mb > 0) memParts.push(`Ded ${fmtMb(gpu.mem_dedicated_mb)}`);
+  }
+  if (gpu.temp_c != null) memParts.push(`${gpu.temp_c}°C`);
+  document.getElementById('gpuMemTxt').textContent = memParts.length ? memParts.join(' · ') : 'VRAM —';
+
+  const gCol = hasUtil ? pctColor(Number(gpu.util_pct)) : '#4f9cf9';
+  renderSparkline(
+    document.getElementById('gpuSpark'),
+    gpu.history,
+    gCol,
+    hasUtil ? 'Sampling GPU...' : 'Host GPU utilization counters unavailable — tracking EGL + active jobs'
+  );
+
+  const engEntries = Object.entries(gpu.engines || {}).slice(0, 6);
+  document.getElementById('gpuEnginesGrid').innerHTML = engEntries.map(([name, val]) => {
+    const v = Number(val || 0);
+    return `<div class="eng-pill"><div class="eng-head"><span>${esc(name)}</span><b>${v.toFixed(1)}%</b></div><div class="bar-bg"><div class="bar-fill" style="width:${Math.min(100, v)}%;background:${pctColor(v)}"></div></div></div>`;
+  }).join('');
+
+  const footBits = [];
+  if (gpu.drm_nodes && gpu.drm_nodes.length) footBits.push(`DRM: ${gpu.drm_nodes.join(', ')}`);
+  if (gpu.has_dxg) footBits.push('DirectX passthrough (/dev/dxg)');
+  if (gpu.updated_at) footBits.push(`updated ${fmtAge(gpu.updated_at)}`);
+  document.getElementById('gpuFootTxt').textContent = footBits.join(' · ');
+}
+
 async function runAction(action) {
   const r = await fetch('/api/run', { method: 'POST', headers: {'Content-Type': 'application/json'}, body: JSON.stringify({action}) });
   const d = await r.json();
@@ -630,6 +1364,8 @@ async function poll() {
     zp.className = 'pill ' + (repo.zig_ok ? 'ok' : 'err');
     document.getElementById('headTxt').textContent = repo.head;
     document.getElementById('updTxt').textContent = new Date().toLocaleTimeString();
+
+    updateSystemTelemetry(d.system);
 
     const badges = [];
     for (const [k, v] of Object.entries(repo.binaries || {})) {
@@ -848,6 +1584,8 @@ def main(argv: list[str] | None = None) -> int:
         server.serve_forever()
     except KeyboardInterrupt:
         print("\n[dashboard] Shutting down.")
+    finally:
+        state.shutdown()
     return 0
 
 

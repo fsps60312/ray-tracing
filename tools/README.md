@@ -3,12 +3,12 @@
 Zero-dependency developer automation scripts and headless utilities (C++23 + Python 3 stdlib only).
 
 ## Files
-- `render_cli.cpp` — headless CLI (`--scene <id|all>` or `--file <path.obj|path.scene>`), multi-threaded CPU renderer, and PPM writer using `src/math/color.h`.
+- `render_cli.cpp` — headless CLI (`--scene <id|all>` or `--file <path.obj|path.scene>`), `--gpu-info` JSON probe, multi-threaded CPU renderer, and PPM writer using `src/math/color.h`.
 - `render_egl.h/.cpp` — headless EGL GPU backend (GL 4.3 Compute → GL 3.3+ Fragment FBO) reusing `src/gfx/gl_defs.h` and `src/tracer/shader_sources.h`.
 - `png_util.py` — stdlib-only (`zlib` + `struct`) RGB/RGBA PNG encoder & decoder shared by `ppm_to_png.py`, `gen_assets.py`, `compress_rtb.py`, and `taipei/`.
 - `pack_rtb.cpp` — packs any `.scene`/`.obj` into a raw `RTB1` binary with prebuilt C++ 8-bin SAH BVH and deduplicated indexed vertices.
 - `compress_rtb.py` — PNG-encodes the `RTB1` atlas and zlib-compresses its geometry/BVH payload (~4.2× smaller).
-- `dev_dashboard.py` — zero-dep local web dashboard (`make dashboard`, `http://127.0.0.1:8765`) for live `/proc` process monitoring, background task log tailing, whitelisted quick actions, render gallery + side-by-side comparison, and local `/web/` preview hosting.
+- `dev_dashboard.py` — zero-dep local web dashboard (`make dashboard`, `http://127.0.0.1:8765`) for live CPU/RAM/GPU telemetry (`/proc`, EGL `--gpu-info`, `nvidia-smi`/DRM/WSL2 `typeperf.exe`), `/proc` process monitoring, background task log tailing, whitelisted quick actions, render gallery + side-by-side comparison, and local `/web/` preview hosting.
 - `build_web.py` — atomically bundles `web/src/` + `VERSION` + GLSL (`src/tracer/shader_sources.h`) + presets (`src/scene/preset_scenes.h`, `assets/scenes/crystal_shrine.scene`) into self-contained `web/index.html` and `web/blogspot-embed.html` with validation and `node --check`.
 - `gen_assets.py` — stdlib-only parallel generator (`ProcessPoolExecutor`, sequential fallback) for curated portable assets under `assets/` (`.obj`/`.mtl`/`.png`/`.scene`).
 - `ppm_to_png.py` — binary PPM (`P6`) → PNG converter (`--remove-ppm`) backed by `png_util.py`, compressing multiple files concurrently via `ThreadPoolExecutor`.

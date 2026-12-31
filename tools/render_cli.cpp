@@ -109,6 +109,7 @@ int main(int argc, char** argv) {
     int max_bounces = 8;
     int ground_res = 2048;
     float exposure = 1.0f;
+    bool gpu_info_only = false;
     std::string out_dir = "docs/renders";
 
     for (int i = 1; i < argc; ++i) {
@@ -143,15 +144,37 @@ int main(int argc, char** argv) {
         else if (arg == "--bounces") max_bounces = std::atoi(next_val());
         else if (arg == "--ground-res") ground_res = std::atoi(next_val());
         else if (arg == "--exposure") exposure = static_cast<float>(std::atof(next_val()));
+        else if (arg == "--gpu-info") gpu_info_only = true;
         else if (arg == "--out-dir") out_dir = next_val();
         else {
             std::fprintf(stderr,
                          "Usage: render_cli [--scene <id|all> | --file <path.obj|path.scene>] "
                          "[--backend <auto|gpu|cpu>] [--width W] [--height H] [--spp N] "
                          "[--bounces B] [--ground-res N] [--exposure E] [--cam tx,ty,tz,yaw,pitch,dist,fov] "
-                         "[--out-name NAME] [--out-dir DIR]\n");
+                         "[--out-name NAME] [--out-dir DIR] [--gpu-info]\n");
             return 2;
         }
+    }
+
+    if (gpu_info_only) {
+        rt::cli::HeadlessEglContext egl;
+        const bool egl_compiled = rt::cli::egl_compiled_in();
+        const bool gpu_ok = egl_compiled ? egl.init(false) : false;
+        std::string esc_renderer;
+        for (char c : egl.renderer()) {
+            if (c == '\\' || c == '"') {
+                esc_renderer.push_back('\\');
+                esc_renderer.push_back(c);
+            } else if (static_cast<unsigned char>(c) >= 0x20u) {
+                esc_renderer.push_back(c);
+            }
+        }
+        std::printf("{\"egl_compiled\":%s,\"gpu_available\":%s,\"has_compute\":%s,\"renderer\":\"%s\"}\n",
+                    egl_compiled ? "true" : "false",
+                    gpu_ok ? "true" : "false",
+                    egl.has_compute() ? "true" : "false",
+                    esc_renderer.c_str());
+        return 0;
     }
 
     if (width <= 0 || height <= 0 || spp <= 0 || max_bounces <= 0) {
