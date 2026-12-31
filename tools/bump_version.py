@@ -11,6 +11,7 @@ from __future__ import annotations
 import datetime as _dt
 import pathlib
 import re
+import subprocess
 import sys
 
 ROOT = pathlib.Path(__file__).resolve().parent.parent
@@ -102,14 +103,12 @@ def bump_version(arg: str) -> int:
     VERSION_FILE.write_text(f"{new_ver}\n", encoding="utf-8")
     VERSION_HEADER.write_text(render_version_header(nmaj, nmin, npat, new_ver), encoding="utf-8")
 
-    # Sync web/index.html
-    if WEB_INDEX.exists():
-        html = WEB_INDEX.read_text(encoding="utf-8")
-        html, n1 = re.subn(r'data-rt-version="[^"]+"', f'data-rt-version="{new_ver}"', html)
-        html, n2 = re.subn(r'(class="rt-badge"[^>]*>)v[^<]+(<)', rf"\g<1>v{new_ver}\g<2>", html)
-        WEB_INDEX.write_text(html, encoding="utf-8")
-        if n1 == 0 or n2 == 0:
-            print("[version] WARN: could not update all version markers in web/index.html", file=sys.stderr)
+    # Rebuild web/index.html and web/blogspot-embed.html from VERSION SSOT
+    build_script = ROOT / "tools" / "build_web.py"
+    if build_script.exists():
+        res = subprocess.run([sys.executable, str(build_script)], check=False)
+        if res.returncode != 0:
+            return res.returncode
 
     # Promote [Unreleased] in CHANGELOG.md
     if CHANGELOG_FILE.exists():

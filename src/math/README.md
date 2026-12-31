@@ -4,6 +4,7 @@ Header-only `constexpr` math and deterministic RNG shared by the CPU tracer, hea
 
 ## Files
 - `math.h` — `Vec2`, `Vec3`, `Vec4`, `std::numbers::pi_v<float>`, `std::clamp`/`std::lerp` helpers, `dot`, `cross`, `reflect`, `refract`, `pcg_hash`, `Rng`, plus compile-time `static_assert` checks.
+- `color.h` — ACES Filmic tone mapping (`aces_tonemap_channel`, `aces_tonemap`) and `linear_to_srgb_byte` shared by headless render tools.
 
 ## Invariants
 - Keep PCG hash constants identical to the GLSL/WGSL shaders (`747796405u`, `2891336453u`, `277803737u`) for reproducible GPU/CPU parity.

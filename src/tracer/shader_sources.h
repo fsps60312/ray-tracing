@@ -1,0 +1,463 @@
+#pragma once
+
+#include <string>
+#include <string_view>
+
+// Single Source of Truth for all GLSL shaders across:
+//   - src/tracer/gpu_tracer.cpp  (GLSL 430 compute interactive)
+//   - src/gfx/gfx_gl.cpp         (GLSL 430 tonemap blit)
+//   - tools/render_egl.cpp       (GLSL 430 compute batch + GLSL 330 fragment FBO)
+//   - tools/build_web.py         (extracts RT_GLSL_BEGIN/END blocks for WebGL 2 GLSL ES 300 es)
+
+namespace rt::shaders {
+
+// RT_GLSL_BEGIN:fullscreen_vert_body
+inline constexpr std::string_view kGlslFullscreenVertBody = R"(vec2 pos[3] = vec2[](
+    vec2(-1.0, -1.0),
+    vec2( 3.0, -1.0),
+    vec2(-1.0,  3.0)
+);
+gl_Position = vec4(pos[gl_VertexID], 0.0, 1.0);
+)";
+// RT_GLSL_END:fullscreen_vert_body
+
+// RT_GLSL_BEGIN:aces_tonemap
+inline constexpr std::string_view kGlslAcesTonemap = R"(vec3 aces_tonemap(vec3 x) {
+    const float a = 2.51;
+    const float b = 0.03;
+    const float c = 2.43;
+    const float d = 0.59;
+    const float e = 0.14;
+    return clamp((x * (a * x + b)) / (x * (c * x + d) + e), 0.0, 1.0);
+}
+vec3 tonemap_linear_to_srgb(vec3 color, float exposure) {
+    color = max(color, vec3(0.0)) * exposure;
+    color = aces_tonemap(color);
+    return pow(color, vec3(1.0 / 2.2));
+}
+)";
+// RT_GLSL_END:aces_tonemap
+
+// RT_GLSL_BEGIN:scene_uniforms
+inline constexpr std::string_view kGlslSceneUniforms = R"(uniform sampler2D u_tex_atlas;
+uniform int u_sphere_count;
+uniform int u_bvh_node_count;
+uniform int u_material_count;
+uniform int u_max_bounces;
+uniform float u_sky_intensity;
+uniform vec4 u_cam_origin_fov;
+uniform vec4 u_cam_forward_aspect;
+uniform vec4 u_cam_right;
+uniform vec4 u_cam_up;
+)";
+// RT_GLSL_END:scene_uniforms
+
+// GLSL 430 SSBO storage bindings + unified accessors.
+inline constexpr std::string_view kGlslSsboStorage = R"(struct GpuSphere {
+    vec4 center_radius;
+    vec4 albedo_type;
+    vec4 params;
+};
+struct GpuTriangle {
+    vec4 v0_u0;
+    vec4 e1_v0;
+    vec4 e2_u1;
+    vec4 n0_v1;
+    vec4 n1_u2;
+    vec4 n2_v2;
+    vec4 mat_pad;
+};
+struct GpuBvhNode {
+    vec4 bmin_left;
+    vec4 bmax_count;
+};
+struct GpuMaterial {
+    vec4 albedo_type;
+    vec4 params;
+    vec4 tex_rect;
+};
+
+layout(std430, binding = 1) readonly buffer SphereBuffer { GpuSphere u_spheres[]; };
+layout(std430, binding = 2) readonly buffer TriangleBuffer { GpuTriangle u_tris[]; };
+layout(std430, binding = 3) readonly buffer BvhBuffer { GpuBvhNode u_bvh[]; };
+layout(std430, binding = 4) readonly buffer MaterialBuffer { GpuMaterial u_mats[]; };
+
+vec4 rt_sphere_cr(int i) { return u_spheres[i].center_radius; }
+vec4 rt_sphere_at(int i) { return u_spheres[i].albedo_type; }
+vec4 rt_sphere_pr(int i) { return u_spheres[i].params; }
+vec4 rt_bvh_min_l(int i) { return u_bvh[i].bmin_left; }
+vec4 rt_bvh_max_c(int i) { return u_bvh[i].bmax_count; }
+vec4 rt_tri_w(int tri_idx, int word) {
+    GpuTriangle t = u_tris[tri_idx];
+    if (word == 0) return t.v0_u0;
+    if (word == 1) return t.e1_v0;
+    if (word == 2) return t.e2_u1;
+    if (word == 3) return t.n0_v1;
+    if (word == 4) return t.n1_u2;
+    if (word == 5) return t.n2_v2;
+    return t.mat_pad;
+}
+vec4 rt_mat_at(int i) { return u_mats[i].albedo_type; }
+vec4 rt_mat_pr(int i) { return u_mats[i].params; }
+vec4 rt_mat_tr(int i) { return u_mats[i].tex_rect; }
+)";
+
+// GLSL 330 core / GLSL ES 300 es RGBA32F data-texture storage + unified accessors.
+// RT_GLSL_BEGIN:texel_storage
+inline constexpr std::string_view kGlslTexelStorage = R"(uniform sampler2D u_sphere_tex;
+uniform sampler2D u_tri_tex;
+uniform sampler2D u_bvh_tex;
+uniform sampler2D u_mat_tex;
+
+vec4 rt_fetch_vec4(sampler2D t, int idx) {
+    return texelFetch(t, ivec2(idx & 1023, idx >> 10), 0);
+}
+vec4 rt_sphere_cr(int i) { return rt_fetch_vec4(u_sphere_tex, i * 3 + 0); }
+vec4 rt_sphere_at(int i) { return rt_fetch_vec4(u_sphere_tex, i * 3 + 1); }
+vec4 rt_sphere_pr(int i) { return rt_fetch_vec4(u_sphere_tex, i * 3 + 2); }
+vec4 rt_bvh_min_l(int i) { return rt_fetch_vec4(u_bvh_tex, i * 2 + 0); }
+vec4 rt_bvh_max_c(int i) { return rt_fetch_vec4(u_bvh_tex, i * 2 + 1); }
+vec4 rt_tri_w(int tri_idx, int word) { return rt_fetch_vec4(u_tri_tex, tri_idx * 7 + word); }
+vec4 rt_mat_at(int i) { return rt_fetch_vec4(u_mat_tex, i * 3 + 0); }
+vec4 rt_mat_pr(int i) { return rt_fetch_vec4(u_mat_tex, i * 3 + 1); }
+vec4 rt_mat_tr(int i) { return rt_fetch_vec4(u_mat_tex, i * 3 + 2); }
+)";
+// RT_GLSL_END:texel_storage
+
+// Path-tracing core shared verbatim across GLSL 430 core, GLSL 330 core, and GLSL ES 300 es.
+// RT_GLSL_BEGIN:pathtrace_core
+inline constexpr std::string_view kGlslPathTraceCore = R"(const float TWO_PI = 6.28318530718;
+
+uint pcg_next(inout uint state) {
+    state = state * 747796405u + 2891336453u;
+    uint word = ((state >> ((state >> 28u) + 4u)) ^ state) * 277803737u;
+    return (word >> 22u) ^ word;
+}
+float rand01(inout uint state) { return float(pcg_next(state)) * (1.0 / 4294967296.0); }
+vec3 random_unit_vector(inout uint state) {
+    float z = rand01(state) * 2.0 - 1.0;
+    float a = rand01(state) * TWO_PI;
+    float r = sqrt(max(0.0, 1.0 - z * z));
+    return vec3(r * cos(a), r * sin(a), z);
+}
+float schlick(float cosine, float ref_idx) {
+    float r0 = (1.0 - ref_idx) / (1.0 + ref_idx);
+    r0 *= r0;
+    return r0 + (1.0 - r0) * pow(1.0 - cosine, 5.0);
+}
+vec3 sample_sky(vec3 rd) {
+    float t = clamp(0.5 * (rd.y + 1.0), 0.0, 1.0);
+    vec3 sky = mix(vec3(0.82, 0.88, 0.96), vec3(0.22, 0.42, 0.78), t) * u_sky_intensity;
+    vec3 sun_dir = normalize(vec3(-0.45, 0.65, 0.55));
+    float sun = pow(max(dot(rd, sun_dir), 0.0), 128.0) * 6.0 * u_sky_intensity;
+    return sky + vec3(1.0, 0.93, 0.82) * sun;
+}
+bool hit_aabb(vec3 bmin, vec3 bmax, vec3 ro, vec3 inv_rd, float max_t) {
+    vec3 t0 = (bmin - ro) * inv_rd;
+    vec3 t1 = (bmax - ro) * inv_rd;
+    vec3 tmin = min(t0, t1);
+    vec3 tmax = max(t0, t1);
+    float enter = max(max(tmin.x, tmin.y), max(tmin.z, 0.001));
+    float exit_t = min(min(tmax.x, tmax.y), min(tmax.z, max_t));
+    return exit_t >= enter;
+}
+vec3 rt_primary_ray_dir(vec2 uv) {
+    vec2 ndc = uv * 2.0 - 1.0;
+    float half_h = tan(radians(u_cam_origin_fov.w) * 0.5);
+    float half_w = half_h * u_cam_forward_aspect.w;
+    return normalize(u_cam_forward_aspect.xyz +
+                     u_cam_right.xyz * (ndc.x * half_w) +
+                     u_cam_up.xyz * (ndc.y * half_h));
+}
+vec3 trace_ray(vec3 ro, vec3 rd, inout uint rng) {
+    vec3 throughput = vec3(1.0);
+    vec3 radiance = vec3(0.0);
+
+    for (int bounce = 0; bounce < 32; ++bounce) {
+        if (bounce >= u_max_bounces) break;
+        float best_t = 1e30;
+        bool is_tri = false;
+        int hit_idx = -1;
+        vec3 hit_pos = vec3(0.0);
+        vec3 hit_n = vec3(0.0, 1.0, 0.0);
+        vec2 hit_uv = vec2(0.0);
+        bool front = true;
+
+        for (int i = 0; i < 128; ++i) {
+            if (i >= u_sphere_count) break;
+            vec4 cr = rt_sphere_cr(i);
+            vec3 c = cr.xyz;
+            float r = cr.w;
+            vec3 oc = ro - c;
+            float b = dot(oc, rd);
+            float cc = dot(oc, oc) - r * r;
+            float disc = b * b - cc;
+            if (disc > 0.0) {
+                float sd = sqrt(disc);
+                float t = -b - sd;
+                if (t < 0.001) t = -b + sd;
+                if (t >= 0.001 && t < best_t) {
+                    best_t = t;
+                    is_tri = false;
+                    hit_idx = i;
+                    hit_pos = ro + rd * t;
+                    vec3 out_n = (hit_pos - c) / r;
+                    front = dot(rd, out_n) < 0.0;
+                    hit_n = front ? out_n : -out_n;
+                }
+            }
+        }
+
+        if (u_bvh_node_count > 0) {
+            vec3 inv_rd = vec3(
+                abs(rd.x) > 1e-8 ? 1.0 / rd.x : (rd.x >= 0.0 ? 1e30 : -1e30),
+                abs(rd.y) > 1e-8 ? 1.0 / rd.y : (rd.y >= 0.0 ? 1e30 : -1e30),
+                abs(rd.z) > 1e-8 ? 1.0 / rd.z : (rd.z >= 0.0 ? 1e30 : -1e30)
+            );
+            int stack[32];
+            int sp = 0;
+            stack[sp++] = 0;
+
+            for (int iter = 0; iter < 512; ++iter) {
+                if (sp <= 0) break;
+                int nidx = stack[--sp];
+                vec4 bmin_l = rt_bvh_min_l(nidx);
+                vec4 bmax_c = rt_bvh_max_c(nidx);
+                if (!hit_aabb(bmin_l.xyz, bmax_c.xyz, ro, inv_rd, best_t)) continue;
+                int count = int(bmax_c.w + 0.5);
+                int offset = int(bmin_l.w + 0.5);
+                if (count > 0) {
+                    for (int k = 0; k < 8; ++k) {
+                        if (k >= count) break;
+                        int ti = offset + k;
+                        vec4 v0_u0 = rt_tri_w(ti, 0);
+                        vec4 e1_v0 = rt_tri_w(ti, 1);
+                        vec4 e2_u1 = rt_tri_w(ti, 2);
+                        vec3 pvec = cross(rd, e2_u1.xyz);
+                        float det = dot(e1_v0.xyz, pvec);
+                        if (abs(det) < 1e-7) continue;
+                        float inv_det = 1.0 / det;
+                        vec3 tvec = ro - v0_u0.xyz;
+                        float u = dot(tvec, pvec) * inv_det;
+                        if (u < 0.0 || u > 1.0) continue;
+                        vec3 qvec = cross(tvec, e1_v0.xyz);
+                        float v = dot(rd, qvec) * inv_det;
+                        if (v < 0.0 || u + v > 1.0) continue;
+                        float t = dot(e2_u1.xyz, qvec) * inv_det;
+                        if (t >= 0.001 && t < best_t) {
+                            vec4 n0_v1 = rt_tri_w(ti, 3);
+                            vec4 n1_u2 = rt_tri_w(ti, 4);
+                            vec4 n2_v2 = rt_tri_w(ti, 5);
+                            vec4 mat_p = rt_tri_w(ti, 6);
+                            float w = 1.0 - u - v;
+                            vec3 out_n = normalize(n0_v1.xyz * w + n1_u2.xyz * u + n2_v2.xyz * v);
+                            best_t = t;
+                            is_tri = true;
+                            hit_idx = int(mat_p.x + 0.5);
+                            hit_pos = ro + rd * t;
+                            front = dot(rd, out_n) < 0.0;
+                            hit_n = front ? out_n : -out_n;
+                            hit_uv = vec2(v0_u0.w, e1_v0.w) * w +
+                                     vec2(e2_u1.w, n0_v1.w) * u +
+                                     vec2(n1_u2.w, n2_v2.w) * v;
+                        }
+                    }
+                } else if (sp + 2 <= 32) {
+                    stack[sp++] = offset;
+                    stack[sp++] = offset + 1;
+                }
+            }
+        }
+
+        if (hit_idx < 0) {
+            radiance += throughput * sample_sky(rd);
+            break;
+        }
+
+        vec3 albedo = vec3(0.8);
+        int mat_type = 0;
+        float roughness = 0.05;
+        float ior = 1.5;
+        float emission = 0.0;
+
+        if (!is_tri) {
+            vec4 at = rt_sphere_at(hit_idx);
+            vec4 pr = rt_sphere_pr(hit_idx);
+            albedo = at.xyz;
+            mat_type = int(at.w + 0.5);
+            roughness = pr.x;
+            ior = pr.y;
+            emission = pr.z;
+        } else if (hit_idx < u_material_count) {
+            vec4 at = rt_mat_at(hit_idx);
+            vec4 pr = rt_mat_pr(hit_idx);
+            vec4 tr = rt_mat_tr(hit_idx);
+            albedo = at.xyz;
+            mat_type = int(at.w + 0.5);
+            roughness = pr.x;
+            ior = pr.y;
+            emission = pr.z;
+            if (pr.w > 0.5) {
+                vec2 wrapped = fract(hit_uv);
+                wrapped.y = 1.0 - wrapped.y; // PNG rows are top-down
+                vec3 tex_c = texture(u_tex_atlas, tr.xy + wrapped * tr.zw).rgb;
+                albedo *= pow(max(tex_c, vec3(0.0)), vec3(2.2));
+            }
+        }
+
+        if (mat_type == 2) {
+            radiance += throughput * albedo * emission;
+            break;
+        } else if (mat_type == 0) {
+            vec3 scatter = hit_n + random_unit_vector(rng);
+            if (dot(scatter, scatter) < 1e-6) scatter = hit_n;
+            ro = hit_pos + hit_n * 0.0015;
+            rd = normalize(scatter);
+            throughput *= albedo;
+        } else if (mat_type == 1) {
+            vec3 reflected = reflect(rd, hit_n) + random_unit_vector(rng) * roughness;
+            if (dot(reflected, hit_n) <= 0.0) break;
+            ro = hit_pos + hit_n * 0.0015;
+            rd = normalize(reflected);
+            throughput *= albedo;
+        } else if (mat_type == 3) {
+            float refraction_ratio = front ? (1.0 / ior) : ior;
+            float cos_theta = min(dot(-rd, hit_n), 1.0);
+            float sin_theta = sqrt(max(0.0, 1.0 - cos_theta * cos_theta));
+            if (refraction_ratio * sin_theta > 1.0 || schlick(cos_theta, refraction_ratio) > rand01(rng)) {
+                rd = normalize(reflect(rd, hit_n));
+                ro = hit_pos + hit_n * 0.0015;
+            } else {
+                rd = normalize(refract(rd, hit_n, refraction_ratio));
+                ro = hit_pos - hit_n * 0.0015;
+            }
+            throughput *= albedo;
+        } else {
+            break;
+        }
+    }
+    if (any(isnan(radiance)) || any(isinf(radiance))) return vec3(0.0);
+    return clamp(radiance, vec3(0.0), vec3(20.0));
+}
+)";
+// RT_GLSL_END:pathtrace_core
+
+[[nodiscard]] inline std::string build_compute_interactive_shader() {
+    std::string s;
+    s.reserve(8192);
+    s += "#version 430 core\n"
+         "layout(local_size_x = 8, local_size_y = 8) in;\n"
+         "layout(rgba32f, binding = 0) uniform image2D u_accum;\n"
+         "uniform int u_frame_index;\n";
+    s += kGlslSceneUniforms;
+    s += kGlslSsboStorage;
+    s += kGlslPathTraceCore;
+    s += R"(void main() {
+    ivec2 px = ivec2(gl_GlobalInvocationID.xy);
+    ivec2 size = imageSize(u_accum);
+    if (px.x >= size.x || px.y >= size.y) return;
+
+    uint rng = uint(px.x) * 1973u + uint(px.y) * 9277u + uint(u_frame_index + 1) * 26699u;
+    pcg_next(rng);
+    vec2 uv = (vec2(px) + vec2(rand01(rng), rand01(rng))) / vec2(size);
+    vec3 ro = u_cam_origin_fov.xyz;
+    vec3 rd = rt_primary_ray_dir(uv);
+    vec3 sample_color = trace_ray(ro, rd, rng);
+
+    vec3 accum = sample_color;
+    if (u_frame_index > 0) {
+        vec3 prev = imageLoad(u_accum, px).rgb;
+        accum = mix(prev, sample_color, 1.0 / float(u_frame_index + 1));
+    }
+    imageStore(u_accum, px, vec4(accum, 1.0));
+}
+)";
+    return s;
+}
+
+[[nodiscard]] inline std::string build_compute_batch_shader() {
+    std::string s;
+    s.reserve(8192);
+    s += "#version 430 core\n"
+         "layout(local_size_x = 8, local_size_y = 8) in;\n"
+         "layout(rgba32f, binding = 0) uniform image2D u_accum;\n"
+         "uniform int u_sample_start;\n"
+         "uniform int u_sample_count;\n";
+    s += kGlslSceneUniforms;
+    s += kGlslSsboStorage;
+    s += kGlslPathTraceCore;
+    s += R"(void main() {
+    ivec2 px = ivec2(gl_GlobalInvocationID.xy);
+    ivec2 size = imageSize(u_accum);
+    if (px.x >= size.x || px.y >= size.y) return;
+
+    vec3 ro = u_cam_origin_fov.xyz;
+    vec3 sum = vec3(0.0);
+    for (int s = 0; s < u_sample_count; ++s) {
+        int sidx = u_sample_start + s;
+        uint rng = uint(px.x) * 1973u + uint(px.y) * 9277u + uint(sidx + 1) * 26699u;
+        pcg_next(rng);
+        vec2 uv = (vec2(px) + vec2(rand01(rng), rand01(rng))) / vec2(size);
+        sum += trace_ray(ro, rt_primary_ray_dir(uv), rng);
+    }
+    vec3 prev = (u_sample_start > 0) ? imageLoad(u_accum, px).rgb : vec3(0.0);
+    imageStore(u_accum, px, vec4(prev + sum, 1.0));
+}
+)";
+    return s;
+}
+
+[[nodiscard]] inline std::string build_fragment_batch_shader() {
+    std::string s;
+    s.reserve(8192);
+    s += "#version 330 core\n"
+         "out vec4 frag_color;\n"
+         "uniform vec2 u_res;\n"
+         "uniform int u_sample_start;\n"
+         "uniform int u_sample_count;\n";
+    s += kGlslSceneUniforms;
+    s += kGlslTexelStorage;
+    s += kGlslPathTraceCore;
+    s += R"(void main() {
+    ivec2 px = ivec2(gl_FragCoord.xy);
+    vec3 ro = u_cam_origin_fov.xyz;
+    vec3 sum = vec3(0.0);
+    for (int s = 0; s < u_sample_count; ++s) {
+        int sidx = u_sample_start + s;
+        uint rng = uint(px.x) * 1973u + uint(px.y) * 9277u + uint(sidx + 1) * 26699u;
+        pcg_next(rng);
+        vec2 uv = (vec2(px) + vec2(rand01(rng), rand01(rng))) / u_res;
+        sum += trace_ray(ro, rt_primary_ray_dir(uv), rng);
+    }
+    frag_color = vec4(sum, 1.0);
+}
+)";
+    return s;
+}
+
+[[nodiscard]] inline std::string build_fullscreen_vert_330() {
+    std::string s = "#version 330 core\nvoid main() {\n";
+    s += kGlslFullscreenVertBody;
+    s += "}\n";
+    return s;
+}
+
+[[nodiscard]] inline std::string build_tonemap_vert_shader() {
+    std::string s = "#version 430 core\nout vec2 v_uv;\nvoid main() {\n";
+    s += kGlslFullscreenVertBody;
+    s += "v_uv = pos[gl_VertexID] * 0.5 + 0.5;\n}\n";
+    return s;
+}
+
+[[nodiscard]] inline std::string build_tonemap_frag_shader() {
+    std::string s = "#version 430 core\nin vec2 v_uv;\nout vec4 frag_color;\n"
+                    "uniform sampler2D u_accum;\nuniform float u_exposure;\n";
+    s += kGlslAcesTonemap;
+    s += "void main() {\n"
+         "    vec3 color = texture(u_accum, v_uv).rgb;\n"
+         "    frag_color = vec4(tonemap_linear_to_srgb(color, u_exposure), 1.0);\n"
+         "}\n";
+    return s;
+}
+
+} // namespace rt::shaders

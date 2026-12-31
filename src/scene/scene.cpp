@@ -1,6 +1,7 @@
 #include "scene/scene.h"
 #include "io/scene_loader.h"
 #include "scene/bvh.h"
+#include "scene/preset_scenes.h"
 
 #include <algorithm>
 #include <array>
@@ -168,62 +169,14 @@ void Scene::finalize() {
     dirty = true;
 }
 
-static constexpr GpuSphere make_sphere(const Vec3& center, float radius, const Vec3& albedo,
-                                       MaterialType type, float roughness = 0.0f,
-                                       float ior = 1.5f, float emission = 0.0f) noexcept {
-    return GpuSphere{
-        .center_radius = Vec4(center, radius),
-        .albedo_type = Vec4(albedo, static_cast<float>(std::to_underlying(type))),
-        .params = Vec4(roughness, ior, emission, 0.0f),
-    };
-}
-
 Scene create_default_scene() {
-    Scene scene;
-    scene.camera.reset();
-    scene.sky_intensity = 1.0f;
-    scene.metal_roughness = 0.08f;
-    scene.dirty = true;
-
-    scene.spheres.reserve(9);
-    scene.spheres.push_back(make_sphere({0.0f, -100.0f, 0.0f}, 100.0f, {0.42f, 0.44f, 0.48f}, MaterialType::Diffuse));
-    scene.spheres.push_back(make_sphere({0.0f, 1.0f, 0.0f}, 1.0f, {0.88f, 0.78f, 0.58f}, MaterialType::Metal, scene.metal_roughness));
-    scene.spheres.push_back(make_sphere({-2.05f, 0.85f, 0.55f}, 0.85f, {0.97f, 0.99f, 1.0f}, MaterialType::Dielectric, 0.0f, 1.5f));
-    scene.spheres.push_back(make_sphere({2.1f, 0.8f, 0.3f}, 0.8f, {0.78f, 0.27f, 0.22f}, MaterialType::Diffuse));
-    scene.spheres.push_back(make_sphere({-1.6f, 4.4f, 1.8f}, 1.1f, {1.0f, 0.88f, 0.72f}, MaterialType::Emissive, 0.0f, 1.0f, 6.5f));
-    scene.spheres.push_back(make_sphere({1.85f, 0.42f, 1.75f}, 0.42f, {0.45f, 0.82f, 1.0f}, MaterialType::Emissive, 0.0f, 1.0f, 5.5f));
-    scene.spheres.push_back(make_sphere({-1.0f, 0.55f, -2.3f}, 0.55f, {0.20f, 0.58f, 0.56f}, MaterialType::Diffuse));
-    scene.spheres.push_back(make_sphere({1.65f, 0.65f, -2.1f}, 0.65f, {0.85f, 0.88f, 0.92f}, MaterialType::Metal, scene.metal_roughness));
-    scene.spheres.push_back(make_sphere({-0.35f, 0.32f, 1.95f}, 0.32f, {0.86f, 0.84f, 0.79f}, MaterialType::Diffuse));
-    scene.finalize();
-    return scene;
+    auto s = load_scene_from_text(presets::kShowcaseSceneText);
+    return s ? std::move(*s) : Scene{};
 }
 
 Scene create_cornell_orbs_scene() {
-    Scene scene;
-    scene.camera.target = {0.0f, 1.75f, -0.35f};
-    scene.camera.yaw = 0.0f;
-    scene.camera.pitch = 0.03f;
-    scene.camera.distance = 6.1f;
-    scene.camera.fov_deg = 46.0f;
-    scene.sky_intensity = 0.14f;
-    scene.metal_roughness = 0.04f;
-    scene.dirty = true;
-
-    constexpr float kWallR = 60.0f;
-    scene.spheres.reserve(10);
-    scene.spheres.push_back(make_sphere({0.0f, -kWallR, 0.0f}, kWallR, {0.72f, 0.70f, 0.67f}, MaterialType::Diffuse));
-    scene.spheres.push_back(make_sphere({0.0f, 4.6f + kWallR, 0.0f}, kWallR, {0.74f, 0.73f, 0.70f}, MaterialType::Diffuse));
-    scene.spheres.push_back(make_sphere({-3.35f - kWallR, 2.3f, 0.0f}, kWallR, {0.76f, 0.16f, 0.14f}, MaterialType::Diffuse));
-    scene.spheres.push_back(make_sphere({3.35f + kWallR, 2.3f, 0.0f}, kWallR, {0.14f, 0.62f, 0.28f}, MaterialType::Diffuse));
-    scene.spheres.push_back(make_sphere({0.0f, 2.3f, -3.2f - kWallR}, kWallR, {0.74f, 0.73f, 0.70f}, MaterialType::Diffuse));
-    scene.spheres.push_back(make_sphere({0.0f, 4.55f, -0.35f}, 1.05f, {1.0f, 0.90f, 0.74f}, MaterialType::Emissive, 0.0f, 1.0f, 9.0f));
-    scene.spheres.push_back(make_sphere({0.0f, 1.65f, 0.25f}, 0.92f, {0.98f, 0.99f, 1.0f}, MaterialType::Dielectric, 0.0f, 1.52f));
-    scene.spheres.push_back(make_sphere({-1.65f, 0.98f, -1.15f}, 0.98f, {0.90f, 0.92f, 0.95f}, MaterialType::Metal, scene.metal_roughness));
-    scene.spheres.push_back(make_sphere({1.62f, 0.80f, -0.95f}, 0.80f, {0.94f, 0.74f, 0.34f}, MaterialType::Metal, 0.10f));
-    scene.spheres.push_back(make_sphere({-1.15f, 0.40f, 1.15f}, 0.40f, {0.88f, 0.86f, 0.82f}, MaterialType::Diffuse));
-    scene.finalize();
-    return scene;
+    auto s = load_scene_from_text(presets::kCornellOrbsSceneText);
+    return s ? std::move(*s) : Scene{};
 }
 
 Scene create_crystal_shrine_scene() {

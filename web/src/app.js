@@ -1,0 +1,126 @@
+  const apps = document.querySelectorAll(".rt-app:not([data-rt-init])");
+  const root = apps[apps.length - 1];
+  if (!root) return;
+  root.setAttribute("data-rt-init", "1");
+
+  const stage = root.querySelector('[data-role="stage"]');
+  const canvas = root.querySelector(".rt-canvas");
+  const backendEl = root.querySelector('[data-role="backend"]');
+  const statsEl = root.querySelector('[data-role="stats"]');
+  const errorEl = root.querySelector('[data-role="error"]');
+  const sceneSel = root.querySelector('[data-role="scene"]');
+  const dragSel = root.querySelector('[data-role="drag-mode"]');
+  const scrollSel = root.querySelector('[data-role="scroll-mode"]');
+  const btnLoad = root.querySelector('[data-role="load-files"]');
+  const fileInput = root.querySelector('[data-role="file-input"]');
+  const btnResetCam = root.querySelector('[data-role="reset-cam"]');
+  const btnResetAccum = root.querySelector('[data-role="reset-accum"]');
+
+  let customSceneObj = null;
+
+  const state = {
+    sceneId: "showcase",
+    target: [0, 0.85, 0], yaw: 0.35, pitch: 0.22, distance: 6.2, fov: 45.0,
+    bounces: 6, exposure: 1.0, roughness: 0.08, sky: 1.0, frame: 0,
+    spheres: new Float32Array(12), sphereCount: 0,
+    tris: new Float32Array(28), triCount: 0,
+    bvh: new Float32Array(8), bvhCount: 0,
+    mats: new Float32Array(12), matCount: 0,
+    atlas: { w: 1, h: 1, data: new Uint8Array([255,255,255,255]) },
+    geoDirty: true
+  };
+
+  function syncSliders() {
+    const set = (role, val, fmt) => {
+      const el = root.querySelector(`input[data-role="${role}"]`);
+      const vl = root.querySelector(`[data-val="${role}"]`);
+      if (el) el.value = String(val);
+      if (vl) vl.textContent = fmt(val);
+    };
+    set("bounces", state.bounces, v => String(v));
+    set("exposure", state.exposure, v => Number(v).toFixed(2));
+    set("fov", state.fov, v => String(Math.round(v)));
+    set("roughness", state.roughness, v => Number(v).toFixed(2));
+    set("sky", state.sky, v => Number(v).toFixed(2));
+  }
+
+  function packRoughness() {
+    for (let i = 0; i < state.sphereCount; i++) {
+      if (state.spheres[i*12 + 7] === MAT_METAL) state.spheres[i*12 + 8] = state.roughness;
+    }
+    for (let i = 0; i < state.matCount; i++) {
+      if (state.mats[i*12 + 3] === MAT_METAL) state.mats[i*12 + 4] = state.roughness;
+    }
+    state.geoDirty = true;
+  }
+
+  function loadScene(id) {
+    const sc = (id === "__custom" && customSceneObj) ? customSceneObj : SCENES[id]();
+    state.sceneId = id;
+    state.target = sc.cam.target.slice();
+    state.yaw = sc.cam.yaw; state.pitch = sc.cam.pitch;
+    state.distance = sc.cam.distance; state.fov = sc.cam.fov;
+    state.sky = sc.sky; state.roughness = sc.roughness;
+    state.frame = 0;
+
+    const trisCopy = sc.tris.map(t => ({ ...t }));
+    const bvhNodes = buildBvh(trisCopy);
+    const matsCopy = sc.materials.map(m => ({ ...m, texRect: m.texRect.slice() }));
+    const atlas = packAtlas(sc.textures, matsCopy);
+
+    state.sphereCount = sc.spheres.length;
+    state.spheres = new Float32Array(Math.max(1, state.sphereCount) * 12);
+    for (let i = 0; i < state.sphereCount; i++) state.spheres.set(sc.spheres[i], i * 12);
+
+    state.triCount = trisCopy.length;
+    state.tris = new Float32Array(Math.max(1, state.triCount) * 28);
+    for (let i = 0; i < state.triCount; i++) {
+      const t = trisCopy[i], o = i * 28;
+      state.tris[o+0]=t.v0[0]; state.tris[o+1]=t.v0[1]; state.tris[o+2]=t.v0[2]; state.tris[o+3]=t.uv0[0];
+      state.tris[o+4]=t.e1[0]; state.tris[o+5]=t.e1[1]; state.tris[o+6]=t.e1[2]; state.tris[o+7]=t.uv0[1];
+      state.tris[o+8]=t.e2[0]; state.tris[o+9]=t.e2[1]; state.tris[o+10]=t.e2[2]; state.tris[o+11]=t.uv1[0];
+      state.tris[o+12]=t.n0[0]; state.tris[o+13]=t.n0[1]; state.tris[o+14]=t.n0[2]; state.tris[o+15]=t.uv1[1];
+      state.tris[o+16]=t.n1[0]; state.tris[o+17]=t.n1[1]; state.tris[o+18]=t.n1[2]; state.tris[o+19]=t.uv2[0];
+      state.tris[o+20]=t.n2[0]; state.tris[o+21]=t.n2[1]; state.tris[o+22]=t.n2[2]; state.tris[o+23]=t.uv2[1];
+      state.tris[o+24]=t.matIdx;
+    }
+
+    state.bvhCount = bvhNodes.length;
+    state.bvh = new Float32Array(Math.max(1, state.bvhCount) * 8);
+    for (let i = 0; i < state.bvhCount; i++) {
+      const n = bvhNodes[i], o = i * 8;
+      state.bvh[o+0]=n.bmin[0]; state.bvh[o+1]=n.bmin[1]; state.bvh[o+2]=n.bmin[2]; state.bvh[o+3]=n.left;
+      state.bvh[o+4]=n.bmax[0]; state.bvh[o+5]=n.bmax[1]; state.bvh[o+6]=n.bmax[2]; state.bvh[o+7]=n.count;
+    }
+
+    state.matCount = matsCopy.length;
+    state.mats = new Float32Array(Math.max(1, state.matCount) * 12);
+    for (let i = 0; i < state.matCount; i++) {
+      const m = matsCopy[i], o = i * 12;
+      state.mats[o+0]=m.albedo[0]; state.mats[o+1]=m.albedo[1]; state.mats[o+2]=m.albedo[2]; state.mats[o+3]=m.type;
+      state.mats[o+4]=m.rough; state.mats[o+5]=m.ior; state.mats[o+6]=m.emis; state.mats[o+7]=m.hasTex;
+      state.mats[o+8]=m.texRect[0]; state.mats[o+9]=m.texRect[1]; state.mats[o+10]=m.texRect[2]; state.mats[o+11]=m.texRect[3];
+    }
+
+    state.atlas = atlas;
+    state.geoDirty = true;
+    syncSliders();
+  }
+
+  function computeCamera(aspect) {
+    const cp = Math.cos(state.pitch);
+    const origin = [
+      state.target[0] + Math.sin(state.yaw) * cp * state.distance,
+      state.target[1] + Math.sin(state.pitch) * state.distance,
+      state.target[2] + Math.cos(state.yaw) * cp * state.distance
+    ];
+    const forward = vNorm(vSub(state.target, origin));
+    const right = vNorm(vCross(forward, [0, 1, 0]));
+    const up = vNorm(vCross(right, forward));
+    return {
+      origin_fov: [origin[0], origin[1], origin[2], state.fov],
+      forward_aspect: [forward[0], forward[1], forward[2], aspect],
+      right: [right[0], right[1], right[2], 0],
+      up: [up[0], up[1], up[2], 0]
+    };
+  }

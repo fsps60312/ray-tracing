@@ -1,0 +1,160 @@
+  // Controls binding + multi-device navigation (mouse / keyboard / touch / touchpad)
+  sceneSel.addEventListener("change", () => loadScene(sceneSel.value));
+  btnResetCam.addEventListener("click", () => loadScene(state.sceneId));
+  btnResetAccum.addEventListener("click", () => { state.frame = 0; });
+  btnLoad.addEventListener("click", () => fileInput.click());
+  fileInput.addEventListener("change", () => { if (fileInput.files.length) loadUserFiles(fileInput.files); });
+  stage.addEventListener("dragover", e => { e.preventDefault(); stage.classList.add("rt-drop-active"); });
+  stage.addEventListener("dragleave", () => stage.classList.remove("rt-drop-active"));
+  stage.addEventListener("drop", e => {
+    e.preventDefault(); stage.classList.remove("rt-drop-active");
+    if (e.dataTransfer && e.dataTransfer.files.length) loadUserFiles(e.dataTransfer.files);
+  });
+
+  const bindRange = (role, onVal, fmt, resetAccum) => {
+    const el = root.querySelector(`input[data-role="${role}"]`);
+    const vl = root.querySelector(`[data-val="${role}"]`);
+    el.addEventListener("input", () => {
+      const v = Number(el.value);
+      onVal(v);
+      vl.textContent = fmt(v);
+      if (resetAccum) state.frame = 0;
+    });
+  };
+  bindRange("bounces", v => state.bounces = v | 0, v => String(v | 0), true);
+  bindRange("exposure", v => state.exposure = v, v => v.toFixed(2), false);
+  bindRange("fov", v => state.fov = v, v => String(Math.round(v)), true);
+  bindRange("roughness", v => { state.roughness = v; packRoughness(); }, v => v.toFixed(2), true);
+  bindRange("sky", v => state.sky = v, v => v.toFixed(2), true);
+
+  function panCamera(dx, dy) {
+    const cam = computeCamera(canvas.width / canvas.height);
+    const scale = state.distance * 0.0022;
+    for (let i = 0; i < 3; i++) state.target[i] += cam.right[i] * (-dx * scale) + cam.up[i] * (dy * scale);
+    state.frame = 0;
+  }
+  function orbitCamera(dx, dy) {
+    state.yaw -= dx * 0.007;
+    state.pitch = Math.max(-1.45, Math.min(1.45, state.pitch + dy * 0.007));
+    state.frame = 0;
+  }
+  function zoomCamera(delta) {
+    state.distance = Math.max(1.2, Math.min(40.0, state.distance * Math.exp(-delta * 0.12)));
+    state.frame = 0;
+  }
+  function cycleScene() {
+    const ids = Array.from(sceneSel.options).map(o => o.value);
+    const next = ids[(ids.indexOf(state.sceneId) + 1) % ids.length];
+    sceneSel.value = next;
+    loadScene(next);
+  }
+
+  const pointers = new Map();
+  let pointerButtonPan = false, lastTapTime = 0, lastTapX = 0, lastTapY = 0;
+  let downX = 0, downY = 0, downMoved = false, prevPinchDist = 0, prevMidX = 0, prevMidY = 0;
+  const updateTwoFingerAnchor = () => {
+    const arr = Array.from(pointers.values());
+    if (arr.length === 2) {
+      prevMidX = (arr[0].x + arr[1].x) * 0.5; prevMidY = (arr[0].y + arr[1].y) * 0.5;
+      prevPinchDist = Math.hypot(arr[1].x - arr[0].x, arr[1].y - arr[0].y);
+    }
+  };
+  canvas.addEventListener("contextmenu", e => e.preventDefault());
+  canvas.addEventListener("dblclick", () => loadScene(state.sceneId));
+  canvas.addEventListener("pointerdown", e => {
+    canvas.focus({ preventScroll: true }); canvas.setPointerCapture(e.pointerId);
+    pointers.set(e.pointerId, { x: e.clientX, y: e.clientY });
+    if (pointers.size === 1) {
+      pointerButtonPan = (e.button === 1 || e.button === 2 || e.shiftKey);
+      downX = e.clientX; downY = e.clientY; downMoved = false;
+    } else if (pointers.size === 2) {
+      pointerButtonPan = false; downMoved = true; updateTwoFingerAnchor();
+    }
+  });
+  canvas.addEventListener("pointermove", e => {
+    const prev = pointers.get(e.pointerId); if (!prev) return;
+    const dx = e.clientX - prev.x, dy = e.clientY - prev.y;
+    prev.x = e.clientX; prev.y = e.clientY;
+    if (Math.hypot(e.clientX - downX, e.clientY - downY) > 6) downMoved = true;
+    if (pointers.size >= 2) {
+      const arr = Array.from(pointers.values());
+      const midX = (arr[0].x + arr[1].x) * 0.5, midY = (arr[0].y + arr[1].y) * 0.5;
+      const dist = Math.hypot(arr[1].x - arr[0].x, arr[1].y - arr[0].y);
+      panCamera(midX - prevMidX, midY - prevMidY);
+      if (prevPinchDist > 8 && dist > 8) {
+        state.distance = Math.max(1.2, Math.min(40.0, state.distance * (prevPinchDist / dist)));
+        state.frame = 0;
+      }
+      prevMidX = midX; prevMidY = midY; prevPinchDist = dist;
+    } else if (pointers.size === 1 && (dx !== 0 || dy !== 0)) {
+      if (pointerButtonPan) panCamera(dx, dy);
+      else if (dragSel.value === "pan") panCamera(dx, dy);
+      else if (dragSel.value === "zoom") zoomCamera(-dy * 0.05);
+      else orbitCamera(dx, dy);
+    }
+  });
+  const endPointer = e => {
+    if (e.type === "pointerup" && pointers.size === 1 && !downMoved && e.pointerType === "touch") {
+      const now = performance.now();
+      if (now - lastTapTime < 300 && Math.hypot(e.clientX - lastTapX, e.clientY - lastTapY) < 24) {
+        loadScene(state.sceneId); lastTapTime = 0;
+      } else { lastTapTime = now; lastTapX = e.clientX; lastTapY = e.clientY; }
+    }
+    pointers.delete(e.pointerId);
+    if (pointers.size === 2) updateTwoFingerAnchor();
+    if (pointers.size === 0) pointerButtonPan = false;
+  };
+  canvas.addEventListener("pointerup", endPointer);
+  canvas.addEventListener("pointercancel", endPointer);
+  canvas.addEventListener("wheel", e => {
+    e.preventDefault();
+    const sc = e.deltaMode === 1 ? 16 : (e.deltaMode === 2 ? 320 : 1);
+    const dx = e.deltaX * sc, dy = e.deltaY * sc;
+    if (e.ctrlKey) { zoomCamera(-dy * 0.035); return; }
+    if (scrollSel.value === "pan" || e.shiftKey) panCamera(-dx * 0.65, -dy * 0.65);
+    else {
+      if (dx !== 0) panCamera(-dx * 0.65, 0);
+      if (dy !== 0) zoomCamera(-Math.max(-2.5, Math.min(2.5, dy / 100.0)));
+    }
+  }, { passive: false });
+
+  const heldKeys = new Set(); let shiftHeld = false;
+  const isTyping = el => el && (el.tagName === "INPUT" || el.tagName === "SELECT" || el.tagName === "TEXTAREA");
+  root.addEventListener("keydown", e => {
+    shiftHeld = e.shiftKey; if (isTyping(e.target)) return;
+    const k = e.key.toLowerCase();
+    const ok = ["arrowup","arrowdown","arrowleft","arrowright","w","a","s","d","q","e","+","=","-","_","r","n","1","2","3","0"].includes(k);
+    if (!ok) return;
+    if (k.startsWith("arrow") || k === "+" || k === "=" || k === "-") e.preventDefault();
+    if (k === "r") { loadScene(state.sceneId); return; }
+    if (k === "n") { cycleScene(); return; }
+    if (k === "1") { sceneSel.value = "showcase"; loadScene("showcase"); return; }
+    if (k === "2") { sceneSel.value = "cornell_orbs"; loadScene("cornell_orbs"); return; }
+    if (k === "3") { sceneSel.value = "crystal_shrine"; loadScene("crystal_shrine"); return; }
+    if (k === "0") { state.frame = 0; return; }
+    heldKeys.add(k);
+  });
+  root.addEventListener("keyup", e => { shiftHeld = e.shiftKey; heldKeys.delete(e.key.toLowerCase()); });
+  window.addEventListener("blur", () => { shiftHeld = false; heldKeys.clear(); });
+
+  function applyKeyboardCamera(dt) {
+    if (heldKeys.size === 0) return;
+    const mul = shiftHeld ? 2.0 : 1.0;
+    const ox = (heldKeys.has("arrowright")?1:0) - (heldKeys.has("arrowleft")?1:0);
+    const oy = (heldKeys.has("arrowdown")?1:0) - (heldKeys.has("arrowup")?1:0);
+    if (ox || oy) orbitCamera(ox * 220 * dt * mul, oy * 220 * dt * mul);
+    const fwd = (heldKeys.has("w")?1:0) - (heldKeys.has("s")?1:0);
+    const rgt = (heldKeys.has("d")?1:0) - (heldKeys.has("a")?1:0);
+    const up  = (heldKeys.has("e")?1:0) - (heldKeys.has("q")?1:0);
+    if (fwd || rgt || up) {
+      const cam = computeCamera(canvas.width / canvas.height);
+      const fx = cam.forward_aspect[0], fz = cam.forward_aspect[2], fl = Math.hypot(fx, fz) || 1;
+      const spd = 3.5 * dt * mul;
+      state.target[0] += (fx/fl)*fwd*spd + cam.right[0]*rgt*spd;
+      state.target[1] += up*spd;
+      state.target[2] += (fz/fl)*fwd*spd + cam.right[2]*rgt*spd;
+      state.frame = 0;
+    }
+    const zd = ((heldKeys.has("+")||heldKeys.has("="))?1:0) - ((heldKeys.has("-")||heldKeys.has("_"))?1:0);
+    if (zd) zoomCamera(zd * 4.0 * dt * mul);
+  }

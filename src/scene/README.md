@@ -4,7 +4,8 @@ Shared GPU/CPU scene data structures, orbit camera, and preset registry.
 
 ## Files
 - `scene.h` — `MaterialType` (`enum class : uint32_t`), `alignas(16)` `GpuSphere` (48 B), `GpuMaterial` (48 B), `GpuTriangle` (112 B), `GpuBvhNode` (32 B), `GpuCamera` (64 B), `OrbitCamera`, `Scene`, `ScenePreset`.
-- `scene.cpp` — `OrbitCamera`, `Scene::finalize()` (shelf-packed `RGBA8` atlas + BVH build), and presets (`showcase`, `cornell_orbs`, `crystal_shrine`).
+- `preset_scenes.h` — Single Source of Truth `.scene` manifest text for built-in sphere presets (`showcase`, `cornell_orbs`), parsed by C++ via `load_scene_from_text()` and extracted by `tools/build_web.py`.
+- `scene.cpp` — `OrbitCamera`, `Scene::finalize()` (shelf-packed `RGBA8` atlas + BVH build), and preset registry (`showcase`, `cornell_orbs`, `crystal_shrine`).
 - `bvh.h` / `bvh.cpp` — BVH builder (midpoint split + median fallback, leaf `<= 4`, max depth `28` for fixed shader stack `[32]`).
 
 ## Invariants

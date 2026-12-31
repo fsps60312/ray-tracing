@@ -1,8 +1,10 @@
 #include "gfx/gfx.h"
 #include "gfx/gl_loader.h"
+#include "tracer/shader_sources.h"
 
 #include <bit>
 #include <cstdio>
+#include <string>
 #include <vector>
 
 namespace rt_gl {
@@ -71,84 +73,27 @@ void GfxContextDeleter::operator()(GfxContext* ctx) const noexcept {
     gfx_shutdown(ctx);
 }
 
-[[nodiscard]] static GLuint compile_shader(GLenum type, std::string_view src) {
-    const GLuint shader = rt_gl::glCreateShader(type);
-    const char* data = src.data();
-    const auto len = static_cast<GLint>(src.size());
-    rt_gl::glShaderSource(shader, 1, &data, &len);
-    rt_gl::glCompileShader(shader);
+namespace {
 
-    GLint ok = 0;
-    rt_gl::glGetShaderiv(shader, GL_COMPILE_STATUS, &ok);
-    if (!ok) {
-        GLint log_len = 0;
-        rt_gl::glGetShaderiv(shader, GL_INFO_LOG_LENGTH, &log_len);
-        std::vector<char> log(static_cast<size_t>(log_len > 1 ? log_len : 1));
-        rt_gl::glGetShaderInfoLog(shader, static_cast<GLsizei>(log.size()), nullptr, log.data());
-        std::fprintf(stderr, "[GL] Shader compile error:\n%s\n", log.data());
-        rt_gl::glDeleteShader(shader);
-        return 0;
-    }
-    return shader;
+struct NamespaceGlApi {
+#define RT_GL_BIND_MEMBER(ret, name, args) rt_gl::PFN_##name name = rt_gl::name;
+    RT_GL_SHADER_FUNCS(RT_GL_BIND_MEMBER)
+#undef RT_GL_BIND_MEMBER
+};
+
+[[nodiscard]] NamespaceGlApi current_gl_shader_api() noexcept {
+    return NamespaceGlApi{};
+}
+
+} // namespace
+
+[[nodiscard]] static GLuint compile_shader(GLenum type, std::string_view src) {
+    return gl_util::compile_shader(current_gl_shader_api(), type, src, "GL");
 }
 
 [[nodiscard]] static GLuint link_program(GLuint s0, GLuint s1 = 0) {
-    const GLuint prog = rt_gl::glCreateProgram();
-    rt_gl::glAttachShader(prog, s0);
-    if (s1) rt_gl::glAttachShader(prog, s1);
-    rt_gl::glLinkProgram(prog);
-
-    GLint ok = 0;
-    rt_gl::glGetProgramiv(prog, GL_LINK_STATUS, &ok);
-    if (!ok) {
-        GLint log_len = 0;
-        rt_gl::glGetProgramiv(prog, GL_INFO_LOG_LENGTH, &log_len);
-        std::vector<char> log(static_cast<size_t>(log_len > 1 ? log_len : 1));
-        rt_gl::glGetProgramInfoLog(prog, static_cast<GLsizei>(log.size()), nullptr, log.data());
-        std::fprintf(stderr, "[GL] Program link error:\n%s\n", log.data());
-        rt_gl::glDeleteProgram(prog);
-        return 0;
-    }
-    return prog;
+    return gl_util::link_program(current_gl_shader_api(), s0, s1, "GL");
 }
-
-static constexpr std::string_view kTonemapVertSrc = R"(#version 430 core
-out vec2 v_uv;
-void main() {
-    vec2 pos[3] = vec2[](
-        vec2(-1.0, -1.0),
-        vec2( 3.0, -1.0),
-        vec2(-1.0,  3.0)
-    );
-    v_uv = pos[gl_VertexID] * 0.5 + 0.5;
-    gl_Position = vec4(pos[gl_VertexID], 0.0, 1.0);
-}
-)";
-
-static constexpr std::string_view kTonemapFragSrc = R"(#version 430 core
-in vec2 v_uv;
-out vec4 frag_color;
-uniform sampler2D u_accum;
-uniform float u_exposure;
-
-// ACES Filmic approximation
-vec3 aces_tonemap(vec3 x) {
-    const float a = 2.51;
-    const float b = 0.03;
-    const float c = 2.43;
-    const float d = 0.59;
-    const float e = 0.14;
-    return clamp((x * (a * x + b)) / (x * (c * x + d) + e), 0.0, 1.0);
-}
-
-void main() {
-    vec3 color = texture(u_accum, v_uv).rgb;
-    color = max(color, vec3(0.0)) * u_exposure;
-    color = aces_tonemap(color);
-    color = pow(color, vec3(1.0 / 2.2));
-    frag_color = vec4(color, 1.0);
-}
-)";
 
 static constexpr std::string_view kUiVertSrc = R"(#version 430 core
 layout(location = 0) in vec2 a_pos;
@@ -213,8 +158,10 @@ GfxPtr gfx_init() {
     GfxPtr ctx(new GfxContext());
     rt_gl::glGenVertexArrays(1, &ctx->fullscreen_vao);
 
-    const GLuint tvs = compile_shader(GL_VERTEX_SHADER, kTonemapVertSrc);
-    const GLuint tfs = compile_shader(GL_FRAGMENT_SHADER, kTonemapFragSrc);
+    const std::string tonemap_vs = shaders::build_tonemap_vert_shader();
+    const std::string tonemap_fs = shaders::build_tonemap_frag_shader();
+    const GLuint tvs = compile_shader(GL_VERTEX_SHADER, tonemap_vs);
+    const GLuint tfs = compile_shader(GL_FRAGMENT_SHADER, tonemap_fs);
     if (!tvs || !tfs) {
         if (tvs) rt_gl::glDeleteShader(tvs);
         if (tfs) rt_gl::glDeleteShader(tfs);
@@ -318,21 +265,7 @@ void gfx_upload_texture_rgba32f(const GpuTexture& tex, int width, int height, st
 }
 
 GpuTexture gfx_create_texture_rgba8(int width, int height, std::span<const uint8_t> rgba) {
-    if (width <= 0 || height <= 0 ||
-        rgba.size() < static_cast<size_t>(width) * static_cast<size_t>(height) * 4u) {
-        return GpuTexture{};
-    }
-    GLuint tex = 0;
-    glPixelStorei(GL_UNPACK_ALIGNMENT, 1);
-    glGenTextures(1, &tex);
-    glBindTexture(GL_TEXTURE_2D, tex);
-    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_LINEAR);
-    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_LINEAR);
-    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE);
-    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);
-    glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA, width, height, 0, GL_RGBA, GL_UNSIGNED_BYTE, rgba.data());
-    glBindTexture(GL_TEXTURE_2D, 0);
-    return GpuTexture(tex);
+    return GpuTexture(gl_util::create_rgba8_texture(width, height, rgba));
 }
 
 GpuProgram gfx_create_compute_program(std::string_view glsl_src) {

@@ -8,9 +8,13 @@ Usage:
 from __future__ import annotations
 
 import pathlib
-import struct
 import sys
-import zlib
+
+_TOOLS_DIR = str(pathlib.Path(__file__).resolve().parent)
+if _TOOLS_DIR not in sys.path:
+    sys.path.insert(0, _TOOLS_DIR)
+
+from png_util import write_png_rgb
 
 
 def _read_ppm_p6(path: pathlib.Path) -> tuple[int, int, bytes]:
@@ -51,31 +55,10 @@ def _read_ppm_p6(path: pathlib.Path) -> tuple[int, int, bytes]:
     return width, height, pixels[:expected]
 
 
-def _png_chunk(chunk_type: bytes, payload: bytes) -> bytes:
-    crc = zlib.crc32(chunk_type + payload) & 0xFFFFFFFF
-    return struct.pack(">I", len(payload)) + chunk_type + payload + struct.pack(">I", crc)
-
-
 def convert_ppm_to_png(ppm_path: pathlib.Path, png_path: pathlib.Path) -> None:
     width, height, rgb = _read_ppm_p6(ppm_path)
-    stride = width * 3
-    raw = bytearray()
-    for y in range(height):
-        raw.append(0)  # Filter type 0 (None)
-        row_start = y * stride
-        raw.extend(rgb[row_start : row_start + stride])
-
-    ihdr = struct.pack(">IIBBBBB", width, height, 8, 2, 0, 0, 0)  # 8-bit RGB
-    idat = zlib.compress(bytes(raw), level=6)
-
-    png_bytes = (
-        b"\x89PNG\r\n\x1a\n"
-        + _png_chunk(b"IHDR", ihdr)
-        + _png_chunk(b"IDAT", idat)
-        + _png_chunk(b"IEND", b"")
-    )
-    png_path.write_bytes(png_bytes)
-    print(f"[ppm_to_png] {ppm_path} -> {png_path} ({width}x{height}, {len(png_bytes)} bytes)")
+    byte_count = write_png_rgb(png_path, width, height, rgb)
+    print(f"[ppm_to_png] {ppm_path} -> {png_path} ({width}x{height}, {byte_count} bytes)")
 
 
 def main(argv: list[str]) -> int:

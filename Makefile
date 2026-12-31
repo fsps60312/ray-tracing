@@ -20,6 +20,7 @@ CORE_SRCS := \
 	src/ui/ui.cpp \
 	src/scene/scene.cpp \
 	src/scene/bvh.cpp \
+	src/io/deflate.cpp \
 	src/io/png_loader.cpp \
 	src/io/obj_loader.cpp \
 	src/io/scene_loader.cpp \
@@ -28,9 +29,9 @@ CORE_SRCS := \
 
 WIN_SRCS := $(CORE_SRCS) src/platform/platform_win32.cpp
 LINUX_SRCS := $(CORE_SRCS) src/platform/platform_linux.cpp
-SCENE_IO_SRCS := src/scene/scene.cpp src/scene/bvh.cpp src/io/png_loader.cpp src/io/obj_loader.cpp src/io/scene_loader.cpp
+SCENE_IO_SRCS := src/scene/scene.cpp src/scene/bvh.cpp src/io/deflate.cpp src/io/png_loader.cpp src/io/obj_loader.cpp src/io/scene_loader.cpp
 TEST_SRCS := tests/test_cpu_tracer.cpp $(SCENE_IO_SRCS) src/tracer/cpu_tracer.cpp
-RENDER_CLI_SRCS := tools/render_cli.cpp $(SCENE_IO_SRCS) src/tracer/cpu_tracer.cpp
+RENDER_CLI_SRCS := tools/render_cli.cpp tools/render_egl.cpp $(SCENE_IO_SRCS) src/tracer/cpu_tracer.cpp
 
 WIN_LIBS := -lopengl32 -lgdi32 -luser32
 LINUX_LIBS := -lX11 -lGL -lm

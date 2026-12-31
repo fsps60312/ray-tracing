@@ -86,8 +86,17 @@ void auto_frame_scene(Scene& scene) noexcept {
         if (out_error) *out_error = "Failed to open scene file: " + path.string();
         return std::nullopt;
     }
+    std::ostringstream ss;
+    ss << in.rdbuf();
+    return load_scene_from_text(ss.str(), path.parent_path(), out_error);
+}
 
-    const std::filesystem::path base_dir = path.parent_path();
+} // namespace
+
+std::optional<Scene> load_scene_from_text(std::string_view text,
+                                          const std::filesystem::path& base_dir,
+                                          std::string* out_error) {
+    std::istringstream in{std::string(text)};
     Scene scene;
     scene.dirty = true;
     bool has_camera = false;
@@ -120,7 +129,7 @@ void auto_frame_scene(Scene& scene) noexcept {
             float r = 0.5f;
             Vec3 albedo{0.8f, 0.8f, 0.8f};
             MaterialType mtype = MaterialType::Diffuse;
-            float rough = 0.05f, ior = 1.5f, emission = 0.0f;
+            float rough = 0.0f, ior = 1.5f, emission = 0.0f;
             std::string tok;
             while (iss >> tok) {
                 if (tok == "pos") iss >> c.x >> c.y >> c.z;
@@ -175,7 +184,7 @@ void auto_frame_scene(Scene& scene) noexcept {
     }
 
     if (scene.spheres.empty() && scene.triangles.empty()) {
-        if (out_error) *out_error = "Scene manifest contains no geometry: " + path.string();
+        if (out_error) *out_error = "Scene manifest contains no geometry";
         return std::nullopt;
     }
     if (!has_camera) {
@@ -184,8 +193,6 @@ void auto_frame_scene(Scene& scene) noexcept {
     scene.finalize();
     return scene;
 }
-
-} // namespace
 
 std::optional<Scene> load_scene_from_file(const std::filesystem::path& path, std::string* out_error) {
     const std::filesystem::path resolved = resolve_asset_path(path, {});

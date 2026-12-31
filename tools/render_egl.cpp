@@ -1,0 +1,462 @@
+#include "render_egl.h"
+
+#ifdef RT_USE_EGL
+#include "gfx/gl_defs.h"
+#include "tracer/shader_sources.h"
+
+#include <EGL/egl.h>
+#include <EGL/eglext.h>
+
+#include <algorithm>
+#include <cctype>
+#include <cstdint>
+#include <cstdio>
+#include <cstring>
+#include <string_view>
+#include <type_traits>
+#include <vector>
+#endif
+
+namespace rt::cli {
+
+#ifdef RT_USE_EGL
+namespace {
+
+constexpr int kSamplesPerPass = 8;
+constexpr int kDataTexWidth = 1024;
+
+[[nodiscard]] bool is_software_renderer(std::string_view name) noexcept {
+    std::string lower;
+    lower.reserve(name.size());
+    for (const char ch : name) {
+        lower.push_back(static_cast<char>(std::tolower(static_cast<unsigned char>(ch))));
+    }
+    return lower.find("llvmpipe") != std::string::npos ||
+           lower.find("softpipe") != std::string::npos ||
+           lower.find("swrast") != std::string::npos ||
+           lower.find("swiftshader") != std::string::npos;
+}
+
+struct EglGlFuncs {
+#define RT_EGL_DECL(ret, name, args) ret (APIENTRY *name) args = nullptr;
+    RT_GL_COMMON_FUNCS(RT_EGL_DECL)
+    RT_GL_FBO_FUNCS(RT_EGL_DECL)
+    RT_GL_COMPUTE_FUNCS(RT_EGL_DECL)
+#undef RT_EGL_DECL
+
+    [[nodiscard]] bool load(bool need_compute) noexcept {
+        bool ok = true;
+        const auto fetch = [&](auto& fn, const char* name, bool required) {
+            using FnType = std::remove_reference_t<decltype(fn)>;
+            fn = reinterpret_cast<FnType>(eglGetProcAddress(name));
+            if (required && !fn) {
+                std::fprintf(stderr, "[render_cli] Missing GL function: %s\n", name);
+                ok = false;
+            }
+        };
+#define RT_EGL_LOAD_REQ(ret, name, args) fetch(name, #name, true);
+#define RT_EGL_LOAD_CMP(ret, name, args) fetch(name, #name, need_compute);
+        RT_GL_COMMON_FUNCS(RT_EGL_LOAD_REQ)
+        RT_GL_FBO_FUNCS(RT_EGL_LOAD_REQ)
+        RT_GL_COMPUTE_FUNCS(RT_EGL_LOAD_CMP)
+#undef RT_EGL_LOAD_REQ
+#undef RT_EGL_LOAD_CMP
+        return ok;
+    }
+};
+
+[[nodiscard]] GLuint create_rgba32f_data_tex(const void* data, size_t vec4_count) {
+    const size_t safe_count = std::max(vec4_count, size_t{1});
+    const int tex_h = static_cast<int>((safe_count + static_cast<size_t>(kDataTexWidth) - 1u) /
+                                       static_cast<size_t>(kDataTexWidth));
+    std::vector<float> padded(static_cast<size_t>(kDataTexWidth) * static_cast<size_t>(tex_h) * 4u, 0.0f);
+    if (data && vec4_count > 0u) {
+        std::memcpy(padded.data(), data, vec4_count * 4u * sizeof(float));
+    }
+    GLuint tex = 0;
+    glGenTextures(1, &tex);
+    glBindTexture(GL_TEXTURE_2D, tex);
+    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_NEAREST);
+    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_NEAREST);
+    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE);
+    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);
+    glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA32F, kDataTexWidth, tex_h, 0, GL_RGBA, GL_FLOAT, padded.data());
+    glBindTexture(GL_TEXTURE_2D, 0);
+    return tex;
+}
+
+void bind_common_scene_uniforms(const EglGlFuncs& gl,
+                                GLuint prog,
+                                const Scene& scene,
+                                const GpuCamera& cam,
+                                int max_bounces) {
+    gl.glUniform1i(gl.glGetUniformLocation(prog, "u_sphere_count"), static_cast<GLint>(scene.spheres.size()));
+    gl.glUniform1i(gl.glGetUniformLocation(prog, "u_bvh_node_count"), static_cast<GLint>(scene.bvh_nodes.size()));
+    gl.glUniform1i(gl.glGetUniformLocation(prog, "u_material_count"), static_cast<GLint>(scene.materials.size()));
+    gl.glUniform1i(gl.glGetUniformLocation(prog, "u_max_bounces"), max_bounces);
+    gl.glUniform1f(gl.glGetUniformLocation(prog, "u_sky_intensity"), scene.sky_intensity);
+    gl.glUniform4f(gl.glGetUniformLocation(prog, "u_cam_origin_fov"),
+                   cam.origin_fov.x, cam.origin_fov.y, cam.origin_fov.z, cam.origin_fov.w);
+    gl.glUniform4f(gl.glGetUniformLocation(prog, "u_cam_forward_aspect"),
+                   cam.forward_aspect.x, cam.forward_aspect.y, cam.forward_aspect.z, cam.forward_aspect.w);
+    gl.glUniform4f(gl.glGetUniformLocation(prog, "u_cam_right"),
+                   cam.right_pad.x, cam.right_pad.y, cam.right_pad.z, cam.right_pad.w);
+    gl.glUniform4f(gl.glGetUniformLocation(prog, "u_cam_up"),
+                   cam.up_pad.x, cam.up_pad.y, cam.up_pad.z, cam.up_pad.w);
+}
+
+} // namespace
+
+struct HeadlessEglContext::Impl {
+    EGLDisplay dpy = EGL_NO_DISPLAY;
+    EGLContext ctx = EGL_NO_CONTEXT;
+    EGLSurface surf = EGL_NO_SURFACE;
+    bool has_compute = false;
+    std::string renderer;
+    EglGlFuncs gl{};
+
+    ~Impl() noexcept { destroy(); }
+
+    void destroy() noexcept {
+        if (dpy != EGL_NO_DISPLAY) {
+            eglMakeCurrent(dpy, EGL_NO_SURFACE, EGL_NO_SURFACE, EGL_NO_CONTEXT);
+            if (surf != EGL_NO_SURFACE) eglDestroySurface(dpy, surf);
+            if (ctx != EGL_NO_CONTEXT) eglDestroyContext(dpy, ctx);
+            eglTerminate(dpy);
+            dpy = EGL_NO_DISPLAY;
+            ctx = EGL_NO_CONTEXT;
+            surf = EGL_NO_SURFACE;
+        }
+    }
+};
+
+HeadlessEglContext::HeadlessEglContext() = default;
+HeadlessEglContext::~HeadlessEglContext() noexcept = default;
+
+bool HeadlessEglContext::init(bool allow_software) {
+    auto impl = std::make_unique<Impl>();
+    auto get_plat_dpy = reinterpret_cast<PFNEGLGETPLATFORMDISPLAYEXTPROC>(
+        eglGetProcAddress("eglGetPlatformDisplayEXT"));
+    auto query_devs = reinterpret_cast<PFNEGLQUERYDEVICESEXTPROC>(
+        eglGetProcAddress("eglQueryDevicesEXT"));
+
+    std::vector<EGLDisplay> candidates;
+    if (query_devs && get_plat_dpy) {
+        EGLDeviceEXT devs[8]{};
+        EGLint nd = 0;
+        if (query_devs(8, devs, &nd) && nd > 0) {
+            for (int i = 0; i < nd; ++i) {
+                EGLDisplay cand = get_plat_dpy(EGL_PLATFORM_DEVICE_EXT, devs[i], nullptr);
+                if (cand != EGL_NO_DISPLAY) candidates.push_back(cand);
+            }
+        }
+    }
+    if (get_plat_dpy) {
+        EGLDisplay cand = get_plat_dpy(EGL_PLATFORM_SURFACELESS_MESA, EGL_DEFAULT_DISPLAY, nullptr);
+        if (cand != EGL_NO_DISPLAY) candidates.push_back(cand);
+    }
+
+    for (EGLDisplay cand : candidates) {
+        EGLint maj = 0, min = 0;
+        if (!eglInitialize(cand, &maj, &min)) continue;
+        if (!eglBindAPI(EGL_OPENGL_API)) {
+            eglTerminate(cand);
+            continue;
+        }
+        const EGLint cfg_attr[] = {
+            EGL_SURFACE_TYPE, EGL_PBUFFER_BIT,
+            EGL_RENDERABLE_TYPE, EGL_OPENGL_BIT,
+            EGL_NONE
+        };
+        EGLConfig cfg = nullptr;
+        EGLint nc = 0;
+        if (!eglChooseConfig(cand, cfg_attr, &cfg, 1, &nc) || nc == 0) {
+            eglTerminate(cand);
+            continue;
+        }
+
+        constexpr int kVersions[2][2] = {{4, 3}, {3, 3}};
+        for (const auto& ver : kVersions) {
+            const EGLint ctx_attr[] = {
+                EGL_CONTEXT_MAJOR_VERSION, ver[0],
+                EGL_CONTEXT_MINOR_VERSION, ver[1],
+                EGL_CONTEXT_OPENGL_PROFILE_MASK, EGL_CONTEXT_OPENGL_CORE_PROFILE_BIT,
+                EGL_NONE
+            };
+            EGLContext c = eglCreateContext(cand, cfg, EGL_NO_CONTEXT, ctx_attr);
+            if (!c) continue;
+
+            EGLSurface s = EGL_NO_SURFACE;
+            if (!eglMakeCurrent(cand, EGL_NO_SURFACE, EGL_NO_SURFACE, c)) {
+                const EGLint pb_attr[] = {EGL_WIDTH, 1, EGL_HEIGHT, 1, EGL_NONE};
+                s = eglCreatePbufferSurface(cand, cfg, pb_attr);
+                if (s == EGL_NO_SURFACE || !eglMakeCurrent(cand, s, s, c)) {
+                    if (s != EGL_NO_SURFACE) eglDestroySurface(cand, s);
+                    eglDestroyContext(cand, c);
+                    continue;
+                }
+            }
+
+            const char* r = reinterpret_cast<const char*>(glGetString(GL_RENDERER));
+            const std::string r_str = r ? r : "unknown";
+            if (!allow_software && is_software_renderer(r_str)) {
+                eglMakeCurrent(cand, EGL_NO_SURFACE, EGL_NO_SURFACE, EGL_NO_CONTEXT);
+                if (s != EGL_NO_SURFACE) eglDestroySurface(cand, s);
+                eglDestroyContext(cand, c);
+                break;
+            }
+
+            const bool compute = (ver[0] > 4) || (ver[0] == 4 && ver[1] >= 3);
+            if (!impl->gl.load(compute)) {
+                eglMakeCurrent(cand, EGL_NO_SURFACE, EGL_NO_SURFACE, EGL_NO_CONTEXT);
+                if (s != EGL_NO_SURFACE) eglDestroySurface(cand, s);
+                eglDestroyContext(cand, c);
+                continue;
+            }
+            impl->dpy = cand;
+            impl->ctx = c;
+            impl->surf = s;
+            impl->has_compute = compute;
+            impl->renderer = r_str;
+            impl_ = std::move(impl);
+            return true;
+        }
+        eglTerminate(cand);
+    }
+    return false;
+}
+
+bool HeadlessEglContext::available() const noexcept { return static_cast<bool>(impl_); }
+bool HeadlessEglContext::has_compute() const noexcept { return impl_ && impl_->has_compute; }
+const std::string& HeadlessEglContext::renderer() const noexcept {
+    static const std::string kEmpty{};
+    return impl_ ? impl_->renderer : kEmpty;
+}
+
+std::optional<std::vector<Vec3>> render_scene_gpu(
+    HeadlessEglContext& egl,
+    const Scene& scene,
+    int width,
+    int height,
+    int spp,
+    int max_bounces,
+    std::string& out_mode_label) {
+    if (!egl.impl_) return std::nullopt;
+    const auto& gl = egl.impl_->gl;
+    const float aspect = static_cast<float>(width) / static_cast<float>(height);
+    const GpuCamera cam = scene.camera.compute_gpu_camera(aspect);
+
+    const size_t pixel_count = static_cast<size_t>(width) * static_cast<size_t>(height);
+    std::vector<float> rgba(pixel_count * 4u, 0.0f);
+    const GLuint atlas_tex = gl_util::create_rgba8_texture(scene.atlas_width, scene.atlas_height, scene.atlas_rgba);
+
+    if (egl.impl_->has_compute) {
+        const std::string compute_src = shaders::build_compute_batch_shader();
+        const GLuint cs = gl_util::compile_shader(gl, GL_COMPUTE_SHADER, compute_src, "render_cli");
+        if (!cs) {
+            glDeleteTextures(1, &atlas_tex);
+            return std::nullopt;
+        }
+        const GLuint prog = gl_util::link_program(gl, cs, 0, "render_cli");
+        gl.glDeleteShader(cs);
+        if (!prog) {
+            glDeleteTextures(1, &atlas_tex);
+            return std::nullopt;
+        }
+
+        auto make_ssbo = [&](const void* data, size_t bytes, size_t min_bytes) {
+            GLuint b = 0;
+            gl.glGenBuffers(1, &b);
+            gl.glBindBuffer(GL_SHADER_STORAGE_BUFFER, b);
+            if (bytes > 0u) {
+                gl.glBufferData(GL_SHADER_STORAGE_BUFFER, static_cast<GLsizeiptr>(bytes), data, GL_DYNAMIC_DRAW);
+            } else {
+                std::vector<uint8_t> z(min_bytes, 0u);
+                gl.glBufferData(GL_SHADER_STORAGE_BUFFER, static_cast<GLsizeiptr>(z.size()), z.data(), GL_DYNAMIC_DRAW);
+            }
+            return b;
+        };
+
+        const GLuint sph_b = make_ssbo(scene.spheres.data(), scene.spheres.size() * sizeof(GpuSphere), sizeof(GpuSphere));
+        const GLuint tri_b = make_ssbo(scene.triangles.data(), scene.triangles.size() * sizeof(GpuTriangle), sizeof(GpuTriangle));
+        const GLuint bvh_b = make_ssbo(scene.bvh_nodes.data(), scene.bvh_nodes.size() * sizeof(GpuBvhNode), sizeof(GpuBvhNode));
+        const GLuint mat_b = make_ssbo(scene.materials.data(), scene.materials.size() * sizeof(GpuMaterial), sizeof(GpuMaterial));
+
+        GLuint tex = 0;
+        glGenTextures(1, &tex);
+        glBindTexture(GL_TEXTURE_2D, tex);
+        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_NEAREST);
+        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_NEAREST);
+        glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA32F, width, height, 0, GL_RGBA, GL_FLOAT, nullptr);
+
+        GLuint fbo = 0;
+        gl.glGenFramebuffers(1, &fbo);
+        gl.glBindFramebuffer(GL_FRAMEBUFFER, fbo);
+        gl.glFramebufferTexture2D(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, GL_TEXTURE_2D, tex, 0);
+
+        gl.glUseProgram(prog);
+        gl.glBindImageTexture(0, tex, 0, GL_FALSE, 0, GL_READ_WRITE, GL_RGBA32F);
+        gl.glBindBufferBase(GL_SHADER_STORAGE_BUFFER, 1, sph_b);
+        gl.glBindBufferBase(GL_SHADER_STORAGE_BUFFER, 2, tri_b);
+        gl.glBindBufferBase(GL_SHADER_STORAGE_BUFFER, 3, bvh_b);
+        gl.glBindBufferBase(GL_SHADER_STORAGE_BUFFER, 4, mat_b);
+        gl.glActiveTexture(GL_TEXTURE0);
+        glBindTexture(GL_TEXTURE_2D, atlas_tex);
+        gl.glUniform1i(gl.glGetUniformLocation(prog, "u_tex_atlas"), 0);
+        bind_common_scene_uniforms(gl, prog, scene, cam, max_bounces);
+
+        const GLint u_start = gl.glGetUniformLocation(prog, "u_sample_start");
+        const GLint u_count = gl.glGetUniformLocation(prog, "u_sample_count");
+        const auto gx = static_cast<GLuint>((width + 7) / 8);
+        const auto gy = static_cast<GLuint>((height + 7) / 8);
+        int pass_idx = 0;
+        for (int s = 0; s < spp; s += kSamplesPerPass) {
+            gl.glUniform1i(u_start, s);
+            gl.glUniform1i(u_count, std::min(kSamplesPerPass, spp - s));
+            gl.glDispatchCompute(gx, gy, 1);
+            gl.glMemoryBarrier(GL_SHADER_IMAGE_ACCESS_BARRIER_BIT | GL_TEXTURE_FETCH_BARRIER_BIT);
+            if ((++pass_idx % 8) == 0) glFlush();
+        }
+        glFinish();
+        glReadPixels(0, 0, width, height, GL_RGBA, GL_FLOAT, rgba.data());
+
+        gl.glBindFramebuffer(GL_FRAMEBUFFER, 0);
+        gl.glDeleteFramebuffers(1, &fbo);
+        glDeleteTextures(1, &tex);
+        gl.glDeleteBuffers(1, &sph_b);
+        gl.glDeleteBuffers(1, &tri_b);
+        gl.glDeleteBuffers(1, &bvh_b);
+        gl.glDeleteBuffers(1, &mat_b);
+        gl.glDeleteProgram(prog);
+        out_mode_label = "GL Compute";
+    } else {
+        const std::string vs_src = shaders::build_fullscreen_vert_330();
+        const std::string fs_src = shaders::build_fragment_batch_shader();
+        const GLuint vs = gl_util::compile_shader(gl, GL_VERTEX_SHADER, vs_src, "render_cli");
+        const GLuint fs = gl_util::compile_shader(gl, GL_FRAGMENT_SHADER, fs_src, "render_cli");
+        if (!vs || !fs) {
+            if (vs) gl.glDeleteShader(vs);
+            if (fs) gl.glDeleteShader(fs);
+            glDeleteTextures(1, &atlas_tex);
+            return std::nullopt;
+        }
+        const GLuint prog = gl_util::link_program(gl, vs, fs, "render_cli");
+        gl.glDeleteShader(vs);
+        gl.glDeleteShader(fs);
+        if (!prog) {
+            glDeleteTextures(1, &atlas_tex);
+            return std::nullopt;
+        }
+
+        const GLuint sph_t = create_rgba32f_data_tex(scene.spheres.data(), scene.spheres.size() * 3u);
+        const GLuint tri_t = create_rgba32f_data_tex(scene.triangles.data(), scene.triangles.size() * 7u);
+        const GLuint bvh_t = create_rgba32f_data_tex(scene.bvh_nodes.data(), scene.bvh_nodes.size() * 2u);
+        const GLuint mat_t = create_rgba32f_data_tex(scene.materials.data(), scene.materials.size() * 3u);
+
+        GLuint vao = 0;
+        gl.glGenVertexArrays(1, &vao);
+
+        GLuint tex = 0;
+        glGenTextures(1, &tex);
+        glBindTexture(GL_TEXTURE_2D, tex);
+        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_NEAREST);
+        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_NEAREST);
+        glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA32F, width, height, 0, GL_RGBA, GL_FLOAT, nullptr);
+
+        GLuint fbo = 0;
+        gl.glGenFramebuffers(1, &fbo);
+        gl.glBindFramebuffer(GL_FRAMEBUFFER, fbo);
+        gl.glFramebufferTexture2D(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, GL_TEXTURE_2D, tex, 0);
+        if (gl.glCheckFramebufferStatus(GL_FRAMEBUFFER) != GL_FRAMEBUFFER_COMPLETE) {
+            std::fprintf(stderr, "[render_cli] RGBA32F FBO incomplete\n");
+            gl.glDeleteFramebuffers(1, &fbo);
+            glDeleteTextures(1, &tex);
+            glDeleteTextures(1, &sph_t);
+            glDeleteTextures(1, &tri_t);
+            glDeleteTextures(1, &bvh_t);
+            glDeleteTextures(1, &mat_t);
+            glDeleteTextures(1, &atlas_tex);
+            gl.glDeleteVertexArrays(1, &vao);
+            gl.glDeleteProgram(prog);
+            return std::nullopt;
+        }
+
+        glViewport(0, 0, width, height);
+        glDisable(GL_DEPTH_TEST);
+        glDisable(GL_BLEND);
+        glClearColor(0.0f, 0.0f, 0.0f, 0.0f);
+        glClear(GL_COLOR_BUFFER_BIT);
+        glEnable(GL_BLEND);
+        glBlendFunc(GL_ONE, GL_ONE);
+
+        gl.glUseProgram(prog);
+        gl.glBindVertexArray(vao);
+        gl.glActiveTexture(GL_TEXTURE0 + 0u); glBindTexture(GL_TEXTURE_2D, atlas_tex);
+        gl.glActiveTexture(GL_TEXTURE0 + 1u); glBindTexture(GL_TEXTURE_2D, sph_t);
+        gl.glActiveTexture(GL_TEXTURE0 + 2u); glBindTexture(GL_TEXTURE_2D, tri_t);
+        gl.glActiveTexture(GL_TEXTURE0 + 3u); glBindTexture(GL_TEXTURE_2D, bvh_t);
+        gl.glActiveTexture(GL_TEXTURE0 + 4u); glBindTexture(GL_TEXTURE_2D, mat_t);
+        gl.glUniform1i(gl.glGetUniformLocation(prog, "u_tex_atlas"), 0);
+        gl.glUniform1i(gl.glGetUniformLocation(prog, "u_sphere_tex"), 1);
+        gl.glUniform1i(gl.glGetUniformLocation(prog, "u_tri_tex"), 2);
+        gl.glUniform1i(gl.glGetUniformLocation(prog, "u_bvh_tex"), 3);
+        gl.glUniform1i(gl.glGetUniformLocation(prog, "u_mat_tex"), 4);
+        gl.glUniform2f(gl.glGetUniformLocation(prog, "u_res"), static_cast<float>(width), static_cast<float>(height));
+        bind_common_scene_uniforms(gl, prog, scene, cam, max_bounces);
+
+        const GLint u_start = gl.glGetUniformLocation(prog, "u_sample_start");
+        const GLint u_count = gl.glGetUniformLocation(prog, "u_sample_count");
+        int pass_idx = 0;
+        for (int s = 0; s < spp; s += kSamplesPerPass) {
+            gl.glUniform1i(u_start, s);
+            gl.glUniform1i(u_count, std::min(kSamplesPerPass, spp - s));
+            glDrawArrays(GL_TRIANGLES, 0, 3);
+            if ((++pass_idx % 8) == 0) glFlush();
+        }
+        glFinish();
+        glReadPixels(0, 0, width, height, GL_RGBA, GL_FLOAT, rgba.data());
+
+        glDisable(GL_BLEND);
+        gl.glBindVertexArray(0);
+        gl.glBindFramebuffer(GL_FRAMEBUFFER, 0);
+        gl.glDeleteFramebuffers(1, &fbo);
+        glDeleteTextures(1, &tex);
+        glDeleteTextures(1, &sph_t);
+        glDeleteTextures(1, &tri_t);
+        glDeleteTextures(1, &bvh_t);
+        glDeleteTextures(1, &mat_t);
+        gl.glDeleteVertexArrays(1, &vao);
+        gl.glDeleteProgram(prog);
+        out_mode_label = "GL Fragment FBO";
+    }
+
+    glDeleteTextures(1, &atlas_tex);
+    const float inv_spp = 1.0f / static_cast<float>(spp);
+    std::vector<Vec3> accum(pixel_count);
+    for (size_t i = 0; i < pixel_count; ++i) {
+        accum[i] = Vec3{rgba[i * 4u + 0u] * inv_spp,
+                        rgba[i * 4u + 1u] * inv_spp,
+                        rgba[i * 4u + 2u] * inv_spp};
+    }
+    return accum;
+}
+#else
+struct HeadlessEglContext::Impl {};
+
+HeadlessEglContext::HeadlessEglContext() = default;
+HeadlessEglContext::~HeadlessEglContext() noexcept = default;
+bool HeadlessEglContext::init(bool) { return false; }
+bool HeadlessEglContext::available() const noexcept { return false; }
+bool HeadlessEglContext::has_compute() const noexcept { return false; }
+const std::string& HeadlessEglContext::renderer() const noexcept {
+    static const std::string kEmpty{};
+    return kEmpty;
+}
+
+std::optional<std::vector<Vec3>> render_scene_gpu(
+    HeadlessEglContext&, const Scene&, int, int, int, int, std::string&) {
+    return std::nullopt;
+}
+#endif // RT_USE_EGL
+
+} // namespace rt::cli

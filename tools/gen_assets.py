@@ -9,35 +9,19 @@ from __future__ import annotations
 
 import math
 import pathlib
-import struct
-import zlib
+import sys
+
+_TOOLS_DIR = str(pathlib.Path(__file__).resolve().parent)
+if _TOOLS_DIR not in sys.path:
+    sys.path.insert(0, _TOOLS_DIR)
+
+from png_util import write_png_rgb
 
 ROOT = pathlib.Path(__file__).resolve().parent.parent
 ASSETS = ROOT / "assets"
 MESHES = ASSETS / "meshes"
 TEXTURES = ASSETS / "textures"
 SCENES = ASSETS / "scenes"
-
-
-def write_png_rgb(path: pathlib.Path, width: int, height: int, rgb: bytes) -> None:
-    stride = width * 3
-    raw = bytearray()
-    for y in range(height):
-        raw.append(0)
-        raw.extend(rgb[y * stride : (y + 1) * stride])
-
-    def chunk(ctype: bytes, payload: bytes) -> bytes:
-        crc = zlib.crc32(ctype + payload) & 0xFFFFFFFF
-        return struct.pack(">I", len(payload)) + ctype + payload + struct.pack(">I", crc)
-
-    ihdr = struct.pack(">IIBBBBB", width, height, 8, 2, 0, 0, 0)
-    data = (
-        b"\x89PNG\r\n\x1a\n"
-        + chunk(b"IHDR", ihdr)
-        + chunk(b"IDAT", zlib.compress(bytes(raw), level=6))
-        + chunk(b"IEND", b"")
-    )
-    path.write_bytes(data)
 
 
 def clamp_byte(v: float) -> int:

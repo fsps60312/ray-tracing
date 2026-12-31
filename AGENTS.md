@@ -11,9 +11,9 @@ Zero-dependency **C++23** GPU/CPU path tracer (OpenGL 4.3 compute + pure-C++ deb
 
 ## Key Paths
 - `VERSION` / `src/version.h` / `CHANGELOG.md` — SemVer 2.0.0 (`tools/bump_version.py`).
-- `src/` — `math/`, `scene/`, `platform/`, `gfx/`, `ui/`, `tracer/` (each has a `README.md`).
-- `tools/` — `render_cli.cpp` (auto EGL GPU→CPU), `ppm_to_png.py`, `build_web.py`, `bump_version.py`, `check_docs.py`.
-- `web/` — `index.html` (GitHub Pages) + generated `blogspot-embed.html` (scoped `.rt-app` CSS).
+- `src/` — `math/`, `io/`, `scene/`, `platform/`, `gfx/`, `ui/`, `tracer/` (each has a `README.md`).
+- `tools/` — `render_cli.cpp` + `render_egl.cpp` (EGL GPU→CPU), `png_util.py`, `ppm_to_png.py`, `build_web.py`, `bump_version.py`, `check_docs.py`.
+- `web/` — `src/` sources bundled by `make web` into `index.html` (GitHub Pages) + `blogspot-embed.html` (scoped `.rt-app` CSS).
 - `docs/` — `ARCHITECTURE.md`, `GALLERY.md`, `renders/*.png`.
 
 ## One-Line Verification
@@ -28,7 +28,8 @@ make check   # version sync + docs audit + test + test-san + linux + win + rende
 
 ## Invariants
 - **Zero external dependencies** in C++, Python tools (stdlib only), and `web/` (no CDN).
-- **1:1 struct layout:** `GpuSphere` (48 B, `alignas(16)`) and `GpuCamera` (64 B, `alignas(16)`) must match across `src/scene/scene.h`, `src/tracer/gpu_tracer.cpp`, `src/tracer/cpu_tracer.cpp`, `tools/render_cli.cpp`, and `web/index.html`.
+- **1:1 struct layout:** `GpuSphere` (48 B), `GpuMaterial` (48 B), `GpuTriangle` (112 B), `GpuBvhNode` (32 B), `GpuCamera` (64 B) (`alignas(16)`) must match across `src/scene/scene.h`, `src/tracer/shader_sources.h`, `src/tracer/cpu_tracer.cpp`, and `web/src/backend_webgpu.js`.
+- **SSOT generators:** Edit GLSL in `src/tracer/shader_sources.h`, built-in sphere presets in `src/scene/preset_scenes.h`, and web sources in `web/src/`, then run `make web` (never hand-edit generated `web/index.html` or `web/blogspot-embed.html`).
 - **Y-axis parity:** GL/CPU origin is bottom-left (`py=0` bottom). `tools/render_cli.cpp` flips rows for PPM; WebGPU flips `uv.y = 1.0 - ...`.
 - **Blogspot safety:** Keep CSS inside `<!-- RT_EMBED_START -->`..`<!-- RT_EMBED_END -->` scoped under `.rt-app`.
 

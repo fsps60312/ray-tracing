@@ -3,9 +3,10 @@
 Zero-dependency loaders for open/portable 3D scene formats (`.png`, `.obj`, `.mtl`, `.scene`).
 
 ## Files
-- `png_loader.h/.cpp` — pure-C++23 PNG decoder (full RFC 1950/1951 DEFLATE inflate + all 5 scanline filters, 8-bit Gray/RGB/Indexed/GrayAlpha/RGBA → `ImageRgba8`).
+- `deflate.h/.cpp` — pure-C++23 RFC 1950/1951 zlib/DEFLATE stream inflater (`inflate_zlib`) with fixed & dynamic Huffman tables and safety bounds.
+- `png_loader.h/.cpp` — PNG chunk parser, 5 scanline unfilters, and RGBA8 converter backed by `deflate.h`.
 - `obj_loader.h/.cpp` — Wavefront `.obj` + `.mtl` importer (fan-triangulation, negative indices, auto flat normals, `MeshTransform`, `map_Kd` PNG textures).
-- `scene_loader.h/.cpp` — loads standalone `.obj` (auto-framed camera + default floor/light) or declarative `.scene` manifests.
+- `scene_loader.h/.cpp` — `load_scene_from_text()` (in-memory `.scene` manifest parser) and `load_scene_from_file()` (standalone `.obj` or `.scene` files).
 
 ## Invariants
 - Bounds-check every input byte/index so corrupt files return `std::nullopt` / `false` safely under ASan+UBSan.
