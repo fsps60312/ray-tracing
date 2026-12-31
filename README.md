@@ -13,9 +13,9 @@ A zero-external-dependency **C++23** GPU/CPU path tracer supporting open/portabl
 
 ## Example Renders
 
-| Taipei City (`taipei_city` — 12 Districts, SAH BVH) | Crystal Shrine (`crystal_shrine` — OBJ/MTL/PNG/BVH) | Studio Spheres (`showcase`) | Prism Atrium (`cornell_orbs`) |
-| :---: | :---: | :---: | :---: |
-| ![Taipei City](docs/renders/taipei_city.png) | ![Crystal Shrine](docs/renders/crystal_shrine.png) | ![Studio Spheres](docs/renders/showcase.png) | ![Prism Atrium](docs/renders/cornell_orbs.png) |
+| Taipei City (`taipei_city` — 12 Districts, SAH BVH) | Taipei Street View (Xinyi Rd → 101, 4K Roads) | Crystal Shrine (`crystal_shrine` — OBJ/MTL/PNG/BVH) | Studio Spheres (`showcase`) | Prism Atrium (`cornell_orbs`) |
+| :---: | :---: | :---: | :---: | :---: |
+| ![Taipei City](docs/renders/taipei_city.png) | ![Taipei Street View](docs/renders/taipei_street_view.png) | ![Crystal Shrine](docs/renders/crystal_shrine.png) | ![Studio Spheres](docs/renders/showcase.png) | ![Prism Atrium](docs/renders/cornell_orbs.png) |
 
 See [docs/GALLERY.md](docs/GALLERY.md) for render specs, [docs/DATA_LICENSES.md](docs/DATA_LICENSES.md) for open-data attributions (ODbL v1.0 / OGDL v1.0), and [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) for architecture & memory layout details.
 
