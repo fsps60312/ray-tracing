@@ -3,6 +3,9 @@
 #include "math/math.h"
 
 #include <cstdint>
+#include <optional>
+#include <span>
+#include <string_view>
 #include <type_traits>
 #include <vector>
 
@@ -67,6 +70,16 @@ struct Scene {
     void sync_material_params() noexcept;
 };
 
+struct ScenePreset {
+    std::string_view id;
+    std::string_view name;
+    std::string_view description;
+    Scene (*build)();
+};
+
 [[nodiscard]] Scene create_default_scene();
+[[nodiscard]] Scene create_cornell_orbs_scene();
+[[nodiscard]] std::span<const ScenePreset> get_scene_presets() noexcept;
+[[nodiscard]] std::optional<Scene> create_scene_by_id(std::string_view id);
 
 } // namespace rt

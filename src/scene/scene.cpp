@@ -1,5 +1,6 @@
 #include "scene/scene.h"
 
+#include <array>
 #include <utility>
 
 namespace rt {
@@ -124,6 +125,67 @@ Scene create_default_scene() {
     scene.spheres.push_back(make_sphere({-0.35f, 0.32f, 1.95f}, 0.32f, {0.86f, 0.84f, 0.79f}, MaterialType::Diffuse));
 
     return scene;
+}
+
+Scene create_cornell_orbs_scene() {
+    Scene scene;
+    scene.camera.target = {0.0f, 1.75f, -0.35f};
+    scene.camera.yaw = 0.0f;
+    scene.camera.pitch = 0.03f;
+    scene.camera.distance = 6.1f;
+    scene.camera.fov_deg = 46.0f;
+    scene.sky_intensity = 0.14f;
+    scene.metal_roughness = 0.04f;
+    scene.dirty = true;
+
+    constexpr float kWallR = 60.0f;
+    scene.spheres.reserve(10);
+
+    // Floor, ceiling, and bounding walls (radius 60 avoids float32 precision acne)
+    scene.spheres.push_back(make_sphere({0.0f, -kWallR, 0.0f}, kWallR, {0.72f, 0.70f, 0.67f}, MaterialType::Diffuse));
+    scene.spheres.push_back(make_sphere({0.0f, 4.6f + kWallR, 0.0f}, kWallR, {0.74f, 0.73f, 0.70f}, MaterialType::Diffuse));
+    scene.spheres.push_back(make_sphere({-3.35f - kWallR, 2.3f, 0.0f}, kWallR, {0.76f, 0.16f, 0.14f}, MaterialType::Diffuse)); // Crimson left
+    scene.spheres.push_back(make_sphere({3.35f + kWallR, 2.3f, 0.0f}, kWallR, {0.14f, 0.62f, 0.28f}, MaterialType::Diffuse));  // Emerald right
+    scene.spheres.push_back(make_sphere({0.0f, 2.3f, -3.2f - kWallR}, kWallR, {0.74f, 0.73f, 0.70f}, MaterialType::Diffuse));  // Back wall
+
+    // Warm overhead ceiling light sphere protruding slightly into the room
+    scene.spheres.push_back(make_sphere({0.0f, 4.55f, -0.35f}, 1.05f, {1.0f, 0.90f, 0.74f}, MaterialType::Emissive, 0.0f, 1.0f, 9.0f));
+
+    // Hero floating crystal glass sphere (center)
+    scene.spheres.push_back(make_sphere({0.0f, 1.65f, 0.25f}, 0.92f, {0.98f, 0.99f, 1.0f}, MaterialType::Dielectric, 0.0f, 1.52f));
+
+    // Polished chrome sphere (back-left)
+    scene.spheres.push_back(make_sphere({-1.65f, 0.98f, -1.15f}, 0.98f, {0.90f, 0.92f, 0.95f}, MaterialType::Metal, scene.metal_roughness));
+
+    // Brushed gold sphere (back-right)
+    scene.spheres.push_back(make_sphere({1.62f, 0.80f, -0.95f}, 0.80f, {0.94f, 0.74f, 0.34f}, MaterialType::Metal, 0.10f));
+
+    // Matte ivory accent sphere (front-left)
+    scene.spheres.push_back(make_sphere({-1.15f, 0.40f, 1.15f}, 0.40f, {0.88f, 0.86f, 0.82f}, MaterialType::Diffuse));
+
+    return scene;
+}
+
+static constexpr std::array<ScenePreset, 2> kScenePresets = {{
+    {"showcase", "Studio Spheres",
+     "Open sky hero study with brushed gold metal, dielectric glass, terracotta diffuse, and dual emissive accents.",
+     &create_default_scene},
+    {"cornell_orbs", "Prism Atrium",
+     "Crimson and emerald enclosed atrium demonstrating diffuse color bleed, central glass refraction, and chrome/gold reflections.",
+     &create_cornell_orbs_scene},
+}};
+
+std::span<const ScenePreset> get_scene_presets() noexcept {
+    return kScenePresets;
+}
+
+std::optional<Scene> create_scene_by_id(std::string_view id) {
+    for (const auto& preset : kScenePresets) {
+        if (preset.id == id) {
+            return preset.build();
+        }
+    }
+    return std::nullopt;
 }
 
 } // namespace rt

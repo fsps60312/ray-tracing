@@ -1,12 +1,16 @@
 # Zero-dependency DIY C++23 Ray Tracer Makefile
 # Targets:
-#   make win      - Cross-compile or build standalone build/raytracer.exe (no Visual Studio)
-#   make linux    - Build native Linux X11/GLX build/raytracer
-#   make test     - Build and run CPU tracer verification test
-#   make test-san - Build and run CPU tracer test with ASan + UBSan
-#   make clean    - Remove build/
+#   make win             - Cross-compile or build standalone build/raytracer.exe (no Visual Studio)
+#   make linux           - Build native Linux X11/GLX build/raytracer
+#   make test            - Build and run CPU tracer verification test
+#   make test-san        - Build and run CPU tracer test with ASan + UBSan
+#   make render-examples - Render all ScenePresets headlessly to docs/renders/*.png
+#   make web             - Extract and validate web/blogspot-embed.html
+#   make check           - Full gate: version sync, test, test-san, linux, win, web
+#   make clean           - Remove build/
 
 CXX_LINUX := g++
+PYTHON := python3
 COMMON_FLAGS := -std=c++23 -O2 -Wall -Wextra -Wshadow -Wconversion -Wsign-conversion -Wnull-dereference -Werror=return-type -Isrc
 SAN_FLAGS := -std=c++23 -O1 -g -Wall -Wextra -Wshadow -Wconversion -Wsign-conversion -Wnull-dereference -Werror=return-type -fsanitize=address,undefined -fno-omit-frame-pointer -Isrc
 
@@ -21,6 +25,7 @@ CORE_SRCS := \
 WIN_SRCS := $(CORE_SRCS) src/platform/platform_win32.cpp
 LINUX_SRCS := $(CORE_SRCS) src/platform/platform_linux.cpp
 TEST_SRCS := tests/test_cpu_tracer.cpp src/scene/scene.cpp src/tracer/cpu_tracer.cpp
+RENDER_CLI_SRCS := tools/render_cli.cpp src/scene/scene.cpp src/tracer/cpu_tracer.cpp
 
 WIN_LIBS := -lopengl32 -lgdi32 -luser32
 LINUX_LIBS := -lX11 -lGL -lm
@@ -56,7 +61,7 @@ else
 	WIN_CXX :=
 endif
 
-.PHONY: all win linux test test-san clean
+.PHONY: all win linux test test-san render-examples web check clean
 
 all: win
 
@@ -65,7 +70,7 @@ build:
 
 win: build
 ifeq ($(WIN_CXX),)
-	$(error No Windows compiler found. Install zig, place portable zig in .tools/zig/zig, or install x86_64-w64-mingw32-g++ / g++.exe)
+	$(error No Windows compiler found. Install zig, place portable zig in /tmp/zig/zig, or install x86_64-w64-mingw32-g++ / g++.exe)
 endif
 	@echo "[win] Building build/raytracer.exe..."
 	$(WIN_CXX) $(COMMON_FLAGS) $(WIN_SRCS) -o build/raytracer.exe $(WIN_LDFLAGS) $(WIN_LIBS)
@@ -85,6 +90,24 @@ test-san: build
 	@echo "[test-san] Building and running build/test_cpu_tracer_san (ASan+UBSan)..."
 	$(CXX_LINUX) $(SAN_FLAGS) $(TEST_SRCS) -o build/test_cpu_tracer_san -lm
 	./build/test_cpu_tracer_san
+
+render-examples: build
+	@echo "[render] Building build/render_cli..."
+	$(CXX_LINUX) $(COMMON_FLAGS) -pthread $(RENDER_CLI_SRCS) -o build/render_cli -lm
+	./build/render_cli --scene all --width 640 --height 360 --spp 48 --bounces 6 --out-dir docs/renders
+	$(PYTHON) tools/ppm_to_png.py --remove-ppm docs/renders
+
+web:
+	$(PYTHON) tools/build_web.py
+
+check:
+	$(PYTHON) tools/bump_version.py --check
+	$(MAKE) test
+	$(MAKE) test-san
+	$(MAKE) linux
+	$(MAKE) win
+	$(MAKE) web
+	@echo "[check] ALL CHECKS PASSED"
 
 clean:
 	rm -rf build

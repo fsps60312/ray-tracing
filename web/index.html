@@ -1,0 +1,995 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>DIY Path Tracer — Interactive Web Preview</title>
+<style>
+  html, body {
+    margin: 0;
+    padding: 20px;
+    background: #0b0e14;
+    color: #e6edf5;
+    font-family: ui-sans-serif, system-ui, -apple-system, Segoe UI, Roboto, sans-serif;
+  }
+</style>
+</head>
+<body>
+<!-- RT_EMBED_START -->
+<style>
+  .rt-app {
+    box-sizing: border-box;
+    max-width: 960px;
+    margin: 0 auto;
+    background: #121722;
+    border: 1px solid #2b3648;
+    border-radius: 10px;
+    overflow: hidden;
+    color: #e6edf5;
+    font-family: ui-sans-serif, system-ui, -apple-system, Segoe UI, Roboto, sans-serif;
+    font-size: 13px;
+    line-height: 1.4;
+  }
+  .rt-app *, .rt-app *::before, .rt-app *::after {
+    box-sizing: border-box;
+  }
+  .rt-header {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+    padding: 10px 14px;
+    background: #1a2232;
+    border-bottom: 1px solid #2b3648;
+  }
+  .rt-title {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    font-weight: 600;
+    font-size: 14px;
+  }
+  .rt-badge {
+    display: inline-block;
+    padding: 2px 7px;
+    border-radius: 999px;
+    font-size: 11px;
+    font-weight: 600;
+    background: #25344d;
+    color: #8cc4ff;
+    border: 1px solid #3a5178;
+  }
+  .rt-backend {
+    display: inline-block;
+    padding: 2px 8px;
+    border-radius: 999px;
+    font-size: 11px;
+    font-weight: 600;
+    background: #173329;
+    color: #6ee7b7;
+    border: 1px solid #285c49;
+  }
+  .rt-backend.rt-fallback {
+    background: #332917;
+    color: #fcd34d;
+    border-color: #6b5324;
+  }
+  .rt-stats {
+    font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+    font-size: 12px;
+    color: #b7c4d6;
+  }
+  .rt-stage {
+    position: relative;
+    width: 100%;
+    aspect-ratio: 16 / 9;
+    background: #070a10;
+    touch-action: none;
+    user-select: none;
+  }
+  .rt-canvas {
+    display: block;
+    width: 100%;
+    height: 100%;
+    cursor: grab;
+  }
+  .rt-canvas:active {
+    cursor: grabbing;
+  }
+  .rt-hint {
+    position: absolute;
+    left: 10px;
+    bottom: 8px;
+    padding: 3px 8px;
+    border-radius: 5px;
+    background: rgba(11, 14, 20, 0.72);
+    color: #b7c4d6;
+    font-size: 11px;
+    pointer-events: none;
+  }
+  .rt-error {
+    position: absolute;
+    inset: 0;
+    display: none;
+    align-items: center;
+    justify-content: center;
+    padding: 24px;
+    text-align: center;
+    background: rgba(7, 10, 16, 0.92);
+    color: #fca5a5;
+  }
+  .rt-controls {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(170px, 1fr));
+    gap: 10px 14px;
+    padding: 12px 14px;
+    background: #161d2b;
+    border-top: 1px solid #2b3648;
+  }
+  .rt-ctrl {
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+  }
+  .rt-ctrl label {
+    display: flex;
+    justify-content: space-between;
+    font-size: 12px;
+    color: #cbd5e1;
+  }
+  .rt-ctrl input[type="range"] {
+    width: 100%;
+    accent-color: #4f9cf9;
+    margin: 0;
+  }
+  .rt-ctrl select,
+  .rt-btn {
+    padding: 6px 10px;
+    border-radius: 6px;
+    border: 1px solid #3a4a66;
+    background: #222d42;
+    color: #e6edf5;
+    font-size: 12px;
+    cursor: pointer;
+  }
+  .rt-btn:hover,
+  .rt-ctrl select:hover {
+    background: #2b3954;
+  }
+  .rt-actions {
+    display: flex;
+    gap: 8px;
+    align-items: flex-end;
+  }
+  .rt-actions .rt-btn {
+    flex: 1;
+  }
+</style>
+
+<div class="rt-app" data-rt-version="0.1.0">
+  <div class="rt-header">
+    <div class="rt-title">
+      <span>DIY Path Tracer</span>
+      <span class="rt-badge">v0.1.0</span>
+      <span class="rt-backend" data-role="backend">Initializing...</span>
+    </div>
+    <div class="rt-stats" data-role="stats">SPP: 0 | FPS: 0.0</div>
+  </div>
+  <div class="rt-stage">
+    <canvas class="rt-canvas" width="640" height="360"></canvas>
+    <div class="rt-hint">Drag: Orbit &middot; Right/Shift+Drag: Pan &middot; Wheel: Zoom</div>
+    <div class="rt-error" data-role="error"></div>
+  </div>
+  <div class="rt-controls">
+    <div class="rt-ctrl">
+      <label><span>Scene</span></label>
+      <select data-role="scene">
+        <option value="showcase">Studio Spheres</option>
+        <option value="cornell_orbs">Prism Atrium</option>
+      </select>
+    </div>
+    <div class="rt-ctrl">
+      <label><span>Max Bounces</span><span data-val="bounces">6</span></label>
+      <input type="range" data-role="bounces" min="1" max="12" step="1" value="6">
+    </div>
+    <div class="rt-ctrl">
+      <label><span>Exposure</span><span data-val="exposure">1.00</span></label>
+      <input type="range" data-role="exposure" min="0.2" max="3.0" step="0.05" value="1.0">
+    </div>
+    <div class="rt-ctrl">
+      <label><span>FOV</span><span data-val="fov">45</span></label>
+      <input type="range" data-role="fov" min="25" max="85" step="1" value="45">
+    </div>
+    <div class="rt-ctrl">
+      <label><span>Metal Rough</span><span data-val="roughness">0.08</span></label>
+      <input type="range" data-role="roughness" min="0.0" max="0.8" step="0.01" value="0.08">
+    </div>
+    <div class="rt-ctrl">
+      <label><span>Sky Intensity</span><span data-val="sky">1.00</span></label>
+      <input type="range" data-role="sky" min="0.0" max="2.5" step="0.05" value="1.0">
+    </div>
+    <div class="rt-actions">
+      <button type="button" class="rt-btn" data-role="reset-cam">Reset Cam</button>
+      <button type="button" class="rt-btn" data-role="reset-accum">Reset SPP</button>
+    </div>
+  </div>
+</div>
+
+<script>
+(() => {
+  "use strict";
+  const apps = document.querySelectorAll(".rt-app:not([data-rt-init])");
+  const root = apps[apps.length - 1];
+  if (!root) return;
+  root.setAttribute("data-rt-init", "1");
+
+  const canvas = root.querySelector(".rt-canvas");
+  const backendEl = root.querySelector('[data-role="backend"]');
+  const statsEl = root.querySelector('[data-role="stats"]');
+  const errorEl = root.querySelector('[data-role="error"]');
+  const sceneSel = root.querySelector('[data-role="scene"]');
+  const btnResetCam = root.querySelector('[data-role="reset-cam"]');
+  const btnResetAccum = root.querySelector('[data-role="reset-accum"]');
+
+  const MAT_DIFFUSE = 0, MAT_METAL = 1, MAT_EMISSIVE = 2, MAT_DIELECTRIC = 3;
+  const MAX_SPHERES = 16;
+
+  // Matches src/scene/scene.cpp exactly (GpuSphere = 12 floats / 48 bytes)
+  const SCENES = {
+    showcase: {
+      name: "Studio Spheres",
+      cam: { target: [0.0, 0.85, 0.0], yaw: 0.35, pitch: 0.22, distance: 6.2, fov: 45.0 },
+      sky: 1.0,
+      roughness: 0.08,
+      spheres: [
+        [0.0, -100.0, 0.0, 100.0,   0.42, 0.44, 0.48, MAT_DIFFUSE,    0.00, 1.00, 0.0, 0.0],
+        [0.0,    1.0, 0.0,   1.0,   0.88, 0.78, 0.58, MAT_METAL,      0.08, 1.00, 0.0, 0.0],
+        [-2.05, 0.85, 0.55, 0.85,   0.97, 0.99, 1.00, MAT_DIELECTRIC, 0.00, 1.50, 0.0, 0.0],
+        [2.10,  0.80, 0.30, 0.80,   0.78, 0.27, 0.22, MAT_DIFFUSE,    0.00, 1.00, 0.0, 0.0],
+        [-1.60, 4.40, 1.80, 1.10,   1.00, 0.88, 0.72, MAT_EMISSIVE,   0.00, 1.00, 6.5, 0.0],
+        [1.85,  0.42, 1.75, 0.42,   0.45, 0.82, 1.00, MAT_EMISSIVE,   0.00, 1.00, 5.5, 0.0],
+        [-1.00, 0.55,-2.30, 0.55,   0.20, 0.58, 0.56, MAT_DIFFUSE,    0.00, 1.00, 0.0, 0.0],
+        [1.65,  0.65,-2.10, 0.65,   0.85, 0.88, 0.92, MAT_METAL,      0.08, 1.00, 0.0, 0.0],
+        [-0.35, 0.32, 1.95, 0.32,   0.86, 0.84, 0.79, MAT_DIFFUSE,    0.00, 1.00, 0.0, 0.0]
+      ]
+    },
+    cornell_orbs: {
+      name: "Prism Atrium",
+      cam: { target: [0.0, 1.75, -0.35], yaw: 0.0, pitch: 0.03, distance: 6.1, fov: 46.0 },
+      sky: 0.14,
+      roughness: 0.04,
+      spheres: [
+        [0.0,   -60.0,   0.0, 60.0,  0.72, 0.70, 0.67, MAT_DIFFUSE,    0.00, 1.00, 0.0, 0.0],
+        [0.0,    64.6,   0.0, 60.0,  0.74, 0.73, 0.70, MAT_DIFFUSE,    0.00, 1.00, 0.0, 0.0],
+        [-63.35,  2.3,   0.0, 60.0,  0.76, 0.16, 0.14, MAT_DIFFUSE,    0.00, 1.00, 0.0, 0.0],
+        [ 63.35,  2.3,   0.0, 60.0,  0.14, 0.62, 0.28, MAT_DIFFUSE,    0.00, 1.00, 0.0, 0.0],
+        [0.0,     2.3, -63.2, 60.0,  0.74, 0.73, 0.70, MAT_DIFFUSE,    0.00, 1.00, 0.0, 0.0],
+        [0.0,    4.55, -0.35, 1.05,  1.00, 0.90, 0.74, MAT_EMISSIVE,   0.00, 1.00, 9.0, 0.0],
+        [0.0,    1.65,  0.25, 0.92,  0.98, 0.99, 1.00, MAT_DIELECTRIC, 0.00, 1.52, 0.0, 0.0],
+        [-1.65,  0.98, -1.15, 0.98,  0.90, 0.92, 0.95, MAT_METAL,      0.04, 1.00, 0.0, 0.0],
+        [ 1.62,  0.80, -0.95, 0.80,  0.94, 0.74, 0.34, MAT_METAL,      0.10, 1.00, 0.0, 0.0],
+        [-1.15,  0.40,  1.15, 0.40,  0.88, 0.86, 0.82, MAT_DIFFUSE,    0.00, 1.00, 0.0, 0.0]
+      ]
+    }
+  };
+
+  function vSub(a, b) { return [a[0]-b[0], a[1]-b[1], a[2]-b[2]]; }
+  function vCross(a, b) { return [a[1]*b[2]-a[2]*b[1], a[2]*b[0]-a[0]*b[2], a[0]*b[1]-a[1]*b[0]]; }
+  function vNorm(a) {
+    const l = Math.hypot(a[0], a[1], a[2]);
+    return l > 1e-8 ? [a[0]/l, a[1]/l, a[2]/l] : [0, 0, 0];
+  }
+
+  const state = {
+    sceneId: "showcase",
+    target: [0, 0.85, 0],
+    yaw: 0.35,
+    pitch: 0.22,
+    distance: 6.2,
+    fov: 45.0,
+    bounces: 6,
+    exposure: 1.0,
+    roughness: 0.08,
+    sky: 1.0,
+    frame: 0,
+    sphereData: new Float32Array(MAX_SPHERES * 12),
+    sphereCount: 0,
+    spheresDirty: true
+  };
+
+  function syncSliders() {
+    const set = (role, val, fmt) => {
+      const el = root.querySelector(`input[data-role="${role}"]`);
+      const vl = root.querySelector(`[data-val="${role}"]`);
+      if (el) el.value = String(val);
+      if (vl) vl.textContent = fmt(val);
+    };
+    set("bounces", state.bounces, v => String(v));
+    set("exposure", state.exposure, v => Number(v).toFixed(2));
+    set("fov", state.fov, v => String(Math.round(v)));
+    set("roughness", state.roughness, v => Number(v).toFixed(2));
+    set("sky", state.sky, v => Number(v).toFixed(2));
+  }
+
+  function packSpheres() {
+    const sc = SCENES[state.sceneId];
+    state.sphereData.fill(0);
+    state.sphereCount = sc.spheres.length;
+    for (let i = 0; i < sc.spheres.length; i++) {
+      const src = sc.spheres[i];
+      const off = i * 12;
+      for (let k = 0; k < 12; k++) state.sphereData[off + k] = src[k];
+      if (src[7] === MAT_METAL) state.sphereData[off + 8] = state.roughness;
+    }
+    state.spheresDirty = true;
+  }
+
+  function loadScene(id) {
+    const sc = SCENES[id];
+    state.sceneId = id;
+    state.target = sc.cam.target.slice();
+    state.yaw = sc.cam.yaw;
+    state.pitch = sc.cam.pitch;
+    state.distance = sc.cam.distance;
+    state.fov = sc.cam.fov;
+    state.sky = sc.sky;
+    state.roughness = sc.roughness;
+    state.frame = 0;
+    packSpheres();
+    syncSliders();
+  }
+
+  function computeCamera(aspect) {
+    const cp = Math.cos(state.pitch);
+    const origin = [
+      state.target[0] + Math.sin(state.yaw) * cp * state.distance,
+      state.target[1] + Math.sin(state.pitch) * state.distance,
+      state.target[2] + Math.cos(state.yaw) * cp * state.distance
+    ];
+    const forward = vNorm(vSub(state.target, origin));
+    const right = vNorm(vCross(forward, [0, 1, 0]));
+    const up = vNorm(vCross(right, forward));
+    return {
+      origin_fov: [origin[0], origin[1], origin[2], state.fov],
+      forward_aspect: [forward[0], forward[1], forward[2], aspect],
+      right: [right[0], right[1], right[2], 0],
+      up: [up[0], up[1], up[2], 0]
+    };
+  }
+
+  // Controls binding
+  sceneSel.addEventListener("change", () => loadScene(sceneSel.value));
+  btnResetCam.addEventListener("click", () => loadScene(state.sceneId));
+  btnResetAccum.addEventListener("click", () => { state.frame = 0; });
+
+  const bindRange = (role, onVal, fmt, resetAccum) => {
+    const el = root.querySelector(`input[data-role="${role}"]`);
+    const vl = root.querySelector(`[data-val="${role}"]`);
+    el.addEventListener("input", () => {
+      const v = Number(el.value);
+      onVal(v);
+      vl.textContent = fmt(v);
+      if (resetAccum) state.frame = 0;
+    });
+  };
+  bindRange("bounces", v => state.bounces = v | 0, v => String(v | 0), true);
+  bindRange("exposure", v => state.exposure = v, v => v.toFixed(2), false);
+  bindRange("fov", v => state.fov = v, v => String(Math.round(v)), true);
+  bindRange("roughness", v => { state.roughness = v; packSpheres(); }, v => v.toFixed(2), true);
+  bindRange("sky", v => state.sky = v, v => v.toFixed(2), true);
+
+  let dragging = false, dragPan = false, lastX = 0, lastY = 0;
+  canvas.addEventListener("contextmenu", e => e.preventDefault());
+  canvas.addEventListener("pointerdown", e => {
+    canvas.setPointerCapture(e.pointerId);
+    dragging = true;
+    dragPan = (e.button === 1 || e.button === 2 || e.shiftKey);
+    lastX = e.clientX;
+    lastY = e.clientY;
+  });
+  canvas.addEventListener("pointermove", e => {
+    if (!dragging) return;
+    const dx = e.clientX - lastX;
+    const dy = e.clientY - lastY;
+    lastX = e.clientX;
+    lastY = e.clientY;
+    if (dragPan) {
+      const cam = computeCamera(canvas.width / canvas.height);
+      const scale = state.distance * 0.0022;
+      for (let i = 0; i < 3; i++) {
+        state.target[i] += cam.right[i] * (-dx * scale) + cam.up[i] * (dy * scale);
+      }
+    } else {
+      state.yaw -= dx * 0.007;
+      state.pitch = Math.max(-1.45, Math.min(1.45, state.pitch + dy * 0.007));
+    }
+    state.frame = 0;
+  });
+  const endDrag = () => { dragging = false; };
+  canvas.addEventListener("pointerup", endDrag);
+  canvas.addEventListener("pointercancel", endDrag);
+  canvas.addEventListener("wheel", e => {
+    e.preventDefault();
+    const delta = -Math.sign(e.deltaY);
+    state.distance = Math.max(1.2, Math.min(40.0, state.distance * Math.exp(-delta * 0.12)));
+    state.frame = 0;
+  }, { passive: false });
+
+  // ----- WebGPU Compute Backend -----
+  const WGSL_COMPUTE = /* wgsl */`
+struct Sphere {
+  center_radius : vec4<f32>,
+  albedo_type   : vec4<f32>,
+  params        : vec4<f32>,
+};
+struct Uniforms {
+  cam_origin_fov     : vec4<f32>,
+  cam_forward_aspect : vec4<f32>,
+  cam_right          : vec4<f32>,
+  cam_up             : vec4<f32>,
+  dims               : vec4<u32>, // x=w, y=h, z=sphereCount, w=frameIndex
+  misc               : vec4<f32>, // x=maxBounces, y=skyIntensity
+};
+@group(0) @binding(0) var<uniform> u : Uniforms;
+@group(0) @binding(1) var<storage, read> spheres : array<Sphere>;
+@group(0) @binding(2) var<storage, read_write> accum : array<vec4<f32>>;
+
+const TWO_PI : f32 = 6.28318530718;
+
+fn pcg_next(state: ptr<function, u32>) -> u32 {
+  *state = (*state) * 747796405u + 2891336453u;
+  let s = *state;
+  let word = ((s >> ((s >> 28u) + 4u)) ^ s) * 277803737u;
+  return (word >> 22u) ^ word;
+}
+fn rand01(state: ptr<function, u32>) -> f32 {
+  return f32(pcg_next(state)) * (1.0 / 4294967296.0);
+}
+fn random_unit_vector(state: ptr<function, u32>) -> vec3<f32> {
+  let z = rand01(state) * 2.0 - 1.0;
+  let a = rand01(state) * TWO_PI;
+  let r = sqrt(max(0.0, 1.0 - z * z));
+  return vec3<f32>(r * cos(a), r * sin(a), z);
+}
+fn schlick(cosine: f32, ref_idx: f32) -> f32 {
+  var r0 = (1.0 - ref_idx) / (1.0 + ref_idx);
+  r0 = r0 * r0;
+  return r0 + (1.0 - r0) * pow(1.0 - cosine, 5.0);
+}
+fn sample_sky(rd: vec3<f32>, sky_i: f32) -> vec3<f32> {
+  let t = clamp(0.5 * (rd.y + 1.0), 0.0, 1.0);
+  let sky = mix(vec3<f32>(0.82, 0.88, 0.96), vec3<f32>(0.22, 0.42, 0.78), t) * sky_i;
+  let sun_dir = normalize(vec3<f32>(-0.45, 0.65, 0.55));
+  let sun = pow(max(dot(rd, sun_dir), 0.0), 128.0) * 6.0 * sky_i;
+  return sky + vec3<f32>(1.0, 0.93, 0.82) * sun;
+}
+
+struct Hit { hit: bool, t: f32, pos: vec3<f32>, n: vec3<f32>, front: bool, idx: u32 };
+
+fn intersect_scene(ro: vec3<f32>, rd: vec3<f32>) -> Hit {
+  var rec = Hit(false, 1e30, vec3<f32>(0.0), vec3<f32>(0.0), true, 0u);
+  for (var i = 0u; i < u.dims.z; i++) {
+    let c = spheres[i].center_radius.xyz;
+    let r = spheres[i].center_radius.w;
+    let oc = ro - c;
+    let b = dot(oc, rd);
+    let cc = dot(oc, oc) - r * r;
+    let disc = b * b - cc;
+    if (disc > 0.0) {
+      let sd = sqrt(disc);
+      var t = -b - sd;
+      if (t < 0.001) { t = -b + sd; }
+      if (t >= 0.001 && t < rec.t) {
+        let pos = ro + rd * t;
+        let out_n = (pos - c) / r;
+        let front = dot(rd, out_n) < 0.0;
+        rec = Hit(true, t, pos, select(-out_n, out_n, front), front, i);
+      }
+    }
+  }
+  return rec;
+}
+
+@compute @workgroup_size(8, 8)
+fn main(@builtin(global_invocation_id) gid: vec3<u32>) {
+  let w = u.dims.x;
+  let h = u.dims.y;
+  if (gid.x >= w || gid.y >= h) { return; }
+
+  let frame = u.dims.w;
+  var rng = gid.x * 1973u + (h - 1u - gid.y) * 9277u + (frame + 1u) * 26699u;
+  _ = pcg_next(&rng);
+
+  let jx = rand01(&rng);
+  let jy = rand01(&rng);
+  // Flip Y so top-left WebGPU image matches +Y-up OpenGL/CPU orientation
+  let uv = vec2<f32>((f32(gid.x) + jx) / f32(w), 1.0 - (f32(gid.y) + jy) / f32(h));
+  let ndc = uv * 2.0 - 1.0;
+
+  let fov_rad = u.cam_origin_fov.w * (3.14159265359 / 180.0);
+  let half_h = tan(fov_rad * 0.5);
+  let half_w = half_h * u.cam_forward_aspect.w;
+
+  var ro = u.cam_origin_fov.xyz;
+  var rd = normalize(u.cam_forward_aspect.xyz + u.cam_right.xyz * (ndc.x * half_w) + u.cam_up.xyz * (ndc.y * half_h));
+
+  var throughput = vec3<f32>(1.0);
+  var radiance = vec3<f32>(0.0);
+  let max_b = i32(u.misc.x);
+  for (var b = 0; b < max_b; b++) {
+    let rec = intersect_scene(ro, rd);
+    if (!rec.hit) {
+      radiance += throughput * sample_sky(rd, u.misc.y);
+      break;
+    }
+    let s = spheres[rec.idx];
+    let albedo = s.albedo_type.xyz;
+    let mtype = i32(s.albedo_type.w + 0.5);
+    if (mtype == 2) {
+      radiance += throughput * albedo * s.params.z;
+      break;
+    } else if (mtype == 0) {
+      var sc = rec.n + random_unit_vector(&rng);
+      if (dot(sc, sc) < 1e-6) { sc = rec.n; }
+      ro = rec.pos + rec.n * 0.0015;
+      rd = normalize(sc);
+      throughput *= albedo;
+    } else if (mtype == 1) {
+      let refl = reflect(rd, rec.n) + random_unit_vector(&rng) * s.params.x;
+      if (dot(refl, rec.n) <= 0.0) { break; }
+      ro = rec.pos + rec.n * 0.0015;
+      rd = normalize(refl);
+      throughput *= albedo;
+    } else if (mtype == 3) {
+      let ior = s.params.y;
+      let ratio = select(ior, 1.0 / ior, rec.front);
+      let ct = min(dot(-rd, rec.n), 1.0);
+      let st = sqrt(max(0.0, 1.0 - ct * ct));
+      let cant = ratio * st > 1.0;
+      if (cant || schlick(ct, ratio) > rand01(&rng)) {
+        rd = normalize(reflect(rd, rec.n));
+        ro = rec.pos + rec.n * 0.0015;
+      } else {
+        rd = normalize(refract(rd, rec.n, ratio));
+        ro = rec.pos - rec.n * 0.0015;
+      }
+      throughput *= albedo;
+    } else {
+      break;
+    }
+  }
+  radiance = clamp(radiance, vec3<f32>(0.0), vec3<f32>(20.0));
+  let idx = gid.y * w + gid.x;
+  var col = radiance;
+  if (frame > 0u) {
+    col = mix(accum[idx].rgb, radiance, 1.0 / f32(frame + 1u));
+  }
+  accum[idx] = vec4<f32>(col, 1.0);
+}
+`;
+
+  const WGSL_DISPLAY = /* wgsl */`
+struct DispU { w: u32, h: u32, exposure: f32, pad: f32 };
+@group(0) @binding(0) var<uniform> d : DispU;
+@group(0) @binding(1) var<storage, read> accum : array<vec4<f32>>;
+
+@vertex fn vs(@builtin(vertex_index) vid: u32) -> @builtin(position) vec4<f32> {
+  let pos = array<vec2<f32>, 3>(vec2<f32>(-1.0, -1.0), vec2<f32>(3.0, -1.0), vec2<f32>(-1.0, 3.0));
+  return vec4<f32>(pos[vid], 0.0, 1.0);
+}
+fn aces(x: vec3<f32>) -> vec3<f32> {
+  return clamp((x * (2.51 * x + 0.03)) / (x * (2.43 * x + 0.59) + 0.14), vec3<f32>(0.0), vec3<f32>(1.0));
+}
+@fragment fn fs(@builtin(position) p: vec4<f32>) -> @location(0) vec4<f32> {
+  let x = min(u32(p.x), d.w - 1u);
+  let y = min(u32(p.y), d.h - 1u);
+  var c = max(accum[y * d.w + x].rgb, vec3<f32>(0.0)) * d.exposure;
+  c = pow(aces(c), vec3<f32>(1.0 / 2.2));
+  return vec4<f32>(c, 1.0);
+}
+`;
+
+  async function initWebGPU() {
+    if (!navigator.gpu) return null;
+    const adapter = await navigator.gpu.requestAdapter();
+    if (!adapter) return null;
+    const device = await adapter.requestDevice();
+    const ctx = canvas.getContext("webgpu");
+    if (!ctx) return null;
+    const format = navigator.gpu.getPreferredCanvasFormat();
+    ctx.configure({ device, format, alphaMode: "opaque" });
+
+    const w = canvas.width, h = canvas.height;
+    const uniformBuf = device.createBuffer({ size: 96, usage: GPUBufferUsage.UNIFORM | GPUBufferUsage.COPY_DST });
+    const dispBuf = device.createBuffer({ size: 16, usage: GPUBufferUsage.UNIFORM | GPUBufferUsage.COPY_DST });
+    const sphereBuf = device.createBuffer({ size: state.sphereData.byteLength, usage: GPUBufferUsage.STORAGE | GPUBufferUsage.COPY_DST });
+    const accumBuf = device.createBuffer({ size: w * h * 16, usage: GPUBufferUsage.STORAGE });
+
+    const computePipe = device.createComputePipeline({
+      layout: "auto",
+      compute: { module: device.createShaderModule({ code: WGSL_COMPUTE }), entryPoint: "main" }
+    });
+    const dispMod = device.createShaderModule({ code: WGSL_DISPLAY });
+    const renderPipe = device.createRenderPipeline({
+      layout: "auto",
+      vertex: { module: dispMod, entryPoint: "vs" },
+      fragment: { module: dispMod, entryPoint: "fs", targets: [{ format }] },
+      primitive: { topology: "triangle-list" }
+    });
+
+    const computeBG = device.createBindGroup({
+      layout: computePipe.getBindGroupLayout(0),
+      entries: [
+        { binding: 0, resource: { buffer: uniformBuf } },
+        { binding: 1, resource: { buffer: sphereBuf } },
+        { binding: 2, resource: { buffer: accumBuf } }
+      ]
+    });
+    const renderBG = device.createBindGroup({
+      layout: renderPipe.getBindGroupLayout(0),
+      entries: [
+        { binding: 0, resource: { buffer: dispBuf } },
+        { binding: 1, resource: { buffer: accumBuf } }
+      ]
+    });
+
+    const uF32 = new Float32Array(24);
+    const uU32 = new Uint32Array(uF32.buffer);
+    const dBuf = new ArrayBuffer(16);
+    const dU32 = new Uint32Array(dBuf);
+    const dF32 = new Float32Array(dBuf);
+
+    return {
+      label: "WebGPU Compute",
+      isFallback: false,
+      render() {
+        if (state.spheresDirty) {
+          device.queue.writeBuffer(sphereBuf, 0, state.sphereData);
+          state.spheresDirty = false;
+        }
+        const cam = computeCamera(w / h);
+        uF32.set(cam.origin_fov, 0);
+        uF32.set(cam.forward_aspect, 4);
+        uF32.set(cam.right, 8);
+        uF32.set(cam.up, 12);
+        uU32[16] = w; uU32[17] = h; uU32[18] = state.sphereCount; uU32[19] = state.frame;
+        uF32[20] = state.bounces; uF32[21] = state.sky; uF32[22] = 0; uF32[23] = 0;
+        device.queue.writeBuffer(uniformBuf, 0, uF32);
+
+        dU32[0] = w; dU32[1] = h; dF32[2] = state.exposure; dF32[3] = 0;
+        device.queue.writeBuffer(dispBuf, 0, dBuf);
+
+        const enc = device.createCommandEncoder();
+        const cp = enc.beginComputePass();
+        cp.setPipeline(computePipe);
+        cp.setBindGroup(0, computeBG);
+        cp.dispatchWorkgroups(Math.ceil(w / 8), Math.ceil(h / 8));
+        cp.end();
+
+        const rp = enc.beginRenderPass({
+          colorAttachments: [{
+            view: ctx.getCurrentTexture().createView(),
+            loadOp: "clear",
+            storeOp: "store",
+            clearValue: { r: 0, g: 0, b: 0, a: 1 }
+          }]
+        });
+        rp.setPipeline(renderPipe);
+        rp.setBindGroup(0, renderBG);
+        rp.draw(3);
+        rp.end();
+        device.queue.submit([enc.finish()]);
+        state.frame++;
+      }
+    };
+  }
+
+  // ----- WebGL 2 Fragment-Shader Fallback Backend -----
+  function initWebGL2() {
+    const gl = canvas.getContext("webgl2", { antialias: false, preserveDrawingBuffer: false });
+    if (!gl) return null;
+
+    const hasF32 = !!gl.getExtension("EXT_color_buffer_float");
+    const hasF16 = hasF32 ? false : !!gl.getExtension("EXT_color_buffer_half_float");
+    const intFmt = hasF32 ? gl.RGBA32F : (hasF16 ? gl.RGBA16F : gl.RGBA8);
+    const pixType = hasF32 ? gl.FLOAT : (hasF16 ? gl.HALF_FLOAT : gl.UNSIGNED_BYTE);
+    const canAccum = hasF32 || hasF16;
+
+    const VS = `#version 300 es
+    void main() {
+      vec2 p[3] = vec2[](vec2(-1.0, -1.0), vec2(3.0, -1.0), vec2(-1.0, 3.0));
+      gl_Position = vec4(p[gl_VertexID], 0.0, 1.0);
+    }`;
+
+    const FS_TRACE = `#version 300 es
+    precision highp float;
+    precision highp int;
+    out vec4 frag_color;
+    uniform sampler2D u_prev;
+    uniform vec2 u_res;
+    uniform int u_frame;
+    uniform int u_max_bounces;
+    uniform float u_sky;
+    uniform int u_sphere_count;
+    uniform vec4 u_sphere_cr[${MAX_SPHERES}];
+    uniform vec4 u_sphere_at[${MAX_SPHERES}];
+    uniform vec4 u_sphere_p[${MAX_SPHERES}];
+    uniform vec4 u_cam_o;
+    uniform vec4 u_cam_f;
+    uniform vec4 u_cam_r;
+    uniform vec4 u_cam_u;
+
+    const float TWO_PI = 6.28318530718;
+
+    uint pcg_next(inout uint s) {
+      s = s * 747796405u + 2891336453u;
+      uint word = ((s >> ((s >> 28u) + 4u)) ^ s) * 277803737u;
+      return (word >> 22u) ^ word;
+    }
+    float rand01(inout uint s) { return float(pcg_next(s)) * (1.0 / 4294967296.0); }
+    vec3 rand_unit(inout uint s) {
+      float z = rand01(s) * 2.0 - 1.0;
+      float a = rand01(s) * TWO_PI;
+      float r = sqrt(max(0.0, 1.0 - z * z));
+      return vec3(r * cos(a), r * sin(a), z);
+    }
+    float schlick(float ct, float ri) {
+      float r0 = (1.0 - ri) / (1.0 + ri);
+      r0 *= r0;
+      return r0 + (1.0 - r0) * pow(1.0 - ct, 5.0);
+    }
+    vec3 sample_sky(vec3 rd) {
+      float t = clamp(0.5 * (rd.y + 1.0), 0.0, 1.0);
+      vec3 sky = mix(vec3(0.82, 0.88, 0.96), vec3(0.22, 0.42, 0.78), t) * u_sky;
+      vec3 sun_dir = normalize(vec3(-0.45, 0.65, 0.55));
+      float sun = pow(max(dot(rd, sun_dir), 0.0), 128.0) * 6.0 * u_sky;
+      return sky + vec3(1.0, 0.93, 0.82) * sun;
+    }
+
+    void main() {
+      ivec2 px = ivec2(gl_FragCoord.xy);
+      uint rng = uint(px.x) * 1973u + uint(px.y) * 9277u + uint(u_frame + 1) * 26699u;
+      pcg_next(rng);
+      vec2 j = vec2(rand01(rng), rand01(rng));
+      vec2 uv = (vec2(px) + j) / u_res;
+      vec2 ndc = uv * 2.0 - 1.0;
+      float half_h = tan(radians(u_cam_o.w) * 0.5);
+      float half_w = half_h * u_cam_f.w;
+      vec3 ro = u_cam_o.xyz;
+      vec3 rd = normalize(u_cam_f.xyz + u_cam_r.xyz * (ndc.x * half_w) + u_cam_u.xyz * (ndc.y * half_h));
+
+      vec3 throughput = vec3(1.0);
+      vec3 radiance = vec3(0.0);
+      for (int bounce = 0; bounce < 12; ++bounce) {
+        if (bounce >= u_max_bounces) break;
+        float best_t = 1e30;
+        int hit_idx = -1;
+        vec3 hit_pos = vec3(0.0);
+        vec3 hit_n = vec3(0.0);
+        bool front = true;
+        for (int i = 0; i < ${MAX_SPHERES}; ++i) {
+          if (i >= u_sphere_count) break;
+          vec3 c = u_sphere_cr[i].xyz;
+          float r = u_sphere_cr[i].w;
+          vec3 oc = ro - c;
+          float b = dot(oc, rd);
+          float cc = dot(oc, oc) - r * r;
+          float disc = b * b - cc;
+          if (disc > 0.0) {
+            float sd = sqrt(disc);
+            float t = -b - sd;
+            if (t < 0.001) t = -b + sd;
+            if (t >= 0.001 && t < best_t) {
+              best_t = t;
+              hit_idx = i;
+              hit_pos = ro + rd * t;
+              vec3 out_n = (hit_pos - c) / r;
+              front = dot(rd, out_n) < 0.0;
+              hit_n = front ? out_n : -out_n;
+            }
+          }
+        }
+        if (hit_idx < 0) {
+          radiance += throughput * sample_sky(rd);
+          break;
+        }
+        vec4 at = u_sphere_at[hit_idx];
+        vec4 pr = u_sphere_p[hit_idx];
+        vec3 albedo = at.xyz;
+        int mtype = int(at.w + 0.5);
+        if (mtype == 2) {
+          radiance += throughput * albedo * pr.z;
+          break;
+        } else if (mtype == 0) {
+          vec3 sc = hit_n + rand_unit(rng);
+          if (dot(sc, sc) < 1e-6) sc = hit_n;
+          ro = hit_pos + hit_n * 0.0015;
+          rd = normalize(sc);
+          throughput *= albedo;
+        } else if (mtype == 1) {
+          vec3 refl = reflect(rd, hit_n) + rand_unit(rng) * pr.x;
+          if (dot(refl, hit_n) <= 0.0) break;
+          ro = hit_pos + hit_n * 0.0015;
+          rd = normalize(refl);
+          throughput *= albedo;
+        } else if (mtype == 3) {
+          float ratio = front ? (1.0 / pr.y) : pr.y;
+          float ct = min(dot(-rd, hit_n), 1.0);
+          float st = sqrt(max(0.0, 1.0 - ct * ct));
+          if (ratio * st > 1.0 || schlick(ct, ratio) > rand01(rng)) {
+            rd = normalize(reflect(rd, hit_n));
+            ro = hit_pos + hit_n * 0.0015;
+          } else {
+            rd = normalize(refract(rd, hit_n, ratio));
+            ro = hit_pos - hit_n * 0.0015;
+          }
+          throughput *= albedo;
+        } else {
+          break;
+        }
+      }
+      radiance = clamp(radiance, vec3(0.0), vec3(20.0));
+      vec3 col = radiance;
+      if (u_frame > 0) {
+        vec3 prev = texelFetch(u_prev, px, 0).rgb;
+        col = mix(prev, radiance, 1.0 / float(u_frame + 1));
+      }
+      frag_color = vec4(col, 1.0);
+    }`;
+
+    const FS_DISP = `#version 300 es
+    precision highp float;
+    out vec4 frag_color;
+    uniform sampler2D u_tex;
+    uniform float u_exposure;
+    vec3 aces(vec3 x) {
+      return clamp((x * (2.51 * x + 0.03)) / (x * (2.43 * x + 0.59) + 0.14), 0.0, 1.0);
+    }
+    void main() {
+      vec3 c = max(texelFetch(u_tex, ivec2(gl_FragCoord.xy), 0).rgb, vec3(0.0)) * u_exposure;
+      c = pow(aces(c), vec3(1.0 / 2.2));
+      frag_color = vec4(c, 1.0);
+    }`;
+
+    const compile = (type, src) => {
+      const sh = gl.createShader(type);
+      gl.shaderSource(sh, src);
+      gl.compileShader(sh);
+      if (!gl.getShaderParameter(sh, gl.COMPILE_STATUS)) {
+        throw new Error(gl.getShaderInfoLog(sh) || "GLSL compile failed");
+      }
+      return sh;
+    };
+    const link = (vsSrc, fsSrc) => {
+      const p = gl.createProgram();
+      const vs = compile(gl.VERTEX_SHADER, vsSrc);
+      const fs = compile(gl.FRAGMENT_SHADER, fsSrc);
+      gl.attachShader(p, vs); gl.attachShader(p, fs);
+      gl.linkProgram(p);
+      gl.deleteShader(vs); gl.deleteShader(fs);
+      if (!gl.getProgramParameter(p, gl.LINK_STATUS)) {
+        throw new Error(gl.getProgramInfoLog(p) || "GLSL link failed");
+      }
+      return p;
+    };
+
+    const traceProg = link(VS, FS_TRACE);
+    const dispProg = link(VS, FS_DISP);
+    const vao = gl.createVertexArray();
+    const w = canvas.width, h = canvas.height;
+
+    const makeTarget = () => {
+      const tex = gl.createTexture();
+      gl.bindTexture(gl.TEXTURE_2D, tex);
+      gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.NEAREST);
+      gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.NEAREST);
+      gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE);
+      gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
+      gl.texImage2D(gl.TEXTURE_2D, 0, intFmt, w, h, 0, gl.RGBA, pixType, null);
+      const fbo = gl.createFramebuffer();
+      gl.bindFramebuffer(gl.FRAMEBUFFER, fbo);
+      gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.TEXTURE_2D, tex, 0);
+      return { tex, fbo };
+    };
+    const targets = [makeTarget(), makeTarget()];
+    gl.bindFramebuffer(gl.FRAMEBUFFER, null);
+    let ping = 0;
+
+    const crArr = new Float32Array(MAX_SPHERES * 4);
+    const atArr = new Float32Array(MAX_SPHERES * 4);
+    const prArr = new Float32Array(MAX_SPHERES * 4);
+
+    return {
+      label: canAccum ? "WebGL2 Fallback" : "WebGL2 (8-bit)",
+      isFallback: true,
+      render() {
+        const readT = targets[ping];
+        const writeT = targets[1 - ping];
+        if (state.spheresDirty) {
+          for (let i = 0; i < MAX_SPHERES; i++) {
+            const s = i * 12, d = i * 4;
+            for (let k = 0; k < 4; k++) {
+              crArr[d + k] = state.sphereData[s + k];
+              atArr[d + k] = state.sphereData[s + 4 + k];
+              prArr[d + k] = state.sphereData[s + 8 + k];
+            }
+          }
+          state.spheresDirty = false;
+        }
+        const cam = computeCamera(w / h);
+        gl.bindVertexArray(vao);
+        gl.viewport(0, 0, w, h);
+
+        gl.bindFramebuffer(gl.FRAMEBUFFER, writeT.fbo);
+        gl.useProgram(traceProg);
+        gl.activeTexture(gl.TEXTURE0);
+        gl.bindTexture(gl.TEXTURE_2D, readT.tex);
+        gl.uniform1i(gl.getUniformLocation(traceProg, "u_prev"), 0);
+        gl.uniform2f(gl.getUniformLocation(traceProg, "u_res"), w, h);
+        gl.uniform1i(gl.getUniformLocation(traceProg, "u_frame"), canAccum ? state.frame : 0);
+        gl.uniform1i(gl.getUniformLocation(traceProg, "u_max_bounces"), state.bounces);
+        gl.uniform1f(gl.getUniformLocation(traceProg, "u_sky"), state.sky);
+        gl.uniform1i(gl.getUniformLocation(traceProg, "u_sphere_count"), state.sphereCount);
+        gl.uniform4fv(gl.getUniformLocation(traceProg, "u_sphere_cr[0]"), crArr);
+        gl.uniform4fv(gl.getUniformLocation(traceProg, "u_sphere_at[0]"), atArr);
+        gl.uniform4fv(gl.getUniformLocation(traceProg, "u_sphere_p[0]"), prArr);
+        gl.uniform4fv(gl.getUniformLocation(traceProg, "u_cam_o"), cam.origin_fov);
+        gl.uniform4fv(gl.getUniformLocation(traceProg, "u_cam_f"), cam.forward_aspect);
+        gl.uniform4fv(gl.getUniformLocation(traceProg, "u_cam_r"), cam.right);
+        gl.uniform4fv(gl.getUniformLocation(traceProg, "u_cam_u"), cam.up);
+        gl.drawArrays(gl.TRIANGLES, 0, 3);
+
+        gl.bindFramebuffer(gl.FRAMEBUFFER, null);
+        gl.useProgram(dispProg);
+        gl.activeTexture(gl.TEXTURE0);
+        gl.bindTexture(gl.TEXTURE_2D, writeT.tex);
+        gl.uniform1i(gl.getUniformLocation(dispProg, "u_tex"), 0);
+        gl.uniform1f(gl.getUniformLocation(dispProg, "u_exposure"), state.exposure);
+        gl.drawArrays(gl.TRIANGLES, 0, 3);
+
+        ping = 1 - ping;
+        state.frame++;
+      }
+    };
+  }
+
+  async function boot() {
+    loadScene("showcase");
+    let backend = null;
+    try { backend = await initWebGPU(); } catch (err) { console.warn("WebGPU init skipped:", err); }
+    if (!backend) {
+      try { backend = initWebGL2(); } catch (err) { console.error("WebGL2 init failed:", err); }
+    }
+    if (!backend) {
+      backendEl.textContent = "Unsupported";
+      backendEl.classList.add("rt-fallback");
+      errorEl.style.display = "flex";
+      errorEl.textContent = "Neither WebGPU nor WebGL 2 is available in this browser.";
+      return;
+    }
+
+    backendEl.textContent = backend.label;
+    if (backend.isFallback) backendEl.classList.add("rt-fallback");
+
+    let lastFpsTime = performance.now(), fpsFrames = 0, fps = 0;
+    const tick = (now) => {
+      backend.render();
+      fpsFrames++;
+      if (now - lastFpsTime >= 350) {
+        fps = (fpsFrames * 1000) / (now - lastFpsTime);
+        fpsFrames = 0;
+        lastFpsTime = now;
+      }
+      statsEl.textContent = `SPP: ${state.frame} | FPS: ${fps.toFixed(1)}`;
+      requestAnimationFrame(tick);
+    };
+    requestAnimationFrame(tick);
+  }
+
+  boot();
+})();
+</script>
+<!-- RT_EMBED_END -->
+</body>
+</html>

@@ -186,6 +186,27 @@ void CpuTracer::reset_accumulation() noexcept {
     std::ranges::fill(buffer_, 0.0f);
 }
 
+Vec3 cpu_trace_sample(const Scene& scene,
+                      const GpuCamera& cam,
+                      int px,
+                      int py,
+                      int width,
+                      int height,
+                      int sample_index,
+                      int max_bounces) noexcept {
+    const uint32_t seed = static_cast<uint32_t>(px) * 1973u +
+                          static_cast<uint32_t>(py) * 9277u +
+                          static_cast<uint32_t>(sample_index + 1) * 26699u;
+    Rng rng(seed);
+    (void)rng.next_u32();
+
+    const float jx = rng.next_float();
+    const float jy = rng.next_float();
+    Vec3 ro, rd;
+    generate_primary_ray(cam, px, py, width, height, jx, jy, ro, rd);
+    return trace_ray_cpu(scene, ro, rd, max_bounces, rng);
+}
+
 bool CpuTracer::trace_step(const Scene& scene, int max_bounces, int rows_per_step) {
     if (width_ <= 0 || height_ <= 0 || buffer_.empty()) return false;
 
@@ -197,18 +218,8 @@ bool CpuTracer::trace_step(const Scene& scene, int max_bounces, int rows_per_ste
 
     for (int py = next_row_; py < end_row; ++py) {
         for (int px = 0; px < width_; ++px) {
-            const uint32_t seed = static_cast<uint32_t>(px) * 1973u +
-                                  static_cast<uint32_t>(py) * 9277u +
-                                  static_cast<uint32_t>(frame_index_ + 1) * 26699u;
-            Rng rng(seed);
-            (void)rng.next_u32();
-
-            const float jx = rng.next_float();
-            const float jy = rng.next_float();
-            Vec3 ro, rd;
-            generate_primary_ray(cam, px, py, width_, height_, jx, jy, ro, rd);
-
-            const Vec3 sample_color = trace_ray_cpu(scene, ro, rd, max_bounces, rng);
+            const Vec3 sample_color = cpu_trace_sample(
+                scene, cam, px, py, width_, height_, frame_index_, max_bounces);
             const size_t idx = (static_cast<size_t>(py) * static_cast<size_t>(width_) + static_cast<size_t>(px)) * 4u;
 
             if (frame_index_ == 0) {

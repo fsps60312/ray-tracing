@@ -3,8 +3,12 @@
 #include "scene/scene.h"
 #include "tracer/tracer.h"
 #include "ui/ui.h"
+#include "version.h"
 
+#include <array>
+#include <cstdio>
 #include <optional>
+#include <string_view>
 
 int main() {
     using namespace rt;
@@ -12,8 +16,11 @@ int main() {
     constexpr int kInitWidth = 1280;
     constexpr int kInitHeight = 720;
 
-    WindowPtr win = platform_create_window("DIY Ray Tracer (C++23 / GL 4.3 Compute + CPU Debug)",
-                                           kInitWidth, kInitHeight);
+    std::array<char, 96> win_title{};
+    std::snprintf(win_title.data(), win_title.size(),
+                  "DIY Ray Tracer v%.*s (C++23 / GL 4.3 + CPU Debug)",
+                  static_cast<int>(kVersionString.size()), kVersionString.data());
+    WindowPtr win = platform_create_window(win_title.data(), kInitWidth, kInitHeight);
     if (!win) {
         return 1;
     }
@@ -28,7 +35,9 @@ int main() {
     UiContext ui;
     ui_init(ui, *gfx);
 
-    Scene scene = create_default_scene();
+    const auto presets = get_scene_presets();
+    size_t preset_idx = 0;
+    Scene scene = presets[preset_idx].build();
     TraceSettings settings{};
 
     GpuTracer gpu_tracer;
@@ -129,7 +138,7 @@ int main() {
         }
 
         if (input.key_pressed(Key::R)) {
-            scene.camera.reset();
+            scene = presets[preset_idx].build();
             cam_changed = true;
         }
 
@@ -158,7 +167,11 @@ int main() {
 
         // Build immediate-mode UI panel
         ui_begin(ui, input);
-        ui_begin_panel(ui, "Ray Tracer Controls", 16.0f, 16.0f, 320.0f, 520.0f);
+        std::array<char, 64> panel_title{};
+        std::snprintf(panel_title.data(), panel_title.size(),
+                      "Ray Tracer v%.*s",
+                      static_cast<int>(kVersionString.size()), kVersionString.data());
+        ui_begin_panel(ui, panel_title.data(), 16.0f, 16.0f, 320.0f, 575.0f);
 
         ui_labelf(ui, "FPS: %.1f (%.2f ms)", static_cast<double>(display_fps), static_cast<double>(display_ms));
         ui_labelf(ui, "Res: %dx%d",
@@ -167,8 +180,15 @@ int main() {
         ui_labelf(ui, "SPP: %d  (%s)",
                   settings.mode == TracerMode::GPU ? gpu_tracer.frame_index() : cpu_tracer.frame_index(),
                   settings.mode == TracerMode::GPU ? "GPU Compute" : "CPU Debug");
+        ui_labelf(ui, "Scene: %.*s",
+                  static_cast<int>(presets[preset_idx].name.size()), presets[preset_idx].name.data());
 
         ui_spacer(ui, 6.0f);
+        if (ui_button(ui, "Next Scene")) {
+            preset_idx = (preset_idx + 1u) % presets.size();
+            scene = presets[preset_idx].build();
+            reset_all_accum();
+        }
         if (ui_button(ui, settings.mode == TracerMode::GPU ? "Switch to CPU Debug" : "Switch to GPU Compute")) {
             settings.mode = (settings.mode == TracerMode::GPU) ? TracerMode::CPU : TracerMode::GPU;
         }
@@ -193,7 +213,7 @@ int main() {
 
         ui_spacer(ui, 4.0f);
         if (ui_button(ui, "Reset Camera (R)")) {
-            scene.camera.reset();
+            scene = presets[preset_idx].build();
             reset_all_accum();
         }
         if (ui_button(ui, "Reset Accumulation")) {

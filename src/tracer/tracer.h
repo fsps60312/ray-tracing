@@ -68,6 +68,17 @@ private:
     std::unique_ptr<Impl> impl_;
 };
 
+// Traces a single jittered sample for pixel (px, py) (GL origin: py=0 is bottom).
+// Shared by CpuTracer and tools/render_cli.cpp so math never diverges.
+[[nodiscard]] Vec3 cpu_trace_sample(const Scene& scene,
+                                    const GpuCamera& cam,
+                                    int px,
+                                    int py,
+                                    int width,
+                                    int height,
+                                    int sample_index,
+                                    int max_bounces) noexcept;
+
 // Pure C++ debug tracer — shares exact memory layout and math with the GLSL compute shader.
 // Has zero OpenGL dependencies so it can be unit-tested standalone.
 class CpuTracer {
