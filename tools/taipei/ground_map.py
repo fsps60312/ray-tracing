@@ -340,6 +340,8 @@ def write_rtg_ground_map(
     road_rec = bytearray()
     road_n = 0
     for r in all_roads:
+        if r.is_tunnel:
+            continue
         # Clamp strictly to terrain bbox? Keep points that overlap bbox.
         if not any(x0 - 2.0 <= x <= x1 + 2.0 and z0 - 2.0 <= z <= z1 + 2.0 for x, z in r.pts_xz):
             continue

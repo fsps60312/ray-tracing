@@ -600,10 +600,10 @@ def build_city_arterial_roads_obj(
     def y_sw_at(x: float, z: float) -> float:
         return mesh_y(x, z) + APRON_LIFT + curb_h
 
-    # 1. Terrain-conforming 2-ring upgraded intersections across ALL 12 districts (ZERO flat cliffs!)
+    # 1. Resolve canonical intersection records at exact terrain height (ZERO 3D surface discs!).
+    # Surface roads, sidewalks, curbs, crosswalks & lane markings are synthesized directly into
+    # the terrain texture by the 2-level RTG1 detail rasterizer (zero floating seam/overlap bugs!).
     aprons: list[IntersectionApron] = []
-    apron_grid: dict[tuple[int, int], list[IntersectionApron]] = {}
-    grid_cell = 0.60
     for j in intersections:
         if len(aprons) >= max_upgraded:
             break
@@ -614,129 +614,13 @@ def build_city_arterial_roads_obj(
             continue
         max_hw = max(max(0.055, (a.width_m * 0.5) / 100.0) for a in j.arms)
         apron_r = max_hw + 0.042
-        y_center = y_apron_at(cx, cz)
-        ap = IntersectionApron(j, cx, cz, apron_r, max_hw, y_center, y_center + curb_h, skirt_drop)
-        aprons.append(ap)
-        pad_r = apron_r + xw_approach_len + 0.02
-        for gz in range(int(math.floor((cz - pad_r) / grid_cell)), int(math.floor((cz + pad_r) / grid_cell)) + 1):
-            for gx in range(int(math.floor((cx - pad_r) / grid_cell)), int(math.floor((cx + pad_r) / grid_cell)) + 1):
-                apron_grid.setdefault((gx, gz), []).append(ap)
+        y_center = mesh_y(cx, cz)
+        aprons.append(IntersectionApron(j, cx, cz, apron_r, max_hw, y_center, y_center, 0.0))
 
-        # Watertight 2-ring 24-gon asphalt disc hugging terrain curvature with PLANAR UVs
-        n_disc = 24
-        disc_r = math.hypot(apron_r, max_hw) + 0.008
-        mid_r = disc_r * 0.50
-        c_uv = (cx * UV_ASPHALT, cz * UV_ASPHALT)
-        center_v = (cx, y_center, cz)
-        for i in range(n_disc):
-            a0 = (i / n_disc) * 2.0 * math.pi
-            a1 = ((i + 1) / n_disc) * 2.0 * math.pi
-            ca0, sa0 = math.cos(a0), math.sin(a0)
-            ca1, sa1 = math.cos(a1), math.sin(a1)
-            mx0, mz0 = cx + ca0 * mid_r, cz + sa0 * mid_r
-            mx1, mz1 = cx + ca1 * mid_r, cz + sa1 * mid_r
-            ox0, oz0 = cx + ca0 * disc_r, cz + sa0 * disc_r
-            ox1, oz1 = cx + ca1 * disc_r, cz + sa1 * disc_r
-            ym0, ym1 = y_apron_at(mx0, mz0), y_apron_at(mx1, mz1)
-            yo0, yo1 = y_apron_at(ox0, oz0), y_apron_at(ox1, oz1)
-            # Inner fan (true geometric normal)
-            ob.add_tri(
-                "taipei_asphalt",
-                center_v, (mx1, ym1, mz1), (mx0, ym0, mz0),
-                c_uv, (mx1 * UV_ASPHALT, mz1 * UV_ASPHALT), (mx0 * UV_ASPHALT, mz0 * UV_ASPHALT),
-            )
-            # Outer ring (true geometric normal)
-            ob.add_quad(
-                "taipei_asphalt",
-                (mx0, ym0, mz0), (mx1, ym1, mz1), (ox1, yo1, oz1), (ox0, yo0, oz0),
-                (mx0 * UV_ASPHALT, mz0 * UV_ASPHALT), (mx1 * UV_ASPHALT, mz1 * UV_ASPHALT),
-                (ox1 * UV_ASPHALT, oz1 * UV_ASPHALT), (ox0 * UV_ASPHALT, oz0 * UV_ASPHALT),
-            )
-            _emit_curb_wall(ob, "taipei_curb", (ox1, oz1), (ox0, oz0), yo1 - skirt_drop, yo1, yo0 - skirt_drop, yo0)
-
-        # Corner sidewalk plazas + ONE texture-baked crosswalk approach strip per arm (0 floating decals!)
-        arms = j.arms
-        for ai in range(len(arms)):
-            a_cur = arms[ai]
-            a_nxt = arms[(ai + 1) % len(arms)]
-            ang0 = math.atan2(a_cur.dir_xz[1], a_cur.dir_xz[0])
-            ang1 = math.atan2(a_nxt.dir_xz[1], a_nxt.dir_xz[0])
-            d_ang = (ang1 - ang0) % (2.0 * math.pi)
-            hw_c = max(0.055, (a_cur.width_m * 0.5) / 100.0)
-            uxc, uzc = a_cur.dir_xz
-            rxc, rzc = -uzc, uxc
-            if 0.15 < d_ang < math.pi * 0.95:
-                hw_n = max(0.055, (a_nxt.width_m * 0.5) / 100.0)
-                uxn, uzn = a_nxt.dir_xz
-                rxn, rzn = -uzn, uxn
-                pi0 = (cx + uxc * apron_r + rxc * hw_c, cz + uzc * apron_r + rzc * hw_c)
-                po0 = (cx + uxc * apron_r + rxc * (hw_c + sw_depth), cz + uzc * apron_r + rzc * (hw_c + sw_depth))
-                pi1 = (cx + uxn * apron_r - rxn * hw_n, cz + uzn * apron_r - rzn * hw_n)
-                po1 = (cx + uxn * apron_r - rxn * (hw_n + sw_depth), cz + uzn * apron_r - rzn * (hw_n + sw_depth))
-                yi0, yo0 = y_sw_at(*pi0), y_sw_at(*po0)
-                yi1, yo1 = y_sw_at(*pi1), y_sw_at(*po1)
-                ob.add_quad(
-                    "taipei_sidewalk",
-                    (pi0[0], yi0, pi0[1]), (pi1[0], yi1, pi1[1]),
-                    (po1[0], yo1, po1[1]), (po0[0], yo0, po0[1]),
-                    (pi0[0] * UV_PAVER, pi0[1] * UV_PAVER),
-                    (pi1[0] * UV_PAVER, pi1[1] * UV_PAVER),
-                    (po1[0] * UV_PAVER, po1[1] * UV_PAVER),
-                    (po0[0] * UV_PAVER, po0[1] * UV_PAVER),
-                )
-                _emit_curb_wall(ob, "taipei_curb", pi0, pi1, yi0 - skirt_drop, yi0, yi1 - skirt_drop, yi1)
-                _emit_curb_wall(ob, "taipei_curb", po1, po0, yo1 - skirt_drop, yo1, yo0 - skirt_drop, yo0)
-
-            # Single texture-baked crosswalk + stop bar + red curb approach strip
-            s0 = apron_r
-            s1 = apron_r + xw_approach_len
-            q0 = (cx + uxc * s0 - rxc * hw_c, cz + uzc * s0 - rzc * hw_c)
-            q1 = (cx + uxc * s0 + rxc * hw_c, cz + uzc * s0 + rzc * hw_c)
-            q2 = (cx + uxc * s1 + rxc * hw_c, cz + uzc * s1 + rzc * hw_c)
-            q3 = (cx + uxc * s1 - rxc * hw_c, cz + uzc * s1 - rzc * hw_c)
-            xw_mat = "taipei_road_crosswalk_oneway" if a_cur.oneway else "taipei_road_crosswalk"
-            ob.add_quad(
-                xw_mat,
-                (q0[0], y_apron_at(*q0), q0[1]),
-                (q1[0], y_apron_at(*q1), q1[1]),
-                (q2[0], y_apron_at(*q2), q2[1]),
-                (q3[0], y_apron_at(*q3), q3[1]),
-                (UV_MIN, UV_MIN), (UV_MAX, UV_MIN), (UV_MAX, UV_MAX), (UV_MIN, UV_MAX),
-            )
-            # Flanking sidewalk extensions beside the crosswalk approach (matched width, flush with plaza)
-            for side in (-1.0, 1.0):
-                t_in = side * hw_c
-                t_out = side * (hw_c + sw_depth)
-                ta, tb = (t_in, t_out) if side > 0.0 else (t_out, t_in)
-                sp0 = (cx + uxc * s0 + rxc * ta, cz + uzc * s0 + rzc * ta)
-                sp1 = (cx + uxc * s0 + rxc * tb, cz + uzc * s0 + rzc * tb)
-                sp2 = (cx + uxc * s1 + rxc * tb, cz + uzc * s1 + rzc * tb)
-                sp3 = (cx + uxc * s1 + rxc * ta, cz + uzc * s1 + rzc * ta)
-                ob.add_quad(
-                    "taipei_sidewalk",
-                    (sp0[0], y_sw_at(*sp0), sp0[1]),
-                    (sp1[0], y_sw_at(*sp1), sp1[1]),
-                    (sp2[0], y_sw_at(*sp2), sp2[1]),
-                    (sp3[0], y_sw_at(*sp3), sp3[1]),
-                    (sp0[0] * UV_PAVER, sp0[1] * UV_PAVER),
-                    (sp1[0] * UV_PAVER, sp1[1] * UV_PAVER),
-                    (sp2[0] * UV_PAVER, sp2[1] * UV_PAVER),
-                    (sp3[0] * UV_PAVER, sp3[1] * UV_PAVER),
-                )
-                in_a = (cx + uxc * s0 + rxc * t_in, cz + uzc * s0 + rzc * t_in)
-                in_b = (cx + uxc * s1 + rxc * t_in, cz + uzc * s1 + rzc * t_in)
-                if side > 0.0:
-                    _emit_curb_wall(ob, "taipei_curb", in_a, in_b, y_apron_at(*in_a) - 0.008, y_sw_at(*in_a), y_apron_at(*in_b) - 0.008, y_sw_at(*in_b))
-                else:
-                    _emit_curb_wall(ob, "taipei_curb", in_b, in_a, y_apron_at(*in_b) - 0.008, y_sw_at(*in_b), y_apron_at(*in_a) - 0.008, y_sw_at(*in_a))
-
-    # Spatial index of hw_class >= 3 surface segments (for dual-carriageway & crossing sidewalk suppression)
-    # and surface road endpoints (for smooth viaduct transition ramps).
-    seg_cell = 0.35
-    major_seg_grid: dict[tuple[int, int], list[tuple[int, float, float, float, float, float, int, bool]]] = {}
+    # Surface road endpoints (for smooth viaduct layer 1 -> 0 transition ramps).
     surf_end_cells: set[tuple[int, int]] = set()
     end_cell = 0.12
-    for rid, rw in enumerate(roads):
+    for rw in roads:
         if rw.is_tunnel or rw.hw_class > 6 or len(rw.pts_xz) < 2:
             continue
         is_elev = rw.layer > 0 or (rw.flags & 1) != 0
@@ -744,22 +628,6 @@ def build_city_arterial_roads_obj(
             continue
         for ep in (rw.pts_xz[0], rw.pts_xz[-1]):
             surf_end_cells.add((int(math.floor(ep[0] / end_cell)), int(math.floor(ep[1] / end_cell))))
-        if rw.hw_class < 3:
-            continue
-        hw = max(0.035, (rw.width_m * 0.5) / 100.0)
-        oneway = (rw.flags & 2) != 0
-        for i in range(len(rw.pts_xz) - 1):
-            ax, az = rw.pts_xz[i]
-            bx, bz = rw.pts_xz[i + 1]
-            dx, dz = bx - ax, bz - az
-            slen = math.hypot(dx, dz)
-            if slen < 0.02:
-                continue
-            mx, mz = 0.5 * (ax + bx), 0.5 * (az + bz)
-            rec = (rid, mx, mz, dx / slen, dz / slen, hw, rw.hw_class, oneway)
-            for gz in range(int(math.floor((min(az, bz) - hw - 0.12) / seg_cell)), int(math.floor((max(az, bz) + hw + 0.12) / seg_cell)) + 1):
-                for gx in range(int(math.floor((min(ax, bx) - hw - 0.12) / seg_cell)), int(math.floor((max(ax, bx) + hw + 0.12) / seg_cell)) + 1):
-                    major_seg_grid.setdefault((gx, gz), []).append(rec)
 
     def touches_surface(pt: tuple[float, float]) -> bool:
         gx, gz = int(math.floor(pt[0] / end_cell)), int(math.floor(pt[1] / end_cell))
@@ -769,236 +637,103 @@ def build_city_arterial_roads_obj(
                     return True
         return False
 
-    def suppress_sidewalk_at(rid: int, mx: float, mz: float, ux: float, uz: float, hw: float, hw_cls: int, oneway: bool) -> bool:
-        gx, gz = int(math.floor(mx / seg_cell)), int(math.floor(mz / seg_cell))
-        for orid, omx, omz, oux, ouz, ohw, ocls, oow in major_seg_grid.get((gx, gz), ()):
-            if orid == rid:
-                continue
-            d = math.hypot(mx - omx, mz - omz)
-            dotp = abs(ux * oux + uz * ouz)
-            # Suppress inner sidewalk between parallel split one-way dual carriageways
-            if oneway and oow and dotp > 0.70 and d < hw + ohw + 0.09:
-                return True
-            # Suppress sidewalk slicing across a higher-or-equal-class crossing street
-            if ocls >= hw_cls and dotp < 0.65 and d < ohw + 0.015:
-                return True
-        return False
-
-    # 2. Emit ALL hw_class 0..6 surface roads + elevated viaducts (layer >= 1 / bridge=yes)
+    # 2. Emit ONLY elevated expressways, viaducts & bridges (layer >= 1 / bridge=yes) as 3D meshes.
     viaduct_piers: list[tuple[float, float, float, float]] = []
 
     for rid, rw in enumerate(roads):
         if rw.is_tunnel or rw.hw_class > 6 or len(rw.pts_xz) < 2:
             continue
         is_elev = rw.layer > 0 or (rw.flags & 1) != 0
+        if not is_elev:
+            continue
         eps = eps_map[rw.hw_class]
         max_seg = max_seg_map[rw.hw_class]
         min_hw = 0.035 if rw.hw_class >= 2 else 0.025
         hw = max(min_hw, (rw.width_m * 0.5) / 100.0)
-        oneway = (rw.flags & 2) != 0
         mat_road = _choose_road_mat(rw)
-        sw_w = 0.032 if rw.hw_class >= 4 else (0.024 if rw.hw_class == 3 else 0.018)
-        want_sw = (not is_elev) and (
-            (rw.hw_class >= 4) or (profile == "full" and rw.hw_class in (2, 3)) or (profile == "showcase" and rw.hw_class == 3)
-        )
-        want_curb = (not is_elev) and (rw.hw_class >= 4 or (profile == "full" and rw.hw_class == 3))
-        want_median = (not is_elev) and (not oneway) and ((rw.flags & 4) != 0) and hw >= 0.085
 
         raw_pts = _clean_polyline(_split_long_segs(_simplify_poly(rw.pts_xz, eps), max_seg))
         if len(raw_pts) < 2:
             continue
 
-        if is_elev:
-            # Elevated expressway / viaduct / bridge box-girder + smooth ramps + piers
-            ramp_start = touches_surface(raw_pts[0])
-            ramp_end = touches_surface(raw_pts[-1])
-            target_off = max(1, rw.layer) * 0.065
-            ramp_len = 0.35
+        ramp_start = touches_surface(raw_pts[0])
+        ramp_end = touches_surface(raw_pts[-1])
+        target_off = max(1, rw.layer) * 0.065
+        ramp_len = 0.35
 
-            # Split around hand-crafted river bridges so hero spans are never double-drawn
-            chains: list[list[tuple[float, float]]] = []
-            cur_c: list[tuple[float, float]] = []
-            for i in range(len(raw_pts) - 1):
-                ax, az = raw_pts[i]
-                bx, bz = raw_pts[i + 1]
-                mx, mz = 0.5 * (ax + bx), 0.5 * (az + bz)
-                if is_excluded_by_bridge(mx, mz, extra_pad=0.08):
-                    if len(cur_c) >= 2:
-                        chains.append(cur_c)
-                    cur_c = []
+        # Split around hand-crafted river bridges so hero spans are never double-drawn
+        chains: list[list[tuple[float, float]]] = []
+        cur_c: list[tuple[float, float]] = []
+        for i in range(len(raw_pts) - 1):
+            ax, az = raw_pts[i]
+            bx, bz = raw_pts[i + 1]
+            mx, mz = 0.5 * (ax + bx), 0.5 * (az + bz)
+            if is_excluded_by_bridge(mx, mz, extra_pad=0.08):
+                if len(cur_c) >= 2:
+                    chains.append(cur_c)
+                cur_c = []
+            else:
+                if not cur_c:
+                    cur_c = [(ax, az), (bx, bz)]
                 else:
-                    if not cur_c:
-                        cur_c = [(ax, az), (bx, bz)]
-                    else:
-                        cur_c.append((bx, bz))
-            if len(cur_c) >= 2:
-                chains.append(cur_c)
-
-            for pts in chains:
-                n = len(pts)
-                if n < 2:
-                    continue
-                s_cum = [0.0]
-                for i in range(n - 1):
-                    s_cum.append(s_cum[-1] + math.hypot(pts[i + 1][0] - pts[i][0], pts[i + 1][1] - pts[i][1]))
-                tot_len = s_cum[-1]
-                if tot_len < 0.03:
-                    continue
-                deck_offs: list[float] = []
-                for s in s_cum:
-                    f = 1.0
-                    if ramp_start and s < ramp_len:
-                        t = s / ramp_len
-                        f = min(f, t * t * (3.0 - 2.0 * t))
-                    if ramp_end and (tot_len - s) < ramp_len:
-                        t = (tot_len - s) / ramp_len
-                        f = min(f, t * t * (3.0 - 2.0 * t))
-                    deck_offs.append(ROAD_LIFT + (target_off - ROAD_LIFT) * f)
-
-                left_pts, right_pts = _compute_miter_offsets(pts, -hw, hw)
-                y_l = [mesh_y(pts[i][0], pts[i][1]) + deck_offs[i] for i in range(n)]
-                y_r = list(y_l)
-                _emit_miter_ribbon(ob, mat_road, left_pts, right_pts, y_l, y_r, s_cum, UV_MIN, UV_MAX, UV_ROAD_V)
-                # Underside box-girder soffit
-                y_lb = [y - 0.015 for y in y_l]
-                y_rb = [y - 0.015 for y in y_r]
-                _emit_miter_ribbon(ob, "taipei_bridge_deck", left_pts, right_pts, y_lb, y_rb, s_cum, 0.0, 1.0, 2.0, flip_down=True)
-                # Side concrete fascias & Jersey barriers
-                for i in range(n - 1):
-                    _emit_curb_wall(ob, "taipei_curb", right_pts[i], right_pts[i + 1], y_rb[i], y_r[i] + 0.009, y_rb[i + 1], y_r[i + 1] + 0.009)
-                    _emit_curb_wall(ob, "taipei_curb", left_pts[i + 1], left_pts[i], y_lb[i + 1], y_l[i + 1] + 0.009, y_lb[i], y_l[i] + 0.009)
-
-                # Collect TLAS/BLAS pier placements along elevated span
-                next_p = pier_spacing * 0.5
-                for i in range(n - 1):
-                    seg_s0, seg_s1 = s_cum[i], s_cum[i + 1]
-                    if seg_s1 <= seg_s0 + 1e-5:
-                        continue
-                    ax, az = pts[i]
-                    bx, bz = pts[i + 1]
-                    dx, dz = bx - ax, bz - az
-                    slen = seg_s1 - seg_s0
-                    rx, rz = -dz / slen, dx / slen
-                    rot_y = math.degrees(math.atan2(-rz, rx))
-                    while next_p <= seg_s1:
-                        t = (next_p - seg_s0) / slen
-                        px = ax + dx * t
-                        pz = az + dz * t
-                        doff = deck_offs[i] + (deck_offs[i + 1] - deck_offs[i]) * t
-                        if doff >= 0.032 and not _near_river(px, pz, pad=0.05):
-                            viaduct_piers.append((px, mesh_y(px, pz) + doff - 0.015, pz, rot_y))
-                        next_p += pier_spacing
-            continue
-
-        # Surface road: exact circle-clipping at upgraded intersections (zero gaps!)
-        chains = _clip_polyline_outside_aprons(raw_pts, apron_grid, grid_cell, xw_approach_len)
-        lift = ROAD_LIFT + CLS_LIFT.get(rw.hw_class, 0.0)
-        max_tilt = 0.12 * (2.0 * hw)
+                    cur_c.append((bx, bz))
+        if len(cur_c) >= 2:
+            chains.append(cur_c)
 
         for pts in chains:
-            pts = _clean_polyline(pts, min_step=0.010)
             n = len(pts)
             if n < 2:
                 continue
             s_cum = [0.0]
             for i in range(n - 1):
                 s_cum.append(s_cum[-1] + math.hypot(pts[i + 1][0] - pts[i][0], pts[i + 1][1] - pts[i][1]))
-            if s_cum[-1] < 0.02:
+            tot_len = s_cum[-1]
+            if tot_len < 0.03:
                 continue
+            deck_offs: list[float] = []
+            for s in s_cum:
+                f = 1.0
+                if ramp_start and s < ramp_len:
+                    t = s / ramp_len
+                    f = min(f, t * t * (3.0 - 2.0 * t))
+                if ramp_end and (tot_len - s) < ramp_len:
+                    t = (tot_len - s) / ramp_len
+                    f = min(f, t * t * (3.0 - 2.0 * t))
+                deck_offs.append(0.002 + (target_off - 0.002) * f)
 
             left_pts, right_pts = _compute_miter_offsets(pts, -hw, hw)
-            y_l: list[float] = []
-            y_r: list[float] = []
-            for i in range(n):
-                yc = mesh_y(pts[i][0], pts[i][1]) + lift
-                yl_raw = mesh_y(left_pts[i][0], left_pts[i][1]) + lift
-                yr_raw = mesh_y(right_pts[i][0], right_pts[i][1]) + lift
-                yl_c = max(yc - max_tilt, min(yc + max_tilt, yl_raw))
-                yr_c = max(yc - max_tilt, min(yc + max_tilt, yr_raw))
-                # Never dip below sampled terrain edge
-                y_l.append(max(yl_c, yl_raw))
-                y_r.append(max(yr_c, yr_raw))
-
-            # Carriageway ribbon (skip segments deep inside major rivers)
+            y_l = [mesh_y(pts[i][0], pts[i][1]) + deck_offs[i] for i in range(n)]
+            y_r = list(y_l)
+            _emit_miter_ribbon(ob, mat_road, left_pts, right_pts, y_l, y_r, s_cum, UV_MIN, UV_MAX, UV_ROAD_V)
+            y_lb = [y - 0.015 for y in y_l]
+            y_rb = [y - 0.015 for y in y_r]
+            _emit_miter_ribbon(ob, "taipei_bridge_deck", left_pts, right_pts, y_lb, y_rb, s_cum, 0.0, 1.0, 2.0, flip_down=True)
             for i in range(n - 1):
-                mx = 0.5 * (pts[i][0] + pts[i + 1][0])
-                mz = 0.5 * (pts[i][1] + pts[i + 1][1])
-                if _near_river(mx, mz, pad=0.08):
+                _emit_curb_wall(ob, "taipei_curb", right_pts[i], right_pts[i + 1], y_rb[i], y_r[i] + 0.009, y_rb[i + 1], y_r[i + 1] + 0.009)
+                _emit_curb_wall(ob, "taipei_curb", left_pts[i + 1], left_pts[i], y_lb[i + 1], y_l[i + 1] + 0.009, y_lb[i], y_l[i] + 0.009)
+
+            next_p = pier_spacing * 0.5
+            for i in range(n - 1):
+                seg_s0, seg_s1 = s_cum[i], s_cum[i + 1]
+                if seg_s1 <= seg_s0 + 1e-5:
                     continue
-                p0 = (left_pts[i][0], y_l[i], left_pts[i][1])
-                p1 = (right_pts[i][0], y_r[i], right_pts[i][1])
-                p2 = (right_pts[i + 1][0], y_r[i + 1], right_pts[i + 1][1])
-                p3 = (left_pts[i + 1][0], y_l[i + 1], left_pts[i + 1][1])
-                v0 = s_cum[i] * UV_ROAD_V
-                v1 = s_cum[i + 1] * UV_ROAD_V
-                ob.add_quad(mat_road, p0, p1, p2, p3, (UV_MIN, v0), (UV_MAX, v0), (UV_MAX, v1), (UV_MIN, v1))
-
-            # Motorway concrete Jersey side barriers
-            if rw.hw_class == 6:
-                for i in range(n - 1):
-                    mx = 0.5 * (pts[i][0] + pts[i + 1][0])
-                    mz = 0.5 * (pts[i][1] + pts[i + 1][1])
-                    if _near_river(mx, mz, pad=0.08):
-                        continue
-                    _emit_curb_wall(ob, "taipei_curb", right_pts[i], right_pts[i + 1], y_r[i] - 0.008, y_r[i] + 0.009, y_r[i + 1] - 0.008, y_r[i + 1] + 0.009)
-                    _emit_curb_wall(ob, "taipei_curb", left_pts[i + 1], left_pts[i], y_l[i + 1] - 0.008, y_l[i + 1] + 0.009, y_l[i] - 0.008, y_l[i] + 0.009)
-                continue
-
-            # Mitered sidewalks with dual-carriageway & crossing suppression
-            if want_sw:
-                sw_lo, sw_lo_out = _compute_miter_offsets(pts, -hw, -(hw + sw_w))
-                sw_ro, sw_ro_out = _compute_miter_offsets(pts, hw, hw + sw_w)
-                for i in range(n - 1):
-                    dx = pts[i + 1][0] - pts[i][0]
-                    dz = pts[i + 1][1] - pts[i][1]
-                    slen = math.hypot(dx, dz)
-                    if slen < 0.02:
-                        continue
-                    ux, uz = dx / slen, dz / slen
-                    mx = 0.5 * (pts[i][0] + pts[i + 1][0])
-                    mz = 0.5 * (pts[i][1] + pts[i + 1][1])
-                    if _near_river(mx, mz, pad=0.08):
-                        continue
-                    v0, v1 = s_cum[i] * UV_PAVER, s_cum[i + 1] * UV_PAVER
-                    # Right sidewalk (+r)
-                    rmx = 0.5 * (sw_ro[i][0] + sw_ro[i + 1][0])
-                    rmz = 0.5 * (sw_ro[i][1] + sw_ro[i + 1][1])
-                    if not suppress_sidewalk_at(rid, rmx, rmz, ux, uz, hw, rw.hw_class, oneway):
-                        ob.add_quad(
-                            "taipei_sidewalk",
-                            (sw_ro[i][0], y_r[i] + curb_h, sw_ro[i][1]),
-                            (sw_ro_out[i][0], y_r[i] + curb_h, sw_ro_out[i][1]),
-                            (sw_ro_out[i + 1][0], y_r[i + 1] + curb_h, sw_ro_out[i + 1][1]),
-                            (sw_ro[i + 1][0], y_r[i + 1] + curb_h, sw_ro[i + 1][1]),
-                            (hw * UV_PAVER, v0), ((hw + sw_w) * UV_PAVER, v0),
-                            ((hw + sw_w) * UV_PAVER, v1), (hw * UV_PAVER, v1),
-                        )
-                        if want_curb:
-                            _emit_curb_wall(ob, "taipei_curb", sw_ro[i], sw_ro[i + 1], y_r[i] - 0.008, y_r[i] + curb_h, y_r[i + 1] - 0.008, y_r[i + 1] + curb_h)
-                    # Left sidewalk (-r)
-                    lmx = 0.5 * (sw_lo[i][0] + sw_lo[i + 1][0])
-                    lmz = 0.5 * (sw_lo[i][1] + sw_lo[i + 1][1])
-                    if not suppress_sidewalk_at(rid, lmx, lmz, ux, uz, hw, rw.hw_class, oneway):
-                        ob.add_quad(
-                            "taipei_sidewalk",
-                            (sw_lo_out[i][0], y_l[i] + curb_h, sw_lo_out[i][1]),
-                            (sw_lo[i][0], y_l[i] + curb_h, sw_lo[i][1]),
-                            (sw_lo[i + 1][0], y_l[i + 1] + curb_h, sw_lo[i + 1][1]),
-                            (sw_lo_out[i + 1][0], y_l[i + 1] + curb_h, sw_lo_out[i + 1][1]),
-                            (-(hw + sw_w) * UV_PAVER, v0), (-hw * UV_PAVER, v0),
-                            (-hw * UV_PAVER, v1), (-(hw + sw_w) * UV_PAVER, v1),
-                        )
-                        if want_curb:
-                            _emit_curb_wall(ob, "taipei_curb", sw_lo[i + 1], sw_lo[i], y_l[i + 1] - 0.008, y_l[i + 1] + curb_h, y_l[i] - 0.008, y_l[i] + curb_h)
-
-            # Raised concrete median curb only on wide undivided boulevards
-            if want_median:
-                ml_pts, mr_pts = _compute_miter_offsets(pts, -0.009, 0.009)
-                ym = [0.5 * (y_l[i] + y_r[i]) + curb_h for i in range(n)]
-                _emit_miter_ribbon(ob, "taipei_curb", ml_pts, mr_pts, ym, ym, s_cum, 0.0, 1.0, UV_CURB)
+                ax, az = pts[i]
+                bx, bz = pts[i + 1]
+                dx, dz = bx - ax, bz - az
+                slen = seg_s1 - seg_s0
+                rx, rz = -dz / slen, dx / slen
+                rot_y = math.degrees(math.atan2(-rz, rx))
+                while next_p <= seg_s1:
+                    t = (next_p - seg_s0) / slen
+                    px = ax + dx * t
+                    pz = az + dz * t
+                    doff = deck_offs[i] + (deck_offs[i + 1] - deck_offs[i]) * t
+                    if doff >= 0.032 and not _near_river(px, pz, pad=0.05):
+                        viaduct_piers.append((px, mesh_y(px, pz) + doff - 0.015, pz, rot_y))
+                    next_p += pier_spacing
 
     tris = ob.write(
         out_dir / "roads_3d.obj",
-        f"Taipei City generic 3D road network hw 0..6 + viaducts ({profile}) + {len(aprons)} sloped intersections — © OpenStreetMap contributors",
+        f"Taipei City 3D elevated viaducts & bridges ({profile}, {len(viaduct_piers)} piers; surface roads baked into RTG1 terrain texture) — © OpenStreetMap contributors",
     )
     return tris, aprons, viaduct_piers

@@ -1,20 +1,23 @@
 #!/usr/bin/env python3
 """Fetch real OpenStreetMap (ODbL v1.0) data for all 12 Taipei City districts via Overpass API.
 
-Zero external dependencies (Python stdlib urllib only). Cached under data/taipei/osm/ (gitignored).
+Zero external dependencies (Python stdlib urllib + concurrent.futures). Cached under data/taipei/osm/ (gitignored).
+Parallelizes district/road queries politely across Overpass mirrors (per-mirror rate lock) and DEM tiles in parallel.
 
 Usage:
-  python3 tools/taipei/fetch_open_data.py --districts all --mode summary
+  python3 tools/taipei/fetch_open_data.py --districts all --mode full --workers 3
   python3 tools/taipei/fetch_open_data.py --districts xinyi,daan --mode full --force
 """
 
 from __future__ import annotations
 
 import argparse
+from concurrent.futures import ThreadPoolExecutor, as_completed
 import json
 import math
 import pathlib
 import sys
+import threading
 import time
 import urllib.parse
 import urllib.request
@@ -37,31 +40,43 @@ MIRRORS = (
 )
 USER_AGENT = "ray-tracing-taipei-open-data/1.0 (https://github.com/fsps60312/ray-tracing)"
 
+_MIRROR_LOCKS = [threading.Lock() for _ in MIRRORS]
+_MIRROR_LAST_TS = [0.0 for _ in MIRRORS]
+_MIN_MIRROR_GAP_S = 0.85
 
-def overpass_query(ql: str, retries: int = 3) -> dict:
+
+def overpass_query(ql: str, retries: int = 3, mirror_offset: int = 0) -> dict:
     payload = urllib.parse.urlencode({"data": ql}).encode("utf-8")
     last_err: Exception | None = None
+    nm = len(MIRRORS)
     for attempt in range(retries):
-        for url in MIRRORS:
+        for k in range(nm):
+            idx = (mirror_offset + k) % nm
+            url = MIRRORS[idx]
             try:
-                req = urllib.request.Request(url, data=payload, headers={"User-Agent": USER_AGENT})
-                with urllib.request.urlopen(req, timeout=75) as resp:
-                    raw = resp.read().decode("utf-8")
+                with _MIRROR_LOCKS[idx]:
+                    wait_s = _MIN_MIRROR_GAP_S - (time.monotonic() - _MIRROR_LAST_TS[idx])
+                    if wait_s > 0.0:
+                        time.sleep(wait_s)
+                    req = urllib.request.Request(url, data=payload, headers={"User-Agent": USER_AGENT})
+                    with urllib.request.urlopen(req, timeout=90) as resp:
+                        raw = resp.read().decode("utf-8")
+                    _MIRROR_LAST_TS[idx] = time.monotonic()
                 return json.loads(raw)
             except Exception as exc:
                 last_err = exc
-                print(f"[fetch] WARN {url} attempt {attempt + 1}: {exc}", file=sys.stderr)
+                print(f"[fetch] WARN {url} attempt {attempt + 1}: {exc}", file=sys.stderr, flush=True)
                 time.sleep(1.5)
-        time.sleep(3.0 * (attempt + 1))
+        time.sleep(2.5 * (attempt + 1))
     raise RuntimeError(f"All Overpass mirrors failed: {last_err}")
 
 
-def fetch_district(slug: str, mode: str, force: bool) -> None:
+def fetch_district(slug: str, mode: str, force: bool, mirror_offset: int = 0) -> str:
     d = DISTRICT_MAP[slug]
     out_path = OSM_DIR / f"{slug}_{mode}.json"
     if out_path.exists() and not force:
-        print(f"[fetch] Cached: {out_path.relative_to(_ROOT)}")
-        return
+        print(f"[fetch] Cached: {out_path.relative_to(_ROOT)}", flush=True)
+        return slug
 
     s, w, n, e = d.bbox_wgs84
     if mode == "summary":
@@ -72,15 +87,19 @@ def fetch_district(slug: str, mode: str, force: bool) -> None:
             f'way["building:part"]["building:levels"]({s},{w},{n},{e});'
         )
     else:
-        body = f'way["building"]({s},{w},{n},{e});way["building:part"]({s},{w},{n},{e});'
+        body = (
+            f'way["building"]({s},{w},{n},{e});'
+            f'way["building:part"]({s},{w},{n},{e});'
+            f'relation["building"]({s},{w},{n},{e});'
+        )
 
-    ql = f"[out:json][timeout:60];({body});out geom;"
-    print(f"[fetch] Downloading {d.en_name} ({d.zh_name}) [{mode}]...")
-    data = overpass_query(ql)
+    ql = f"[out:json][timeout:90];({body});out geom;"
+    print(f"[fetch] Downloading {d.en_name} ({d.zh_name}) [{mode}]...", flush=True)
+    data = overpass_query(ql, mirror_offset=mirror_offset)
     count = len(data.get("elements", []))
     out_path.write_text(json.dumps(data, separators=(",", ":")), encoding="utf-8")
-    print(f"[fetch] Saved {out_path.relative_to(_ROOT)} ({count} elements, {out_path.stat().st_size} bytes)")
-    time.sleep(1.2)
+    print(f"[fetch] Saved {out_path.relative_to(_ROOT)} ({count} elements, {out_path.stat().st_size} bytes)", flush=True)
+    return slug
 
 
 def fetch_rivers_and_parks(force: bool) -> None:
@@ -94,22 +113,40 @@ def fetch_rivers_and_parks(force: bool) -> None:
             f'way["waterway"="riverbank"]({s},{w},{n},{e});'
             f");out geom;"
         )
-        print("[fetch] Downloading Taipei rivers & water polygons...")
-        data = overpass_query(ql)
+        print("[fetch] Downloading Taipei rivers & water polygons...", flush=True)
+        data = overpass_query(ql, mirror_offset=0)
         water_path.write_text(json.dumps(data, separators=(",", ":")), encoding="utf-8")
-        print(f"[fetch] Saved {water_path.relative_to(_ROOT)} ({len(data.get('elements', []))} elements)")
-        time.sleep(1.2)
+        print(f"[fetch] Saved {water_path.relative_to(_ROOT)} ({len(data.get('elements', []))} elements)", flush=True)
 
     park_path = OSM_DIR / "taipei_parks.json"
     if not park_path.exists() or force:
         ql = f'[out:json][timeout:60];(way["leisure"="park"]({s},{w},{n},{e}););out geom;'
-        print("[fetch] Downloading Taipei parks...")
-        data = overpass_query(ql)
+        print("[fetch] Downloading Taipei parks...", flush=True)
+        data = overpass_query(ql, mirror_offset=1)
         park_path.write_text(json.dumps(data, separators=(",", ":")), encoding="utf-8")
-        print(f"[fetch] Saved {park_path.relative_to(_ROOT)} ({len(data.get('elements', []))} elements)")
+        print(f"[fetch] Saved {park_path.relative_to(_ROOT)} ({len(data.get('elements', []))} elements)", flush=True)
 
 
-def fetch_roads(force: bool, district_slugs: list[str] | None = None) -> None:
+def _fetch_district_roads(slug: str, force: bool, mirror_offset: int) -> str:
+    d = DISTRICT_MAP[slug]
+    out_path = OSM_DIR / f"roads_{slug}.json"
+    if out_path.exists() and not force:
+        print(f"[fetch] Cached: {out_path.relative_to(_ROOT)}", flush=True)
+        return slug
+    ds, dw, dn, de = d.bbox_wgs84
+    ql = (
+        f'[out:json][timeout:60];('
+        f'way["highway"~"^(residential|unclassified|living_street)$"]({ds},{dw},{dn},{de});'
+        f');out geom;'
+    )
+    print(f"[fetch] Downloading {d.en_name} local streets & alleys...", flush=True)
+    data = overpass_query(ql, mirror_offset=mirror_offset)
+    out_path.write_text(json.dumps(data, separators=(",", ":")), encoding="utf-8")
+    print(f"[fetch] Saved {out_path.relative_to(_ROOT)} ({len(data.get('elements', []))} elements, {out_path.stat().st_size} bytes)", flush=True)
+    return slug
+
+
+def fetch_roads(force: bool, district_slugs: list[str] | None = None, workers: int = 3) -> None:
     s, w, n, e = TAIPEI_CITY_BBOX
     major_path = OSM_DIR / "taipei_roads_major.json"
     if not major_path.exists() or force:
@@ -118,32 +155,19 @@ def fetch_roads(force: bool, district_slugs: list[str] | None = None) -> None:
             f'way["highway"~"^(motorway|motorway_link|trunk|trunk_link|primary|primary_link|secondary|secondary_link|tertiary|tertiary_link)$"]({s},{w},{n},{e});'
             f');out geom;'
         )
-        print("[fetch] Downloading Taipei major + tertiary roads...")
-        data = overpass_query(ql)
+        print("[fetch] Downloading Taipei major + tertiary roads...", flush=True)
+        data = overpass_query(ql, mirror_offset=0)
         major_path.write_text(json.dumps(data, separators=(",", ":")), encoding="utf-8")
-        print(f"[fetch] Saved {major_path.relative_to(_ROOT)} ({len(data.get('elements', []))} elements, {major_path.stat().st_size} bytes)")
-        time.sleep(1.0)
+        print(f"[fetch] Saved {major_path.relative_to(_ROOT)} ({len(data.get('elements', []))} elements, {major_path.stat().st_size} bytes)", flush=True)
     else:
-        print(f"[fetch] Cached: {major_path.relative_to(_ROOT)}")
+        print(f"[fetch] Cached: {major_path.relative_to(_ROOT)}", flush=True)
 
     targets = district_slugs if district_slugs is not None else [d.slug for d in DISTRICTS]
-    for slug in targets:
-        d = DISTRICT_MAP[slug]
-        out_path = OSM_DIR / f"roads_{slug}.json"
-        if out_path.exists() and not force:
-            print(f"[fetch] Cached: {out_path.relative_to(_ROOT)}")
-            continue
-        ds, dw, dn, de = d.bbox_wgs84
-        ql = (
-            f'[out:json][timeout:60];('
-            f'way["highway"~"^(residential|unclassified|living_street)$"]({ds},{dw},{dn},{de});'
-            f');out geom;'
-        )
-        print(f"[fetch] Downloading {d.en_name} local streets & alleys...")
-        data = overpass_query(ql)
-        out_path.write_text(json.dumps(data, separators=(",", ":")), encoding="utf-8")
-        print(f"[fetch] Saved {out_path.relative_to(_ROOT)} ({len(data.get('elements', []))} elements, {out_path.stat().st_size} bytes)")
-        time.sleep(1.0)
+    max_w = max(1, min(workers, len(MIRRORS), len(targets)))
+    with ThreadPoolExecutor(max_workers=max_w) as pool:
+        futs = [pool.submit(_fetch_district_roads, slug, force, idx % len(MIRRORS)) for idx, slug in enumerate(targets)]
+        for fut in as_completed(futs):
+            fut.result()
 
 
 def _latlon_to_tile(lat: float, lon: float, z: int) -> tuple[int, int]:
@@ -154,26 +178,31 @@ def _latlon_to_tile(lat: float, lon: float, z: int) -> tuple[int, int]:
     return tx, ty
 
 
+def _download_dem_tile(tx: int, ty: int, force: bool) -> bool:
+    out = DEM_DIR / f"{DEM_ZOOM}_{tx}_{ty}.png"
+    if out.exists() and not force:
+        return False
+    url = TERRARIUM_URL.format(z=DEM_ZOOM, x=tx, y=ty)
+    req = urllib.request.Request(url, headers={"User-Agent": USER_AGENT})
+    with urllib.request.urlopen(req, timeout=30) as resp:
+        raw = resp.read()
+    out.write_bytes(raw)
+    return True
+
+
 def fetch_dem_tiles(force: bool) -> None:
     DEM_DIR.mkdir(parents=True, exist_ok=True)
     s, w, n, e = DEM_BBOX
     tx0, ty0 = _latlon_to_tile(n, w, DEM_ZOOM)
     tx1, ty1 = _latlon_to_tile(s, e, DEM_ZOOM)
+    coords = [(tx, ty) for tx in range(tx0, tx1 + 1) for ty in range(ty0, ty1 + 1)]
     fetched = 0
-    for tx in range(tx0, tx1 + 1):
-        for ty in range(ty0, ty1 + 1):
-            out = DEM_DIR / f"{DEM_ZOOM}_{tx}_{ty}.png"
-            if out.exists() and not force:
-                continue
-            url = TERRARIUM_URL.format(z=DEM_ZOOM, x=tx, y=ty)
-            req = urllib.request.Request(url, headers={"User-Agent": USER_AGENT})
-            with urllib.request.urlopen(req, timeout=30) as resp:
-                raw = resp.read()
-            out.write_bytes(raw)
-            fetched += 1
-            time.sleep(0.15)
-    total = (tx1 - tx0 + 1) * (ty1 - ty0 + 1)
-    print(f"[fetch] DEM Terrarium z={DEM_ZOOM}: {fetched} downloaded, {total} total tiles under {DEM_DIR.relative_to(_ROOT)}")
+    with ThreadPoolExecutor(max_workers=min(8, len(coords) or 1)) as pool:
+        futs = [pool.submit(_download_dem_tile, tx, ty, force) for tx, ty in coords]
+        for fut in as_completed(futs):
+            if fut.result():
+                fetched += 1
+    print(f"[fetch] DEM Terrarium z={DEM_ZOOM}: {fetched} downloaded, {len(coords)} total tiles under {DEM_DIR.relative_to(_ROOT)}", flush=True)
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -183,6 +212,7 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument("--force", action="store_true", help="Re-download even if cached.")
     ap.add_argument("--skip-context", action="store_true", help="Skip rivers & parks.")
     ap.add_argument("--roads-only", action="store_true", help="Download detailed roads only.")
+    ap.add_argument("--workers", type=int, default=3, help="Concurrent Overpass mirror workers (capped to mirror count).")
     args = ap.parse_args(argv)
 
     OSM_DIR.mkdir(parents=True, exist_ok=True)
@@ -196,15 +226,31 @@ def main(argv: list[str] | None = None) -> int:
                 return 2
 
     if args.roads_only:
-        fetch_roads(args.force, targets)
+        fetch_roads(args.force, targets, workers=args.workers)
         return 0
 
     if not args.skip_context:
         fetch_rivers_and_parks(args.force)
-        fetch_roads(args.force, targets)
+        fetch_roads(args.force, targets, workers=args.workers)
         fetch_dem_tiles(args.force)
-    for slug in targets:
-        fetch_district(slug, args.mode, args.force)
+
+    max_w = max(1, min(args.workers, len(MIRRORS), len(targets)))
+    total = len(targets)
+    t0 = time.monotonic()
+    done = 0
+    with ThreadPoolExecutor(max_workers=max_w) as pool:
+        futs = [pool.submit(fetch_district, slug, args.mode, args.force, idx % len(MIRRORS)) for idx, slug in enumerate(targets)]
+        for fut in as_completed(futs):
+            slug = fut.result()
+            done += 1
+            el = time.monotonic() - t0
+            eta = el * (total - done) / done if done > 0 else 0.0
+            pct = 100.0 * done / total if total > 0 else 100.0
+            print(
+                f"[progress] stage=fetch_open_data done={done} total={total} pct={pct:.1f} "
+                f"elapsed_s={el:.1f} eta_s={eta:.1f} label=District {slug} ({done}/{total})",
+                flush=True,
+            )
 
     print(
         "\n[fetch] Done! Optional OGDL v1.0 datasets you can also drop in locally:\n"

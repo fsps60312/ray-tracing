@@ -288,6 +288,9 @@ void gfx_dispatch_compute(const GpuProgram& prog,
                           const GpuBuffer& inst_ssbo,
                           int tlas_root,
                           const GpuTexture& tex_atlas,
+                          const GpuTexture& detail_tex,
+                          const Vec4& detail_uv_rect,
+                          int detail_mat_index,
                           const GpuCamera& cam,
                           int width,
                           int height,
@@ -313,6 +316,12 @@ void gfx_dispatch_compute(const GpuProgram& prog,
     rt_gl::glActiveTexture(GL_TEXTURE0);
     glBindTexture(GL_TEXTURE_2D, tex_atlas.id());
     rt_gl::glUniform1i(rt_gl::glGetUniformLocation(pid, "u_tex_atlas"), 0);
+    rt_gl::glActiveTexture(GL_TEXTURE1);
+    glBindTexture(GL_TEXTURE_2D, detail_tex ? detail_tex.id() : tex_atlas.id());
+    rt_gl::glUniform1i(rt_gl::glGetUniformLocation(pid, "u_detail_tex"), 1);
+    rt_gl::glUniform4f(rt_gl::glGetUniformLocation(pid, "u_detail_rect"),
+                       detail_uv_rect.x, detail_uv_rect.y, detail_uv_rect.z, detail_uv_rect.w);
+    rt_gl::glUniform1i(rt_gl::glGetUniformLocation(pid, "u_detail_mat"), detail_mat_index);
 
     rt_gl::glUniform1i(rt_gl::glGetUniformLocation(pid, "u_sphere_count"), sphere_count);
     rt_gl::glUniform1i(rt_gl::glGetUniformLocation(pid, "u_bvh_node_count"), bvh_node_count);

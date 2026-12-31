@@ -16,6 +16,7 @@ struct GpuTracer::Impl {
     GpuBuffer mat_ssbo;
     GpuBuffer inst_ssbo;
     GpuTexture tex_atlas;
+    GpuTexture detail_tex;
     GpuTexture accum_tex;
     int width = 0;
     int height = 0;
@@ -92,6 +93,14 @@ void GpuTracer::render_frame(Scene& scene, int max_bounces) {
         impl_->frame_index = 0;
     }
 
+    if (!impl_->detail_tex || scene.detail_dirty || impl_->frame_index == 0) {
+        scene.update_ground_detail(2048);
+        if (!impl_->detail_tex || scene.detail_dirty) {
+            impl_->detail_tex = gfx_create_texture_rgba8(scene.detail_width, scene.detail_height, scene.detail_rgba);
+            scene.detail_dirty = false;
+        }
+    }
+
     const float aspect = static_cast<float>(impl_->width) / static_cast<float>(impl_->height);
     const GpuCamera cam = scene.camera.compute_gpu_camera(aspect);
 
@@ -108,6 +117,9 @@ void GpuTracer::render_frame(Scene& scene, int max_bounces) {
         impl_->inst_ssbo,
         scene.tlas_root,
         impl_->tex_atlas,
+        impl_->detail_tex,
+        scene.detail_uv_rect,
+        scene.detail_mat_index,
         cam,
         impl_->width,
         impl_->height,

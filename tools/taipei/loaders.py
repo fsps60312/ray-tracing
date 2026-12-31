@@ -100,38 +100,101 @@ def _poly_center(pts: list[tuple[float, float]]) -> tuple[float, float]:
     return (sum(p[0] for p in pts) / n, sum(p[1] for p in pts) / n)
 
 
+def estimate_default_height_m(tags: dict, poly_xz: list[tuple[float, float]], district_default_h: float) -> float:
+    """Deterministic realistic Taipei default height when OSM lacks height/building:levels."""
+    bval = str(tags.get("building", "")).lower()
+    cx = sum(p[0] for p in poly_xz) / len(poly_xz)
+    cz = sum(p[1] for p in poly_xz) / len(poly_xz)
+    h_u = (abs(int(round(cx * 97.0 + cz * 53.0))) * 2654435761) & 0xFFFF
+    frac = h_u / 65535.0
+    # Shoelace footprint area in world units (1 unit^2 = 10,000 m^2)
+    area_m2 = 0.0
+    n = len(poly_xz)
+    for i in range(n):
+        x1, z1 = poly_xz[i]
+        x2, z2 = poly_xz[(i + 1) % n]
+        area_m2 += x1 * z2 - x2 * z1
+    area_m2 = abs(area_m2) * 5000.0
+
+    if bval in ("house", "detached", "semidetached_house", "terrace", "bungalow", "cabin", "shed", "garage", "garages", "kiosk", "roof"):
+        return 6.8 + frac * 4.4
+    if bval in ("apartments", "residential", "dormitory"):
+        return 13.0 + frac * 11.0
+    if bval in ("commercial", "office", "retail", "hotel"):
+        return 19.0 + frac * 17.0
+    if bval in ("school", "university", "college", "hospital", "civic", "public", "government"):
+        return 14.0 + frac * 8.0
+    if bval in ("industrial", "warehouse"):
+        return 9.0 + frac * 6.0
+    # Generic building=yes: scale smoothly with footprint size around Taipei typical 4-6F walkups/mid-rises
+    base = max(9.5, min(district_default_h, 11.0 + min(area_m2, 1200.0) * 0.006))
+    return base + frac * 8.5
+
+
 def _assemble_relation_ring(members: list[dict], way_nodes: dict[int, list[int]], nodes: dict[int, tuple[float, float]]) -> list[tuple[float, float]]:
-    outer_segs: list[list[int]] = []
+    outer_segs: list[list[tuple[float, float]]] = []
     for mem in members:
-        if mem.get("type") == "way" and mem.get("role", "outer") in ("outer", ""):
-            ref = mem.get("ref")
-            if ref in way_nodes and len(way_nodes[ref]) >= 2:
-                outer_segs.append(list(way_nodes[ref]))
+        if mem.get("type") != "way" or mem.get("role", "outer") not in ("outer", ""):
+            continue
+        geom = mem.get("geometry")
+        if geom and len(geom) >= 2:
+            outer_segs.append([wgs84_to_world_xz(g["lat"], g["lon"]) for g in geom])
+            continue
+        ref = mem.get("ref")
+        if ref in way_nodes and len(way_nodes[ref]) >= 2:
+            seg_pts = [wgs84_to_world_xz(*nodes[nid]) for nid in way_nodes[ref] if nid in nodes]
+            if len(seg_pts) >= 2:
+                outer_segs.append(seg_pts)
     if not outer_segs:
         return []
     ring = outer_segs.pop(0)
-    while outer_segs and ring[0] != ring[-1]:
+    def _close(a: tuple[float, float], b: tuple[float, float]) -> bool:
+        return abs(a[0] - b[0]) < 1e-4 and abs(a[1] - b[1]) < 1e-4
+    while outer_segs and not _close(ring[0], ring[-1]):
         tail = ring[-1]
         matched = False
         for i, seg in enumerate(outer_segs):
-            if seg[0] == tail:
+            if _close(seg[0], tail):
                 ring.extend(seg[1:])
                 outer_segs.pop(i)
                 matched = True
                 break
-            if seg[-1] == tail:
+            if _close(seg[-1], tail):
                 ring.extend(reversed(seg[:-1]))
                 outer_segs.pop(i)
                 matched = True
                 break
         if not matched:
             break
-    pts: list[tuple[float, float]] = []
-    for nid in ring:
-        if nid in nodes:
-            lat, lon = nodes[nid]
-            pts.append(wgs84_to_world_xz(lat, lon))
-    return pts
+    return ring
+
+
+def _is_underground_building(tags: dict) -> bool:
+    """Exclude purely subsurface OSM buildings (underground malls, MRT stations, B1 garages) without dropping hillside residential buildings."""
+    if str(tags.get("location", "")).lower() == "underground":
+        return True
+    if str(tags.get("tunnel", "")).lower() in ("yes", "building_passage"):
+        return True
+    bl = str(tags.get("building:levels", "")).strip()
+    if bl == "0":
+        return True
+    has_above_ground = (
+        "height" in tags
+        or "building:height" in tags
+        or bool(bl and bl != "0")
+    )
+    if not has_above_ground:
+        if str(tags.get("level", "")).strip().startswith("-"):
+            return True
+        if str(tags.get("layer", "")).strip().startswith("-"):
+            bval = str(tags.get("building", "")).lower()
+            if (
+                bval in ("transportation", "train_station", "subway", "parking", "service", "retail")
+                or tags.get("railway")
+                or tags.get("station") == "subway"
+            ):
+                return True
+    return False
 
 
 def load_osm_buildings(path: pathlib.Path, default_height_m: float) -> list[BuildingFootprint]:
@@ -153,6 +216,8 @@ def load_osm_buildings(path: pathlib.Path, default_height_m: float) -> list[Buil
             continue
         if "building" not in tags and "building:part" not in tags:
             continue
+        if _is_underground_building(tags):
+            continue
         et = el.get("type")
         pts: list[tuple[float, float]] = []
         if et == "way":
@@ -167,7 +232,8 @@ def load_osm_buildings(path: pathlib.Path, default_height_m: float) -> list[Buil
             pts = _assemble_relation_ring(el.get("members", []), way_nodes, nodes)
         if len(pts) < 3:
             continue
-        h, min_h = parse_height_m(tags, default_height_m)
+        est_h = estimate_default_height_m(tags, pts, default_height_m)
+        h, min_h = parse_height_m(tags, est_h)
         roof_shape = str(tags.get("roof:shape", "flat")).lower()
         out.append(
             BuildingFootprint(

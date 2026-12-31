@@ -1,11 +1,14 @@
 #include "scene/scene.h"
+#include "io/ground_gen.h"
 #include "io/scene_loader.h"
 #include "scene/bvh.h"
 #include "scene/preset_scenes.h"
 
 #include <algorithm>
 #include <array>
+#include <cmath>
 #include <cstdio>
+#include <cstring>
 #include <utility>
 
 namespace rt {
@@ -283,6 +286,81 @@ void Scene::finalize() {
     pending_instances.clear();
     pending_instances.shrink_to_fit();
     dirty = true;
+}
+
+bool Scene::update_ground_detail(int detail_res) {
+    if (ground_mat_index < 0 || ground_rtg_bytes.size() < sizeof(RtgHeader)) {
+        if (detail_mat_index != -1) {
+            detail_mat_index = -1;
+            detail_uv_rect = {0.0f, 0.0f, 0.0f, 0.0f};
+            detail_dirty = true;
+            return true;
+        }
+        return false;
+    }
+
+    RtgHeader hdr{};
+    std::memcpy(&hdr, ground_rtg_bytes.data(), sizeof(RtgHeader));
+    if (std::memcmp(hdr.magic, "RTG1", 4) != 0 || hdr.x1 <= hdr.x0 || hdr.z1 <= hdr.z0) {
+        return false;
+    }
+
+    const Vec3 eye = camera.position();
+    if (camera.distance >= 12.0f && eye.y >= 1.5f) {
+        if (detail_mat_index != -1) {
+            detail_mat_index = -1;
+            detail_uv_rect = {0.0f, 0.0f, 0.0f, 0.0f};
+            detail_dirty = true;
+            return true;
+        }
+        return false;
+    }
+
+    const Vec3 fwd = camera.forward();
+    const float fxz_len = std::hypot(fwd.x, fwd.z);
+    const float step_fwd = std::min(0.85f, camera.distance);
+    float focus_x = eye.x + ((fxz_len > 1e-4f) ? (fwd.x / fxz_len) * step_fwd : 0.0f);
+    float focus_z = eye.z + ((fxz_len > 1e-4f) ? (fwd.z / fxz_len) * step_fwd : 0.0f);
+
+    const float half_win = 1.6f; // 320 m x 320 m local detail patch
+    const float win_span = half_win * 2.0f;
+    focus_x = clampf(focus_x, hdr.x0 + half_win, hdr.x1 - half_win);
+    focus_z = clampf(focus_z, hdr.z0 + half_win, hdr.z1 - half_win);
+
+    if (detail_mat_index == ground_mat_index && detail_uv_rect.z > 0.0f) {
+        if (std::hypot(focus_x - detail_center_xz.x, focus_z - detail_center_xz.y) < 0.60f) {
+            return false;
+        }
+    }
+
+    const float wx0 = focus_x - half_win;
+    const float wx1 = wx0 + win_span;
+    const float wz0 = focus_z - half_win;
+    const float wz1 = wz0 + win_span;
+
+    std::string err;
+    auto img = rasterize_rtg_region(ground_rtg_bytes, std::clamp(detail_res, 512, 4096), wx0, wx1, wz0, wz1, &err);
+    if (!img) {
+        std::fprintf(stderr, "[scene] WARN: detail rasterize failed (%s)\n", err.c_str());
+        return false;
+    }
+
+    // Exact match to terrain.obj non-wrapping UV mapping: u=0.001+0.998*fx, wrapped.y=0.001+0.998*fz
+    const float inv_sx = 1.0f / (hdr.x1 - hdr.x0);
+    const float inv_sz = 1.0f / (hdr.z1 - hdr.z0);
+    detail_uv_rect = {
+        0.001f + 0.998f * ((wx0 - hdr.x0) * inv_sx),
+        0.001f + 0.998f * ((wz0 - hdr.z0) * inv_sz),
+        0.998f * (win_span * inv_sx),
+        0.998f * (win_span * inv_sz),
+    };
+    detail_width = img->width;
+    detail_height = img->height;
+    detail_rgba = std::move(img->pixels);
+    detail_mat_index = ground_mat_index;
+    detail_center_xz = {focus_x, focus_z};
+    detail_dirty = true;
+    return true;
 }
 
 Scene create_default_scene() {

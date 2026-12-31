@@ -40,6 +40,9 @@ vec3 tonemap_linear_to_srgb(vec3 color, float exposure) {
 
 // RT_GLSL_BEGIN:scene_uniforms
 inline constexpr std::string_view kGlslSceneUniforms = R"(uniform sampler2D u_tex_atlas;
+uniform sampler2D u_detail_tex;
+uniform vec4 u_detail_rect;
+uniform int u_detail_mat;
 uniform int u_sphere_count;
 uniform int u_bvh_node_count;
 uniform int u_material_count;
@@ -668,6 +671,12 @@ vec3 trace_ray(vec3 ro, vec3 rd, inout uint rng) {
                 vec2 wrapped = fract(hit_uv);
                 wrapped.y = 1.0 - wrapped.y; // PNG rows are top-down
                 vec3 tex_c = texture(u_tex_atlas, tr.xy + wrapped * tr.zw).rgb;
+                if (hit_idx == u_detail_mat && u_detail_rect.z > 0.0) {
+                    vec2 duv = (wrapped - u_detail_rect.xy) / u_detail_rect.zw;
+                    if (duv.x >= 0.0 && duv.x <= 1.0 && duv.y >= 0.0 && duv.y <= 1.0) {
+                        tex_c = texture(u_detail_tex, duv).rgb;
+                    }
+                }
                 albedo *= pow(max(tex_c, vec3(0.0)), vec3(2.2));
             }
             if ((tflags & 2) != 0) {

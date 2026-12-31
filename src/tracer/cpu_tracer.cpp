@@ -97,20 +97,11 @@ static constexpr std::array<float, 256> kSrgbToLinear = {
     return (exit_t >= enter) ? enter : 1e30f;
 }
 
-[[nodiscard]] Vec3 sample_atlas_linear(const Scene& scene, const Vec4& tex_rect, const Vec2& uv) noexcept {
-    if (scene.atlas_width <= 0 || scene.atlas_height <= 0 || scene.atlas_rgba.empty()) {
-        return {1.0f, 1.0f, 1.0f};
-    }
-    const float wu = fast_fract(uv.x);
-    const float wv = 1.0f - fast_fract(uv.y); // PNG rows are top-down
-
-    const float au = clampf(tex_rect.x + wu * tex_rect.z, 0.0f, 1.0f);
-    const float av = clampf(tex_rect.y + wv * tex_rect.w, 0.0f, 1.0f);
-
-    const int max_x = scene.atlas_width - 1;
-    const int max_y = scene.atlas_height - 1;
-    const float fx = au * static_cast<float>(max_x);
-    const float fy = av * static_cast<float>(max_y);
+[[nodiscard]] Vec3 sample_rgba8_linear(const uint8_t* rgba, int tex_w, int tex_h, float au, float av) noexcept {
+    const int max_x = tex_w - 1;
+    const int max_y = tex_h - 1;
+    const float fx = clampf(au, 0.0f, 1.0f) * static_cast<float>(max_x);
+    const float fy = clampf(av, 0.0f, 1.0f) * static_cast<float>(max_y);
     const int x0 = static_cast<int>(fx);
     const int y0 = static_cast<int>(fy);
     const int x1 = (x0 < max_x) ? (x0 + 1) : max_x;
@@ -118,8 +109,7 @@ static constexpr std::array<float, 256> kSrgbToLinear = {
     const float tx = fx - static_cast<float>(x0);
     const float ty = fy - static_cast<float>(y0);
 
-    const auto* rgba = scene.atlas_rgba.data();
-    const size_t w = static_cast<size_t>(scene.atlas_width);
+    const size_t w = static_cast<size_t>(tex_w);
     const size_t r0 = static_cast<size_t>(y0) * w;
     const size_t r1 = static_cast<size_t>(y1) * w;
     const size_t o00 = (r0 + static_cast<size_t>(x0)) * 4u;
@@ -149,6 +139,16 @@ static constexpr std::array<float, 256> kSrgbToLinear = {
     return {r_top + (r_bot - r_top) * ty,
             g_top + (g_bot - g_top) * ty,
             b_top + (b_bot - b_top) * ty};
+}
+
+[[nodiscard]] Vec3 sample_atlas_linear(const Scene& scene, const Vec4& tex_rect, const Vec2& uv) noexcept {
+    if (scene.atlas_width <= 0 || scene.atlas_height <= 0 || scene.atlas_rgba.empty()) {
+        return {1.0f, 1.0f, 1.0f};
+    }
+    const float wu = fast_fract(uv.x);
+    const float wv = 1.0f - fast_fract(uv.y); // PNG rows are top-down
+    return sample_rgba8_linear(scene.atlas_rgba.data(), scene.atlas_width, scene.atlas_height,
+                               tex_rect.x + wu * tex_rect.z, tex_rect.y + wv * tex_rect.w);
 }
 
 [[nodiscard]] std::optional<CpuHitInfo> intersect_scene_cpu(
@@ -694,7 +694,18 @@ static constexpr std::array<float, 256> kSrgbToLinear = {
             emission = m.params.z;
             const int tflags = static_cast<int>(m.params.w + 0.5f);
             if ((tflags & 1) != 0) {
-                albedo *= sample_atlas_linear(scene, m.tex_rect, hit->uv);
+                Vec3 tex_c = sample_atlas_linear(scene, m.tex_rect, hit->uv);
+                if (hit->idx == scene.detail_mat_index && scene.detail_uv_rect.z > 0.0f &&
+                    scene.detail_width > 0 && scene.detail_height > 0 && !scene.detail_rgba.empty()) {
+                    const float wu = fast_fract(hit->uv.x);
+                    const float wv = 1.0f - fast_fract(hit->uv.y);
+                    const float du = (wu - scene.detail_uv_rect.x) / scene.detail_uv_rect.z;
+                    const float dv = (wv - scene.detail_uv_rect.y) / scene.detail_uv_rect.w;
+                    if (du >= 0.0f && du <= 1.0f && dv >= 0.0f && dv <= 1.0f) {
+                        tex_c = sample_rgba8_linear(scene.detail_rgba.data(), scene.detail_width, scene.detail_height, du, dv);
+                    }
+                }
+                albedo *= tex_c;
             }
             if ((tflags & 2) != 0) {
                 radiance += throughput * sample_atlas_linear(scene, m.emissive_rect, hit->uv) * emission;

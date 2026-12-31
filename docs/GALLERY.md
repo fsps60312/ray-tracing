@@ -4,6 +4,47 @@ Example renders generated headlessly from the exact same `ScenePreset` definitio
 
 ---
 
+## v0.11.0 — 2027-01-01
+
+***Pure terrain-texture surface roads via a generic 2-level `RTG1` detail overlay (`u_detail_tex`, `u_detail_rect`, `u_detail_mat`, `320 m × 320 m @ 4096 px` = `7.8 cm/px`) + complete `--mode full` real OSM Taipei buildings (**159,303 buildings**, `2×` `v0.10.0`!):** zero 3D surface road/apron/sidewalk meshes (only elevated viaducts `layer >= 1` + **10,982** instanced hammerhead piers remain 3D), **136,000** TLAS/BLAS prop instances, generic OSM underground-building filtering (`location=underground` malls/MRT excluded while keeping hillside homes), `_point_in_poly_2d` sign fix, and parallelized Overpass/DEM fetching. Showcase RTB shrank `15.75 MB → 11.07 MB`.*
+
+### Taipei City — Basin Panorama (`taipei_city`, Golden Hour)
+![Taipei City](renders/taipei_city.png)
+* **Version:** `v0.11.0` | **Settings:** `800x450`, 512 SPP, 8 bounces, `golden_hour`, `--ground-res 4096`, `build/taipei/taipei_city.rtb` (**159,303 buildings**, **2,171,923 packed tris**, **1,472,981 SAH BVH nodes**, **136,000 TLAS/BLAS prop instances**, `tlas_root=1,377,032`, **72 deduplicated materials**, `42.47 MB` RTB v3) in **`33.01 s`** on native Windows Intel Iris Xe GL 4.3 Compute (`1.5×` faster than `v0.10.0`!).
+* **Showcases:** Ultra-dense real OSM Taipei building coverage across all 12 districts over smooth terrain-texture roads and bare-earth basin terrain.
+
+### Taipei City — Xinyi & Keelung (`taipei_street_view`, Afternoon Sun)
+![Taipei Street View](renders/taipei_street_view.png)
+* **Version:** `v0.11.0` | **Settings:** `800x450`, 512 SPP, 8 bounces, `afternoon_sun`, `--ground-res 4096`, `89.83 s` on native Windows Intel Iris Xe GL 4.3 Compute.
+* **Showcases:** Cleared far-left framing at Xinyi & Keelung, crisp `7.8 cm/px` terrain-texture roads with emerald zebra crosswalks on all sides, grounded bus/scooter, red traffic signals, glowing `map_Ke` windows, and Taipei 101 centered.
+
+### Taipei City — Xinyi Boulevard Twilight (`taipei_street_twilight`, Blue-Hour Twilight)
+![Taipei Boulevard Twilight](renders/taipei_street_twilight.png)
+* **Version:** `v0.11.0` | **Settings:** `800x450`, 512 SPP, 8 bounces, `blue_hour_twilight` (`exposure 1.65`), `--ground-res 4096`, **`58.86 s`** on native Windows Intel Iris Xe GL 4.3 Compute.
+* **Showcases:** Blue-hour dusk over terrain-texture Xinyi & Keelung intersection with `map_Ke` glowing windows, glowing red traffic signals, bus headlights, and Taipei 101.
+
+### Taipei City — Zhongxiao W & Guanqian / Taipei Main Station (`taipei_main_station_street`, Zhongzheng District)
+![Taipei Main Station Street](renders/taipei_main_station_street.png)
+* **Version:** `v0.11.0` | **Settings:** `800x450`, 512 SPP, 8 bounces, `afternoon_sun`, `--ground-res 4096`, **`51.52 s`** on native Windows Intel Iris Xe GL 4.3 Compute.
+* **Showcases:** Fully unobstructed Zhongxiao W Rd & Guanqian Rd intersection (`站前地下街` underground mall cleanly filtered out!), Taipei Main Station roof, tactile paving & bollards, emerald crosswalk, red traffic signals, Shin Kong Life Tower, and receding boulevard trees/lamps.
+
+### Taipei City — Nanjing E & Songjiang (`taipei_zhongshan_street`, Zhongshan District)
+![Taipei Zhongshan Street](renders/taipei_zhongshan_street.png)
+* **Version:** `v0.11.0` | **Settings:** `800x450`, 512 SPP, 8 bounces, `afternoon_sun`, `--ground-res 4096`, **`67.38 s`** on native Windows Intel Iris Xe GL 4.3 Compute.
+* **Showcases:** Fully unobstructed generic intersection (`捷運松江南京站` underground station filtered out!), crisp emerald crosswalk, red curb line, stainless bollard, parked scooter, city bus, banyan trees, red traffic signals, and waterproof green rooftops.
+
+### Taipei City — Keelung River & Dazhi Bridge (`taipei_dazhi_bridge`, Midday Sun)
+![Taipei Dazhi Bridge](renders/taipei_dazhi_bridge.png)
+* **Version:** `v0.11.0` | **Settings:** `800x450`, 512 SPP, 8 bounces, `midday_crisp`, `--ground-res 4096`, **`14.59 s`** on native Windows Intel Iris Xe GL 4.3 Compute.
+* **Showcases:** Elevated expressway viaduct on concrete hammerhead piers meeting Dazhi Bridge (`釣竿式斜張橋`) over rippled Keelung River, terracotta bikeway, and Grand Hotel.
+
+### Taipei City — Xiangshan (Elephant Mountain) Dusk (`taipei_xiangshan_twilight`, Dusk Skyline)
+![Taipei Xiangshan Dusk](renders/taipei_xiangshan_twilight.png)
+* **Version:** `v0.11.0` | **Settings:** `800x450`, 512 SPP, 8 bounces, `xiangshan_dusk` (`exposure 1.48`), `--ground-res 4096`, **`19.34 s`** on native Windows Intel Iris Xe GL 4.3 Compute.
+* **Showcases:** Dusk Xinyi skyline over dense real OSM Taipei buildings and smooth terrain-texture basin roads.
+
+---
+
 ## v0.10.0 — 2027-01-01
 
 ***Texture-first full Taipei road network overhaul (`hw_class 0–6` + elevated viaducts, `3,617.8 km` non-tunnel OSM roads):** baked double-yellow, dashed-lane, shoulder, red-curb, emerald crosswalk, and stop-bar markings directly into 6 `256×256` UV-mapped asphalt textures (**0 floating paint decal tris**, down from `139,574`), added **bare-earth morphological DTM filtering** (stripping SRTM 30 m skyscraper radar spikes), removed hardcoded vertical normals on sloped road triangles (eliminating pitch-black horizon bands), added **3D elevated expressway viaducts** with **11,062 instanced hammerhead piers** (`39` reusable OBJs), and parallelized `compress_rtb.py`, `bvh.cpp`, and `obj_loader.cpp` (`9.5×` faster `pack_rtb`).*

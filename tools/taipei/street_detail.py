@@ -94,8 +94,10 @@ def _point_in_poly_2d(px: float, pz: float, poly: list[tuple[float, float]]) -> 
     for i in range(n):
         x1, z1 = poly[i]
         x2, z2 = poly[(i + 1) % n]
-        if ((z1 > pz) != (z2 > pz)) and (px < (x2 - x1) * (pz - z1) / max(z2 - z1, 1e-12) + x1):
-            inside = not inside
+        if (z1 > pz) != (z2 > pz):
+            dz = z2 - z1
+            if abs(dz) > 1e-12 and px < (x2 - x1) * (pz - z1) / dz + x1:
+                inside = not inside
     return inside
 
 
@@ -180,7 +182,7 @@ def build_street_detail_obj(
     """
     cfg = load_street_config(config_path)
     rules = cfg["rules"]
-    curb_h = meters_to_world(float(rules["curb_h_m"]))
+    curb_h = 0.0  # Surface roads & sidewalks are drawn directly in the RTG1 terrain texture (zero floating lift)
     xw_w = meters_to_world(float(rules["crosswalk_width_m"]))
     road_prop_min_hw = int(rules["road_prop_min_hw"].get(profile, 4 if profile == "showcase" else 3))
     lamp_step = meters_to_world(float(rules["lamp_spacing_m"].get(profile, 72.0 if profile == "showcase" else 48.0)))
@@ -219,7 +221,7 @@ def build_street_detail_obj(
         eye_t = hw0 + 0.014
         ex = match_ap.cx + ux0 * eye_s + rx0 * eye_t
         ez = match_ap.cz + uz0 * eye_s + rz0 * eye_t
-        ey = mesh_y(ex, ez) + APRON_LIFT + curb_h + 0.0170
+        ey = mesh_y(ex, ez) + 0.0170
         tx, ty, tz = match_ap.cx - ux0 * 0.60, ey + 0.11, match_ap.cz - uz0 * 0.60
         dxc, dyc, dzc = tx - ex, ty - ey, tz - ez
         dl = max(1e-6, math.sqrt(dxc * dxc + dyc * dyc + dzc * dzc))
@@ -303,17 +305,16 @@ def build_street_detail_obj(
         lines.append(" ".join(parts))
         inst_count += 1
 
-    # 1. City-wide upgraded intersections (identical prop & material quality at EVERY intersection!)
-    road_lift = ROAD_LIFT
-    cls_lift = CLS_LIFT
+    # 1. City-wide upgraded intersections (grounded directly on terrain.obj; surface roads live in RTG1 texture!)
+    road_lift = 0.0
+    cls_lift = {k: 0.0 for k in CLS_LIFT}
 
     def arm_road_y(x: float, z: float, ap: IntersectionApron, hw_class: int) -> float:
-        if math.hypot(x - ap.cx, z - ap.cz) <= ap.apron_r + xw_w + 0.028:
-            return mesh_y(x, z) + APRON_LIFT
-        return mesh_y(x, z) + road_lift + cls_lift.get(hw_class, 0.0008)
+        (void_ap := ap); (void_c := hw_class)
+        return mesh_y(x, z)
 
     def arm_sw_y(x: float, z: float, ap: IntersectionApron, hw_class: int) -> float:
-        return arm_road_y(x, z, ap, hw_class) + curb_h
+        return arm_road_y(x, z, ap, hw_class)
 
     for ap_idx, ap in enumerate(aprons):
         cx, cz = ap.cx, ap.cz

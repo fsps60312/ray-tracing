@@ -145,6 +145,9 @@ void bind_common_scene_uniforms(const EglGlFuncs& gl,
                    cam.right_pad.x, cam.right_pad.y, cam.right_pad.z, cam.right_pad.w);
     gl.glUniform4f(gl.glGetUniformLocation(prog, "u_cam_up"),
                    cam.up_pad.x, cam.up_pad.y, cam.up_pad.z, cam.up_pad.w);
+    gl.glUniform4f(gl.glGetUniformLocation(prog, "u_detail_rect"),
+                   scene.detail_uv_rect.x, scene.detail_uv_rect.y, scene.detail_uv_rect.z, scene.detail_uv_rect.w);
+    gl.glUniform1i(gl.glGetUniformLocation(prog, "u_detail_mat"), scene.detail_mat_index);
 }
 
 } // namespace
@@ -424,18 +427,23 @@ std::optional<std::vector<Vec3>> render_scene_gpu(
         on_preview(completed, spp, preview_buf);
     };
     const GLuint atlas_tex = gl_util::create_rgba8_texture(scene.atlas_width, scene.atlas_height, scene.atlas_rgba);
+    const GLuint detail_tex = gl_util::create_rgba8_texture(scene.detail_width, scene.detail_height, scene.detail_rgba);
+    const auto free_scene_tex = [&]() {
+        glDeleteTextures(1, &detail_tex);
+        glDeleteTextures(1, &atlas_tex);
+    };
 
     if (egl.impl_->has_compute) {
         const std::string compute_src = shaders::build_compute_batch_shader();
         const GLuint cs = gl_util::compile_shader(gl, GL_COMPUTE_SHADER, compute_src, "render_cli");
         if (!cs) {
-            glDeleteTextures(1, &atlas_tex);
+            free_scene_tex();
             return std::nullopt;
         }
         const GLuint prog = gl_util::link_program(gl, cs, 0, "render_cli");
         gl.glDeleteShader(cs);
         if (!prog) {
-            glDeleteTextures(1, &atlas_tex);
+            free_scene_tex();
             return std::nullopt;
         }
 
@@ -480,6 +488,9 @@ std::optional<std::vector<Vec3>> render_scene_gpu(
         gl.glActiveTexture(GL_TEXTURE0);
         glBindTexture(GL_TEXTURE_2D, atlas_tex);
         gl.glUniform1i(gl.glGetUniformLocation(prog, "u_tex_atlas"), 0);
+        gl.glActiveTexture(GL_TEXTURE0 + 1u);
+        glBindTexture(GL_TEXTURE_2D, detail_tex);
+        gl.glUniform1i(gl.glGetUniformLocation(prog, "u_detail_tex"), 1);
         bind_common_scene_uniforms(gl, prog, scene, cam, max_bounces);
 
         int samples_per_pass = (scene.triangles.size() > 500000u) ? 1 :
@@ -545,7 +556,7 @@ std::optional<std::vector<Vec3>> render_scene_gpu(
             std::fprintf(stderr, "[render_cli] WARN: GL error 0x%x after readback; falling back to CPU\n",
                          static_cast<unsigned>(err));
             egl.impl_->device_lost = true;
-            glDeleteTextures(1, &atlas_tex);
+            free_scene_tex();
             return std::nullopt;
         }
         out_mode_label = "GL Compute";
@@ -557,14 +568,14 @@ std::optional<std::vector<Vec3>> render_scene_gpu(
         if (!vs || !fs) {
             if (vs) gl.glDeleteShader(vs);
             if (fs) gl.glDeleteShader(fs);
-            glDeleteTextures(1, &atlas_tex);
+            free_scene_tex();
             return std::nullopt;
         }
         const GLuint prog = gl_util::link_program(gl, vs, fs, "render_cli");
         gl.glDeleteShader(vs);
         gl.glDeleteShader(fs);
         if (!prog) {
-            glDeleteTextures(1, &atlas_tex);
+            free_scene_tex();
             return std::nullopt;
         }
 
@@ -597,7 +608,7 @@ std::optional<std::vector<Vec3>> render_scene_gpu(
             glDeleteTextures(1, &bvh_t);
             glDeleteTextures(1, &mat_t);
             glDeleteTextures(1, &inst_t);
-            glDeleteTextures(1, &atlas_tex);
+            free_scene_tex();
             gl.glDeleteVertexArrays(1, &vao);
             gl.glDeleteProgram(prog);
             return std::nullopt;
@@ -619,12 +630,14 @@ std::optional<std::vector<Vec3>> render_scene_gpu(
         gl.glActiveTexture(GL_TEXTURE0 + 3u); glBindTexture(GL_TEXTURE_2D, bvh_t);
         gl.glActiveTexture(GL_TEXTURE0 + 4u); glBindTexture(GL_TEXTURE_2D, mat_t);
         gl.glActiveTexture(GL_TEXTURE0 + 5u); glBindTexture(GL_TEXTURE_2D, inst_t);
+        gl.glActiveTexture(GL_TEXTURE0 + 6u); glBindTexture(GL_TEXTURE_2D, detail_tex);
         gl.glUniform1i(gl.glGetUniformLocation(prog, "u_tex_atlas"), 0);
         gl.glUniform1i(gl.glGetUniformLocation(prog, "u_sphere_tex"), 1);
         gl.glUniform1i(gl.glGetUniformLocation(prog, "u_tri_tex"), 2);
         gl.glUniform1i(gl.glGetUniformLocation(prog, "u_bvh_tex"), 3);
         gl.glUniform1i(gl.glGetUniformLocation(prog, "u_mat_tex"), 4);
         gl.glUniform1i(gl.glGetUniformLocation(prog, "u_inst_tex"), 5);
+        gl.glUniform1i(gl.glGetUniformLocation(prog, "u_detail_tex"), 6);
         gl.glUniform2f(gl.glGetUniformLocation(prog, "u_res"), static_cast<float>(width), static_cast<float>(height));
         bind_common_scene_uniforms(gl, prog, scene, cam, max_bounces);
 
@@ -691,13 +704,13 @@ std::optional<std::vector<Vec3>> render_scene_gpu(
             std::fprintf(stderr, "[render_cli] WARN: GL error 0x%x after readback; falling back to CPU\n",
                          static_cast<unsigned>(err));
             egl.impl_->device_lost = true;
-            glDeleteTextures(1, &atlas_tex);
+            free_scene_tex();
             return std::nullopt;
         }
         out_mode_label = "GL Fragment FBO";
     }
 
-    glDeleteTextures(1, &atlas_tex);
+    free_scene_tex();
     const float inv_spp = 1.0f / static_cast<float>(spp);
     std::vector<Vec3> accum(pixel_count);
     for (size_t i = 0; i < pixel_count; ++i) {

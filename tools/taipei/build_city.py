@@ -261,13 +261,13 @@ def _point_near_river(x: float, z: float, pad: float = 0.55) -> bool:
     return False
 
 
-_INFILL_CELL = 0.20  # 20 m spatial exclusion grid for upgraded intersections & arterial roads
+_INFILL_CELL = 0.12  # 12 m spatial exclusion grid for upgraded intersections & surface roads
 _INFILL_BLOCKED_CELLS: set[tuple[int, int]] = set()
 _SHARED_TERRAIN: TerrainSampler | None = None
 
 
 def _build_infill_exclusion_cells(roads: list, aprons: list) -> set[tuple[int, int]]:
-    """Build city-wide O(1) exclusion grid covering ALL upgraded intersections & hw_class>=2 roads."""
+    """Build city-wide O(1) exclusion grid tightly hugging roads (+4 m) & intersections."""
     blocked: set[tuple[int, int]] = set()
     inv_c = 1.0 / _INFILL_CELL
 
@@ -287,13 +287,13 @@ def _build_infill_exclusion_cells(roads: list, aprons: list) -> set[tuple[int, i
                     blocked.add((gx, gz))
 
     for ap in aprons:
-        mark_circle(ap.cx, ap.cz, ap.apron_r + 0.35)
+        mark_circle(ap.cx, ap.cz, ap.apron_r + 0.08)
 
     for rw in roads:
         if rw.is_tunnel or rw.hw_class < 1 or rw.hw_class >= 6 or (rw.flags & 1) != 0 or rw.layer > 0:
             continue
         pts = rw.pts_xz
-        pad = 0.22 + (rw.width_m * 0.5) / 100.0
+        pad = 0.04 + (rw.width_m * 0.5) / 100.0
         for i in range(len(pts) - 1):
             ax, az = pts[i]
             bx, bz = pts[i + 1]
@@ -427,6 +427,9 @@ def _build_district_worker(args: tuple[str, str, str]) -> tuple[str, int, int]:
             continue
         if is_excluded_by_landmark(cx, cz) or is_excluded_by_bridge(cx, cz):
             continue
+        # Drop tiny sheds/kiosks (< 25 m^2) under 8 m so full-city budget goes to real buildings
+        if b.height_m < 8.0 and abs(signed_area_2d(b.poly_xz)) < 0.0025:
+            continue
         filtered.append(b)
 
     # Park bounding boxes for clean urban infill exclusion
@@ -440,7 +443,7 @@ def _build_district_worker(args: tuple[str, str, str]) -> tuple[str, int, int]:
             if px1 >= bx0 and px0 <= bx1 and pz1 >= bz0 and pz0 <= bz1:
                 park_boxes.append((px0, pz0, px1, pz1))
 
-    infill_cap = 90 if profile == "showcase" else 900
+    infill_cap = 90 if profile == "showcase" else 450
     infill = _synthesize_urban_infill(
         filtered, (bx0, bz0, bx1, bz1), terrain, park_boxes, infill_cap, slug, _INFILL_BLOCKED_CELLS
     )
@@ -452,11 +455,11 @@ def _build_district_worker(args: tuple[str, str, str]) -> tuple[str, int, int]:
         rest = [b for b in filtered if id(b) not in hero_ids]
         # Deterministic spatial shuffle so OBB urban fabric spreads evenly across all streets
         rest.sort(key=lambda b: abs(int(round(b.center_xz[0] * 7919.0 + b.center_xz[1] * 104729.0))) % 999983)
-        fabric = rest[: d.fabric_cap]
+        fabric = rest[: int(d.fabric_cap * 1.6)]
         tier_items = [(b, False) for b in hero] + [(b, True) for b in fabric] + [(b, True) for b in infill]
     else:
-        # Full city: LOD2 exact polygons >= 20m, LOD1 OBB < 20m + deterministic basin infill
-        tier_items = [(b, b.height_m < 20.0) for b in filtered] + [(b, True) for b in infill]
+        # Full city: LOD2 exact polygons >= 26m, compact LOD1 OBB < 26m + infill for unmapped gaps
+        tier_items = [(b, b.height_m < 26.0) for b in filtered] + [(b, True) for b in infill]
 
     ob = ObjBuilder("../taipei_city.mtl")
     for b, use_obb in tier_items:

@@ -9,6 +9,7 @@
 #include <cstring>
 #include <fstream>
 #include <limits>
+#include <map>
 #include <thread>
 #include <vector>
 
@@ -17,6 +18,7 @@ namespace {
 
 constexpr uint32_t kRtgVersion = 1u;
 constexpr uint32_t kRtgFlagZlib = 1u;
+constexpr float kPi = 3.14159265358979323846f;
 
 struct RgbF {
     float r, g, b;
@@ -39,6 +41,12 @@ struct RgbF {
     if (v <= 0.0f) return 0u;
     if (v >= 255.0f) return 255u;
     return static_cast<uint8_t>(v + 0.5f);
+}
+
+[[nodiscard]] inline float hash2f(int x, int y) noexcept {
+    uint32_t n = static_cast<uint32_t>(x) * 374761393u + static_cast<uint32_t>(y) * 668265263u;
+    n = (n ^ (n >> 13u)) * 1274126177u;
+    return static_cast<float>((n ^ (n >> 16u)) & 0xFFFFu) * (1.0f / 65535.0f);
 }
 
 inline void blend_px(uint8_t* rgba, int w, int h, int x, int y, float r, float g, float b, float a) noexcept {
@@ -74,13 +82,136 @@ void draw_capsule_aa(uint8_t* rgba, int w, int h,
             float d = 0.0f;
             if (inv_l2 > 0.0f) {
                 const float t = clamp01(((fx - x0) * dx + (fy - y0) * dy) * inv_l2);
-                const float cx = x0 + t * dx;
-                const float cy = y0 + t * dy;
-                d = std::hypot(fx - cx, fy - cy);
+                d = std::hypot(fx - (x0 + t * dx), fy - (y0 + t * dy));
             } else {
                 d = std::hypot(fx - x0, fy - y0);
             }
             const float cov = clamp01(half_w + 0.5f - d);
+            if (cov > 0.01f) {
+                blend_px(rgba, w, h, px, py, r, g, b, cov * alpha);
+            }
+        }
+    }
+}
+
+void draw_capsule_world_tex(uint8_t* rgba, int w, int h,
+                            float x0, float y0, float x1, float y1,
+                            float half_w, float sub_x0, float sub_z0, float px_to_world,
+                            bool is_paver, bool is_asphalt, float base_tone) noexcept {
+    const float pad = half_w + 1.0f;
+    const int min_x = std::max(0, static_cast<int>(std::floor(std::min(x0, x1) - pad)));
+    const int max_x = std::min(w - 1, static_cast<int>(std::ceil(std::max(x0, x1) + pad)));
+    const int min_y = std::max(0, static_cast<int>(std::floor(std::min(y0, y1) - pad)));
+    const int max_y = std::min(h - 1, static_cast<int>(std::ceil(std::max(y0, y1) + pad)));
+    if (min_x > max_x || min_y > max_y) return;
+
+    const float dx = x1 - x0;
+    const float dy = y1 - y0;
+    const float l2 = dx * dx + dy * dy;
+    const float inv_l2 = (l2 > 1e-6f) ? (1.0f / l2) : 0.0f;
+    const float inv_hw = 1.0f / std::max(half_w, 1e-4f);
+
+    for (int py = min_y; py <= max_y; ++py) {
+        const float fy = static_cast<float>(py) + 0.5f;
+        const float wz_m = (sub_z0 + fy * px_to_world) * 100.0f;
+        for (int px = min_x; px <= max_x; ++px) {
+            const float fx = static_cast<float>(px) + 0.5f;
+            float d = 0.0f;
+            if (inv_l2 > 0.0f) {
+                const float t = clamp01(((fx - x0) * dx + (fy - y0) * dy) * inv_l2);
+                d = std::hypot(fx - (x0 + t * dx), fy - (y0 + t * dy));
+            } else {
+                d = std::hypot(fx - x0, fy - y0);
+            }
+            const float cov = clamp01(half_w + 0.5f - d);
+            if (cov <= 0.01f) continue;
+
+            const float wx_m = (sub_x0 + fx * px_to_world) * 100.0f;
+            if (is_paver) {
+                // World-locked 30 cm running-bond Taipei sidewalk pavers
+                const int ry = static_cast<int>(std::floor(wz_m / 0.30f));
+                const float shift = (ry & 1) ? 0.15f : 0.0f;
+                const float lx = (wx_m + shift) - std::floor((wx_m + shift) / 0.30f) * 0.30f;
+                const float lz = wz_m - static_cast<float>(ry) * 0.30f;
+                const int rx = static_cast<int>(std::floor((wx_m + shift) / 0.30f));
+                if (lx < 0.022f || lz < 0.022f) {
+                    blend_px(rgba, w, h, px, py, 78.0f, 78.0f, 76.0f, cov * 0.96f);
+                } else {
+                    const float ht = hash2f(rx, ry);
+                    const float grit = (hash2f(static_cast<int>(wx_m * 14.0f), static_cast<int>(wz_m * 14.0f)) - 0.5f) * 14.0f;
+                    const float tone = 132.0f + (ht - 0.5f) * 26.0f + grit;
+                    const float warm = (ht - 0.5f) * 6.0f;
+                    blend_px(rgba, w, h, px, py, tone + warm, tone + warm * 0.4f, tone - warm * 0.6f, cov * 0.96f);
+                }
+            } else if (is_asphalt) {
+                // World-locked weathered asphalt aggregate + subtle tire-wear tracks
+                const float u = d * inv_hw; // 0 centerline .. 1 edge
+                const float wear = 10.0f * (std::exp(-((u - 0.32f) / 0.16f) * ((u - 0.32f) / 0.16f)) +
+                                            std::exp(-((u - 0.72f) / 0.16f) * ((u - 0.72f) / 0.16f)));
+                const float g1 = (hash2f(static_cast<int>(wx_m * 12.0f), static_cast<int>(wz_m * 12.0f)) - 0.5f) * 22.0f;
+                const float g2 = (hash2f(static_cast<int>(wx_m * 3.0f), static_cast<int>(wz_m * 3.0f)) - 0.5f) * 14.0f;
+                const float patch = 6.0f * std::sin(wx_m * 0.25f + wz_m * 0.17f);
+                const float b = base_tone + g1 + g2 + wear + patch;
+                blend_px(rgba, w, h, px, py, b * 0.98f, b * 0.99f, b * 1.03f, cov);
+            }
+        }
+    }
+}
+
+void draw_disc_asphalt(uint8_t* rgba, int w, int h,
+                       float cx, float cy, float rad,
+                       float sub_x0, float sub_z0, float px_to_world, float base_tone) noexcept {
+    const float pad = rad + 1.0f;
+    const int min_x = std::max(0, static_cast<int>(std::floor(cx - pad)));
+    const int max_x = std::min(w - 1, static_cast<int>(std::ceil(cx + pad)));
+    const int min_y = std::max(0, static_cast<int>(std::floor(cy - pad)));
+    const int max_y = std::min(h - 1, static_cast<int>(std::ceil(cy + pad)));
+    if (min_x > max_x || min_y > max_y) return;
+    for (int py = min_y; py <= max_y; ++py) {
+        const float fy = static_cast<float>(py) + 0.5f;
+        const float wz_m = (sub_z0 + fy * px_to_world) * 100.0f;
+        for (int px = min_x; px <= max_x; ++px) {
+            const float fx = static_cast<float>(px) + 0.5f;
+            const float d = std::hypot(fx - cx, fy - cy);
+            const float cov = clamp01(rad + 0.5f - d);
+            if (cov <= 0.01f) continue;
+            const float wx_m = (sub_x0 + fx * px_to_world) * 100.0f;
+            const float g1 = (hash2f(static_cast<int>(wx_m * 12.0f), static_cast<int>(wz_m * 12.0f)) - 0.5f) * 22.0f;
+            const float g2 = (hash2f(static_cast<int>(wx_m * 3.0f), static_cast<int>(wz_m * 3.0f)) - 0.5f) * 14.0f;
+            const float patch = 6.0f * std::sin(wx_m * 0.25f + wz_m * 0.17f);
+            const float b = base_tone + g1 + g2 + patch;
+            blend_px(rgba, w, h, px, py, b * 0.98f, b * 0.99f, b * 1.03f, cov);
+        }
+    }
+}
+
+void draw_oriented_rect_aa(uint8_t* rgba, int w, int h,
+                           float cx, float cy, float ux, float uy,
+                           float s0, float s1, float t0, float t1,
+                           float r, float g, float b, float alpha = 1.0f) noexcept {
+    const float rx = -uy;
+    const float ry = ux;
+    const float sc = 0.5f * (s0 + s1);
+    const float hs = 0.5f * std::fabs(s1 - s0);
+    const float tc = 0.5f * (t0 + t1);
+    const float ht = 0.5f * std::fabs(t1 - t0);
+    const float mx = cx + ux * sc + rx * tc;
+    const float my = cy + uy * sc + ry * tc;
+    const float ext = std::hypot(hs, ht) + 2.0f;
+    const int min_x = std::max(0, static_cast<int>(std::floor(mx - ext)));
+    const int max_x = std::min(w - 1, static_cast<int>(std::ceil(mx + ext)));
+    const int min_y = std::max(0, static_cast<int>(std::floor(my - ext)));
+    const int max_y = std::min(h - 1, static_cast<int>(std::ceil(my + ext)));
+    if (min_x > max_x || min_y > max_y) return;
+
+    for (int py = min_y; py <= max_y; ++py) {
+        const float dy = (static_cast<float>(py) + 0.5f) - my;
+        for (int px = min_x; px <= max_x; ++px) {
+            const float dx = (static_cast<float>(px) + 0.5f) - mx;
+            const float ds = std::fabs(dx * ux + dy * uy) - hs;
+            const float dt = std::fabs(dx * rx + dy * ry) - ht;
+            const float sdf = std::max(ds, dt);
+            const float cov = clamp01(0.5f - sdf);
             if (cov > 0.01f) {
                 blend_px(rgba, w, h, px, py, r, g, b, cov * alpha);
             }
@@ -116,11 +247,82 @@ void draw_dashed_line(uint8_t* rgba, int w, int h,
     return true;
 }
 
+[[nodiscard]] float ang_diff(float a, float b) noexcept {
+    float d = std::fabs(std::fmod(a - b, 2.0f * kPi));
+    if (d > kPi) d = 2.0f * kPi - d;
+    return d;
+}
+
+struct LocalArm {
+    float angle;
+    float width_m;
+    uint8_t cls;
+    bool oneway;
+};
+
+struct LocalJunc {
+    float wx, wz;
+    float score;
+    std::vector<LocalArm> arms;
+};
+
+std::vector<LocalArm> cluster_local_arms(const std::vector<LocalArm>& raw) {
+    if (raw.empty()) return {};
+    std::vector<LocalArm> ord = raw;
+    std::sort(ord.begin(), ord.end(), [](const LocalArm& a, const LocalArm& b) {
+        return (a.cls != b.cls) ? (a.cls > b.cls) : (a.width_m > b.width_m);
+    });
+    const float merge_rad = 30.0f * kPi / 180.0f;
+    std::vector<std::vector<LocalArm>> cls_groups;
+    for (const auto& a : ord) {
+        bool hit = false;
+        for (auto& g : cls_groups) {
+            if (ang_diff(a.angle, g[0].angle) <= merge_rad) {
+                g.push_back(a);
+                hit = true;
+                break;
+            }
+        }
+        if (!hit) cls_groups.push_back({a});
+    }
+    std::vector<LocalArm> out;
+    out.reserve(cls_groups.size());
+    for (const auto& g : cls_groups) {
+        float sx = 0.0f, sz = 0.0f;
+        uint8_t max_c = 0u;
+        int ow_cnt = 0;
+        float max_w = 0.0f;
+        for (const auto& a : g) {
+            const float wt = static_cast<float>(a.cls + 1u);
+            sx += std::cos(a.angle) * wt;
+            sz += std::sin(a.angle) * wt;
+            max_c = std::max(max_c, a.cls);
+            max_w = std::max(max_w, a.width_m);
+            if (a.oneway) ++ow_cnt;
+        }
+        float w_m = max_w;
+        bool ow = (ow_cnt == static_cast<int>(g.size()));
+        if (g.size() >= 2u && ow_cnt >= 2) {
+            w_m = std::min(38.0f, g[0].width_m + g[1].width_m + 3.0f);
+            ow = false;
+        }
+        out.push_back(LocalArm{std::atan2(sz, sx), w_m, max_c, ow});
+    }
+    std::sort(out.begin(), out.end(), [](const LocalArm& a, const LocalArm& b) {
+        return a.angle < b.angle;
+    });
+    return out;
+}
+
 } // namespace
 
-std::optional<ImageRgba8> rasterize_rtg_bytes(std::span<const uint8_t> bytes,
-                                              int resolution,
-                                              std::string* out_error) {
+std::optional<ImageRgba8> rasterize_rtg_region(std::span<const uint8_t> bytes,
+                                               int resolution,
+                                               float sub_x0,
+                                               float sub_x1,
+                                               float sub_z0,
+                                               float sub_z1,
+                                               std::string* out_error) {
     if (bytes.size() < sizeof(RtgHeader)) {
         if (out_error) *out_error = "RTG file too small for header";
         return std::nullopt;
@@ -139,6 +341,10 @@ std::optional<ImageRgba8> rasterize_rtg_bytes(std::span<const uint8_t> bytes,
     if (hdr.dem_nx < 2u || hdr.dem_nz < 2u || hdr.x1 <= hdr.x0 || hdr.z1 <= hdr.z0) {
         if (out_error) *out_error = "Invalid RTG DEM dimensions or bounds";
         return std::nullopt;
+    }
+    if (sub_x1 <= sub_x0 || sub_z1 <= sub_z0) {
+        sub_x0 = hdr.x0; sub_x1 = hdr.x1;
+        sub_z0 = hdr.z0; sub_z1 = hdr.z1;
     }
 
     const size_t dem_cells = static_cast<size_t>(hdr.dem_nx) * static_cast<size_t>(hdr.dem_nz);
@@ -206,11 +412,17 @@ std::optional<ImageRgba8> rasterize_rtg_bytes(std::span<const uint8_t> bytes,
     img.pixels.assign(static_cast<size_t>(sz) * static_cast<size_t>(sz) * 4u, 255u);
     uint8_t* rgba = img.pixels.data();
 
-    // Pass 1: Multi-threaded DEM + slope + NW hillshade + forest canopy shading
     const int dnx = static_cast<int>(hdr.dem_nx);
     const int dnz = static_cast<int>(hdr.dem_nz);
-    const float span_x = hdr.x1 - hdr.x0;
-    const float span_z = hdr.z1 - hdr.z0;
+    const float hdr_span_x = hdr.x1 - hdr.x0;
+    const float hdr_span_z = hdr.z1 - hdr.z0;
+    const float sub_span_x = sub_x1 - sub_x0;
+    const float sub_span_z = sub_z1 - sub_z0;
+    const float px_per_world_x = static_cast<float>(sz) / sub_span_x;
+    const float px_per_world_z = static_cast<float>(sz) / sub_span_z;
+    const float px_per_meter = px_per_world_x * 0.01f;
+    const float px_to_world = sub_span_x / static_cast<float>(sz);
+    const bool street_mode = (px_per_meter >= 2.0f);
     const float eps = 1.0f / static_cast<float>(std::max(dnx, dnz) - 1);
 
     auto sample_h_m = [&](float fx, float fz) noexcept -> float {
@@ -244,12 +456,14 @@ std::optional<ImageRgba8> rasterize_rtg_bytes(std::span<const uint8_t> bytes,
         while (true) {
             const int py = next_row.fetch_add(1, std::memory_order_relaxed);
             if (py >= sz) break;
-            const float fz = (static_cast<float>(py) + 0.5f) * inv_sz;
-            const float z = hdr.z0 + fz * span_z;
+            const float fz_sub = (static_cast<float>(py) + 0.5f) * inv_sz;
+            const float z = sub_z0 + fz_sub * sub_span_z;
+            const float fz = (z - hdr.z0) / hdr_span_z;
             const size_t row_off = static_cast<size_t>(py) * static_cast<size_t>(sz) * 4u;
             for (int px = 0; px < sz; ++px) {
-                const float fx = (static_cast<float>(px) + 0.5f) * inv_sz;
-                const float x = hdr.x0 + fx * span_x;
+                const float fx_sub = (static_cast<float>(px) + 0.5f) * inv_sz;
+                const float x = sub_x0 + fx_sub * sub_span_x;
+                const float fx = (x - hdr.x0) / hdr_span_x;
                 const float h_m = sample_h_m(fx, fz);
 
                 const float hx = sample_h_m(fx + eps, fz) - sample_h_m(fx - eps, fz);
@@ -261,11 +475,16 @@ std::optional<ImageRgba8> rasterize_rtg_bytes(std::span<const uint8_t> bytes,
                 const float inv_nl = 1.0f / std::sqrt(nx * nx + ny * ny + nz * nz);
                 const float shade = 0.80f + 0.28f * std::max(0.0f, (nx * -0.5f + ny * 0.72f + nz * 0.48f) * inv_nl);
 
-                // Subtle urban block variation inside basin
-                const float bx = x * 2.1f - std::floor(x * 2.1f);
-                const float bz = z * 2.1f - std::floor(z * 2.1f);
-                const bool micro = (std::fabs(bx - 0.5f) > 0.44f) || (std::fabs(bz - 0.5f) > 0.44f);
-                RgbF col = micro ? kUrbanAlt : kUrban;
+                RgbF col = kUrban;
+                if (street_mode) {
+                    const float grit = (hash2f(static_cast<int>(x * 200.0f), static_cast<int>(z * 200.0f)) - 0.5f) * 14.0f;
+                    col = {144.0f + grit, 142.0f + grit, 137.0f + grit};
+                } else {
+                    const float bx = x * 2.1f - std::floor(x * 2.1f);
+                    const float bz = z * 2.1f - std::floor(z * 2.1f);
+                    const bool micro = (std::fabs(bx - 0.5f) > 0.44f) || (std::fabs(bz - 0.5f) > 0.44f);
+                    col = micro ? kUrbanAlt : kUrban;
+                }
 
                 const float t_foot = smoothstep(18.0f, 48.0f, h_m);
                 const float t_mtn = smoothstep(55.0f, 180.0f, h_m);
@@ -304,33 +523,49 @@ std::optional<ImageRgba8> rasterize_rtg_bytes(std::span<const uint8_t> bytes,
     worker();
     for (auto& t : threads) t.join();
 
-    const float q_to_px = static_cast<float>(sz) / 65535.0f;
-    const float px_per_meter = static_cast<float>(sz) / (span_x * 100.0f);
+    const float q_to_wx = hdr_span_x / 65535.0f;
+    const float q_to_wz = hdr_span_z / 65535.0f;
 
-    auto get_px = [&](uint32_t idx) noexcept -> std::pair<float, float> {
+    auto get_world = [&](uint32_t idx) noexcept -> std::pair<float, float> {
         return {
-            static_cast<float>(pts_q[static_cast<size_t>(idx) * 2u + 0u]) * q_to_px,
-            static_cast<float>(pts_q[static_cast<size_t>(idx) * 2u + 1u]) * q_to_px,
+            hdr.x0 + static_cast<float>(pts_q[static_cast<size_t>(idx) * 2u + 0u]) * q_to_wx,
+            hdr.z0 + static_cast<float>(pts_q[static_cast<size_t>(idx) * 2u + 1u]) * q_to_wz,
         };
     };
+    auto world_to_px = [&](float wx, float wz) noexcept -> std::pair<float, float> {
+        return {
+            (wx - sub_x0) * px_per_world_x,
+            (wz - sub_z0) * px_per_world_z,
+        };
+    };
+    auto seg_in_view = [&](float ax, float az, float bx, float bz, float pad_w) noexcept -> bool {
+        return (std::max(ax, bx) >= sub_x0 - pad_w && std::min(ax, bx) <= sub_x1 + pad_w &&
+                std::max(az, bz) >= sub_z0 - pad_w && std::min(az, bz) <= sub_z1 + pad_w);
+    };
 
-    // Pass 2a: Riverside park strips, terracotta bike paths (河濱自行車道), & concrete floodwalls (堤防)
-    const float w_to_px = static_cast<float>(sz) / span_x;
+    // Pass 2a: Riverside park strips, terracotta bike paths, & concrete floodwalls
     for (const auto& rv : rivers) {
         if (static_cast<uint64_t>(rv.pt_offset) + rv.pt_count > hdr.total_points || rv.pt_count < 2u) continue;
-        const float half_px = (rv.half_width + 1.45f) * w_to_px;
+        const float pad_w = rv.half_width + 1.6f;
+        const float half_px = (rv.half_width + 1.45f) * px_per_world_x;
         for (uint32_t i = 0u; i + 1u < rv.pt_count; ++i) {
-            const auto [x0, y0] = get_px(rv.pt_offset + i);
-            const auto [x1, y1] = get_px(rv.pt_offset + i + 1u);
+            const auto [ax, az] = get_world(rv.pt_offset + i);
+            const auto [bx, bz] = get_world(rv.pt_offset + i + 1u);
+            if (!seg_in_view(ax, az, bx, bz, pad_w)) continue;
+            const auto [x0, y0] = world_to_px(ax, az);
+            const auto [x1, y1] = world_to_px(bx, bz);
             draw_capsule_aa(rgba, sz, sz, x0, y0, x1, y1, half_px, 72.0f, 108.0f, 62.0f, 0.90f);
         }
-        const float bike_off_px = (rv.half_width + 0.48f) * w_to_px;
-        const float wall_off_px = (rv.half_width + 1.32f) * w_to_px;
-        const float bike_hw = std::max(0.85f, 0.07f * w_to_px);
-        const float wall_hw = std::max(1.1f, 0.11f * w_to_px);
+        const float bike_off_px = (rv.half_width + 0.48f) * px_per_world_x;
+        const float wall_off_px = (rv.half_width + 1.32f) * px_per_world_x;
+        const float bike_hw = std::max(0.85f, 0.07f * px_per_world_x);
+        const float wall_hw = std::max(1.1f, 0.11f * px_per_world_x);
         for (uint32_t i = 0u; i + 1u < rv.pt_count; ++i) {
-            const auto [x0, y0] = get_px(rv.pt_offset + i);
-            const auto [x1, y1] = get_px(rv.pt_offset + i + 1u);
+            const auto [ax, az] = get_world(rv.pt_offset + i);
+            const auto [bx, bz] = get_world(rv.pt_offset + i + 1u);
+            if (!seg_in_view(ax, az, bx, bz, pad_w)) continue;
+            const auto [x0, y0] = world_to_px(ax, az);
+            const auto [x1, y1] = world_to_px(bx, bz);
             const float dx = x1 - x0;
             const float dy = y1 - y0;
             const float len = std::hypot(dx, dy);
@@ -338,9 +573,9 @@ std::optional<ImageRgba8> rasterize_rtg_bytes(std::span<const uint8_t> bytes,
             const float nx = -dy / len;
             const float ny = dx / len;
             for (const float side : {-1.0f, 1.0f}) {
-                const float bx = nx * bike_off_px * side;
-                const float by = ny * bike_off_px * side;
-                draw_capsule_aa(rgba, sz, sz, x0 + bx, y0 + by, x1 + bx, y1 + by,
+                const float ox = nx * bike_off_px * side;
+                const float oy = ny * bike_off_px * side;
+                draw_capsule_aa(rgba, sz, sz, x0 + ox, y0 + oy, x1 + ox, y1 + oy,
                                 bike_hw, 164.0f, 78.0f, 68.0f, 0.88f);
                 const float wx = nx * wall_off_px * side;
                 const float wy = ny * wall_off_px * side;
@@ -350,25 +585,29 @@ std::optional<ImageRgba8> rasterize_rtg_bytes(std::span<const uint8_t> bytes,
         }
     }
 
-    // Pass 2b: Scanline-fill OSM park polygons
+    // Pass 2b: Scanline-fill OSM park polygons (culled against sub-region)
     std::vector<float> xs;
     for (const auto& pk : parks) {
         if (static_cast<uint64_t>(pk.pt_offset) + pk.pt_count > hdr.total_points || pk.pt_count < 3u) continue;
-        float min_y = static_cast<float>(sz);
-        float max_y = 0.0f;
+        float min_wx = 1e9f, max_wx = -1e9f, min_wz = 1e9f, max_wz = -1e9f;
         for (uint32_t i = 0u; i < pk.pt_count; ++i) {
-            const float py = get_px(pk.pt_offset + i).second;
-            min_y = std::min(min_y, py);
-            max_y = std::max(max_y, py);
+            const auto [wx, wz] = get_world(pk.pt_offset + i);
+            min_wx = std::min(min_wx, wx); max_wx = std::max(max_wx, wx);
+            min_wz = std::min(min_wz, wz); max_wz = std::max(max_wz, wz);
         }
+        if (max_wx < sub_x0 || min_wx > sub_x1 || max_wz < sub_z0 || min_wz > sub_z1) continue;
+        const float min_y = world_to_px(min_wx, min_wz).second;
+        const float max_y = world_to_px(max_wx, max_wz).second;
         const int y0i = std::max(0, static_cast<int>(std::floor(min_y)));
         const int y1i = std::min(sz - 1, static_cast<int>(std::ceil(max_y)));
         for (int py = y0i; py <= y1i; ++py) {
             const float yf = static_cast<float>(py) + 0.5f;
             xs.clear();
             for (uint32_t i = 0u; i < pk.pt_count; ++i) {
-                const auto [ax, ay] = get_px(pk.pt_offset + i);
-                const auto [bx, by] = get_px(pk.pt_offset + ((i + 1u) % pk.pt_count));
+                const auto [awx, awz] = get_world(pk.pt_offset + i);
+                const auto [bwx, bwz] = get_world(pk.pt_offset + ((i + 1u) % pk.pt_count));
+                const auto [ax, ay] = world_to_px(awx, awz);
+                const auto [bx, by] = world_to_px(bwx, bwz);
                 if ((ay <= yf && yf < by) || (by <= yf && yf < ay)) {
                     xs.push_back(ax + (yf - ay) * (bx - ax) / (by - ay));
                 }
@@ -386,90 +625,323 @@ std::optional<ImageRgba8> rasterize_rtg_bytes(std::span<const uint8_t> bytes,
 
     // Pass 3: Detailed layered OSM roads (0=alley -> 6=motorway -> 7=runway)
     static constexpr std::array<RgbF, 8> kRoadRgb = {{
-        {130.0f, 128.0f, 124.0f}, // 0 living/alley
-        {120.0f, 119.0f, 116.0f}, // 1 residential/unclassified
-        {108.0f, 108.0f, 108.0f}, // 2 tertiary
-        {96.0f, 97.0f, 100.0f},   // 3 secondary
-        {86.0f, 88.0f, 92.0f},    // 4 primary
-        {80.0f, 82.0f, 86.0f},    // 5 trunk
-        {88.0f, 86.0f, 82.0f},    // 6 motorway
+        {126.0f, 124.0f, 120.0f}, // 0 living/alley
+        {116.0f, 115.0f, 112.0f}, // 1 residential/unclassified
+        {104.0f, 104.0f, 105.0f}, // 2 tertiary
+        {94.0f, 95.0f, 98.0f},    // 3 secondary
+        {88.0f, 90.0f, 94.0f},    // 4 primary
+        {84.0f, 86.0f, 90.0f},    // 5 trunk
+        {86.0f, 84.0f, 80.0f},    // 6 motorway
         {78.0f, 80.0f, 84.0f},    // 7 airport runway
     }};
 
     for (uint8_t cls = 0u; cls <= 7u; ++cls) {
         const RgbF base_col = kRoadRgb[cls];
-        // Sub-pass A: light curb/sidewalk or bridge guardrail casing
+
+        // Sub-pass A: sidewalks (world-locked 30 cm pavers) + granite curb casing
         if (cls >= 2u && cls <= 6u) {
             for (const auto& rd : roads) {
                 if (rd.hw_class != cls) continue;
-                if (static_cast<uint64_t>(rd.pt_offset) + rd.pt_count > hdr.total_points || rd.pt_count < 2u) continue;
-                const float half_px = std::max(0.55f, rd.width_m * 0.5f * px_per_meter);
-                if (half_px < 1.15f) continue;
                 const bool is_bridge = (rd.flags & 1u) != 0u;
-                const float cr = is_bridge ? 186.0f : 172.0f;
-                const float cg = is_bridge ? 184.0f : 170.0f;
-                const float cb = is_bridge ? 178.0f : 164.0f;
-                const float case_hw = half_px + (is_bridge ? 0.85f : 0.65f);
+                if (street_mode && is_bridge) continue; // elevated viaducts are real 3D meshes!
+                if (static_cast<uint64_t>(rd.pt_offset) + rd.pt_count > hdr.total_points || rd.pt_count < 2u) continue;
+                const float half_w_m = std::max(2.5f, rd.width_m * 0.5f);
+                const float sw_m = (cls >= 4u) ? 3.4f : (cls == 3u ? 2.4f : 1.6f);
+                const float pad_w = (half_w_m + sw_m + 1.0f) * 0.01f;
+                const float half_px = std::max(0.55f, half_w_m * px_per_meter);
+                if (!street_mode && half_px < 1.15f) continue;
+
                 for (uint16_t i = 0u; i + 1u < rd.pt_count; ++i) {
-                    const auto [x0, y0] = get_px(rd.pt_offset + i);
-                    const auto [x1, y1] = get_px(rd.pt_offset + i + 1u);
-                    draw_capsule_aa(rgba, sz, sz, x0, y0, x1, y1, case_hw, cr, cg, cb, 0.88f);
+                    const auto [ax, az] = get_world(rd.pt_offset + i);
+                    const auto [bx, bz] = get_world(rd.pt_offset + i + 1u);
+                    if (!seg_in_view(ax, az, bx, bz, pad_w)) continue;
+                    const auto [x0, y0] = world_to_px(ax, az);
+                    const auto [x1, y1] = world_to_px(bx, bz);
+                    if (street_mode && cls <= 5u) {
+                        draw_capsule_world_tex(rgba, sz, sz, x0, y0, x1, y1,
+                                               half_px + sw_m * px_per_meter,
+                                               sub_x0, sub_z0, px_to_world, true, false, 0.0f);
+                        draw_capsule_aa(rgba, sz, sz, x0, y0, x1, y1,
+                                        half_px + 0.25f * px_per_meter, 96.0f, 96.0f, 92.0f, 0.96f);
+                    } else {
+                        const float cr = is_bridge ? 186.0f : 172.0f;
+                        const float cg = is_bridge ? 184.0f : 170.0f;
+                        const float cb = is_bridge ? 178.0f : 164.0f;
+                        draw_capsule_aa(rgba, sz, sz, x0, y0, x1, y1,
+                                        half_px + (is_bridge ? 0.85f : 0.65f), cr, cg, cb, 0.88f);
+                    }
                 }
             }
         }
 
-        // Sub-pass B: asphalt surface
+        // Sub-pass B: asphalt surface (world-locked aggregate grain in street_mode)
         for (const auto& rd : roads) {
             if (rd.hw_class != cls) continue;
+            if (street_mode && (rd.flags & 1u) != 0u) continue;
             if (static_cast<uint64_t>(rd.pt_offset) + rd.pt_count > hdr.total_points || rd.pt_count < 2u) continue;
+            const float half_w_m = std::max(2.2f, rd.width_m * 0.5f);
+            const float pad_w = (half_w_m + 1.0f) * 0.01f;
             const float min_hw = (cls <= 1u) ? 0.38f : 0.55f;
-            const float half_px = std::max(min_hw, rd.width_m * 0.5f * px_per_meter);
-            const float alpha = (cls <= 1u) ? 0.72f : 0.96f;
+            const float half_px = std::max(min_hw, half_w_m * px_per_meter);
+            const float alpha = (cls <= 1u && !street_mode) ? 0.72f : 0.98f;
             for (uint16_t i = 0u; i + 1u < rd.pt_count; ++i) {
-                const auto [x0, y0] = get_px(rd.pt_offset + i);
-                const auto [x1, y1] = get_px(rd.pt_offset + i + 1u);
-                draw_capsule_aa(rgba, sz, sz, x0, y0, x1, y1, half_px,
-                                base_col.r, base_col.g, base_col.b, alpha);
+                const auto [ax, az] = get_world(rd.pt_offset + i);
+                const auto [bx, bz] = get_world(rd.pt_offset + i + 1u);
+                if (!seg_in_view(ax, az, bx, bz, pad_w)) continue;
+                const auto [x0, y0] = world_to_px(ax, az);
+                const auto [x1, y1] = world_to_px(bx, bz);
+                if (street_mode) {
+                    draw_capsule_world_tex(rgba, sz, sz, x0, y0, x1, y1, half_px,
+                                           sub_x0, sub_z0, px_to_world, false, true, base_col.r);
+                } else {
+                    draw_capsule_aa(rgba, sz, sz, x0, y0, x1, y1, half_px,
+                                    base_col.r, base_col.g, base_col.b, alpha);
+                }
             }
         }
 
-        // Sub-pass C: tree-lined boulevard medians & dashed centerlines / runway markings
-        if (cls >= 3u) {
+        // Sub-pass C: red curb edges, white shoulders, medians & lane dashes
+        if (cls >= 2u) {
             for (const auto& rd : roads) {
                 if (rd.hw_class != cls) continue;
+                if (street_mode && (rd.flags & 1u) != 0u) continue;
                 if (static_cast<uint64_t>(rd.pt_offset) + rd.pt_count > hdr.total_points || rd.pt_count < 2u) continue;
-                const float half_px = std::max(0.55f, rd.width_m * 0.5f * px_per_meter);
+                const float half_w_m = std::max(2.5f, rd.width_m * 0.5f);
+                const float pad_w = (half_w_m + 1.0f) * 0.01f;
+                const float half_px = std::max(0.55f, half_w_m * px_per_meter);
                 const bool has_median = (rd.flags & 4u) != 0u;
+                const bool oneway = (rd.flags & 2u) != 0u;
+
                 for (uint16_t i = 0u; i + 1u < rd.pt_count; ++i) {
-                    const auto [x0, y0] = get_px(rd.pt_offset + i);
-                    const auto [x1, y1] = get_px(rd.pt_offset + i + 1u);
+                    const auto [ax, az] = get_world(rd.pt_offset + i);
+                    const auto [bx, bz] = get_world(rd.pt_offset + i + 1u);
+                    if (!seg_in_view(ax, az, bx, bz, pad_w)) continue;
+                    const auto [x0, y0] = world_to_px(ax, az);
+                    const auto [x1, y1] = world_to_px(bx, bz);
+                    const float dx = x1 - x0;
+                    const float dy = y1 - y0;
+                    const float len = std::hypot(dx, dy);
+                    if (len < 0.5f) continue;
+                    const float nx = -dy / len;
+                    const float ny = dx / len;
+
                     if (cls == 7u) {
                         draw_dashed_line(rgba, sz, sz, x0, y0, x1, y1,
                                          std::max(4.0f, 16.0f * px_per_meter),
                                          std::max(3.0f, 14.0f * px_per_meter),
                                          std::max(0.55f, 0.9f * px_per_meter),
                                          236.0f, 236.0f, 230.0f, 0.95f);
-                    } else if (has_median && half_px >= 2.2f) {
-                        draw_capsule_aa(rgba, sz, sz, x0, y0, x1, y1,
-                                        std::max(0.65f, half_px * 0.16f),
-                                        76.0f, 126.0f, 66.0f, 0.92f);
-                    } else if (half_px >= 1.6f) {
-                        const bool yellow = (cls >= 4u && (rd.flags & 2u) == 0u);
-                        draw_dashed_line(rgba, sz, sz, x0, y0, x1, y1,
-                                         std::max(2.5f, 6.0f * px_per_meter),
-                                         std::max(2.5f, 7.0f * px_per_meter),
-                                         0.42f,
-                                         yellow ? 216.0f : 226.0f,
-                                         yellow ? 190.0f : 226.0f,
-                                         yellow ? 98.0f : 222.0f,
-                                         0.78f);
+                    } else if (street_mode) {
+                        // Crisp red no-parking curb lines (cls 2..5) + white shoulder lines (cls 3..6)
+                        const float edge_w = std::max(0.55f, 0.09f * px_per_meter);
+                        for (const float side : {-1.0f, 1.0f}) {
+                            if (cls <= 5u) {
+                                const float off_r = (half_w_m - 0.12f) * px_per_meter * side;
+                                draw_capsule_aa(rgba, sz, sz, x0 + nx * off_r, y0 + ny * off_r,
+                                                x1 + nx * off_r, y1 + ny * off_r,
+                                                edge_w, 196.0f, 44.0f, 40.0f, 0.90f);
+                            }
+                            if (cls >= 3u) {
+                                const float off_w = (half_w_m - 0.42f) * px_per_meter * side;
+                                draw_capsule_aa(rgba, sz, sz, x0 + nx * off_w, y0 + ny * off_w,
+                                                x1 + nx * off_w, y1 + ny * off_w,
+                                                std::max(0.50f, 0.07f * px_per_meter),
+                                                232.0f, 232.0f, 226.0f, 0.88f);
+                            }
+                        }
+                        if (has_median && half_w_m >= 8.5f) {
+                            draw_capsule_aa(rgba, sz, sz, x0, y0, x1, y1,
+                                            std::max(1.2f, 0.65f * px_per_meter),
+                                            118.0f, 122.0f, 114.0f, 0.95f);
+                            draw_capsule_aa(rgba, sz, sz, x0, y0, x1, y1,
+                                            std::max(0.8f, 0.42f * px_per_meter),
+                                            76.0f, 126.0f, 66.0f, 0.94f);
+                        } else if (!oneway && cls >= 3u) {
+                            const float y_off = 0.14f * px_per_meter;
+                            const float y_hw = std::max(0.45f, 0.06f * px_per_meter);
+                            for (const float side : {-1.0f, 1.0f}) {
+                                draw_capsule_aa(rgba, sz, sz, x0 + nx * y_off * side, y0 + ny * y_off * side,
+                                                x1 + nx * y_off * side, y1 + ny * y_off * side,
+                                                y_hw, 228.0f, 178.0f, 42.0f, 0.94f);
+                            }
+                        }
+                        // White dashed lane dividers
+                        const float d_len = 4.0f * px_per_meter;
+                        const float g_len = 6.0f * px_per_meter;
+                        const float l_hw = std::max(0.45f, 0.065f * px_per_meter);
+                        if (oneway && rd.width_m >= 10.0f) {
+                            for (const float frac : {-0.33f, 0.33f}) {
+                                const float lo = half_w_m * frac * px_per_meter;
+                                draw_dashed_line(rgba, sz, sz, x0 + nx * lo, y0 + ny * lo,
+                                                 x1 + nx * lo, y1 + ny * lo,
+                                                 d_len, g_len, l_hw, 232.0f, 232.0f, 226.0f, 0.88f);
+                            }
+                        } else if (!oneway && rd.width_m >= 13.0f) {
+                            for (const float frac : {-0.5f, 0.5f}) {
+                                const float lo = half_w_m * frac * px_per_meter;
+                                draw_dashed_line(rgba, sz, sz, x0 + nx * lo, y0 + ny * lo,
+                                                 x1 + nx * lo, y1 + ny * lo,
+                                                 d_len, g_len, l_hw, 232.0f, 232.0f, 226.0f, 0.88f);
+                            }
+                        }
+                    } else if (cls >= 3u) {
+                        if (has_median && half_px >= 2.2f) {
+                            draw_capsule_aa(rgba, sz, sz, x0, y0, x1, y1,
+                                            std::max(0.65f, half_px * 0.16f),
+                                            76.0f, 126.0f, 66.0f, 0.92f);
+                        } else if (half_px >= 1.6f) {
+                            const bool yellow = (cls >= 4u && !oneway);
+                            draw_dashed_line(rgba, sz, sz, x0, y0, x1, y1,
+                                             std::max(2.5f, 6.0f * px_per_meter),
+                                             std::max(2.5f, 7.0f * px_per_meter),
+                                             0.42f,
+                                             yellow ? 216.0f : 226.0f,
+                                             yellow ? 190.0f : 226.0f,
+                                             yellow ? 98.0f : 222.0f,
+                                             0.78f);
+                        }
                     }
                 }
             }
         }
     }
 
+    // Pass 3D (street_mode only): Automatic intersection asphalt clearing + emerald zebra crosswalks + stop bars
+    if (street_mode) {
+        constexpr float kCell = 0.05f;
+        std::map<std::pair<int, int>, std::vector<LocalArm>> buckets;
+        std::map<std::pair<int, int>, std::array<float, 3>> sums;
+        const float pad_j = 0.65f;
+
+        auto push_arm = [&](float wx, float wz, float dx, float dz, const RtgRoad& rd) {
+            const float el = std::hypot(dx, dz);
+            if (el < 0.025f) return;
+            const auto key = std::make_pair(static_cast<int>(std::lround(wx / kCell)),
+                                            static_cast<int>(std::lround(wz / kCell)));
+            buckets[key].push_back(LocalArm{std::atan2(dz, dx), rd.width_m, rd.hw_class, (rd.flags & 2u) != 0u});
+            auto& s = sums[key];
+            s[0] += wx; s[1] += wz; s[2] += 1.0f;
+        };
+
+        for (const auto& rd : roads) {
+            if (rd.hw_class < 2u || rd.hw_class >= 6u || (rd.flags & 1u) != 0u) continue;
+            if (static_cast<uint64_t>(rd.pt_offset) + rd.pt_count > hdr.total_points || rd.pt_count < 2u) continue;
+            for (uint16_t i = 0u; i < rd.pt_count; ++i) {
+                const auto [wx, wz] = get_world(rd.pt_offset + i);
+                if (wx < sub_x0 - pad_j || wx > sub_x1 + pad_j || wz < sub_z0 - pad_j || wz > sub_z1 + pad_j) continue;
+                if (i + 1u < rd.pt_count) {
+                    const auto [nx, nz] = get_world(rd.pt_offset + i + 1u);
+                    push_arm(wx, wz, nx - wx, nz - wz, rd);
+                }
+                if (i > 0u) {
+                    const auto [px, pz] = get_world(rd.pt_offset + i - 1u);
+                    push_arm(wx, wz, px - wx, pz - wz, rd);
+                }
+            }
+        }
+
+        struct RawJ { float score, wx, wz; std::vector<LocalArm> arms; };
+        std::vector<RawJ> raws;
+        for (const auto& kv : buckets) {
+            if (kv.second.size() < 2u) continue;
+            auto cl = cluster_local_arms(kv.second);
+            if (cl.size() < 3u) continue;
+            const auto& s = sums[kv.first];
+            float sc = 0.0f;
+            for (const auto& a : cl) sc += static_cast<float>(a.cls) * 10.0f + a.width_m;
+            raws.push_back(RawJ{sc, s[0] / s[2], s[1] / s[2], std::move(cl)});
+        }
+        std::sort(raws.begin(), raws.end(), [](const RawJ& a, const RawJ& b) { return a.score > b.score; });
+
+        std::vector<LocalJunc> juncs;
+        for (auto& rj : raws) {
+            bool merged = false;
+            for (auto& ex : juncs) {
+                if (std::hypot(rj.wx - ex.wx, rj.wz - ex.wz) <= 0.34f) {
+                    const float w0 = std::max(ex.score, 1.0f);
+                    const float w1 = std::max(rj.score, 1.0f);
+                    ex.wx = (ex.wx * w0 + rj.wx * w1) / (w0 + w1);
+                    ex.wz = (ex.wz * w0 + rj.wz * w1) / (w0 + w1);
+                    ex.score += rj.score * 0.25f;
+                    ex.arms.insert(ex.arms.end(), rj.arms.begin(), rj.arms.end());
+                    merged = true;
+                    break;
+                }
+            }
+            if (!merged) juncs.push_back(LocalJunc{rj.wx, rj.wz, rj.score, std::move(rj.arms)});
+        }
+
+        for (auto& jc : juncs) {
+            auto arms = cluster_local_arms(jc.arms);
+            if (arms.size() < 3u) continue;
+            uint8_t max_c = 0u;
+            float max_hw_m = 5.5f;
+            for (const auto& a : arms) {
+                max_c = std::max(max_c, a.cls);
+                max_hw_m = std::max(max_hw_m, std::max(5.5f, a.width_m * 0.5f));
+            }
+            if (max_c < 3u) continue;
+
+            const auto [cx, cy] = world_to_px(jc.wx, jc.wz);
+            const float apron_m = max_hw_m + 4.2f;
+            draw_disc_asphalt(rgba, sz, sz, cx, cy, apron_m * px_per_meter,
+                              sub_x0, sub_z0, px_to_world, 88.0f);
+
+            for (const auto& a : arms) {
+                const float ux = std::cos(a.angle);
+                const float uy = std::sin(a.angle);
+                const float hw_m = std::max(5.0f, a.width_m * 0.5f);
+                const float s0 = (apron_m + 0.4f) * px_per_meter;
+                const float s1 = (apron_m + 4.4f) * px_per_meter;
+                const float hpx = hw_m * px_per_meter;
+                // Emerald-green Taipei crosswalk band
+                draw_oriented_rect_aa(rgba, sz, sz, cx, cy, ux, uy,
+                                      s0, s1, -hpx + 0.35f * px_per_meter, hpx - 0.35f * px_per_meter,
+                                      38.0f, 122.0f, 68.0f, 0.94f);
+                // Crisp white zebra stripes
+                const int n_bars = std::clamp(static_cast<int>((hw_m * 2.0f) / 1.35f), 4, 12);
+                const float bar_hw = 0.28f * px_per_meter;
+                for (int bi = 0; bi < n_bars; ++bi) {
+                    const float ft = -0.82f + 1.64f * ((static_cast<float>(bi) + 0.5f) / static_cast<float>(n_bars));
+                    const float tc = ft * hpx;
+                    draw_oriented_rect_aa(rgba, sz, sz, cx, cy, ux, uy,
+                                          s0 + 0.30f * px_per_meter, s1 - 0.30f * px_per_meter,
+                                          tc - bar_hw, tc + bar_hw,
+                                          234.0f, 234.0f, 228.0f, 0.96f);
+                }
+                // Solid white stop bar (right-hand approaching lanes in Taiwan = -r side)
+                const float st0 = (apron_m + 5.8f) * px_per_meter;
+                const float st1 = (apron_m + 6.3f) * px_per_meter;
+                const float t_st_end = a.oneway ? (hpx - 0.4f * px_per_meter) : (-0.3f * px_per_meter);
+                draw_oriented_rect_aa(rgba, sz, sz, cx, cy, ux, uy,
+                                      st0, st1, -hpx + 0.4f * px_per_meter, t_st_end,
+                                      234.0f, 234.0f, 228.0f, 0.95f);
+                // Yellow tactile warning strips on flanking sidewalks
+                for (const float side : {-1.0f, 1.0f}) {
+                    const float tw0 = side * (hw_m + 0.55f) * px_per_meter;
+                    const float tw1 = side * (hw_m + 1.15f) * px_per_meter;
+                    draw_oriented_rect_aa(rgba, sz, sz, cx, cy, ux, uy,
+                                          s0 + 0.4f * px_per_meter, s1 - 0.4f * px_per_meter,
+                                          std::min(tw0, tw1), std::max(tw0, tw1),
+                                          232.0f, 198.0f, 44.0f, 0.92f);
+                }
+            }
+        }
+    }
+
     return img;
+}
+
+std::optional<ImageRgba8> rasterize_rtg_bytes(std::span<const uint8_t> bytes,
+                                              int resolution,
+                                              std::string* out_error) {
+    if (bytes.size() < sizeof(RtgHeader)) {
+        if (out_error) *out_error = "RTG file too small for header";
+        return std::nullopt;
+    }
+    RtgHeader hdr{};
+    std::memcpy(&hdr, bytes.data(), sizeof(RtgHeader));
+    return rasterize_rtg_region(bytes, resolution, hdr.x0, hdr.x1, hdr.z0, hdr.z1, out_error);
 }
 
 std::optional<ImageRgba8> rasterize_rtg_file(const std::filesystem::path& path,

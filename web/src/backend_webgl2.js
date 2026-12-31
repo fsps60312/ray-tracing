@@ -72,6 +72,7 @@
       gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, a.w, a.h, 0, gl.RGBA, gl.UNSIGNED_BYTE, a.data);
       return t;
     };
+    const detailT = mkAtlasTex({ w: 1, h: 1, data: new Uint8Array([255, 255, 255, 255]) });
     let sphT = null, triT = null, bvhT = null, matT = null, instT = null, atlasT = null;
     const rebuildGeo = () => {
       if (sphT) gl.deleteTexture(sphT); if (triT) gl.deleteTexture(triT); if (bvhT) gl.deleteTexture(bvhT); if (matT) gl.deleteTexture(matT); if (instT) gl.deleteTexture(instT); if (atlasT) gl.deleteTexture(atlasT);
@@ -88,7 +89,9 @@
         gl.bindVertexArray(vao); gl.viewport(0, 0, w, h);
         gl.bindFramebuffer(gl.FRAMEBUFFER, wT.fbo); gl.useProgram(traceProg);
         const bind = (u, n, t) => { gl.activeTexture(gl.TEXTURE0+n); gl.bindTexture(gl.TEXTURE_2D, t); gl.uniform1i(gl.getUniformLocation(traceProg, u), n); };
-        bind("u_prev", 0, rT.tex); bind("u_tex_atlas", 1, atlasT); bind("u_sphere_tex", 2, sphT); bind("u_tri_tex", 3, triT); bind("u_bvh_tex", 4, bvhT); bind("u_mat_tex", 5, matT); bind("u_inst_tex", 6, instT);
+        bind("u_prev", 0, rT.tex); bind("u_tex_atlas", 1, atlasT); bind("u_sphere_tex", 2, sphT); bind("u_tri_tex", 3, triT); bind("u_bvh_tex", 4, bvhT); bind("u_mat_tex", 5, matT); bind("u_inst_tex", 6, instT); bind("u_detail_tex", 7, detailT);
+        gl.uniform4f(gl.getUniformLocation(traceProg, "u_detail_rect"), 0, 0, 0, 0);
+        gl.uniform1i(gl.getUniformLocation(traceProg, "u_detail_mat"), -1);
         gl.uniform2f(gl.getUniformLocation(traceProg, "u_res"), w, h);
         gl.uniform1i(gl.getUniformLocation(traceProg, "u_frame"), canAccum ? state.frame : 0);
         gl.uniform1i(gl.getUniformLocation(traceProg, "u_max_bounces"), state.bounces);

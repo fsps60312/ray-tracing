@@ -52,6 +52,14 @@ struct RtgRoad {
 };
 static_assert(sizeof(RtgRoad) == 12);
 
+[[nodiscard]] std::optional<ImageRgba8> rasterize_rtg_region(std::span<const uint8_t> bytes,
+                                                             int resolution,
+                                                             float sub_x0,
+                                                             float sub_x1,
+                                                             float sub_z0,
+                                                             float sub_z1,
+                                                             std::string* out_error = nullptr);
+
 [[nodiscard]] std::optional<ImageRgba8> rasterize_rtg_bytes(std::span<const uint8_t> bytes,
                                                             int resolution,
                                                             std::string* out_error = nullptr);

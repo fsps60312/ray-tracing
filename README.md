@@ -1,4 +1,4 @@
-# DIY C++23 Ray Tracer (`v0.10.0`)
+# DIY C++23 Ray Tracer (`v0.11.0`)
 
 A zero-external-dependency **C++23** GPU/CPU path tracer supporting open/portable **`.obj` / `.mtl` / `.png` / `.scene`** assets with BVH acceleration, an OpenGL 4.3 compute backend, a matching pure-C++ CPU debug tracer (`Shift + LMB` / `Space` pixel inspector), a DIY immediate-mode UI, a multi-scene render gallery, and a self-contained **WebGPU / WebGL 2** browser preview.
 
@@ -42,7 +42,7 @@ See [docs/GALLERY.md](docs/GALLERY.md) for render specs, [docs/DATA_LICENSES.md]
 | `make test` | Run CPU tracer unit & `constexpr` layout tests |
 | `make test-san` | Run CPU tracer tests under ASan + UBSan |
 | `make render-examples` | Headlessly render all registered scenes (GPU-accelerated 512 SPP) to `docs/renders/*.png` |
-| `make taipei-fetch` / `make taipei-showcase` / `make taipei-full` | Fetch open-data Taipei OSM & Mapzen/SRTM DEM (`data/taipei/`, gitignored) and build showcase (`assets/taipei/taipei_city.rtb`, 17,660 bldgs, **39,631** TLAS/BLAS instances, 15.75 MB RTB v3) or full city (`build/taipei/taipei_city.rtb`, 78,608 bldgs, **124,530** instances across **908** sloped intersections + **11,062** viaduct piers, 41.44 MB RTB v3, `hw_class 0–6`, 0 floating paint decals) reusing **39** `assets/props/` units |
+| `make taipei-fetch` / `make taipei-showcase` / `make taipei-full` | Fetch open-data Taipei OSM & Mapzen/SRTM DEM in parallel (`data/taipei/`, gitignored) and build showcase (`assets/taipei/taipei_city.rtb`, 25,040 bldgs, **42,783** TLAS/BLAS instances, **11.07 MB** RTB v3) or full city (`build/taipei/taipei_city.rtb`, **159,303** real OSM bldgs, **136,000** instances across **908** intersections + **10,982** viaduct piers, **42.47 MB** RTB v3, pure terrain-texture `RTG1` `7.8 cm/px` surface roads + 3D viaducts only) reusing **39** `assets/props/` units |
 | `make preview-taipei-views` / `make render-taipei-views` | Replay JSON-configured Taipei views (`assets/scenes/taipei_views.json`, 7 views incl. `taipei_zhongshan_street`) at 64 SPP preview or 512 SPP official quality (`--cli build/render_cli.exe` for native WGL GL 4.3 Compute) |
 | `./build/raytracer path/to/model.{obj,scene,rtb}` | Open any standalone `.obj`, `.scene`, or prebuilt-BVH `.rtb` file directly (also supports `render_cli --file <path>`) |
 | `make web` | Extract and validate `web/blogspot-embed.html` from `web/index.html` |

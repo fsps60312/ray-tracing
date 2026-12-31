@@ -7,6 +7,28 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.11.0] - 2027-01-01
+
+### Added
+- **Generic 2-level `RTG1` terrain detail overlay (`u_detail_tex`, `u_detail_rect`, `u_detail_mat`):**
+  - Added `rasterize_rtg_region()` (`src/io/ground_gen.{h,cpp}`) with `street_mode = (px_per_meter >= 2.0f)`, synthesizing a camera-centered `320 m × 320 m @ 4096 px` (`7.8 cm/px`) local detail tile directly onto the terrain mesh: world-locked 30 cm running-bond sidewalk pavers, granite curbs, grainy asphalt with tire wear, red no-parking curb stripes, white shoulders, double yellow centerlines, raised medians, dashed lane dividers, and automatic intersection asphalt clearing discs + emerald zebra crosswalks + white stop bars + yellow tactile warning strips.
+  - Added host-side `detail_width`, `detail_height`, `detail_rgba`, `detail_uv_rect`, `detail_mat_index`, `detail_center_xz`, `detail_dirty`, and `Scene::update_ground_detail()` (`src/scene/scene.{h,cpp}`) with zero GPU struct layout changes.
+  - Wired `u_detail_tex`, `u_detail_rect`, and `u_detail_mat` across GL 4.3 Compute, GL 3.3 FBO, pure-C++ CPU tracer, `render_cli` / `render_egl`, and WebGL 2 (`src/tracer/`, `src/gfx/`, `tools/`, `web/src/backend_webgl2.js`).
+- **Pure terrain-texture surface roads (`tools/taipei/road_network.py`, `ground_map.py`, `street_detail.py`):**
+  - Surface roads, aprons, and sidewalks are now drawn purely in the terrain texture (`0` 3D surface road/apron/sidewalk meshes — eliminating seams, z-fighting, and floating curbs). Only elevated expressways/bridges (`layer >= 1`) + instanced hammerhead piers remain 3D meshes (`roads_3d=67,840 tri` in `full` / `50,160 tri` in `showcase`).
+  - `ground_map.py` skips `r.is_tunnel` ways when packing `taipei_ground.rtg`, and `street_detail.py` grounds all props directly onto `terrain.obj` (`road_lift=0.0`, `curb_h=0.0`).
+  - Showcase compressed RTB shrank from `15.75 MB` → **`11.07 MB`** (`25,040` buildings, `453,451` tri, `42,783` inst).
+- **Complete `--mode full` real OSM Taipei buildings across all 12 districts (`tools/taipei/fetch_open_data.py`, `loaders.py`, `build_city.py`):**
+  - Added `relation["building"]` + inline `out geom;` ring assembly (`_assemble_relation_ring`) and footprint-aware default heights (`estimate_default_height_m`), doubling real OSM building coverage from `78,608` → **`159,303` buildings** (`2,171,923` packed tris, safely under the GL 3.3 FBO `2,396,745` cap; `136,000` TLAS/BLAS instances; `42.47 MB` compressed RTB v3).
+  - Tightened infill exclusion (`_INFILL_CELL = 0.12`, `321,205` blocked cells in `full`) and dropped tiny `< 25 m²` sheds `< 8 m`.
+- **Parallelized open-data fetcher (`tools/taipei/fetch_open_data.py`):**
+  - Added polite per-mirror `threading.Lock` + `0.85 s` gap across all 3 Overpass mirrors (`ThreadPoolExecutor(max_workers=3)`), 8-thread parallel S3 Terrarium DEM downloads, and `[progress] stage=fetch_open_data ...` logging for the dev dashboard.
+
+### Fixed
+- **Underground OSM building extrusion (`tools/taipei/loaders.py`):** Added `_is_underground_building()` to exclude `location=underground` malls/MRT stations (e.g., `站前地下街`, `捷運松江南京站`), `tunnel=yes`/`building_passage` structures, `building:levels=0` subsurface areas, and negative-layer transit/retail footprints without above-ground height/levels — while preserving hillside `residential`/`apartments`/`house` buildings tagged `layer=-1`.
+- **2D point-in-polygon sign bug (`tools/taipei/street_detail.py`):** Fixed `_point_in_poly_2d()` where `max(z2 - z1, 1e-12)` turned negative `dz` into `+1e-12`, breaking `inside_building()` checks.
+- **Street-view framing (`assets/scenes/taipei_views.json`):** Stepped `taipei_street_view` slightly forward (`distance 0.85 → 0.76`, `target.y 0.2777 → 0.2660`, preserving exact `1.70 m` eye height) to clear the far-left wall of `景綸通商大樓`.
+
 ## [0.10.0] - 2027-01-01
 
 ### Added

@@ -438,6 +438,7 @@ int main(int argc, char** argv) {
             return 1;
         }
         if (!apply_scene_overrides(*scene)) return 2;
+        scene->update_ground_detail(std::min(ground_res, 4096));
         const std::string stem = out_name_arg.empty()
                                      ? std::filesystem::path(file_arg).stem().string()
                                      : out_name_arg;
@@ -451,6 +452,7 @@ int main(int argc, char** argv) {
         rendered_any = true;
         rt::Scene sc = preset.build();
         if (!apply_scene_overrides(sc)) return 2;
+        sc.update_ground_detail(std::min(ground_res, 4096));
         const std::string stem = (!out_name_arg.empty() && scene_arg != "all")
                                      ? out_name_arg
                                      : std::string(preset.id);

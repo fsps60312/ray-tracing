@@ -145,6 +145,15 @@ struct Scene {
     int ground_mat_index = -1;
     int ground_tex_res = 2048;
 
+    // Optional high-resolution camera-local detail overlay texture (generic material patch)
+    int detail_width = 1;
+    int detail_height = 1;
+    std::vector<uint8_t> detail_rgba{255u, 255u, 255u, 0u};
+    Vec4 detail_uv_rect{0.0f, 0.0f, 0.0f, 0.0f};
+    int detail_mat_index = -1;
+    Vec2 detail_center_xz{1e9f, 1e9f};
+    bool detail_dirty = false;
+
     OrbitCamera camera;
     float sky_intensity = 1.0f;
     float metal_roughness = 0.08f;
@@ -155,6 +164,7 @@ struct Scene {
 
     void sync_material_params() noexcept;
     void finalize();
+    bool update_ground_detail(int detail_res = 2048);
 };
 
 struct ScenePreset {
