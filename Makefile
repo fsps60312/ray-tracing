@@ -1,0 +1,83 @@
+# Zero-dependency DIY C++17 Ray Tracer Makefile
+# Targets:
+#   make win    - Cross-compile or build standalone build/raytracer.exe (no Visual Studio)
+#   make linux  - Build native Linux X11/GLX build/raytracer
+#   make test   - Build and run CPU tracer verification test
+#   make clean  - Remove build/
+
+CXX_LINUX := g++
+COMMON_FLAGS := -std=c++17 -O2 -Wall -Wextra -Isrc
+
+CORE_SRCS := \
+	src/main.cpp \
+	src/gfx/gfx_gl.cpp \
+	src/ui/ui.cpp \
+	src/scene/scene.cpp \
+	src/tracer/gpu_tracer.cpp \
+	src/tracer/cpu_tracer.cpp
+
+WIN_SRCS := $(CORE_SRCS) src/platform/platform_win32.cpp
+LINUX_SRCS := $(CORE_SRCS) src/platform/platform_linux.cpp
+TEST_SRCS := tests/test_cpu_tracer.cpp src/scene/scene.cpp src/tracer/cpu_tracer.cpp
+
+WIN_LIBS := -lopengl32 -lgdi32 -luser32
+LINUX_LIBS := -lX11 -lGL -lm
+
+# Detect Windows compiler in priority order:
+# 1. zig in PATH
+# 2. .tools/zig/zig (local portable Zig)
+# 3. /tmp/zig/zig (tmpfs portable Zig for fast WSL2 builds)
+# 4. x86_64-w64-mingw32-g++
+# 5. g++.exe
+ZIG_PATH := $(shell which zig 2>/dev/null)
+LOCAL_ZIG := $(wildcard .tools/zig/zig)
+TMP_ZIG := $(wildcard /tmp/zig/zig)
+MINGW_GXX := $(shell which x86_64-w64-mingw32-g++ 2>/dev/null)
+WIN_GXX := $(shell which g++.exe 2>/dev/null)
+
+ifneq ($(ZIG_PATH),)
+	WIN_CXX := ZIG_GLOBAL_CACHE_DIR=/tmp/zig-cache ZIG_LOCAL_CACHE_DIR=/tmp/zig-local-cache $(ZIG_PATH) c++ -target x86_64-windows-gnu
+	WIN_LDFLAGS := -Wl,--subsystem,windows -static
+else ifneq ($(LOCAL_ZIG),)
+	WIN_CXX := ZIG_GLOBAL_CACHE_DIR=/tmp/zig-cache ZIG_LOCAL_CACHE_DIR=/tmp/zig-local-cache ./$(LOCAL_ZIG) c++ -target x86_64-windows-gnu
+	WIN_LDFLAGS := -Wl,--subsystem,windows -static
+else ifneq ($(TMP_ZIG),)
+	WIN_CXX := ZIG_GLOBAL_CACHE_DIR=/tmp/zig-cache ZIG_LOCAL_CACHE_DIR=/tmp/zig-local-cache $(TMP_ZIG) c++ -target x86_64-windows-gnu
+	WIN_LDFLAGS := -Wl,--subsystem,windows -static
+else ifneq ($(MINGW_GXX),)
+	WIN_CXX := $(MINGW_GXX)
+	WIN_LDFLAGS := -static -mwindows
+else ifneq ($(WIN_GXX),)
+	WIN_CXX := $(WIN_GXX)
+	WIN_LDFLAGS := -static -mwindows
+else
+	WIN_CXX :=
+endif
+
+.PHONY: all win linux test clean
+
+all: win
+
+build:
+	@mkdir -p build
+
+win: build
+ifeq ($(WIN_CXX),)
+	$(error No Windows compiler found. Install zig, place portable zig in .tools/zig/zig, or install x86_64-w64-mingw32-g++ / g++.exe)
+endif
+	@echo "[win] Building build/raytracer.exe..."
+	$(WIN_CXX) $(COMMON_FLAGS) $(WIN_SRCS) -o build/raytracer.exe $(WIN_LDFLAGS) $(WIN_LIBS)
+	@echo "[win] Done: build/raytracer.exe"
+
+linux: build
+	@echo "[linux] Building build/raytracer..."
+	$(CXX_LINUX) $(COMMON_FLAGS) $(LINUX_SRCS) -o build/raytracer $(LINUX_LIBS)
+	@echo "[linux] Done: build/raytracer"
+
+test: build
+	@echo "[test] Building and running build/test_cpu_tracer..."
+	$(CXX_LINUX) $(COMMON_FLAGS) $(TEST_SRCS) -o build/test_cpu_tracer -lm
+	./build/test_cpu_tracer
+
+clean:
+	rm -rf build

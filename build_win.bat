@@ -1,0 +1,29 @@
+@echo off
+setlocal
+
+if not exist build mkdir build
+
+set SRCS=src\main.cpp src\platform\platform_win32.cpp src\gfx\gfx_gl.cpp src\ui\ui.cpp src\scene\scene.cpp src\tracer\gpu_tracer.cpp src\tracer\cpu_tracer.cpp
+set FLAGS=-std=c++17 -O2 -Wall -Wextra -Isrc -static -mwindows
+set LIBS=-lopengl32 -lgdi32 -luser32
+
+where g++ >nul 2>nul
+if %ERRORLEVEL%==0 (
+    echo [win] Building with g++...
+    g++ %FLAGS% %SRCS% -o build\raytracer.exe %LIBS%
+    if %ERRORLEVEL% NEQ 0 exit /b %ERRORLEVEL%
+    echo [win] Done: build\raytracer.exe
+    exit /b 0
+)
+
+where zig >nul 2>nul
+if %ERRORLEVEL%==0 (
+    echo [win] Building with zig c++...
+    zig c++ -target x86_64-windows-gnu %FLAGS% %SRCS% -o build\raytracer.exe %LIBS%
+    if %ERRORLEVEL% NEQ 0 exit /b %ERRORLEVEL%
+    echo [win] Done: build\raytracer.exe
+    exit /b 0
+)
+
+echo Error: Neither g++ (w64devkit/MSYS2) nor zig was found in PATH.
+exit /b 1

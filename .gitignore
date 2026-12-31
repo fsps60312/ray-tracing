@@ -1,0 +1,6 @@
+build/
+.tools/
+*.o
+*.obj
+*.exe
+.zig-cache/
