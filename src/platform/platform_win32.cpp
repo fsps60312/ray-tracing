@@ -11,6 +11,10 @@
 #include <optional>
 #include <string>
 
+#ifndef WM_MOUSEHWHEEL
+#define WM_MOUSEHWHEEL 0x020E
+#endif
+
 // Manually defined WGL extension constants (avoids <GL/wglext.h> dependency)
 #ifndef WGL_DRAW_TO_WINDOW_ARB
 #define WGL_DRAW_TO_WINDOW_ARB            0x2001
@@ -85,6 +89,17 @@ void platform_show_error(std::string_view title, std::string_view message) {
         case 'Q': return Key::Q;
         case 'E': return Key::E;
         case 'R': return Key::R;
+        case 'N': return Key::N;
+        case 'M': return Key::M;
+        case VK_UP: return Key::Up;
+        case VK_DOWN: return Key::Down;
+        case VK_LEFT: return Key::Left;
+        case VK_RIGHT: return Key::Right;
+        case VK_OEM_PLUS:
+        case VK_ADD: return Key::Plus;
+        case VK_OEM_MINUS:
+        case VK_SUBTRACT: return Key::Minus;
+        case VK_SPACE: return Key::Space;
         case VK_SHIFT:
         case VK_LSHIFT:
         case VK_RSHIFT: return Key::Shift;
@@ -180,6 +195,13 @@ static LRESULT CALLBACK win32_wndproc(HWND hwnd, UINT msg, WPARAM wparam, LPARAM
             if (input) {
                 const int delta = GET_WHEEL_DELTA_WPARAM(wparam);
                 input->scroll_y += static_cast<float>(delta) / 120.0f;
+            }
+            return 0;
+
+        case WM_MOUSEHWHEEL:
+            if (input) {
+                const int delta = GET_WHEEL_DELTA_WPARAM(wparam);
+                input->scroll_x += static_cast<float>(delta) / 120.0f;
             }
             return 0;
 

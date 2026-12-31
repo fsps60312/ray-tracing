@@ -73,6 +73,21 @@ void platform_show_error(std::string_view title, std::string_view message) {
         case XK_E: return Key::E;
         case XK_r:
         case XK_R: return Key::R;
+        case XK_n:
+        case XK_N: return Key::N;
+        case XK_m:
+        case XK_M: return Key::M;
+        case XK_Up: return Key::Up;
+        case XK_Down: return Key::Down;
+        case XK_Left: return Key::Left;
+        case XK_Right: return Key::Right;
+        case XK_plus:
+        case XK_equal:
+        case XK_KP_Add: return Key::Plus;
+        case XK_minus:
+        case XK_underscore:
+        case XK_KP_Subtract: return Key::Minus;
+        case XK_space: return Key::Space;
         case XK_Shift_L:
         case XK_Shift_R: return Key::Shift;
         case XK_Escape: return Key::Escape;
@@ -246,6 +261,10 @@ bool platform_poll_events(PlatformWindow& win, InputState& input) {
                     input.scroll_y += 1.0f;
                 } else if (ev.xbutton.button == Button5) {
                     input.scroll_y -= 1.0f;
+                } else if (ev.xbutton.button == 6) {
+                    input.scroll_x -= 1.0f;
+                } else if (ev.xbutton.button == 7) {
+                    input.scroll_x += 1.0f;
                 }
                 break;
 

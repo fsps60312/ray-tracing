@@ -1,4 +1,5 @@
 #include "math/math.h"
+#include "platform/platform.h"
 #include "scene/scene.h"
 #include "tracer/tracer.h"
 #include "ui/font8x8.h"
@@ -85,6 +86,31 @@ int main() {
     const float nlen = length(res->normal);
     require(std::fabs(nlen - 1.0f) < 0.01f, "hit normal is unit length");
     require(is_finite_vec3(res->color), "inspected color is finite");
+
+    // 5. Verify OrbitCamera maneuvers & InputState multi-device state
+    OrbitCamera cam = scene.camera;
+    const float init_dist = cam.distance;
+    cam.orbit(120.0f, -45.0f);
+    cam.pan(30.0f, -15.0f);
+    cam.zoom(1.5f);
+    cam.move_target(0.5f, -0.25f, 0.1f);
+    require(cam.distance < init_dist && cam.distance >= 1.2f, "camera zoom moves closer within bounds");
+    const GpuCamera gpu_cam = cam.compute_gpu_camera(16.0f / 9.0f);
+    require(is_finite_vec3(gpu_cam.origin_fov.xyz()), "camera origin is finite after moves");
+    require(std::fabs(length(gpu_cam.forward_aspect.xyz()) - 1.0f) < 0.01f, "camera forward is unit");
+    require(std::fabs(length(gpu_cam.right_pad.xyz()) - 1.0f) < 0.01f, "camera right is unit");
+    require(std::fabs(length(gpu_cam.up_pad.xyz()) - 1.0f) < 0.01f, "camera up is unit");
+
+    InputState in{};
+    in.scroll_x = 1.5f;
+    in.set_key(Key::Left, true);
+    in.set_key(Key::Plus, true);
+    in.set_key(Key::Space, true);
+    require(in.key_down(Key::Left) && in.key_pressed(Key::Plus) && in.key_pressed(Key::Space),
+            "InputState tracks navigation keys");
+    in.begin_frame();
+    require(in.scroll_x == 0.0f && in.scroll_y == 0.0f && !in.key_pressed(Key::Space),
+            "InputState::begin_frame resets per-frame scroll and pressed flags");
 
     std::printf("ALL TESTS PASSED\n");
     return 0;

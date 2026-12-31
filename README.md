@@ -48,12 +48,16 @@ On native Windows (CMD/PowerShell) with **w64devkit**, **MSYS2**, or **Zig**, ru
 * Check sync: `python3 tools/bump_version.py --check`
 * Bump version: `python3 tools/bump_version.py [major|minor|patch|X.Y.Z]`
 
-## Controls (Native Desktop)
+## Controls (Mouse-Only, Keyboard-Only, Touchscreen-Only, Touchpad-Only)
 
-* **Left-Drag / Right-Drag:** Orbit camera
-* **Middle-Drag / Shift+Right-Drag:** Pan camera
-* **Mouse Wheel:** Zoom
-* **WASD / QE:** Move camera target
-* **R:** Reset active scene camera
-* **Shift + Left-Click:** Inspect pixel with CPU debug path tracer (HUD + `stderr`)
-* **UI Panel:** Switch scenes (*Studio Spheres* / *Prism Atrium*), toggle **GPU Compute / CPU Debug**, adjust bounces, exposure, FOV, metal roughness, sky intensity, and VSync.
+| Action | Mouse-Only | Keyboard-Only | Touchscreen-Only *(Web)* | Touchpad-Only |
+| :--- | :--- | :--- | :--- | :--- |
+| **Orbit** | Left-drag (`Drag: Orbit`) | Arrow keys (`↑ ↓ ← →`) | 1-finger drag (`Orbit` tool) | 1-finger click/tap-drag (`Orbit`) |
+| **Pan** | Right-drag / Middle-drag (or `Drag: Pan`) | `W`/`A`/`S`/`D` + `Q`/`E` | 2-finger drag (or `Pan` tool) | 2-finger horizontal swipe / `2F: Pan` / `Drag: Pan` |
+| **Zoom** | Mouse wheel (or `Drag: Zoom`) | `+`/`=` and `-`/`_` | 2-finger pinch (or `Zoom` tool) | 2-finger pinch or vertical scroll (or `Drag: Zoom`) |
+| **Reset Camera** | `Reset Cam` button / double-click *(Web)* | `R` | `Reset Cam` / double-tap | `Reset Cam` / double-click *(Web)* |
+| **Switch Scene** | Scene selector / `Next Scene` button | `N` (`1`/`2` on Web) | Scene selector | Scene selector / `Next Scene` |
+| **Inspect Pixel *(Native)*** | `Drag: Inspect` + Left-click (`Shift+LMB`) | `Space` (center pixel) | — | `Drag: Inspect` + Tap |
+| **GPU / CPU Toggle *(Native)*** | UI panel button | `M` | — | UI panel button |
+
+Hold `Shift` with keyboard movement/orbit/zoom for 2× speed. All sliders/buttons also work with standard mouse, touch, or keyboard tabbing. On Web, click the viewport to focus it for keyboard navigation.

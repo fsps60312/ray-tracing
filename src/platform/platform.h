@@ -16,6 +16,15 @@ enum class Key : size_t {
     Q,
     E,
     R,
+    N,
+    M,
+    Up,
+    Down,
+    Left,
+    Right,
+    Plus,
+    Minus,
+    Space,
     Shift,
     Escape,
     Count
@@ -33,6 +42,7 @@ struct InputState {
     float mouse_y = 0.0f;
     float mouse_dx = 0.0f;
     float mouse_dy = 0.0f;
+    float scroll_x = 0.0f;
     float scroll_y = 0.0f;
     std::array<bool, std::to_underlying(MouseButton::Count)> mouse_down_bits{};
     std::array<bool, std::to_underlying(MouseButton::Count)> mouse_pressed_bits{};
@@ -71,6 +81,7 @@ struct InputState {
     void begin_frame() noexcept {
         mouse_dx = 0.0f;
         mouse_dy = 0.0f;
+        scroll_x = 0.0f;
         scroll_y = 0.0f;
         resized = false;
         mouse_pressed_bits.fill(false);

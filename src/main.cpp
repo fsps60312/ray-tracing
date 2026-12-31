@@ -63,6 +63,21 @@ int main() {
     bool prev_vsync = settings.vsync;
     TracerMode prev_mode = settings.mode;
 
+    enum class DragMode : uint8_t { Orbit = 0, Pan = 1, Zoom = 2, Inspect = 3 };
+    DragMode drag_mode = DragMode::Orbit;
+    constexpr std::array<std::string_view, 4> kDragLabels = {{
+        "Drag: Orbit", "Drag: Pan", "Drag: Zoom", "Drag: Inspect"
+    }};
+
+    const auto inspect_screen_pixel = [&](float sx, float sy) {
+        const int gl_x = static_cast<int>(sx * static_cast<float>(cpu_tracer.width()) /
+                                          static_cast<float>(input.fb_width));
+        const int gl_y = static_cast<int>((static_cast<float>(input.fb_height) - 1.0f - sy) *
+                                          static_cast<float>(cpu_tracer.height()) /
+                                          static_cast<float>(input.fb_height));
+        inspect = cpu_tracer.inspect_pixel(scene, gl_x, gl_y, settings.max_bounces, true);
+    };
+
     const auto reset_all_accum = [&]() noexcept {
         gpu_tracer.reset_accumulation();
         cpu_tracer.reset_accumulation();
@@ -100,25 +115,33 @@ int main() {
 
         bool cam_changed = false;
         if (!ui_wants_mouse(ui)) {
-            // Shift + Left-Click inspects that pixel with the CPU debug path tracer
-            if (input.key_down(Key::Shift) && input.mouse_pressed(MouseButton::Left)) {
-                const int gl_x = static_cast<int>(input.mouse_x * static_cast<float>(cpu_tracer.width()) /
-                                                  static_cast<float>(input.fb_width));
-                const int gl_y = static_cast<int>((static_cast<float>(input.fb_height) - 1.0f - input.mouse_y) *
-                                                  static_cast<float>(cpu_tracer.height()) /
-                                                  static_cast<float>(input.fb_height));
-                inspect = cpu_tracer.inspect_pixel(scene, gl_x, gl_y, settings.max_bounces, true);
+            const bool inspect_click = input.mouse_pressed(MouseButton::Left) &&
+                                       (input.key_down(Key::Shift) || drag_mode == DragMode::Inspect);
+            if (inspect_click) {
+                inspect_screen_pixel(input.mouse_x, input.mouse_y);
             } else {
-                const bool orbiting = input.mouse_down(MouseButton::Left) ||
-                                      (input.mouse_down(MouseButton::Right) && !input.key_down(Key::Shift));
-                const bool panning = input.mouse_down(MouseButton::Middle) ||
-                                     (input.mouse_down(MouseButton::Right) && input.key_down(Key::Shift));
-                if (orbiting && (input.mouse_dx != 0.0f || input.mouse_dy != 0.0f)) {
-                    scene.camera.orbit(input.mouse_dx, input.mouse_dy);
-                    cam_changed = true;
-                } else if (panning && (input.mouse_dx != 0.0f || input.mouse_dy != 0.0f)) {
+                const bool pan_btn = input.mouse_down(MouseButton::Right) || input.mouse_down(MouseButton::Middle);
+                const bool has_delta = (input.mouse_dx != 0.0f || input.mouse_dy != 0.0f);
+                if (pan_btn && has_delta) {
                     scene.camera.pan(input.mouse_dx, input.mouse_dy);
                     cam_changed = true;
+                } else if (input.mouse_down(MouseButton::Left) && has_delta) {
+                    switch (drag_mode) {
+                        case DragMode::Orbit:
+                            scene.camera.orbit(input.mouse_dx, input.mouse_dy);
+                            cam_changed = true;
+                            break;
+                        case DragMode::Pan:
+                            scene.camera.pan(input.mouse_dx, input.mouse_dy);
+                            cam_changed = true;
+                            break;
+                        case DragMode::Zoom:
+                            scene.camera.zoom(-input.mouse_dy * 0.05f);
+                            cam_changed = true;
+                            break;
+                        case DragMode::Inspect:
+                            break;
+                    }
                 }
             }
 
@@ -126,15 +149,49 @@ int main() {
                 scene.camera.zoom(input.scroll_y);
                 cam_changed = true;
             }
+            if (input.scroll_x != 0.0f) {
+                scene.camera.pan(-input.scroll_x * 28.0f, 0.0f);
+                cam_changed = true;
+            }
         }
 
-        const float move_speed = 3.5f * dt * (input.key_down(Key::Shift) ? 2.0f : 1.0f);
+        const float speed_mul = input.key_down(Key::Shift) ? 2.0f : 1.0f;
+        const float move_speed = 3.5f * dt * speed_mul;
         const float fwd = (input.key_down(Key::W) ? 1.0f : 0.0f) - (input.key_down(Key::S) ? 1.0f : 0.0f);
         const float rgt = (input.key_down(Key::D) ? 1.0f : 0.0f) - (input.key_down(Key::A) ? 1.0f : 0.0f);
         const float up  = (input.key_down(Key::E) ? 1.0f : 0.0f) - (input.key_down(Key::Q) ? 1.0f : 0.0f);
         if (fwd != 0.0f || rgt != 0.0f || up != 0.0f) {
             scene.camera.move_target(fwd * move_speed, rgt * move_speed, up * move_speed);
             cam_changed = true;
+        }
+
+        const float orbit_px = 220.0f * dt * speed_mul;
+        const float o_x = (input.key_down(Key::Right) ? 1.0f : 0.0f) - (input.key_down(Key::Left) ? 1.0f : 0.0f);
+        const float o_y = (input.key_down(Key::Down) ? 1.0f : 0.0f) - (input.key_down(Key::Up) ? 1.0f : 0.0f);
+        if (o_x != 0.0f || o_y != 0.0f) {
+            scene.camera.orbit(o_x * orbit_px, o_y * orbit_px);
+            cam_changed = true;
+        }
+
+        const float z_dir = (input.key_down(Key::Plus) ? 1.0f : 0.0f) - (input.key_down(Key::Minus) ? 1.0f : 0.0f);
+        if (z_dir != 0.0f) {
+            scene.camera.zoom(z_dir * 4.0f * dt * speed_mul);
+            cam_changed = true;
+        }
+
+        if (input.key_pressed(Key::N)) {
+            preset_idx = (preset_idx + 1u) % presets.size();
+            scene = presets[preset_idx].build();
+            cam_changed = true;
+        }
+
+        if (input.key_pressed(Key::M)) {
+            settings.mode = (settings.mode == TracerMode::GPU) ? TracerMode::CPU : TracerMode::GPU;
+        }
+
+        if (input.key_pressed(Key::Space)) {
+            inspect_screen_pixel(static_cast<float>(input.fb_width) * 0.5f,
+                                 static_cast<float>(input.fb_height) * 0.5f);
         }
 
         if (input.key_pressed(Key::R)) {
@@ -171,7 +228,7 @@ int main() {
         std::snprintf(panel_title.data(), panel_title.size(),
                       "Ray Tracer v%.*s",
                       static_cast<int>(kVersionString.size()), kVersionString.data());
-        ui_begin_panel(ui, panel_title.data(), 16.0f, 16.0f, 320.0f, 575.0f);
+        ui_begin_panel(ui, panel_title.data(), 16.0f, 16.0f, 320.0f, 608.0f);
 
         ui_labelf(ui, "FPS: %.1f (%.2f ms)", static_cast<double>(display_fps), static_cast<double>(display_ms));
         ui_labelf(ui, "Res: %dx%d",
@@ -191,6 +248,9 @@ int main() {
         }
         if (ui_button(ui, settings.mode == TracerMode::GPU ? "Switch to CPU Debug" : "Switch to GPU Compute")) {
             settings.mode = (settings.mode == TracerMode::GPU) ? TracerMode::CPU : TracerMode::GPU;
+        }
+        if (ui_button(ui, kDragLabels[static_cast<size_t>(drag_mode)])) {
+            drag_mode = static_cast<DragMode>((static_cast<size_t>(drag_mode) + 1u) % kDragLabels.size());
         }
 
         ui_spacer(ui, 4.0f);
@@ -221,7 +281,7 @@ int main() {
         }
 
         ui_spacer(ui, 8.0f);
-        ui_label(ui, "Pixel Inspector (Shift+LMB):", 0.65f, 0.82f, 1.0f);
+        ui_label(ui, "Inspect (Shift+LMB / Space):", 0.65f, 0.82f, 1.0f);
         if (inspect.has_value()) {
             if (inspect->hit) {
                 ui_labelf(ui, "px=(%d,%d) sphere=%d", inspect->px, inspect->py, inspect->sphere_idx);
