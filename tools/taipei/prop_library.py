@@ -1147,6 +1147,20 @@ def _merge_obj_parts(
     return ob.write(out_dir / out_name, comment)
 
 
+def _gen_viaduct_pier_unit(out_dir: pathlib.Path) -> int:
+    """Reusable concrete T-pier / hammerhead viaduct column (origin at TOP y=0.0 so cap seats flush under deck)."""
+    ob = ObjBuilder("props.mtl", xz_decimals=4, y_decimals=4)
+    # Hammerhead cap beam (-0.012 .. 0.0), spans local X (-3.6m..+3.6m), Z depth (-1.0m..+1.0m)
+    _add_box_bounds(ob, "prop_concrete", -0.036, 0.036, -0.0085, 0.0, -0.0105, 0.0105)
+    # Tapered underside haunch (-0.016 .. -0.0085)
+    _add_prism(ob, "prop_concrete", 0.0, 0.0, -0.0160, -0.0085, 0.0125, 0.0220, segs=8, cap_top=False, cap_bot=False)
+    # Weathering collar band
+    _add_prism(ob, "prop_curb_dark", 0.0, 0.0, -0.0200, -0.0160, 0.0118, 0.0126, segs=8, cap_top=False, cap_bot=False)
+    # Deep octagonal concrete shaft (-0.160 .. -0.020) embeds cleanly into sloped ground for layer 1..2 viaducts
+    _add_prism(ob, "prop_concrete", 0.0, 0.0, -0.1600, -0.0200, 0.0112, 0.0112, segs=8, cap_top=False, cap_bot=True)
+    return ob.write(out_dir / "viaduct_pier_unit.obj", "Reusable concrete hammerhead viaduct pier (origin at top deck soffit)")
+
+
 def generate_prop_library(out_dir: pathlib.Path) -> dict[str, int]:
     """Generate all reusable street-prop units + 4 composite assemblies and return {filename: tri_count}."""
     out_dir.mkdir(parents=True, exist_ok=True)
@@ -1186,6 +1200,7 @@ def generate_prop_library(out_dir: pathlib.Path) -> dict[str, int]:
         ("drain_grate_unit.obj", _gen_drain_grate_unit),
         ("manhole_cover_unit.obj", _gen_manhole_cover_unit),
         ("lane_arrow_unit.obj", _gen_lane_arrow_unit),
+        ("viaduct_pier_unit.obj", _gen_viaduct_pier_unit),
     )
     stats: dict[str, int] = {}
     for fname, fn in generators:

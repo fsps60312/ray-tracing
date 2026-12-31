@@ -189,7 +189,7 @@ int main() {
     require(taipei->triangles.size() > 1000u && !taipei->bvh_nodes.empty() && !taipei->materials.empty(),
             "taipei_city has >1000 triangles, SAH BVH, and materials");
     require(taipei->haze_density > 0.0f, "taipei_city enables distance aerial haze");
-    require(taipei->textures.size() <= 28u, "taipei_city deduplicates textures across districts");
+    require(taipei->textures.size() <= 36u, "taipei_city deduplicates textures across districts");
     bool has_coat_mat = false;
     for (const auto& m : taipei->materials) {
         if (static_cast<uint32_t>(m.albedo_type.w + 0.5f) == static_cast<uint32_t>(MaterialType::Coat)) {

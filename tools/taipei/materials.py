@@ -151,25 +151,174 @@ def _gen_roof_tex(
     write_png_rgb(path, size, size, bytes(buf))
 
 
+def _asphalt_pixel(x: int, y: int, u: float, v: float, base_tone: float = 0.36) -> tuple[float, float, float]:
+    wear = 0.045 * math.exp(-((v - 0.28) / 0.11) ** 2) + 0.045 * math.exp(-((v - 0.72) / 0.11) ** 2)
+    seam = -0.05 if (y % 128 < 2) else 0.0
+    h1 = _hash2(x, y)
+    h2 = _hash2(x // 2, y // 2)
+    h3 = _hash2(x // 8, y // 8)
+    patch = 0.032 * math.sin(2.0 * math.pi * (u * 2.0 + v * 1.0)) * math.cos(2.0 * math.pi * u * 3.0)
+    grain = (h1 - 0.5) * 0.095 + (h2 - 0.5) * 0.060 + (h3 - 0.5) * 0.042
+    base = base_tone + grain + wear + seam + patch
+    return (base * 0.98, base * 0.99, base * 1.03)
+
+
+def _asphalt_road_pixel(x: int, y: int, u: float, v_norm: float, base_tone: float = 0.36, wear_centers: tuple[float, ...] = (0.25, 0.75)) -> tuple[float, float, float]:
+    """Grainy asphalt with longitudinal tire-wear tracks aligned along V (road axis)."""
+    wear = 0.0
+    for wc in wear_centers:
+        wear += 0.042 * math.exp(-((u - wc) / 0.09) ** 2)
+    h1 = _hash2(x, y)
+    h2 = _hash2(x // 2, y // 2)
+    h3 = _hash2(x // 8, y // 8)
+    patch = 0.026 * math.sin(2.0 * math.pi * (u * 1.0 + v_norm * 2.0)) * math.cos(2.0 * math.pi * v_norm * 3.0)
+    grain = (h1 - 0.5) * 0.090 + (h2 - 0.5) * 0.056 + (h3 - 0.5) * 0.038
+    base = base_tone + grain + wear + patch
+    return (base * 0.98, base * 0.99, base * 1.03)
+
+
 def _gen_asphalt_tex(path: pathlib.Path, size: int = 256) -> None:
     buf = bytearray(size * size * 3)
     for y in range(size):
         v = y / size
-        # Subtle longitudinal tire-wear polish tracks (U along road, V across lane)
-        wear = 0.045 * math.exp(-((v - 0.28) / 0.11) ** 2) + 0.045 * math.exp(-((v - 0.72) / 0.11) ** 2)
-        seam = -0.05 if (y % 128 < 2) else 0.0
         for x in range(size):
             u = x / size
-            h1 = _hash2(x, y)
-            h2 = _hash2(x // 2, y // 2)
-            h3 = _hash2(x // 8, y // 8)
-            patch = 0.032 * math.sin(2.0 * math.pi * (u * 2.0 + v * 1.0)) * math.cos(2.0 * math.pi * u * 3.0)
-            grain = (h1 - 0.5) * 0.095 + (h2 - 0.5) * 0.060 + (h3 - 0.5) * 0.042
-            base = 0.36 + grain + wear + seam + patch
+            r, g, b = _asphalt_pixel(x, y, u, v, 0.36)
             idx = (y * size + x) * 3
-            buf[idx + 0] = _clamp_b(base * 0.98)
-            buf[idx + 1] = _clamp_b(base * 0.99)
-            buf[idx + 2] = _clamp_b(base * 1.03)
+            buf[idx + 0] = _clamp_b(r)
+            buf[idx + 1] = _clamp_b(g)
+            buf[idx + 2] = _clamp_b(b)
+    write_png_rgb(path, size, size, bytes(buf))
+
+
+def _blend_paint(r: float, g: float, b: float, pr: float, pg: float, pb: float, alpha: float) -> tuple[float, float, float]:
+    ia = 1.0 - alpha
+    return (r * ia + pr * alpha, g * ia + pg * alpha, b * ia + pb * alpha)
+
+
+def _gen_road_arterial_2way_tex(path: pathlib.Path, size: int = 256) -> None:
+    """Two-way arterial asphalt (U across width, V along road): red curbs, white edges, dashed lanes, double yellow."""
+    buf = bytearray(size * size * 3)
+    for y in range(size):
+        v_norm = 1.0 - (y + 0.5) / size
+        dash_on = 0.15 <= v_norm <= 0.55
+        for x in range(size):
+            u = (x + 0.5) / size
+            r, g, b = _asphalt_road_pixel(x, y, u, v_norm, 0.36, (0.17, 0.37, 0.63, 0.83))
+            grit = (_hash2(x, y) - 0.5) * 0.04
+            if u < 0.024 or u > 0.976:
+                r, g, b = _blend_paint(r, g, b, 0.78 + grit, 0.14 + grit * 0.4, 0.12 + grit * 0.4, 0.92)
+            elif (0.032 <= u <= 0.046) or (0.954 <= u <= 0.968):
+                r, g, b = _blend_paint(r, g, b, 0.90 + grit, 0.90 + grit, 0.88 + grit, 0.90)
+            elif dash_on and ((0.262 <= u <= 0.278) or (0.722 <= u <= 0.738)):
+                r, g, b = _blend_paint(r, g, b, 0.90 + grit, 0.90 + grit, 0.88 + grit, 0.88)
+            elif (0.478 <= u <= 0.493) or (0.507 <= u <= 0.522):
+                r, g, b = _blend_paint(r, g, b, 0.90 + grit, 0.70 + grit * 0.7, 0.13 + grit * 0.3, 0.92)
+            idx = (y * size + x) * 3
+            buf[idx + 0] = _clamp_b(r)
+            buf[idx + 1] = _clamp_b(g)
+            buf[idx + 2] = _clamp_b(b)
+    write_png_rgb(path, size, size, bytes(buf))
+
+
+def _gen_road_oneway_tex(path: pathlib.Path, size: int = 256) -> None:
+    """One-way carriageway asphalt: solid white shoulders + dashed white lane dividers."""
+    buf = bytearray(size * size * 3)
+    for y in range(size):
+        v_norm = 1.0 - (y + 0.5) / size
+        dash_on = 0.15 <= v_norm <= 0.55
+        for x in range(size):
+            u = (x + 0.5) / size
+            r, g, b = _asphalt_road_pixel(x, y, u, v_norm, 0.36, (0.19, 0.50, 0.81))
+            grit = (_hash2(x, y) - 0.5) * 0.04
+            if (0.028 <= u <= 0.044) or (0.956 <= u <= 0.972):
+                r, g, b = _blend_paint(r, g, b, 0.90 + grit, 0.90 + grit, 0.88 + grit, 0.90)
+            elif dash_on and ((0.332 <= u <= 0.348) or (0.652 <= u <= 0.668)):
+                r, g, b = _blend_paint(r, g, b, 0.90 + grit, 0.90 + grit, 0.88 + grit, 0.88)
+            idx = (y * size + x) * 3
+            buf[idx + 0] = _clamp_b(r)
+            buf[idx + 1] = _clamp_b(g)
+            buf[idx + 2] = _clamp_b(b)
+    write_png_rgb(path, size, size, bytes(buf))
+
+
+def _gen_road_local_tex(path: pathlib.Path, size: int = 256) -> None:
+    """Local Taipei street/alley asphalt: subtle darker gutter edges + thin red/white edge lines."""
+    buf = bytearray(size * size * 3)
+    for y in range(size):
+        v_norm = 1.0 - (y + 0.5) / size
+        for x in range(size):
+            u = (x + 0.5) / size
+            r, g, b = _asphalt_road_pixel(x, y, u, v_norm, 0.38, (0.30, 0.70))
+            grit = (_hash2(x, y) - 0.5) * 0.04
+            if u < 0.040 or u > 0.960:
+                r, g, b = r * 0.82, g * 0.82, b * 0.82
+            if u < 0.022 or u > 0.978:
+                r, g, b = _blend_paint(r, g, b, 0.72 + grit, 0.17 + grit * 0.4, 0.15 + grit * 0.4, 0.68)
+            elif (0.022 <= u <= 0.032) or (0.968 <= u <= 0.978):
+                r, g, b = _blend_paint(r, g, b, 0.86 + grit, 0.86 + grit, 0.84 + grit, 0.45)
+            idx = (y * size + x) * 3
+            buf[idx + 0] = _clamp_b(r)
+            buf[idx + 1] = _clamp_b(g)
+            buf[idx + 2] = _clamp_b(b)
+    write_png_rgb(path, size, size, bytes(buf))
+
+
+def _gen_road_expressway_tex(path: pathlib.Path, size: int = 256) -> None:
+    """Elevated expressway / freeway asphalt: darker surface + crisp shoulders + dashed lane lines."""
+    buf = bytearray(size * size * 3)
+    for y in range(size):
+        v_norm = 1.0 - (y + 0.5) / size
+        dash_on = 0.12 <= v_norm <= 0.48
+        for x in range(size):
+            u = (x + 0.5) / size
+            r, g, b = _asphalt_road_pixel(x, y, u, v_norm, 0.31, (0.19, 0.50, 0.81))
+            grit = (_hash2(x, y) - 0.5) * 0.035
+            if (0.030 <= u <= 0.050) or (0.950 <= u <= 0.970):
+                r, g, b = _blend_paint(r, g, b, 0.92 + grit, 0.92 + grit, 0.90 + grit, 0.92)
+            elif dash_on and ((0.332 <= u <= 0.348) or (0.652 <= u <= 0.668)):
+                r, g, b = _blend_paint(r, g, b, 0.92 + grit, 0.92 + grit, 0.90 + grit, 0.90)
+            idx = (y * size + x) * 3
+            buf[idx + 0] = _clamp_b(r)
+            buf[idx + 1] = _clamp_b(g)
+            buf[idx + 2] = _clamp_b(b)
+    write_png_rgb(path, size, size, bytes(buf))
+
+
+def _gen_road_crosswalk_tex(path: pathlib.Path, size: int = 256, oneway: bool = False) -> None:
+    """Approach road strip (v_norm=0 at intersection mouth, v_norm=1 far end) with baked crosswalk, stop bar & red curbs."""
+    buf = bytearray(size * size * 3)
+    n_stripes = 8
+    for y in range(size):
+        # Engine computes wv = 1.0 - fract(v), so v_norm=0 is the bottom PNG row (y=size-1).
+        v_norm = 1.0 - (y + 0.5) / size
+        in_green = 0.08 <= v_norm <= 0.68
+        in_zebra_v = 0.12 <= v_norm <= 0.64
+        in_stop = 0.82 <= v_norm <= 0.90
+        for x in range(size):
+            u = (x + 0.5) / size
+            r, g, b = _asphalt_road_pixel(x, y, u, v_norm, 0.36, (0.24, 0.76))
+            grit = (_hash2(x, y) - 0.5) * 0.04
+            if u < 0.026 or u > 0.974:
+                r, g, b = _blend_paint(r, g, b, 0.80 + grit, 0.14 + grit * 0.4, 0.12 + grit * 0.4, 0.94)
+            else:
+                if in_green and 0.034 <= u <= 0.966:
+                    r, g, b = _blend_paint(r, g, b, 0.14 + grit * 0.5, 0.46 + grit * 0.7, 0.25 + grit * 0.5, 0.90)
+                if in_zebra_v and 0.055 <= u <= 0.945:
+                    su = ((u - 0.055) / 0.890) * n_stripes
+                    fsu = su - math.floor(su)
+                    if 0.22 <= fsu <= 0.78:
+                        r, g, b = _blend_paint(r, g, b, 0.92 + grit, 0.92 + grit, 0.90 + grit, 0.94)
+                if in_stop:
+                    stop_u_ok = (0.04 <= u <= 0.96) if oneway else (0.04 <= u <= 0.48)
+                    if stop_u_ok:
+                        r, g, b = _blend_paint(r, g, b, 0.92 + grit, 0.92 + grit, 0.90 + grit, 0.94)
+                if not oneway and v_norm >= 0.70 and ((0.478 <= u <= 0.493) or (0.507 <= u <= 0.522)):
+                    r, g, b = _blend_paint(r, g, b, 0.90 + grit, 0.70 + grit * 0.7, 0.13 + grit * 0.3, 0.92)
+            idx = (y * size + x) * 3
+            buf[idx + 0] = _clamp_b(r)
+            buf[idx + 1] = _clamp_b(g)
+            buf[idx + 2] = _clamp_b(b)
     write_png_rgb(path, size, size, bytes(buf))
 
 
@@ -312,6 +461,12 @@ def generate_taipei_materials(out_dir: pathlib.Path, tex_size: int = 256) -> Non
     _gen_roof_tex(tex_dir / "roof_concrete.png", 64, (0.62, 0.61, 0.58), (0.72, 0.71, 0.68), (0.50, 0.50, 0.48))
     _gen_roof_tex(tex_dir / "roof_green.png", 64, (0.28, 0.48, 0.36), (0.64, 0.64, 0.60), (0.54, 0.56, 0.54))
     _gen_asphalt_tex(tex_dir / "asphalt_road.png", 256)
+    _gen_road_arterial_2way_tex(tex_dir / "road_arterial_2way.png", 256)
+    _gen_road_oneway_tex(tex_dir / "road_oneway.png", 256)
+    _gen_road_local_tex(tex_dir / "road_local.png", 256)
+    _gen_road_expressway_tex(tex_dir / "road_expressway.png", 256)
+    _gen_road_crosswalk_tex(tex_dir / "road_crosswalk.png", 256, oneway=False)
+    _gen_road_crosswalk_tex(tex_dir / "road_crosswalk_oneway.png", 256, oneway=True)
     _gen_sidewalk_pavers_tex(tex_dir / "sidewalk_pavers.png", 256)
     _gen_curb_granite_tex(tex_dir / "curb_granite.png", 128)
 
@@ -476,6 +631,60 @@ Pm 0.0
 Pr 0.68
 Ni 1.38
 map_Kd textures/asphalt_road.png
+illum 2
+
+newmtl taipei_road_arterial_2way
+Kd 1.0 1.0 1.0
+Ks 0.28 0.29 0.30
+Pm 0.0
+Pr 0.68
+Ni 1.38
+map_Kd textures/road_arterial_2way.png
+illum 2
+
+newmtl taipei_road_oneway
+Kd 1.0 1.0 1.0
+Ks 0.28 0.29 0.30
+Pm 0.0
+Pr 0.68
+Ni 1.38
+map_Kd textures/road_oneway.png
+illum 2
+
+newmtl taipei_road_local
+Kd 1.0 1.0 1.0
+Ks 0.24 0.25 0.26
+Pm 0.0
+Pr 0.72
+Ni 1.36
+map_Kd textures/road_local.png
+illum 2
+
+newmtl taipei_road_expressway
+Kd 1.0 1.0 1.0
+Ks 0.28 0.29 0.30
+Pm 0.0
+Pr 0.66
+Ni 1.38
+map_Kd textures/road_expressway.png
+illum 2
+
+newmtl taipei_road_crosswalk
+Kd 1.0 1.0 1.0
+Ks 0.28 0.29 0.30
+Pm 0.0
+Pr 0.68
+Ni 1.38
+map_Kd textures/road_crosswalk.png
+illum 2
+
+newmtl taipei_road_crosswalk_oneway
+Kd 1.0 1.0 1.0
+Ks 0.28 0.29 0.30
+Pm 0.0
+Pr 0.68
+Ni 1.38
+map_Kd textures/road_crosswalk_oneway.png
 illum 2
 
 newmtl taipei_road_white

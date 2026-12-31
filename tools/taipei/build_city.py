@@ -263,6 +263,7 @@ def _point_near_river(x: float, z: float, pad: float = 0.55) -> bool:
 
 _INFILL_CELL = 0.20  # 20 m spatial exclusion grid for upgraded intersections & arterial roads
 _INFILL_BLOCKED_CELLS: set[tuple[int, int]] = set()
+_SHARED_TERRAIN: TerrainSampler | None = None
 
 
 def _build_infill_exclusion_cells(roads: list, aprons: list) -> set[tuple[int, int]]:
@@ -289,7 +290,7 @@ def _build_infill_exclusion_cells(roads: list, aprons: list) -> set[tuple[int, i
         mark_circle(ap.cx, ap.cz, ap.apron_r + 0.35)
 
     for rw in roads:
-        if rw.hw_class < 2 or rw.hw_class >= 6 or (rw.flags & 1) != 0:
+        if rw.is_tunnel or rw.hw_class < 1 or rw.hw_class >= 6 or (rw.flags & 1) != 0 or rw.layer > 0:
             continue
         pts = rw.pts_xz
         pad = 0.22 + (rw.width_m * 0.5) / 100.0
@@ -402,7 +403,7 @@ def _build_district_worker(args: tuple[str, str, str]) -> tuple[str, int, int]:
     slug, profile, out_dir_str = args
     out_dir = pathlib.Path(out_dir_str)
     d: DistrictInfo = next(x for x in DISTRICTS if x.slug == slug)
-    terrain = TerrainSampler(DTM_DIR, DEM_DIR)
+    terrain = _SHARED_TERRAIN if _SHARED_TERRAIN is not None else TerrainSampler(DTM_DIR, DEM_DIR)
 
     blds: list[BuildingFootprint] = []
     full_osm = OSM_DIR / f"{slug}_full.json"
@@ -555,7 +556,7 @@ def main(argv: list[str] | None = None) -> int:
     from tools.taipei.street_detail import load_street_config
     scfg = load_street_config(street_cfg)
     mesh_y = _make_terrain_mesh_sampler(terrain, t_nx, t_nz, TERRAIN_X0, TERRAIN_X1, TERRAIN_Z0, TERRAIN_Z1)
-    rd_tris, upgraded_aprons = build_city_arterial_roads_obj(out_dir, roads, intersections, mesh_y, args.profile, scfg.get("rules"))
+    rd_tris, upgraded_aprons, viaduct_piers = build_city_arterial_roads_obj(out_dir, roads, intersections, mesh_y, args.profile, scfg.get("rules"))
 
     # Gather real OSM buildings across all 12 districts for O(1) collision avoidance & street-facing dressing
     all_osm_blds: list[BuildingFootprint] = []
@@ -570,8 +571,9 @@ def main(argv: list[str] | None = None) -> int:
     s_tris, s_inst, cam_hints = build_street_detail_obj(
         out_dir, _ROOT / "assets" / "props", terrain, t_nx, t_nz, TERRAIN_X0, TERRAIN_X1, TERRAIN_Z0, TERRAIN_Z1,
         roads=roads, aprons=upgraded_aprons, all_buildings=all_osm_blds, profile=args.profile, config_path=street_cfg,
+        viaduct_piers=viaduct_piers,
     )
-    print(f"[taipei] Context: terrain={t_tris} tri, rivers={r_tris} tri, bridges={b_tris} tri, landmarks={l_tris} tri, roads_3d={rd_tris} tri ({len(upgraded_aprons)} upgraded intersections), floodwalls={s_tris} tri (+{s_inst} TLAS/BLAS prop instances)")
+    print(f"[taipei] Context: terrain={t_tris} tri, rivers={r_tris} tri, bridges={b_tris} tri, landmarks={l_tris} tri, roads_3d={rd_tris} tri ({len(upgraded_aprons)} sloped intersections, {len(viaduct_piers)} viaduct piers), floodwalls={s_tris} tri (+{s_inst} TLAS/BLAS prop instances)")
     for cid, cstr in cam_hints.items():
         print(f"[taipei] Street-view hint ({cid}): --cam {cstr}")
 
@@ -579,10 +581,11 @@ def main(argv: list[str] | None = None) -> int:
     dem_preview = export_dem_grid(terrain, 32, 36, TERRAIN_X0, TERRAIN_X1, TERRAIN_Z0, TERRAIN_Z1)
     (out_dir / "dem_preview.json").write_text(json.dumps(dem_preview, separators=(",", ":")), encoding="utf-8")
 
-    # Build city-wide road & upgraded-intersection exclusion set shared via fork before spawning workers
-    global _INFILL_BLOCKED_CELLS
+    # Build city-wide road & upgraded-intersection exclusion set & share bare-earth terrain via fork
+    global _INFILL_BLOCKED_CELLS, _SHARED_TERRAIN
     _INFILL_BLOCKED_CELLS = _build_infill_exclusion_cells(roads, upgraded_aprons)
-    print(f"[taipei] Infill exclusion grid: {len(_INFILL_BLOCKED_CELLS)} blocked 20 m cells (all hw>=2 roads + {len(upgraded_aprons)} upgraded intersections)")
+    _SHARED_TERRAIN = terrain
+    print(f"[taipei] Infill exclusion grid: {len(_INFILL_BLOCKED_CELLS)} blocked 20 m cells (all hw>=1 roads + {len(upgraded_aprons)} upgraded intersections)")
 
     tasks = [(d.slug, args.profile, str(out_dir)) for d in DISTRICTS]
     workers = min(len(tasks), os.cpu_count() or 4)

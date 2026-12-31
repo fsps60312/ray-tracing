@@ -2,8 +2,10 @@
 
 #include <algorithm>
 #include <array>
+#include <atomic>
 #include <cmath>
 #include <limits>
+#include <thread>
 
 namespace rt {
 namespace {
@@ -71,12 +73,22 @@ struct SahBin {
     return v.z;
 }
 
+struct BuildTask {
+    size_t node_idx;
+    size_t begin;
+    size_t end;
+    int depth;
+};
+
 void build_recursive(std::vector<GpuTriangle>& tris,
                      std::vector<GpuBvhNode>& nodes,
                      size_t node_idx,
                      size_t begin,
                      size_t end,
-                     int depth) {
+                     int depth,
+                     std::vector<BuildTask>* frontier_tasks = nullptr,
+                     size_t frontier_threshold = 0u,
+                     int frontier_max_depth = 0) {
     Aabb box{};
     Aabb cbox{};
     for (size_t i = begin; i < end; ++i) {
@@ -92,6 +104,11 @@ void build_recursive(std::vector<GpuTriangle>& tris,
     if (count <= kLeafSize || depth >= kMaxDepth) {
         nodes[node_idx].bmin_left = Vec4(box.bmin, static_cast<float>(begin));
         nodes[node_idx].bmax_count = Vec4(box.bmax, static_cast<float>(count));
+        return;
+    }
+
+    if (frontier_tasks != nullptr && (depth >= frontier_max_depth || count <= frontier_threshold)) {
+        frontier_tasks->push_back(BuildTask{node_idx, begin, end, depth});
         return;
     }
 
@@ -179,8 +196,29 @@ void build_recursive(std::vector<GpuTriangle>& tris,
     nodes[node_idx].bmin_left = Vec4(box.bmin, static_cast<float>(left_idx));
     nodes[node_idx].bmax_count = Vec4(box.bmax, 0.0f); // internal node
 
-    build_recursive(tris, nodes, left_idx, begin, mid, depth + 1);
-    build_recursive(tris, nodes, left_idx + 1u, mid, end, depth + 1);
+    build_recursive(tris, nodes, left_idx, begin, mid, depth + 1, frontier_tasks, frontier_threshold, frontier_max_depth);
+    build_recursive(tris, nodes, left_idx + 1u, mid, end, depth + 1, frontier_tasks, frontier_threshold, frontier_max_depth);
+}
+
+void stitch_subtrees(std::vector<GpuBvhNode>& out_nodes,
+                     const std::vector<BuildTask>& tasks,
+                     const std::vector<std::vector<GpuBvhNode>>& sub_nodes) {
+    for (size_t ti = 0u; ti < tasks.size(); ++ti) {
+        const auto& sub = sub_nodes[ti];
+        if (sub.empty()) continue;
+        const size_t base = out_nodes.size();
+        auto relocate = [base](GpuBvhNode n) noexcept -> GpuBvhNode {
+            if (n.bmax_count.w == 0.0f) {
+                const size_t child = static_cast<size_t>(n.bmin_left.w);
+                n.bmin_left.w = static_cast<float>(base + child - 1u);
+            }
+            return n;
+        };
+        out_nodes[tasks[ti].node_idx] = relocate(sub[0]);
+        for (size_t k = 1u; k < sub.size(); ++k) {
+            out_nodes.push_back(relocate(sub[k]));
+        }
+    }
 }
 
 } // namespace
@@ -190,9 +228,46 @@ void build_bvh(std::vector<GpuTriangle>& triangles, std::vector<GpuBvhNode>& out
     if (triangles.empty()) {
         return;
     }
-    out_nodes.reserve(triangles.size() * 2u);
+    const size_t n = triangles.size();
+    out_nodes.reserve(n * 2u);
     out_nodes.emplace_back();
-    build_recursive(triangles, out_nodes, 0u, 0u, triangles.size(), 0);
+
+    unsigned int nthreads = std::thread::hardware_concurrency();
+    if (nthreads == 0u) nthreads = 1u;
+    if (n < 65536u || nthreads <= 1u) {
+        build_recursive(triangles, out_nodes, 0u, 0u, n, 0);
+        return;
+    }
+
+    std::vector<BuildTask> tasks;
+    const size_t threshold = std::max<size_t>(16384u, n / (static_cast<size_t>(nthreads) * 4u));
+    build_recursive(triangles, out_nodes, 0u, 0u, n, 0, &tasks, threshold, 4);
+    if (tasks.empty()) {
+        return;
+    }
+
+    std::vector<std::vector<GpuBvhNode>> sub_nodes(tasks.size());
+    std::atomic<size_t> next_task{0u};
+    const size_t worker_count = std::min<size_t>(nthreads, tasks.size());
+    auto worker = [&]() {
+        while (true) {
+            const size_t ti = next_task.fetch_add(1u, std::memory_order_relaxed);
+            if (ti >= tasks.size()) break;
+            const BuildTask& t = tasks[ti];
+            auto& sub = sub_nodes[ti];
+            sub.reserve((t.end - t.begin) * 2u);
+            sub.emplace_back();
+            build_recursive(triangles, sub, 0u, t.begin, t.end, t.depth);
+        }
+    };
+
+    std::vector<std::thread> threads;
+    threads.reserve(worker_count - 1u);
+    for (size_t i = 1u; i < worker_count; ++i) threads.emplace_back(worker);
+    worker();
+    for (auto& th : threads) th.join();
+
+    stitch_subtrees(out_nodes, tasks, sub_nodes);
 }
 
 namespace {
@@ -210,7 +285,10 @@ void build_tlas_recursive(std::vector<GpuInstance>& instances,
                           size_t node_idx,
                           size_t begin,
                           size_t end,
-                          int depth) {
+                          int depth,
+                          std::vector<BuildTask>* frontier_tasks = nullptr,
+                          size_t frontier_threshold = 0u,
+                          int frontier_max_depth = 0) {
     Aabb box{};
     Aabb cbox{};
     for (size_t i = begin; i < end; ++i) {
@@ -227,6 +305,11 @@ void build_tlas_recursive(std::vector<GpuInstance>& instances,
     if (count <= kLeafSize || depth >= kTlasMaxDepth) {
         nodes[node_idx].bmin_left = Vec4(box.bmin, static_cast<float>(begin));
         nodes[node_idx].bmax_count = Vec4(box.bmax, static_cast<float>(count));
+        return;
+    }
+
+    if (frontier_tasks != nullptr && (depth >= frontier_max_depth || count <= frontier_threshold)) {
+        frontier_tasks->push_back(BuildTask{node_idx, begin, end, depth});
         return;
     }
 
@@ -314,8 +397,8 @@ void build_tlas_recursive(std::vector<GpuInstance>& instances,
     nodes[node_idx].bmin_left = Vec4(box.bmin, static_cast<float>(left_idx));
     nodes[node_idx].bmax_count = Vec4(box.bmax, 0.0f);
 
-    build_tlas_recursive(instances, bounds, order, nodes, left_idx, begin, mid, depth + 1);
-    build_tlas_recursive(instances, bounds, order, nodes, left_idx + 1u, mid, end, depth + 1);
+    build_tlas_recursive(instances, bounds, order, nodes, left_idx, begin, mid, depth + 1, frontier_tasks, frontier_threshold, frontier_max_depth);
+    build_tlas_recursive(instances, bounds, order, nodes, left_idx + 1u, mid, end, depth + 1, frontier_tasks, frontier_threshold, frontier_max_depth);
 }
 
 } // namespace
@@ -333,7 +416,38 @@ void build_tlas_bvh(std::vector<GpuInstance>& instances,
 
     out_nodes.reserve(n * 2u);
     out_nodes.emplace_back();
-    build_tlas_recursive(instances, bounds, order, out_nodes, 0u, 0u, n, 0);
+
+    unsigned int nthreads = std::thread::hardware_concurrency();
+    if (nthreads == 0u) nthreads = 1u;
+    if (n < 16384u || nthreads <= 1u) {
+        build_tlas_recursive(instances, bounds, order, out_nodes, 0u, 0u, n, 0);
+    } else {
+        std::vector<BuildTask> tasks;
+        const size_t threshold = std::max<size_t>(4096u, n / (static_cast<size_t>(nthreads) * 4u));
+        build_tlas_recursive(instances, bounds, order, out_nodes, 0u, 0u, n, 0, &tasks, threshold, 4);
+        if (!tasks.empty()) {
+            std::vector<std::vector<GpuBvhNode>> sub_nodes(tasks.size());
+            std::atomic<size_t> next_task{0u};
+            const size_t worker_count = std::min<size_t>(nthreads, tasks.size());
+            auto worker = [&]() {
+                while (true) {
+                    const size_t ti = next_task.fetch_add(1u, std::memory_order_relaxed);
+                    if (ti >= tasks.size()) break;
+                    const BuildTask& t = tasks[ti];
+                    auto& sub = sub_nodes[ti];
+                    sub.reserve((t.end - t.begin) * 2u);
+                    sub.emplace_back();
+                    build_tlas_recursive(instances, bounds, order, sub, 0u, t.begin, t.end, t.depth);
+                }
+            };
+            std::vector<std::thread> threads;
+            threads.reserve(worker_count - 1u);
+            for (size_t i = 1u; i < worker_count; ++i) threads.emplace_back(worker);
+            worker();
+            for (auto& th : threads) th.join();
+            stitch_subtrees(out_nodes, tasks, sub_nodes);
+        }
+    }
 
     // Reorder instances and bounds in lockstep to match contiguous TLAS leaf ranges.
     std::vector<GpuInstance> sorted_inst(n);

@@ -3,12 +3,16 @@
 #include "io/png_loader.h"
 
 #include <algorithm>
+#include <atomic>
 #include <cmath>
 #include <cstdio>
+#include <cstdlib>
+#include <cstring>
 #include <fstream>
 #include <sstream>
 #include <string>
 #include <string_view>
+#include <thread>
 #include <unordered_map>
 #include <utility>
 #include <vector>
@@ -400,22 +404,64 @@ struct ParsedObjData {
 
 namespace {
 
+inline void skip_ws(const char*& p, const char* end) noexcept {
+    while (p < end && (*p == ' ' || *p == '\t' || *p == '\r')) ++p;
+}
+
+[[nodiscard]] inline std::string_view next_token(const char*& p, const char* end) noexcept {
+    skip_ws(p, end);
+    const char* s = p;
+    while (p < end && *p != ' ' && *p != '\t' && *p != '\r' && *p != '\n') ++p;
+    return std::string_view(s, static_cast<size_t>(p - s));
+}
+
+[[nodiscard]] inline bool parse_float_tok(const char*& p, const char* end, float& out) noexcept {
+    skip_ws(p, end);
+    if (p >= end || *p == '\n') return false;
+    char* next = nullptr;
+    out = std::strtof(p, &next);
+    if (next == p) return false;
+    p = next;
+    return true;
+}
+
 [[nodiscard]] std::shared_ptr<ParsedObjData> parse_obj_file(const std::filesystem::path& obj_path,
                                                             std::string* out_error) {
-    std::ifstream in(obj_path);
+    std::ifstream in(obj_path, std::ios::binary | std::ios::ate);
     if (!in) {
         if (out_error) *out_error = "Failed to open OBJ file: " + obj_path.string();
         return nullptr;
     }
 
+    const std::streamoff fsize_off = in.tellg();
+    std::string buf;
+    if (fsize_off > 0) {
+        buf.resize(static_cast<size_t>(fsize_off));
+        in.seekg(0, std::ios::beg);
+        if (!in.read(buf.data(), fsize_off)) {
+            if (out_error) *out_error = "Failed to read OBJ file: " + obj_path.string();
+            return nullptr;
+        }
+    } else {
+        std::ostringstream ss;
+        ss << in.rdbuf();
+        buf = ss.str();
+    }
+    // Null-terminate guarantee is already provided by std::string, safe for std::strtof.
+
     auto parsed = std::make_shared<ParsedObjData>();
     parsed->base_dir = obj_path.parent_path();
 
+    const size_t est = buf.size() / 96u;
     std::vector<Vec3> positions;
     std::vector<Vec2> texcoords;
     std::vector<Vec3> normals;
-    std::unordered_map<std::string, size_t> slot_map;
+    positions.reserve(est);
+    texcoords.reserve(est / 2u);
+    normals.reserve(est / 4u);
+    parsed->tris.reserve(est);
 
+    std::unordered_map<std::string, size_t> slot_map;
     auto get_slot = [&](const std::string& name) -> size_t {
         if (const auto it = slot_map.find(name); it != slot_map.end()) return it->second;
         const size_t idx = parsed->mtl_names.size();
@@ -425,76 +471,89 @@ namespace {
     };
 
     size_t active_slot = get_slot("");
-    std::string line;
     std::vector<FaceVert> face;
+    face.reserve(8u);
 
-    while (std::getline(in, line)) {
-        const std::string t = trim(line);
-        if (t.empty() || t[0] == '#') continue;
+    const char* p = buf.data();
+    const char* const buf_end = p + buf.size();
+    while (p < buf_end) {
+        const char* line_end = static_cast<const char*>(std::memchr(p, '\n', static_cast<size_t>(buf_end - p)));
+        if (!line_end) line_end = buf_end;
 
-        std::istringstream iss(t);
-        std::string key;
-        iss >> key;
+        const char* lp = p;
+        skip_ws(lp, line_end);
+        const char* le = line_end;
+        while (le > lp && (*(le - 1) == '\r' || *(le - 1) == ' ' || *(le - 1) == '\t')) --le;
 
-        if (key == "v") {
-            Vec3 p{};
-            if (iss >> p.x >> p.y >> p.z) {
-                positions.push_back(p);
-            }
-        } else if (key == "vt") {
-            Vec2 uv{};
-            if (iss >> uv.x >> uv.y) {
-                texcoords.push_back(uv);
-            }
-        } else if (key == "vn") {
-            Vec3 n{};
-            if (iss >> n.x >> n.y >> n.z) {
-                normals.push_back(n);
-            }
-        } else if (key == "mtllib") {
-            std::string rest;
-            std::getline(iss, rest);
-            const std::string mtl_name = trim(rest);
-            if (!mtl_name.empty()) {
-                parse_mtl_file(parsed->base_dir / mtl_name, parsed->mtl_defs);
-            }
-        } else if (key == "usemtl") {
-            std::string rest;
-            std::getline(iss, rest);
-            active_slot = get_slot(trim(rest));
-        } else if (key == "f") {
-            face.clear();
-            std::string tok;
-            while (iss >> tok) {
-                FaceVert fv{};
-                if (parse_face_token(tok, positions.size(), texcoords.size(), normals.size(), fv)) {
-                    face.push_back(fv);
+        if (lp < le && *lp != '#') {
+            const char c0 = *lp;
+            const char c1 = (lp + 1 < le) ? *(lp + 1) : '\0';
+            if (c0 == 'v' && (c1 == ' ' || c1 == '\t')) {
+                lp += 1;
+                Vec3 v{};
+                if (parse_float_tok(lp, le, v.x) && parse_float_tok(lp, le, v.y) && parse_float_tok(lp, le, v.z)) {
+                    positions.push_back(v);
+                }
+            } else if (c0 == 'v' && c1 == 't' && (lp + 2 < le && (*(lp + 2) == ' ' || *(lp + 2) == '\t'))) {
+                lp += 2;
+                Vec2 uv{};
+                if (parse_float_tok(lp, le, uv.x) && parse_float_tok(lp, le, uv.y)) {
+                    texcoords.push_back(uv);
+                }
+            } else if (c0 == 'v' && c1 == 'n' && (lp + 2 < le && (*(lp + 2) == ' ' || *(lp + 2) == '\t'))) {
+                lp += 2;
+                Vec3 n{};
+                if (parse_float_tok(lp, le, n.x) && parse_float_tok(lp, le, n.y) && parse_float_tok(lp, le, n.z)) {
+                    normals.push_back(n);
+                }
+            } else if (c0 == 'f' && (c1 == ' ' || c1 == '\t')) {
+                lp += 1;
+                face.clear();
+                while (lp < le) {
+                    const std::string_view tok = next_token(lp, le);
+                    if (tok.empty()) break;
+                    FaceVert fv{};
+                    if (parse_face_token(tok, positions.size(), texcoords.size(), normals.size(), fv)) {
+                        face.push_back(fv);
+                    }
+                }
+                if (face.size() >= 3u) {
+                    for (size_t i = 1u; i + 1u < face.size(); ++i) {
+                        const FaceVert& f0 = face[0];
+                        const FaceVert& f1 = face[i];
+                        const FaceVert& f2 = face[i + 1u];
+
+                        ParsedRawTri tri{};
+                        tri.p0 = positions[static_cast<size_t>(f0.v)];
+                        tri.p1 = positions[static_cast<size_t>(f1.v)];
+                        tri.p2 = positions[static_cast<size_t>(f2.v)];
+                        tri.has_n0 = (f0.vn >= 0 && length_sq(normals[static_cast<size_t>(f0.vn)]) > 1e-6f);
+                        tri.has_n1 = (f1.vn >= 0 && length_sq(normals[static_cast<size_t>(f1.vn)]) > 1e-6f);
+                        tri.has_n2 = (f2.vn >= 0 && length_sq(normals[static_cast<size_t>(f2.vn)]) > 1e-6f);
+                        if (tri.has_n0) tri.n0 = normals[static_cast<size_t>(f0.vn)];
+                        if (tri.has_n1) tri.n1 = normals[static_cast<size_t>(f1.vn)];
+                        if (tri.has_n2) tri.n2 = normals[static_cast<size_t>(f2.vn)];
+                        tri.uv0 = (f0.vt >= 0) ? texcoords[static_cast<size_t>(f0.vt)] : Vec2{0.0f, 0.0f};
+                        tri.uv1 = (f1.vt >= 0) ? texcoords[static_cast<size_t>(f1.vt)] : Vec2{0.0f, 0.0f};
+                        tri.uv2 = (f2.vt >= 0) ? texcoords[static_cast<size_t>(f2.vt)] : Vec2{0.0f, 0.0f};
+                        tri.mtl_slot = active_slot;
+                        parsed->tris.push_back(tri);
+                    }
+                }
+            } else {
+                const std::string_view key = next_token(lp, le);
+                if (key == "mtllib") {
+                    const std::string mtl_name = trim(std::string_view(lp, static_cast<size_t>(le - lp)));
+                    if (!mtl_name.empty()) {
+                        parse_mtl_file(parsed->base_dir / mtl_name, parsed->mtl_defs);
+                    }
+                } else if (key == "usemtl") {
+                    active_slot = get_slot(trim(std::string_view(lp, static_cast<size_t>(le - lp))));
                 }
             }
-            if (face.size() < 3u) continue;
-
-            for (size_t i = 1u; i + 1u < face.size(); ++i) {
-                const FaceVert& f0 = face[0];
-                const FaceVert& f1 = face[i];
-                const FaceVert& f2 = face[i + 1u];
-
-                ParsedRawTri tri{};
-                tri.p0 = positions[static_cast<size_t>(f0.v)];
-                tri.p1 = positions[static_cast<size_t>(f1.v)];
-                tri.p2 = positions[static_cast<size_t>(f2.v)];
-                tri.has_n0 = (f0.vn >= 0 && length_sq(normals[static_cast<size_t>(f0.vn)]) > 1e-6f);
-                tri.has_n1 = (f1.vn >= 0 && length_sq(normals[static_cast<size_t>(f1.vn)]) > 1e-6f);
-                tri.has_n2 = (f2.vn >= 0 && length_sq(normals[static_cast<size_t>(f2.vn)]) > 1e-6f);
-                if (tri.has_n0) tri.n0 = normals[static_cast<size_t>(f0.vn)];
-                if (tri.has_n1) tri.n1 = normals[static_cast<size_t>(f1.vn)];
-                if (tri.has_n2) tri.n2 = normals[static_cast<size_t>(f2.vn)];
-                tri.uv0 = (f0.vt >= 0) ? texcoords[static_cast<size_t>(f0.vt)] : Vec2{0.0f, 0.0f};
-                tri.uv1 = (f1.vt >= 0) ? texcoords[static_cast<size_t>(f1.vt)] : Vec2{0.0f, 0.0f};
-                tri.uv2 = (f2.vt >= 0) ? texcoords[static_cast<size_t>(f2.vt)] : Vec2{0.0f, 0.0f};
-                tri.mtl_slot = active_slot;
-                parsed->tris.push_back(tri);
-            }
         }
+
+        p = (line_end < buf_end) ? (line_end + 1) : buf_end;
     }
 
     if (parsed->tris.empty()) {
@@ -505,6 +564,51 @@ namespace {
 }
 
 } // namespace
+
+void preload_objs_parallel(const std::vector<std::filesystem::path>& obj_paths,
+                           ObjAssetCache& asset_cache) {
+    if (obj_paths.size() < 2u) return;
+    std::vector<std::string> keys;
+    std::vector<std::filesystem::path> unique_paths;
+    std::unordered_map<std::string, bool> queued;
+    keys.reserve(obj_paths.size());
+    unique_paths.reserve(obj_paths.size());
+    for (const auto& p : obj_paths) {
+        const std::string key = canonical_key(p, &asset_cache.path_key_cache);
+        if (asset_cache.obj_cache.find(key) != asset_cache.obj_cache.end()) continue;
+        if (queued.find(key) != queued.end()) continue;
+        queued[key] = true;
+        keys.push_back(key);
+        unique_paths.push_back(p);
+    }
+    if (unique_paths.size() < 2u) return;
+
+    unsigned int nthreads = std::thread::hardware_concurrency();
+    if (nthreads == 0u) nthreads = 4u;
+    const size_t workers = std::min<size_t>(nthreads, unique_paths.size());
+
+    std::vector<std::shared_ptr<ParsedObjData>> results(unique_paths.size());
+    std::atomic<size_t> next_idx{0u};
+    auto worker = [&]() {
+        while (true) {
+            const size_t i = next_idx.fetch_add(1u, std::memory_order_relaxed);
+            if (i >= unique_paths.size()) break;
+            results[i] = parse_obj_file(unique_paths[i], nullptr);
+        }
+    };
+
+    std::vector<std::thread> threads;
+    threads.reserve(workers - 1u);
+    for (size_t i = 1u; i < workers; ++i) threads.emplace_back(worker);
+    worker();
+    for (auto& th : threads) th.join();
+
+    for (size_t i = 0u; i < keys.size(); ++i) {
+        if (results[i]) {
+            asset_cache.obj_cache.emplace(std::move(keys[i]), std::move(results[i]));
+        }
+    }
+}
 
 bool append_obj_to_scene(Scene& scene,
                          const std::filesystem::path& obj_path,

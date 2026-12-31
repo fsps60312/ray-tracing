@@ -1,8 +1,9 @@
 #!/usr/bin/env python3
-"""Compress a raw flags=0 RTB1 scene file (PNG-encode atlas + zlib-compress payload)."""
+"""Compress a raw flags=0 RTB1 scene file (parallel PNG atlas + RFC 1950 chunked zlib payload)."""
 
 from __future__ import annotations
 
+from concurrent.futures import ThreadPoolExecutor
 import os
 import pathlib
 import struct
@@ -21,7 +22,63 @@ HEADER_SIZE = struct.calcsize(HEADER_FMT)
 assert HEADER_SIZE == 112
 
 
-def compress_rtb(path: pathlib.Path, level: int = 6) -> None:
+def _compress_chunk(
+    mv: memoryview,
+    start: int,
+    end: int,
+    level: int,
+    is_last: bool,
+) -> bytes:
+    """Compress one raw-deflate block seeded with prior 32 KB sliding window (pigz-style)."""
+    if start > 0:
+        zdict = bytes(mv[max(0, start - 32768) : start])
+        co = zlib.compressobj(level=level, method=zlib.DEFLATED, wbits=-15, zdict=zdict)
+    else:
+        co = zlib.compressobj(level=level, method=zlib.DEFLATED, wbits=-15)
+    flush_mode = zlib.Z_FINISH if is_last else zlib.Z_FULL_FLUSH
+    return co.compress(mv[start:end]) + co.flush(flush_mode)
+
+
+def _zlib_header(level: int) -> bytes:
+    cmf = 0x78
+    flevel = 0 if level <= 1 else (1 if level <= 5 else (2 if level <= 6 else 3))
+    flg = flevel << 6
+    rem = (cmf * 256 + flg) % 31
+    if rem:
+        flg += 31 - rem
+    return bytes((cmf, flg))
+
+
+def compress_zlib_parallel(raw: bytes, level: int = 6, workers: int | None = None) -> bytes:
+    """Produce a standard RFC 1950 zlib stream using ThreadPoolExecutor (GIL released in zlib)."""
+    n_workers = workers if workers is not None else max(1, os.cpu_count() or 1)
+    total = len(raw)
+    if n_workers <= 1 or total < 2 * 1024 * 1024:
+        return zlib.compress(raw, level=level)
+
+    chunk_size = max(2 * 1024 * 1024, (total + n_workers * 2 - 1) // (n_workers * 2))
+    ranges: list[tuple[int, int]] = []
+    pos = 0
+    while pos < total:
+        end = min(total, pos + chunk_size)
+        ranges.append((pos, end))
+        pos = end
+
+    mv = memoryview(raw)
+    with ThreadPoolExecutor(max_workers=min(n_workers, len(ranges) + 1)) as pool:
+        adler_fut = pool.submit(lambda: zlib.adler32(mv) & 0xFFFFFFFF)
+        chunk_futs = [
+            pool.submit(_compress_chunk, mv, s, e, level, idx == len(ranges) - 1)
+            for idx, (s, e) in enumerate(ranges)
+        ]
+        parts = [_zlib_header(level)]
+        for fut in chunk_futs:
+            parts.append(fut.result())
+        parts.append(struct.pack(">I", adler_fut.result()))
+    return b"".join(parts)
+
+
+def compress_rtb(path: pathlib.Path, level: int = 6, workers: int | None = None) -> None:
     data = path.read_bytes()
     if len(data) < HEADER_SIZE:
         raise ValueError(f"RTB file too small: {path}")
@@ -48,8 +105,16 @@ def compress_rtb(path: pathlib.Path, level: int = 6) -> None:
     if len(payload_raw) != payload_raw_size:
         raise ValueError(f"Payload length mismatch: got {len(payload_raw)}, expected {payload_raw_size}")
 
-    atlas_png = encode_png_rgba(atlas_w, atlas_h, atlas_raw) if (atlas_w > 0 and atlas_h > 0) else b""
-    payload_z = zlib.compress(payload_raw, level=level)
+    n_workers = workers if workers is not None else max(1, os.cpu_count() or 1)
+    with ThreadPoolExecutor(max_workers=max(1, min(2, n_workers))) as top_pool:
+        png_fut = (
+            top_pool.submit(encode_png_rgba, atlas_w, atlas_h, atlas_raw)
+            if (atlas_w > 0 and atlas_h > 0)
+            else None
+        )
+        z_fut = top_pool.submit(compress_zlib_parallel, payload_raw, level, max(1, n_workers - (1 if png_fut else 0)))
+        atlas_png = png_fut.result() if png_fut else b""
+        payload_z = z_fut.result()
 
     fields[2] = flags | 1
     fields[25] = len(atlas_png)
@@ -76,7 +141,7 @@ def compress_rtb(path: pathlib.Path, level: int = 6) -> None:
     print(
         f"[compress_rtb] {path}: {len(data) / (1024*1024):.2f} MB -> {out_len / (1024*1024):.2f} MB "
         f"({ratio:.1f}% | atlas_png={len(atlas_png)//1024} KB, rtg={len(ground_rtg)//1024} KB, "
-        f"payload_z={len(payload_z)/(1024*1024):.2f} MB)"
+        f"payload_z={len(payload_z)/(1024*1024):.2f} MB, workers={n_workers})"
     )
 
 

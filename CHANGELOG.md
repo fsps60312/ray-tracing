@@ -7,6 +7,28 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.10.0] - 2027-01-01
+
+### Added
+- **Texture-first full Taipei road network overhaul (`hw_class 0–6` + elevated viaducts, `3,617.8 km` non-tunnel OSM roads):**
+  - Extended `RoadWay` (`tools/taipei/loaders.py`) with `layer` (`-2..5`) and `is_tunnel` so underground `tunnel=yes` ways (`47.9 km`) are cleanly excluded while elevated `layer >= 1` / `bridge=yes` expressways (`439.8 km`) are preserved.
+  - Added 6 procedural `256×256` UV-mapped road textures & MTL materials (`tools/taipei/materials.py`): `road_arterial_2way.png`, `road_oneway.png`, `road_local.png`, `road_expressway.png`, `road_crosswalk.png`, and `road_crosswalk_oneway.png` — baking double yellow centerlines, dashed white lane dividers, solid shoulders, red no-parking curbs, emerald-green zebra crosswalks, and white stop bars directly into asphalt (**0 floating paint decal triangles**, down from `139,574`!).
+  - Added reusable concrete hammerhead pier `assets/props/viaduct_pier_unit.obj` (`tools/taipei/prop_library.py`, now **39** unique reusable units, `9,207` unique tris), instanced under elevated expressways/viaducts (`11,062` piers in `full`, `7,406` in `showcase`).
+  - Rewrote `tools/taipei/road_network.py`: continuous shared-vertex mitered polyline ribbons with left/right terrain clamping, exact circle-clipping at upgraded intersection boundaries (zero dropped-segment gaps), dual-carriageway inner-sidewalk suppression, crossing-sidewalk suppression, 2-ring terrain-conforming upgraded intersections (zero flat tabletop cliffs), and 3D box-girder viaducts with smooth `layer 1 → 0` ramps.
+  - Expanded city-wide urban-infill exclusion (`tools/taipei/build_city.py`) to cover all `hw_class >= 1` surface roads (`298,752` blocked 20 m cells).
+- **Bare-earth morphological DTM filter (`tools/taipei/loaders.py`, `tools/taipei/build_city.py`):**
+  - Added a `240×300` separable morphological opening (`r=3`, blended smoothly into raw heights between `35–70 m`, + 2-pass `3×3` binomial smooth inside the `< 50 m` urban basin) shared via fork across district workers, stripping fake SRTM 30 m skyscraper radar spikes (e.g., Xinyi & Keelung dropped from a fake `37.7 m` hill to flat `15.0 m` basin grades!) while keeping Yangmingshan and Xiangshan ridges crisp.
+
+### Fixed
+- **Sloped road normal inversion (`tools/taipei/road_network.py`):** Removed all hardcoded `normal=(0, 1, 0)` / `(0, -1, 0)` overrides on terrain-conforming road triangles so `ObjBuilder` emits true geometric normals (eliminating the `dot(vn, rd) > 0` sign flip that caused pitch-black horizontal walls on uphill street views).
+- **Crosswalk sidewalk flush alignment (`tools/taipei/road_network.py`):** Matched flanking sidewalk extension width to corner plaza `sw_depth` and tightened `disc_r` (`hypot(apron_r, max_hw) + 0.008`).
+- **Updated texture dedup test bound (`tests/test_cpu_tracer.cpp`):** Adjusted `taipei_city` texture deduplication check `<= 28u` → `<= 36u` to accommodate the 6 new road textures.
+
+### Performance
+- **Parallel RFC 1950 chunked zlib + PNG compression (`tools/compress_rtb.py`):** Added `pigz`-style `ThreadPoolExecutor` chunked raw-deflate with 32 KB `zdict` overlap + concurrent PNG atlas encoding (`3.72×` faster zlib, exact same compressed byte size, **2.50 s** wall on `showcase` RTB).
+- **Multi-threaded deterministic frontier SAH BVH (`src/scene/bvh.cpp`):** Added lock-free disjoint-slice frontier parallelism + deterministic subtree relocation for both `build_bvh()` and `build_tlas_bvh()`.
+- **Fast parallel OBJ loading & cached path resolution (`src/io/obj_loader.{h,cpp}`, `src/io/scene_loader.cpp`, `src/io/rtb_loader.cpp`):** Cached `resolve_asset_path()` across `124k+` `instance` lines (eliminating ~250k WSL2 9p `stat()` calls), added whole-file `std::strtof` OBJ parsing + lock-free `preload_objs_parallel()`, and added a 1 MB `pubsetbuf` write buffer in `save_rtb_file()`. **`showcase` `pack_rtb` dropped from `57.90 s` → `6.12 s` (`9.5×` faster!).**
+
 ## [0.9.0] - 2027-01-01
 
 ### Added

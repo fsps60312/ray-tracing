@@ -16,9 +16,12 @@ from .coords import meters_to_world, wgs84_to_world_xz
 from .geometry import ObjBuilder
 from .loaders import BuildingFootprint, MAJOR_RIVER_CHANNELS, RoadWay, TerrainSampler
 from .road_network import (
+    APRON_LIFT,
+    CLS_LIFT,
     CURB_H,
     Intersection,
     IntersectionApron,
+    ROAD_LIFT,
     UV_CURB,
     find_nearest_intersection,
 )
@@ -169,6 +172,7 @@ def build_street_detail_obj(
     all_buildings: list[BuildingFootprint],
     profile: str = "showcase",
     config_path: pathlib.Path | None = None,
+    viaduct_piers: list[tuple[float, float, float, float]] | None = None,
 ) -> tuple[int, int, dict[str, str]]:
     """Populate EVERY upgraded intersection and arterial road city-wide using TLAS/BLAS `instance`s.
 
@@ -215,7 +219,7 @@ def build_street_detail_obj(
         eye_t = hw0 + 0.014
         ex = match_ap.cx + ux0 * eye_s + rx0 * eye_t
         ez = match_ap.cz + uz0 * eye_s + rz0 * eye_t
-        ey = match_ap.y_sw_apron + 0.0170
+        ey = mesh_y(ex, ez) + APRON_LIFT + curb_h + 0.0170
         tx, ty, tz = match_ap.cx - ux0 * 0.60, ey + 0.11, match_ap.cz - uz0 * 0.60
         dxc, dyc, dzc = tx - ex, ty - ey, tz - ez
         dl = max(1e-6, math.sqrt(dxc * dxc + dyc * dyc + dzc * dzc))
@@ -300,23 +304,19 @@ def build_street_detail_obj(
         inst_count += 1
 
     # 1. City-wide upgraded intersections (identical prop & material quality at EVERY intersection!)
-    road_lift = 0.0085
-    cls_lift = {3: 0.0000, 4: 0.0006, 5: 0.0012}
+    road_lift = ROAD_LIFT
+    cls_lift = CLS_LIFT
 
     def arm_road_y(x: float, z: float, ap: IntersectionApron, hw_class: int) -> float:
-        if math.hypot(x - ap.cx, z - ap.cz) <= ap.apron_r + xw_w + 0.008:
-            return ap.y_apron
-        return mesh_y(x, z) + road_lift + cls_lift.get(hw_class, 0.0006)
+        if math.hypot(x - ap.cx, z - ap.cz) <= ap.apron_r + xw_w + 0.028:
+            return mesh_y(x, z) + APRON_LIFT
+        return mesh_y(x, z) + road_lift + cls_lift.get(hw_class, 0.0008)
 
     def arm_sw_y(x: float, z: float, ap: IntersectionApron, hw_class: int) -> float:
-        if math.hypot(x - ap.cx, z - ap.cz) <= ap.apron_r + xw_w + 0.020:
-            return ap.y_sw_apron
         return arm_road_y(x, z, ap, hw_class) + curb_h
 
     for ap_idx, ap in enumerate(aprons):
         cx, cz = ap.cx, ap.cz
-        y_rd = ap.y_apron
-        y_sw = ap.y_sw_apron
         apron_r = ap.apron_r
         s_xw0 = apron_r + 0.004
         s_xw1 = s_xw0 + xw_w
@@ -336,14 +336,14 @@ def build_street_detail_obj(
                 tx = cx + ux * (s_xw0 + 0.022) + rx * t_tac
                 tz = cz + uz * (s_xw0 + 0.022) + rz * t_tac
                 if not inside_building(tx, tz):
-                    place("tactile_tile_unit.obj", tx, y_sw, tz, rot_y=_rot_neg_z(-ux, -uz))
+                    place("tactile_tile_unit.obj", tx, arm_sw_y(tx, tz, ap, arm.hw_class), tz, rot_y=_rot_neg_z(-ux, -uz))
                 t_bol = side * (hw + 0.006)
                 for bi in range(3):
                     sb = s_xw0 + 0.006 + bi * bollard_step * 1.15
                     bx = cx + ux * sb + rx * t_bol
                     bz = cz + uz * sb + rz * t_bol
                     if not inside_building(bx, bz) and not cam_blocked(bx, bz, 0.008):
-                        place("bollard_post.obj", bx, y_sw, bz)
+                        place("bollard_post.obj", bx, arm_sw_y(bx, bz, ap, arm.hw_class), bz)
 
             # Composite cantilever traffic signal assembly (+ glowing red lens & emerald street sign)
             s_pole = s_xw1 + 0.020
@@ -351,13 +351,13 @@ def build_street_detail_obj(
             px = cx + ux * s_pole + rx * t_pole
             pz = cz + uz * s_pole + rz * t_pole
             if not inside_building(px, pz) and not cam_blocked(px, pz, 0.014) and claim_spot(px, pz, 0.04):
-                place("traffic_signal_assembly.obj", px, y_sw, pz, rot_y=rot_sig)
+                place("traffic_signal_assembly.obj", px, arm_sw_y(px, pz, ap, arm.hw_class), pz, rot_y=rot_sig)
 
             # Opposite pedestrian countdown/stop signal post on -r corner
             ppx = cx + ux * (s_xw1 + 0.014) - rx * (hw + 0.012)
             ppz = cz + uz * (s_xw1 + 0.014) - rz * (hw + 0.012)
             if not inside_building(ppx, ppz) and not cam_blocked(ppx, ppz, 0.010):
-                place("pedestrian_signal_post.obj", ppx, y_sw, ppz, rot_y=rot_sig)
+                place("pedestrian_signal_post.obj", ppx, arm_sw_y(ppx, ppz, ap, arm.hw_class), ppz, rot_y=rot_sig)
 
             # Corner utility props (hydrant / trash bin / utility box) cycled deterministically
             h_arm = _hash_u32(ap_idx, a_idx, 11)
@@ -457,7 +457,7 @@ def build_street_detail_obj(
 
     # 2. City-wide arterial corridor prop population across ALL 12 districts (lamps, trees, medians, shelters, vehicles)
     for r_idx, rw in enumerate(roads):
-        if rw.hw_class < road_prop_min_hw or rw.hw_class >= 6 or (rw.flags & 1) != 0:
+        if rw.is_tunnel or rw.hw_class < road_prop_min_hw or rw.hw_class >= 6 or (rw.flags & 1) != 0 or rw.layer > 0:
             continue
         pts = rw.pts_xz
         if len(pts) < 2:
@@ -592,7 +592,14 @@ def build_street_detail_obj(
         place("rooftop_water_tank.obj", bx, ry, bz, rot_y=float((bi * 47) % 360), scale=0.95)
         tanks_added += 1
 
-    # 4. Generic riverside promenades (floodwall levee + instanced lamps, bollards & banyan trees)
+    # 4. Generic concrete hammerhead piers under elevated expressways/viaducts (TLAS/BLAS instanced)
+    if viaduct_piers:
+        for px, py_top, pz, rot_y in viaduct_piers:
+            if cam_blocked(px, pz, 0.04) or not claim_spot(px, pz, 0.14):
+                continue
+            place("viaduct_pier_unit.obj", px, py_top, pz, rot_y=rot_y)
+
+    # 5. Generic riverside promenades (floodwall levee + instanced lamps, bollards & banyan trees)
     ob = ObjBuilder("taipei_city.mtl", xz_decimals=4, y_decimals=4)
     for rp in cfg.get("riverside_promenades", []):
         lines.append(f"# Riverside promenade: {rp['id']}")

@@ -8,6 +8,7 @@
 #include <optional>
 #include <string>
 #include <unordered_map>
+#include <vector>
 
 namespace rt {
 
@@ -37,6 +38,10 @@ struct ObjAssetCache {
     std::unordered_map<std::string, int> blas_cache;
     std::unordered_map<std::string, std::string> path_key_cache;
 };
+
+// Pre-parses unique .obj files concurrently across CPU threads into asset_cache->obj_cache.
+void preload_objs_parallel(const std::vector<std::filesystem::path>& obj_paths,
+                           ObjAssetCache& asset_cache);
 
 // Loads a Wavefront .obj (plus any referenced .mtl and map_Kd .png textures) into `scene`.
 // Pass `asset_cache` across multiple calls to parse each OBJ/MTL/PNG once and deduplicate materials.

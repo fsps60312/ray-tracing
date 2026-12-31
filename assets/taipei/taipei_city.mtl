@@ -161,6 +161,60 @@ Ni 1.38
 map_Kd textures/asphalt_road.png
 illum 2
 
+newmtl taipei_road_arterial_2way
+Kd 1.0 1.0 1.0
+Ks 0.28 0.29 0.30
+Pm 0.0
+Pr 0.68
+Ni 1.38
+map_Kd textures/road_arterial_2way.png
+illum 2
+
+newmtl taipei_road_oneway
+Kd 1.0 1.0 1.0
+Ks 0.28 0.29 0.30
+Pm 0.0
+Pr 0.68
+Ni 1.38
+map_Kd textures/road_oneway.png
+illum 2
+
+newmtl taipei_road_local
+Kd 1.0 1.0 1.0
+Ks 0.24 0.25 0.26
+Pm 0.0
+Pr 0.72
+Ni 1.36
+map_Kd textures/road_local.png
+illum 2
+
+newmtl taipei_road_expressway
+Kd 1.0 1.0 1.0
+Ks 0.28 0.29 0.30
+Pm 0.0
+Pr 0.66
+Ni 1.38
+map_Kd textures/road_expressway.png
+illum 2
+
+newmtl taipei_road_crosswalk
+Kd 1.0 1.0 1.0
+Ks 0.28 0.29 0.30
+Pm 0.0
+Pr 0.68
+Ni 1.38
+map_Kd textures/road_crosswalk.png
+illum 2
+
+newmtl taipei_road_crosswalk_oneway
+Kd 1.0 1.0 1.0
+Ks 0.28 0.29 0.30
+Pm 0.0
+Pr 0.68
+Ni 1.38
+map_Kd textures/road_crosswalk_oneway.png
+illum 2
+
 newmtl taipei_road_white
 Kd 0.90 0.90 0.88
 illum 2

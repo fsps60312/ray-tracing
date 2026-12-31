@@ -217,9 +217,11 @@ def load_osm_polygons(path: pathlib.Path, filter_fn) -> list[list[tuple[float, f
 @dataclass
 class RoadWay:
     hw_class: int  # 0=living/alley, 1=res/unclass, 2=tertiary, 3=secondary, 4=primary, 5=trunk, 6=motorway, 7=runway
-    flags: int     # bit0=bridge, bit1=oneway, bit2=has_median
+    flags: int     # bit0=bridge/elevated, bit1=oneway, bit2=has_median
     width_m: float
     pts_xz: list[tuple[float, float]]
+    layer: int = 0
+    is_tunnel: bool = False
 
 
 _HW_CLASS_MAP: dict[str, tuple[int, float]] = {
@@ -289,9 +291,20 @@ def load_detailed_osm_roads(osm_dir: pathlib.Path) -> list[RoadWay]:
                     if raw_w is None and 1 <= lanes <= 14:
                         lane_w = 3.5 if hw_class >= 4 else 3.1
                         width_m = max(width_m * 0.65, lanes * lane_w + 1.5)
-            flags = 0
+            layer = 0
+            raw_layer = tags.get("layer")
+            if raw_layer is not None:
+                ml = _NUM_RE.search(str(raw_layer))
+                if ml:
+                    layer = max(-2, min(5, int(round(float(ml.group(1))))))
             br = str(tags.get("bridge", "")).lower()
-            if br in ("yes", "viaduct", "true", "1") or str(tags.get("layer", "0")) not in ("0", "-1", "-2", ""):
+            is_bridge = br in ("yes", "viaduct", "true", "1")
+            tn = str(tags.get("tunnel", "")).lower()
+            is_tunnel = tn in ("yes", "building_passage", "avalanche_protector", "1", "true") or (layer < 0 and not is_bridge)
+            if is_bridge and layer <= 0:
+                layer = 1
+            flags = 0
+            if is_bridge or layer > 0:
                 flags |= 1
             if str(tags.get("oneway", "")).lower() in ("yes", "1", "true"):
                 flags |= 2
@@ -302,7 +315,7 @@ def load_detailed_osm_roads(osm_dir: pathlib.Path) -> list[RoadWay]:
             ):
                 flags |= 4
             pts = [wgs84_to_world_xz(g["lat"], g["lon"]) for g in geom]
-            out.append(RoadWay(hw_class=hw_class, flags=flags, width_m=width_m, pts_xz=pts))
+            out.append(RoadWay(hw_class=hw_class, flags=flags, width_m=width_m, pts_xz=pts, layer=layer, is_tunnel=is_tunnel))
     return out
 
 
@@ -394,6 +407,13 @@ class TerrainSampler:
         self.ny = 0
         self.dem_tiles: dict[tuple[int, int], tuple[int, int, bytes]] = {}
         self.dem_zoom = 12
+        self.bare_grid: list[list[float]] | None = None
+        self.bare_nx = 240
+        self.bare_nz = 300
+        self.bare_x0 = -72.0
+        self.bare_x1 = 152.0
+        self.bare_z0 = -182.0
+        self.bare_z1 = 102.0
         self.mode = "analytic_taipei_basin"
 
         if dtm_dir and dtm_dir.exists():
@@ -418,7 +438,55 @@ class TerrainSampler:
                 except Exception:
                     continue
             if self.dem_tiles:
-                self.mode = f"terrarium_dem:z{self.dem_zoom}({len(self.dem_tiles)}_tiles)"
+                self._build_bare_earth_grid()
+                self.mode = f"terrarium_dem:z{self.dem_zoom}({len(self.dem_tiles)}_tiles,bare_dtm)"
+
+    def _build_bare_earth_grid(self) -> None:
+        """Separable morphological opening strips narrow SRTM skyscraper radar spikes while keeping real hills crisp."""
+        nx, nz = self.bare_nx, self.bare_nz
+        x0, x1, z0, z1 = self.bare_x0, self.bare_x1, self.bare_z0, self.bare_z1
+        dx = (x1 - x0) / (nx - 1)
+        dz = (z1 - z0) / (nz - 1)
+        raw = [[0.0] * nx for _ in range(nz)]
+        for j in range(nz):
+            z = z0 + j * dz
+            for i in range(nx):
+                x = x0 + i * dx
+                lat, lon = world_xz_to_wgs84(x, z)
+                h = self._sample_terrarium_m(lat, lon)
+                raw[j][i] = max(0.0, h) if h is not None else self._analytic_height_m(x, z)
+
+        r = 3
+        er_x = [[min(raw[j][max(0, i - r) : min(nx, i + r + 1)]) for i in range(nx)] for j in range(nz)]
+        er = [[min(er_x[k][i] for k in range(max(0, j - r), min(nz, j + r + 1))) for i in range(nx)] for j in range(nz)]
+        di_x = [[max(er[j][max(0, i - r) : min(nx, i + r + 1)]) for i in range(nx)] for j in range(nz)]
+        op = [[max(di_x[k][i] for k in range(max(0, j - r), min(nz, j + r + 1))) for i in range(nx)] for j in range(nz)]
+
+        # Smoothly blend bare-earth opened heights into raw DEM between 35m and 70m so mountains stay sharp
+        bl = [[0.0] * nx for _ in range(nz)]
+        for j in range(nz):
+            for i in range(nx):
+                rv, ov = raw[j][i], op[j][i]
+                u = max(0.0, min(1.0, (ov - 35.0) / 35.0))
+                u = u * u * (3.0 - 2.0 * u)
+                bl[j][i] = ov * (1.0 - u) + rv * u
+
+        # 2-pass separable 3-tap binomial smooth restricted to the flat urban basin (op < 50m)
+        sm = [list(row) for row in bl]
+        for _ in range(2):
+            sm_x = [
+                [(sm[j][max(0, i - 1)] + 2.0 * sm[j][i] + sm[j][min(nx - 1, i + 1)]) * 0.25 for i in range(nx)]
+                for j in range(nz)
+            ]
+            sm_y = [
+                [(sm_x[max(0, j - 1)][i] + 2.0 * sm_x[j][i] + sm_x[min(nz - 1, j + 1)][i]) * 0.25 for i in range(nx)]
+                for j in range(nz)
+            ]
+            for j in range(nz):
+                for i in range(nx):
+                    if op[j][i] < 50.0:
+                        sm[j][i] = sm_y[j][i]
+        self.bare_grid = sm
 
     def _try_load_xyz(self, path: pathlib.Path) -> bool:
         try:
@@ -542,6 +610,21 @@ class TerrainSampler:
                 h01 = self.grid[y0 + 1][x0]
                 h11 = self.grid[y0 + 1][x0 + 1]
                 return (h00 * (1 - tx) + h10 * tx) * (1 - ty) + (h01 * (1 - tx) + h11 * tx) * ty
+
+        if self.bare_grid is not None:
+            if self.bare_x0 <= x <= self.bare_x1 and self.bare_z0 <= z <= self.bare_z1:
+                fx = (x - self.bare_x0) / (self.bare_x1 - self.bare_x0) * (self.bare_nx - 1)
+                fz = (z - self.bare_z0) / (self.bare_z1 - self.bare_z0) * (self.bare_nz - 1)
+                i0 = max(0, min(self.bare_nx - 2, int(fx)))
+                j0 = max(0, min(self.bare_nz - 2, int(fz)))
+                tx = fx - i0
+                tz = fz - j0
+                g = self.bare_grid
+                h00 = g[j0][i0]
+                h10 = g[j0][i0 + 1]
+                h01 = g[j0 + 1][i0]
+                h11 = g[j0 + 1][i0 + 1]
+                return (h00 * (1.0 - tx) + h10 * tx) * (1.0 - tz) + (h01 * (1.0 - tx) + h11 * tx) * tz
 
         if self.dem_tiles:
             lat, lon = world_xz_to_wgs84(x, z)

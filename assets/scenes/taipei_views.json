@@ -79,7 +79,7 @@
       "lighting": "afternoon_sun",
       "camera": {
         "mode": "orbit",
-        "target": [43.6693, 0.5935, 16.2014],
+        "target": [43.6693, 0.2895, 16.2014],
         "yaw": -1.8341,
         "pitch": -0.1299,
         "distance": 0.85,
@@ -92,8 +92,8 @@
       "lighting": "blue_hour_twilight",
       "camera": {
         "mode": "look_at",
-        "eye": [43.02, 0.495, 16.02],
-        "target": [44.20, 0.68, 16.08],
+        "eye": [43.02, 0.1794, 16.02],
+        "target": [44.20, 0.3644, 16.08],
         "fov": 66.0
       }
     },
@@ -125,7 +125,7 @@
       "lighting": "afternoon_sun",
       "camera": {
         "mode": "orbit",
-        "target": [-1.4155, 0.3121, 1.2523],
+        "target": [-1.4155, 0.2147, 1.2523],
         "yaw": -2.0680,
         "pitch": -0.1246,
         "distance": 0.88,
@@ -138,7 +138,7 @@
       "lighting": "afternoon_sun",
       "camera": {
         "mode": "orbit",
-        "target": [16.7226, 0.3210, -4.7375],
+        "target": [16.7226, 0.2341, -4.7375],
         "yaw": -1.7742,
         "pitch": -0.1310,
         "distance": 0.84,

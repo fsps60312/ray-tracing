@@ -544,7 +544,10 @@ bool write_rtb_raw(const std::filesystem::path& path, const Scene& scene, std::s
     if (const auto parent = path.parent_path(); !parent.empty()) {
         std::filesystem::create_directories(parent);
     }
-    std::ofstream out(path, std::ios::binary | std::ios::trunc);
+    std::vector<char> io_buf(1u << 20);
+    std::ofstream out;
+    out.rdbuf()->pubsetbuf(io_buf.data(), static_cast<std::streamsize>(io_buf.size()));
+    out.open(path, std::ios::binary | std::ios::trunc);
     if (!out) {
         if (out_error) *out_error = "Failed to open RTB output: " + path.string();
         return false;

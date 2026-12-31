@@ -10,21 +10,39 @@
 #include <string>
 #include <unordered_map>
 #include <utility>
+#include <vector>
 
 namespace rt {
 namespace {
 
+using PathCache = std::unordered_map<std::string, std::filesystem::path>;
+
 [[nodiscard]] std::filesystem::path resolve_asset_path(const std::filesystem::path& path,
-                                                       const std::filesystem::path& base_dir) {
-    if (std::filesystem::exists(path)) return path;
-    if (!base_dir.empty() && std::filesystem::exists(base_dir / path)) return (base_dir / path).lexically_normal();
-    if (std::filesystem::exists(std::filesystem::path("assets") / path)) {
-        return (std::filesystem::path("assets") / path).lexically_normal();
+                                                       const std::filesystem::path& base_dir,
+                                                       PathCache* cache = nullptr) {
+    std::string key;
+    if (cache) {
+        key = base_dir.string();
+        key.push_back('|');
+        key += path.string();
+        if (const auto it = cache->find(key); it != cache->end()) {
+            return it->second;
+        }
     }
-    if (std::filesystem::exists(std::filesystem::path("..") / path)) {
-        return (std::filesystem::path("..") / path).lexically_normal();
+    std::filesystem::path resolved;
+    if (std::filesystem::exists(path)) resolved = path;
+    else if (!base_dir.empty() && std::filesystem::exists(base_dir / path)) resolved = (base_dir / path).lexically_normal();
+    else if (std::filesystem::exists(std::filesystem::path("assets") / path)) {
+        resolved = (std::filesystem::path("assets") / path).lexically_normal();
+    } else if (std::filesystem::exists(std::filesystem::path("..") / path)) {
+        resolved = (std::filesystem::path("..") / path).lexically_normal();
+    } else {
+        resolved = base_dir.empty() ? path : (base_dir / path).lexically_normal();
     }
-    return base_dir.empty() ? path : (base_dir / path).lexically_normal();
+    if (cache) {
+        (*cache)[std::move(key)] = resolved;
+    }
+    return resolved;
 }
 
 [[nodiscard]] std::optional<MaterialType> parse_mat_type(std::string_view name) noexcept {
@@ -86,12 +104,37 @@ void auto_frame_scene(Scene& scene) noexcept {
                                       const std::filesystem::path& base_dir,
                                       Scene& scene,
                                       ObjAssetCache& cache,
+                                      PathCache& resolved_cache,
                                       bool& has_camera,
                                       int depth,
                                       std::string* out_error) {
     if (depth > 8) {
         if (out_error) *out_error = "Scene include nesting limit exceeded (> 8)";
         return false;
+    }
+
+    // Pre-scan top-level `mesh` lines and parse unique OBJ files in parallel across CPU threads.
+    if (depth == 0) {
+        std::vector<std::filesystem::path> mesh_paths;
+        size_t pos = 0u;
+        while (pos < text.size()) {
+            size_t nl = text.find('\n', pos);
+            if (nl == std::string_view::npos) nl = text.size();
+            std::string_view lv = text.substr(pos, nl - pos);
+            if (const size_t hash = lv.find('#'); hash != std::string_view::npos) lv = lv.substr(0u, hash);
+            while (!lv.empty() && (lv.front() == ' ' || lv.front() == '\t')) lv.remove_prefix(1u);
+            if (lv.starts_with("mesh ") || lv.starts_with("mesh\t")) {
+                lv.remove_prefix(5u);
+                while (!lv.empty() && (lv.front() == ' ' || lv.front() == '\t')) lv.remove_prefix(1u);
+                size_t end_tok = lv.find_first_of(" \t\r");
+                if (end_tok == std::string_view::npos) end_tok = lv.size();
+                if (end_tok > 0u) {
+                    mesh_paths.push_back(resolve_asset_path(std::filesystem::path(lv.substr(0u, end_tok)), base_dir, &resolved_cache));
+                }
+            }
+            pos = (nl < text.size()) ? (nl + 1u) : text.size();
+        }
+        preload_objs_parallel(mesh_paths, cache);
     }
 
     std::istringstream in{std::string(text)};
@@ -161,7 +204,7 @@ void auto_frame_scene(Scene& scene) noexcept {
         } else if (cmd == "include") {
             std::string rel;
             if (!(iss >> rel)) continue;
-            const std::filesystem::path inc_path = resolve_asset_path(rel, base_dir);
+            const std::filesystem::path inc_path = resolve_asset_path(rel, base_dir, &resolved_cache);
             std::ifstream inc_in(inc_path);
             if (!inc_in) {
                 if (out_error) *out_error = "Failed to open included scene file: " + inc_path.string();
@@ -169,7 +212,7 @@ void auto_frame_scene(Scene& scene) noexcept {
             }
             std::ostringstream inc_ss;
             inc_ss << inc_in.rdbuf();
-            if (!parse_scene_stream(inc_ss.str(), inc_path.parent_path(), scene, cache, has_camera, depth + 1, out_error)) {
+            if (!parse_scene_stream(inc_ss.str(), inc_path.parent_path(), scene, cache, resolved_cache, has_camera, depth + 1, out_error)) {
                 return false;
             }
         } else if (cmd == "mesh" || cmd == "instance") {
@@ -212,7 +255,7 @@ void auto_frame_scene(Scene& scene) noexcept {
                     if (iss >> v) ov.emission = v;
                 }
             }
-            const std::filesystem::path obj_path = resolve_asset_path(rel, base_dir);
+            const std::filesystem::path obj_path = resolve_asset_path(rel, base_dir, &resolved_cache);
             const bool ok = is_inst
                                 ? append_obj_instance_to_scene(scene, obj_path, xf, ov, out_error, &cache)
                                 : append_obj_to_scene(scene, obj_path, xf, ov, out_error, &cache);
@@ -248,8 +291,9 @@ std::optional<Scene> load_scene_from_text(std::string_view text,
     scene.ground_tex_res = std::clamp(ground_res, 256, 4096);
     bool has_camera = false;
     ObjAssetCache cache;
+    PathCache resolved_cache;
 
-    if (!parse_scene_stream(text, base_dir, scene, cache, has_camera, 0, out_error)) {
+    if (!parse_scene_stream(text, base_dir, scene, cache, resolved_cache, has_camera, 0, out_error)) {
         return std::nullopt;
     }
     if (scene.spheres.empty() && scene.triangles.empty() && scene.pending_instances.empty()) {
