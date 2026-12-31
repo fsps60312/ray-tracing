@@ -1,6 +1,6 @@
-# Zero-Dependency DIY C++17 Ray Tracer
+# Zero-Dependency DIY C++23 Ray Tracer
 
-A minimal, zero-external-dependency C++17 starter for **GPU path tracing** (OpenGL 4.3 compute shaders + `std430` SSBOs), a matching **CPU debug path tracer** with click-to-inspect pixel debugging, and a **DIY immediate-mode OpenGL UI** with an embedded 8x8 bitmap font.
+A minimal, zero-external-dependency C++23 starter for **GPU path tracing** (OpenGL 4.3 compute shaders + `std430` SSBOs), a matching **CPU debug path tracer** with click-to-inspect pixel debugging, and a **DIY immediate-mode OpenGL UI** with an embedded 8x8 bitmap font.
 
 ## Architecture
 
@@ -47,7 +47,8 @@ build_win.bat
 ## Building on Linux & Running Tests
 
 ```bash
-make test     # Compile and run CPU tracer verification tests
+make test     # Compile and run CPU tracer verification tests (-std=c++23 + strict warnings)
+make test-san # Run CPU tracer tests with ASan + UBSan
 make linux    # Compile build/raytracer (requires X11 & OpenGL headers/libs)
 make clean    # Remove build/
 ```

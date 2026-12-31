@@ -1,12 +1,14 @@
-# Zero-dependency DIY C++17 Ray Tracer Makefile
+# Zero-dependency DIY C++23 Ray Tracer Makefile
 # Targets:
-#   make win    - Cross-compile or build standalone build/raytracer.exe (no Visual Studio)
-#   make linux  - Build native Linux X11/GLX build/raytracer
-#   make test   - Build and run CPU tracer verification test
-#   make clean  - Remove build/
+#   make win      - Cross-compile or build standalone build/raytracer.exe (no Visual Studio)
+#   make linux    - Build native Linux X11/GLX build/raytracer
+#   make test     - Build and run CPU tracer verification test
+#   make test-san - Build and run CPU tracer test with ASan + UBSan
+#   make clean    - Remove build/
 
 CXX_LINUX := g++
-COMMON_FLAGS := -std=c++17 -O2 -Wall -Wextra -Isrc
+COMMON_FLAGS := -std=c++23 -O2 -Wall -Wextra -Wshadow -Wconversion -Wsign-conversion -Wnull-dereference -Werror=return-type -Isrc
+SAN_FLAGS := -std=c++23 -O1 -g -Wall -Wextra -Wshadow -Wconversion -Wsign-conversion -Wnull-dereference -Werror=return-type -fsanitize=address,undefined -fno-omit-frame-pointer -Isrc
 
 CORE_SRCS := \
 	src/main.cpp \
@@ -54,7 +56,7 @@ else
 	WIN_CXX :=
 endif
 
-.PHONY: all win linux test clean
+.PHONY: all win linux test test-san clean
 
 all: win
 
@@ -78,6 +80,11 @@ test: build
 	@echo "[test] Building and running build/test_cpu_tracer..."
 	$(CXX_LINUX) $(COMMON_FLAGS) $(TEST_SRCS) -o build/test_cpu_tracer -lm
 	./build/test_cpu_tracer
+
+test-san: build
+	@echo "[test-san] Building and running build/test_cpu_tracer_san (ASan+UBSan)..."
+	$(CXX_LINUX) $(SAN_FLAGS) $(TEST_SRCS) -o build/test_cpu_tracer_san -lm
+	./build/test_cpu_tracer_san
 
 clean:
 	rm -rf build

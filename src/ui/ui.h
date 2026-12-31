@@ -4,6 +4,7 @@
 #include "platform/platform.h"
 
 #include <cstdint>
+#include <string_view>
 #include <vector>
 
 namespace rt {
@@ -36,19 +37,19 @@ struct UiContext {
     bool prev_wants_mouse = false;
 };
 
-void ui_init(UiContext* ui, GfxContext* gfx);
-void ui_begin(UiContext* ui, const InputState& input);
-void ui_end(UiContext* ui, GfxContext* gfx, int fb_width, int fb_height);
-bool ui_wants_mouse(const UiContext* ui);
+void ui_init(UiContext& ui, GfxContext& gfx);
+void ui_begin(UiContext& ui, const InputState& input);
+void ui_end(UiContext& ui, GfxContext& gfx, int fb_width, int fb_height);
+[[nodiscard]] bool ui_wants_mouse(const UiContext& ui) noexcept;
 
-void ui_begin_panel(UiContext* ui, const char* title, float x, float y, float w, float h);
-void ui_end_panel(UiContext* ui);
-void ui_spacer(UiContext* ui, float pixels);
-void ui_label(UiContext* ui, const char* text, float r = 0.90f, float g = 0.92f, float b = 0.95f);
-void ui_labelf(UiContext* ui, const char* fmt, ...);
-bool ui_button(UiContext* ui, const char* label);
-bool ui_checkbox(UiContext* ui, const char* label, bool* value);
-bool ui_slider_float(UiContext* ui, const char* label, float* value, float min_v, float max_v);
-bool ui_slider_int(UiContext* ui, const char* label, int* value, int min_v, int max_v);
+void ui_begin_panel(UiContext& ui, std::string_view title, float x, float y, float w, float h);
+void ui_end_panel(UiContext& ui) noexcept;
+void ui_spacer(UiContext& ui, float pixels) noexcept;
+void ui_label(UiContext& ui, std::string_view text, float r = 0.90f, float g = 0.92f, float b = 0.95f);
+[[gnu::format(printf, 2, 3)]] void ui_labelf(UiContext& ui, const char* fmt, ...);
+[[nodiscard]] bool ui_button(UiContext& ui, std::string_view label);
+bool ui_checkbox(UiContext& ui, std::string_view label, bool& value);
+bool ui_slider_float(UiContext& ui, std::string_view label, float& value, float min_v, float max_v);
+bool ui_slider_int(UiContext& ui, std::string_view label, int& value, int min_v, int max_v);
 
 } // namespace rt

@@ -1,15 +1,18 @@
 #pragma once
 
 #include "math/math.h"
+
+#include <cstdint>
+#include <type_traits>
 #include <vector>
 
 namespace rt {
 
-enum MaterialType : int {
-    MAT_DIFFUSE = 0,
-    MAT_METAL = 1,
-    MAT_EMISSIVE = 2,
-    MAT_DIELECTRIC = 3
+enum class MaterialType : uint32_t {
+    Diffuse = 0,
+    Metal = 1,
+    Emissive = 2,
+    Dielectric = 3
 };
 
 // Shared 1:1 between C++ CPU tracer and GLSL std430 SSBO (and future WGSL storage buffer).
@@ -18,6 +21,9 @@ struct alignas(16) GpuSphere {
     Vec4 albedo_type;   // xyz = albedo color, w = float(MaterialType)
     Vec4 params;        // x = roughness, y = ior, z = emission_strength, w = unused
 };
+static_assert(std::is_trivially_copyable_v<GpuSphere>);
+static_assert(std::is_standard_layout_v<GpuSphere>);
+static_assert(alignof(GpuSphere) == 16);
 static_assert(sizeof(GpuSphere) == 48, "GpuSphere must be 48 bytes (std430 aligned)");
 
 struct alignas(16) GpuCamera {
@@ -26,25 +32,29 @@ struct alignas(16) GpuCamera {
     Vec4 right_pad;      // xyz = right (unit), w = 0
     Vec4 up_pad;         // xyz = up (unit), w = 0
 };
+static_assert(std::is_trivially_copyable_v<GpuCamera>);
+static_assert(std::is_standard_layout_v<GpuCamera>);
+static_assert(alignof(GpuCamera) == 16);
 static_assert(sizeof(GpuCamera) == 64, "GpuCamera must be 64 bytes (std430 aligned)");
 
 struct OrbitCamera {
     Vec3 target = {0.0f, 0.85f, 0.0f};
-    float yaw = 0.35f;      // radians
-    float pitch = 0.22f;    // radians
+    float yaw = 0.35f;   // radians
+    float pitch = 0.22f; // radians
     float distance = 6.2f;
     float fov_deg = 45.0f;
 
-    void reset();
-    void orbit(float dx, float dy);
-    void pan(float dx, float dy);
-    void zoom(float delta);
-    void move_target(float forward_amt, float right_amt, float up_amt);
-    Vec3 forward() const;
-    Vec3 right() const;
-    Vec3 up() const;
-    Vec3 position() const;
-    GpuCamera compute_gpu_camera(float aspect) const;
+    void reset() noexcept;
+    void orbit(float dx, float dy) noexcept;
+    void pan(float dx, float dy) noexcept;
+    void zoom(float delta) noexcept;
+    void move_target(float forward_amt, float right_amt, float up_amt) noexcept;
+
+    [[nodiscard]] Vec3 forward() const noexcept;
+    [[nodiscard]] Vec3 right() const noexcept;
+    [[nodiscard]] Vec3 up() const noexcept;
+    [[nodiscard]] Vec3 position() const noexcept;
+    [[nodiscard]] GpuCamera compute_gpu_camera(float aspect) const noexcept;
 };
 
 struct Scene {
@@ -54,9 +64,9 @@ struct Scene {
     float metal_roughness = 0.08f;
     bool dirty = true;
 
-    void sync_material_params();
+    void sync_material_params() noexcept;
 };
 
-Scene create_default_scene();
+[[nodiscard]] Scene create_default_scene();
 
 } // namespace rt

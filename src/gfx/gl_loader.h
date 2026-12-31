@@ -134,6 +134,6 @@ namespace rt_gl {
 RT_GL_FUNCTIONS(RT_GL_DECLARE_PFN)
 #undef RT_GL_DECLARE_PFN
 
-bool load_functions();
+[[nodiscard]] bool load_functions() noexcept;
 
 } // namespace rt_gl

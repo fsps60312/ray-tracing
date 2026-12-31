@@ -2,10 +2,12 @@
 #include "gfx/gfx.h"
 
 #include <cstdio>
+#include <span>
+#include <string_view>
 
 namespace rt {
 
-static const char* kRayTraceComputeSrc = R"(#version 430 core
+static constexpr std::string_view kRayTraceComputeSrc = R"(#version 430 core
 layout(local_size_x = 8, local_size_y = 8) in;
 
 struct GpuSphere {
@@ -217,80 +219,91 @@ void main() {
 }
 )";
 
+struct GpuTracer::Impl {
+    GpuProgram compute_prog;
+    GpuBuffer sphere_ssbo;
+    GpuTexture accum_tex;
+    int width = 0;
+    int height = 0;
+    int frame_index = 0;
+};
+
+GpuTracer::GpuTracer() noexcept = default;
+GpuTracer::~GpuTracer() noexcept = default;
+GpuTracer::GpuTracer(GpuTracer&&) noexcept = default;
+GpuTracer& GpuTracer::operator=(GpuTracer&&) noexcept = default;
+
 bool GpuTracer::init(int width, int height) {
-    compute_prog_ = gfx_create_compute_program(kRayTraceComputeSrc);
-    if (!compute_prog_) {
+    auto impl = std::make_unique<Impl>();
+    impl->compute_prog = gfx_create_compute_program(kRayTraceComputeSrc);
+    if (!impl->compute_prog) {
         std::fprintf(stderr, "[GpuTracer] Failed to compile compute shader.\n");
         return false;
     }
-    width_ = width > 0 ? width : 1;
-    height_ = height > 0 ? height : 1;
-    accum_tex_ = gfx_create_texture_rgba32f(width_, height_);
-    frame_index_ = 0;
+    impl->width = width > 0 ? width : 1;
+    impl->height = height > 0 ? height : 1;
+    impl->accum_tex = gfx_create_texture_rgba32f(impl->width, impl->height);
+    impl->frame_index = 0;
+    impl_ = std::move(impl);
     return true;
 }
 
-void GpuTracer::shutdown() {
-    if (accum_tex_) {
-        gfx_destroy_texture(accum_tex_);
-        accum_tex_ = 0;
-    }
-    if (sphere_ssbo_) {
-        gfx_destroy_buffer(sphere_ssbo_);
-        sphere_ssbo_ = 0;
-    }
-    if (compute_prog_) {
-        gfx_destroy_program(compute_prog_);
-        compute_prog_ = 0;
-    }
-}
-
 void GpuTracer::resize(int width, int height) {
-    if (width <= 0 || height <= 0) return;
-    if (width == width_ && height == height_) return;
-    width_ = width;
-    height_ = height;
-    if (accum_tex_) {
-        gfx_destroy_texture(accum_tex_);
-    }
-    accum_tex_ = gfx_create_texture_rgba32f(width_, height_);
-    frame_index_ = 0;
+    if (!impl_ || width <= 0 || height <= 0) return;
+    if (width == impl_->width && height == impl_->height) return;
+    impl_->width = width;
+    impl_->height = height;
+    impl_->accum_tex = gfx_create_texture_rgba32f(width, height);
+    impl_->frame_index = 0;
 }
 
-void GpuTracer::reset_accumulation() {
-    frame_index_ = 0;
+void GpuTracer::reset_accumulation() noexcept {
+    if (impl_) {
+        impl_->frame_index = 0;
+    }
 }
 
 void GpuTracer::render_frame(Scene& scene, int max_bounces) {
-    if (!compute_prog_ || !accum_tex_ || width_ <= 0 || height_ <= 0) return;
-
-    if (!sphere_ssbo_) {
-        sphere_ssbo_ = gfx_create_ssbo(scene.spheres.data(),
-                                       scene.spheres.size() * sizeof(GpuSphere));
-        scene.dirty = false;
-    } else if (scene.dirty) {
-        gfx_update_ssbo(sphere_ssbo_, scene.spheres.data(),
-                        scene.spheres.size() * sizeof(GpuSphere));
-        scene.dirty = false;
-        frame_index_ = 0;
+    if (!impl_ || !impl_->compute_prog || !impl_->accum_tex ||
+        impl_->width <= 0 || impl_->height <= 0) {
+        return;
     }
 
-    float aspect = static_cast<float>(width_) / static_cast<float>(height_);
-    GpuCamera cam = scene.camera.compute_gpu_camera(aspect);
+    const std::span<const GpuSphere> sphere_span{scene.spheres};
+    if (!impl_->sphere_ssbo) {
+        impl_->sphere_ssbo = gfx_create_ssbo(sphere_span);
+        scene.dirty = false;
+    } else if (scene.dirty) {
+        gfx_update_ssbo(impl_->sphere_ssbo, sphere_span);
+        scene.dirty = false;
+        impl_->frame_index = 0;
+    }
+
+    const float aspect = static_cast<float>(impl_->width) / static_cast<float>(impl_->height);
+    const GpuCamera cam = scene.camera.compute_gpu_camera(aspect);
 
     gfx_dispatch_compute(
-        compute_prog_,
-        accum_tex_,
-        sphere_ssbo_,
+        impl_->compute_prog,
+        impl_->accum_tex,
+        impl_->sphere_ssbo,
         static_cast<int>(scene.spheres.size()),
         cam,
-        width_,
-        height_,
-        frame_index_,
+        impl_->width,
+        impl_->height,
+        impl_->frame_index,
         max_bounces,
         scene.sky_intensity);
 
-    ++frame_index_;
+    ++impl_->frame_index;
 }
+
+const GpuTexture& GpuTracer::texture() const noexcept {
+    static const GpuTexture kEmpty{};
+    return impl_ ? impl_->accum_tex : kEmpty;
+}
+
+int GpuTracer::frame_index() const noexcept { return impl_ ? impl_->frame_index : 0; }
+int GpuTracer::width() const noexcept { return impl_ ? impl_->width : 0; }
+int GpuTracer::height() const noexcept { return impl_ ? impl_->height : 0; }
 
 } // namespace rt

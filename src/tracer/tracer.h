@@ -4,11 +4,23 @@
 #include "scene/scene.h"
 
 #include <cstdint>
+#include <memory>
+#include <optional>
+#include <span>
 #include <vector>
 
 namespace rt {
 
-enum class TracerMode {
+template <void (*DestroyFn)(uint32_t) noexcept>
+class GpuHandle;
+
+namespace detail {
+void destroy_texture_raw(uint32_t id) noexcept;
+} // namespace detail
+
+using GpuTexture = GpuHandle<&detail::destroy_texture_raw>;
+
+enum class TracerMode : uint8_t {
     GPU = 0,
     CPU = 1
 };
@@ -21,7 +33,6 @@ struct TraceSettings {
 };
 
 struct PixelInspectResult {
-    bool valid = false;
     int px = 0;
     int py = 0;
     bool hit = false;
@@ -32,26 +43,29 @@ struct PixelInspectResult {
     Vec3 color = {};
 };
 
+// RAII GPU compute path tracer (Pimpl keeps GL/gfx headers out of pure-CPU tests).
 class GpuTracer {
 public:
-    bool init(int width, int height);
-    void shutdown();
+    GpuTracer() noexcept;
+    ~GpuTracer() noexcept;
+    GpuTracer(GpuTracer&&) noexcept;
+    GpuTracer& operator=(GpuTracer&&) noexcept;
+    GpuTracer(const GpuTracer&) = delete;
+    GpuTracer& operator=(const GpuTracer&) = delete;
+
+    [[nodiscard]] bool init(int width, int height);
     void resize(int width, int height);
-    void reset_accumulation();
+    void reset_accumulation() noexcept;
     void render_frame(Scene& scene, int max_bounces);
 
-    uint32_t texture() const { return accum_tex_; }
-    int frame_index() const { return frame_index_; }
-    int width() const { return width_; }
-    int height() const { return height_; }
+    [[nodiscard]] const GpuTexture& texture() const noexcept;
+    [[nodiscard]] int frame_index() const noexcept;
+    [[nodiscard]] int width() const noexcept;
+    [[nodiscard]] int height() const noexcept;
 
 private:
-    uint32_t compute_prog_ = 0;
-    uint32_t sphere_ssbo_ = 0;
-    uint32_t accum_tex_ = 0;
-    int width_ = 0;
-    int height_ = 0;
-    int frame_index_ = 0;
+    struct Impl;
+    std::unique_ptr<Impl> impl_;
 };
 
 // Pure C++ debug tracer — shares exact memory layout and math with the GLSL compute shader.
@@ -59,7 +73,7 @@ private:
 class CpuTracer {
 public:
     void resize(int width, int height);
-    void reset_accumulation();
+    void reset_accumulation() noexcept;
 
     // Traces up to `rows_per_step` scanlines per call so the UI remains responsive.
     // Returns true when a full sample pass completes (incrementing frame_index_).
@@ -69,12 +83,13 @@ public:
     void trace_full_frame(const Scene& scene, int max_bounces);
 
     // Traces a single pixel (GL-style origin: py=0 is bottom of image) and prints debug info.
-    PixelInspectResult inspect_pixel(const Scene& scene, int px, int py, int max_bounces, bool log_to_stderr = true) const;
+    [[nodiscard]] std::optional<PixelInspectResult> inspect_pixel(
+        const Scene& scene, int px, int py, int max_bounces, bool log_to_stderr = true) const;
 
-    const float* pixels() const { return buffer_.data(); }
-    int width() const { return width_; }
-    int height() const { return height_; }
-    int frame_index() const { return frame_index_; }
+    [[nodiscard]] std::span<const float> pixels() const noexcept { return buffer_; }
+    [[nodiscard]] int width() const noexcept { return width_; }
+    [[nodiscard]] int height() const noexcept { return height_; }
+    [[nodiscard]] int frame_index() const noexcept { return frame_index_; }
 
 private:
     std::vector<float> buffer_; // RGBA32F

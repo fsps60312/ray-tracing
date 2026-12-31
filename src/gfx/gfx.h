@@ -1,12 +1,69 @@
 #pragma once
 
 #include "scene/scene.h"
+
 #include <cstddef>
 #include <cstdint>
+#include <memory>
+#include <span>
+#include <string_view>
+#include <utility>
 
 namespace rt {
 
 struct GfxContext;
+
+struct GfxContextDeleter {
+    void operator()(GfxContext* ctx) const noexcept;
+};
+
+using GfxPtr = std::unique_ptr<GfxContext, GfxContextDeleter>;
+
+namespace detail {
+void destroy_buffer_raw(uint32_t id) noexcept;
+void destroy_texture_raw(uint32_t id) noexcept;
+void destroy_program_raw(uint32_t id) noexcept;
+} // namespace detail
+
+// Move-only RAII wrapper for OpenGL / GPU object handles (Rule of Five).
+template <void (*DestroyFn)(uint32_t) noexcept>
+class GpuHandle {
+public:
+    constexpr GpuHandle() noexcept = default;
+    constexpr explicit GpuHandle(uint32_t id) noexcept : id_(id) {}
+    ~GpuHandle() noexcept { reset(); }
+
+    GpuHandle(const GpuHandle&) = delete;
+    GpuHandle& operator=(const GpuHandle&) = delete;
+
+    constexpr GpuHandle(GpuHandle&& other) noexcept
+        : id_(std::exchange(other.id_, 0u)) {}
+
+    GpuHandle& operator=(GpuHandle&& other) noexcept {
+        if (this != &other) {
+            reset();
+            id_ = std::exchange(other.id_, 0u);
+        }
+        return *this;
+    }
+
+    void reset(uint32_t new_id = 0u) noexcept {
+        if (id_ != 0u) {
+            DestroyFn(id_);
+        }
+        id_ = new_id;
+    }
+
+    [[nodiscard]] constexpr uint32_t id() const noexcept { return id_; }
+    [[nodiscard]] constexpr explicit operator bool() const noexcept { return id_ != 0u; }
+
+private:
+    uint32_t id_ = 0u;
+};
+
+using GpuBuffer = GpuHandle<&detail::destroy_buffer_raw>;
+using GpuTexture = GpuHandle<&detail::destroy_texture_raw>;
+using GpuProgram = GpuHandle<&detail::destroy_program_raw>;
 
 struct UiVertex {
     float x, y;
@@ -14,23 +71,30 @@ struct UiVertex {
     float r, g, b, a;
 };
 
-GfxContext* gfx_init();
-void gfx_shutdown(GfxContext* ctx);
+[[nodiscard]] GfxPtr gfx_init();
+void gfx_shutdown(GfxContext* ctx) noexcept;
 
-uint32_t gfx_create_ssbo(const void* data, size_t size);
-void gfx_update_ssbo(uint32_t buf, const void* data, size_t size);
-void gfx_destroy_buffer(uint32_t buf);
+[[nodiscard]] GpuBuffer gfx_create_ssbo(std::span<const std::byte> bytes);
+void gfx_update_ssbo(const GpuBuffer& buf, std::span<const std::byte> bytes);
 
-uint32_t gfx_create_texture_rgba32f(int width, int height);
-void gfx_upload_texture_rgba32f(uint32_t tex, int width, int height, const float* rgba);
-void gfx_destroy_texture(uint32_t tex);
+template <typename T>
+[[nodiscard]] inline GpuBuffer gfx_create_ssbo(std::span<const T> items) {
+    return gfx_create_ssbo(std::as_bytes(items));
+}
 
-uint32_t gfx_create_compute_program(const char* glsl_src);
-void gfx_destroy_program(uint32_t prog);
+template <typename T>
+inline void gfx_update_ssbo(const GpuBuffer& buf, std::span<const T> items) {
+    gfx_update_ssbo(buf, std::as_bytes(items));
+}
 
-void gfx_dispatch_compute(uint32_t prog,
-                          uint32_t accum_tex,
-                          uint32_t sphere_ssbo,
+[[nodiscard]] GpuTexture gfx_create_texture_rgba32f(int width, int height);
+void gfx_upload_texture_rgba32f(const GpuTexture& tex, int width, int height, std::span<const float> rgba);
+
+[[nodiscard]] GpuProgram gfx_create_compute_program(std::string_view glsl_src);
+
+void gfx_dispatch_compute(const GpuProgram& prog,
+                          const GpuTexture& accum_tex,
+                          const GpuBuffer& sphere_ssbo,
                           int sphere_count,
                           const GpuCamera& cam,
                           int width,
@@ -39,13 +103,13 @@ void gfx_dispatch_compute(uint32_t prog,
                           int max_bounces,
                           float sky_intensity);
 
-void gfx_blit_tonemapped(GfxContext* ctx,
-                         uint32_t accum_tex,
+void gfx_blit_tonemapped(GfxContext& ctx,
+                         const GpuTexture& accum_tex,
                          int fb_width,
                          int fb_height,
                          float exposure);
 
-void gfx_init_ui_font(GfxContext* ctx, const uint8_t* alpha_pixels, int w, int h);
-void gfx_draw_ui(GfxContext* ctx, const UiVertex* verts, int vert_count, int fb_width, int fb_height);
+void gfx_init_ui_font(GfxContext& ctx, std::span<const uint8_t> alpha_pixels, int w, int h);
+void gfx_draw_ui(GfxContext& ctx, std::span<const UiVertex> verts, int fb_width, int fb_height);
 
 } // namespace rt
