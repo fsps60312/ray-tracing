@@ -17,15 +17,15 @@
     },
     "road_prop_min_hw": {
       "showcase": 4,
-      "full": 3
+      "full": 2
     },
     "lamp_spacing_m": {
       "showcase": 72.0,
-      "full": 48.0
+      "full": 54.0
     },
     "tree_spacing_m": {
       "showcase": 68.0,
-      "full": 44.0
+      "full": 50.0
     },
     "median_hedge_spacing_m": {
       "showcase": 90.0,

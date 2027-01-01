@@ -266,6 +266,50 @@
         "target": [89.80, 0.255, -37.65],
         "fov": 54.0
       }
+    },
+    {
+      "id": "taipei_jiantan_shilin",
+      "title": "Jiantan MRT & Taipei Performing Arts Center — Shilin (Afternoon Sun)",
+      "lighting": "afternoon_sun",
+      "camera": {
+        "mode": "look_at",
+        "eye": [7.65, 0.125, -39.95],
+        "target": [7.42, 0.240, -41.20],
+        "fov": 62.0
+      }
+    },
+    {
+      "id": "taipei_airplane_alley",
+      "title": "Songshan Airport Runway 10/28 — Binjiang St Airplane Alley (Afternoon Sun)",
+      "lighting": "afternoon_sun",
+      "camera": {
+        "mode": "look_at",
+        "eye": [21.65, 0.045, -25.60],
+        "target": [48.0, 0.70, -23.0],
+        "fov": 54.0
+      }
+    },
+    {
+      "id": "taipei_guting_xindian",
+      "title": "Guting Riverside Park & Xindian River Waterfront (Afternoon Sun)",
+      "lighting": "afternoon_sun",
+      "camera": {
+        "mode": "look_at",
+        "eye": [5.68, 0.075, 34.09],
+        "target": [10.50, 0.18, 38.50],
+        "fov": 54.0
+      }
+    },
+    {
+      "id": "taipei_miramar_dazhi",
+      "title": "Dazhi Jingye 3rd Rd — Wenhu Line MRT & Jiannan Mountain (Afternoon Sun)",
+      "lighting": "afternoon_sun",
+      "camera": {
+        "mode": "look_at",
+        "eye": [39.48, 0.072, -37.20],
+        "target": [40.45, 0.44, -39.60],
+        "fov": 60.0
+      }
     }
   ]
 }

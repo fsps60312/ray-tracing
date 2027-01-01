@@ -15,9 +15,10 @@ namespace rt {
                                                         std::string* out_error = nullptr,
                                                         int ground_res = 2048);
 
-// Loads a standalone Wavefront .obj, declarative .scene manifest, or RTB1 binary into a Scene.
+// Loads a standalone Wavefront .obj, declarative .scene manifest, RTB1, or RTP1 binary into a Scene.
 [[nodiscard]] std::optional<Scene> load_scene_from_file(const std::filesystem::path& path,
                                                         std::string* out_error = nullptr,
-                                                        int ground_res = 2048);
+                                                        int ground_res = 2048,
+                                                        bool build_initial_lod = true);
 
 } // namespace rt

@@ -484,6 +484,27 @@ def _synthesize_urban_infill(
     return out
 
 
+_DISTRICT_BBOXES: list[tuple[str, float, float, float, float, float, float]] = []
+for _dd in DISTRICTS:
+    _s, _w, _n, _e = _dd.bbox_wgs84
+    _bx0, _bz1 = wgs84_to_world_xz(_s, _w)
+    _bx1, _bz0 = wgs84_to_world_xz(_n, _e)
+    _DISTRICT_BBOXES.append((_dd.slug, _bx0, _bz0, _bx1, _bz1, 0.5 * (_bx0 + _bx1), 0.5 * (_bz0 + _bz1)))
+
+
+def _district_owns_point(slug: str, cx: float, cz: float) -> bool:
+    """Assign overlapping district-bbox points uniquely to the nearest district center (zero duplicate buildings!)."""
+    best_slug = ""
+    best_d2 = float("inf")
+    for d_slug, bx0, bz0, bx1, bz1, dcx, dcz in _DISTRICT_BBOXES:
+        if bx0 <= cx <= bx1 and bz0 <= cz <= bz1:
+            d2 = (cx - dcx) ** 2 + (cz - dcz) ** 2
+            if d2 < best_d2:
+                best_d2 = d2
+                best_slug = d_slug
+    return best_slug == slug
+
+
 def _build_district_worker(args: tuple[str, str, str]) -> tuple[str, int, int]:
     slug, profile, out_dir_str = args
     out_dir = pathlib.Path(out_dir_str)
@@ -505,19 +526,8 @@ def _build_district_worker(args: tuple[str, str, str]) -> tuple[str, int, int]:
     s, w, n, e = d.bbox_wgs84
     bx0, bz1 = wgs84_to_world_xz(s, w)
     bx1, bz0 = wgs84_to_world_xz(n, e)
-    filtered: list[BuildingFootprint] = []
-    for b in blds:
-        cx, cz = b.center_xz
-        if not (bx0 <= cx <= bx1 and bz0 <= cz <= bz1):
-            continue
-        if is_excluded_by_landmark(cx, cz) or is_excluded_by_bridge(cx, cz):
-            continue
-        # Drop tiny sheds/kiosks (< 14 m^2) under 8 m so real small shops/walkups are preserved
-        if b.height_m < 8.0 and abs(signed_area_2d(b.poly_xz)) < 0.0014:
-            continue
-        filtered.append(b)
 
-    # Exact park & water polygon exclusion (bbox-accelerated) so infill never wipes out neighboring blocks
+    # Exact park & water polygon exclusion (bbox-accelerated) loaded BEFORE building filter so river-encroaching buildings drop too
     park_polys: list[tuple[tuple[float, float, float, float], list[tuple[float, float]]]] = []
     park_path = OSM_DIR / "taipei_parks.json"
     if park_path.exists():
@@ -537,10 +547,46 @@ def _build_district_worker(args: tuple[str, str, str]) -> tuple[str, int, int]:
             if px1 >= bx0 and px0 <= bx1 and pz1 >= bz0 and pz0 <= bz1:
                 water_polys.append(((px0, pz0, px1, pz1), p))
 
+    def _pt_in_water(px: float, pz: float) -> bool:
+        for (wx0, wz0, wx1, wz1), wp in water_polys:
+            if wx0 <= px <= wx1 and wz0 <= pz <= wz1 and _point_in_water_poly(px, pz, wp):
+                return True
+        return False
+
+    def _building_in_water(b: BuildingFootprint) -> bool:
+        if _pt_in_water(b.center_xz[0], b.center_xz[1]):
+            return True
+        hits = 0
+        for px, pz in b.poly_xz:
+            if _pt_in_water(px, pz):
+                hits += 1
+                if hits >= 2:
+                    return True
+        return False
+
+    filtered: list[BuildingFootprint] = []
+    for b in blds:
+        cx, cz = b.center_xz
+        if not (bx0 <= cx <= bx1 and bz0 <= cz <= bz1):
+            continue
+        if not _district_owns_point(slug, cx, cz):
+            continue
+        if is_excluded_by_landmark(cx, cz) or is_excluded_by_bridge(cx, cz):
+            continue
+        if _building_in_water(b):
+            continue
+        # Drop tiny sheds/kiosks (< 14 m^2) under 8 m so real small shops/walkups are preserved
+        if b.height_m < 8.0 and abs(signed_area_2d(b.poly_xz)) < 0.0014:
+            continue
+        filtered.append(b)
+
     infill_cap = 320 if profile == "showcase" else 3000
-    infill = _synthesize_urban_infill(
-        filtered, (bx0, bz0, bx1, bz1), terrain, park_polys, water_polys, infill_cap, slug, _INFILL_BLOCKED_CELLS
-    )
+    infill = [
+        b for b in _synthesize_urban_infill(
+            filtered, (bx0, bz0, bx1, bz1), terrain, park_polys, water_polys, infill_cap, slug, _INFILL_BLOCKED_CELLS
+        )
+        if _district_owns_point(slug, b.center_xz[0], b.center_xz[1])
+    ]
 
     tier_items: list[tuple[BuildingFootprint, bool]] = []
     if profile == "showcase":
@@ -753,7 +799,7 @@ def main(argv: list[str] | None = None) -> int:
     t_nz = 120 if args.profile == "showcase" else 200
     # Terrain mesh is now generated on the fly in C++ via `terrain_dem` from taipei_ground.rtg!
     t_tris = t_nx * t_nz * 2
-    mesh_y = _make_terrain_mesh_sampler(terrain, t_nx, t_nz, TERRAIN_X0, TERRAIN_X1, TERRAIN_Z0, TERRAIN_Z1)
+    mesh_y = _make_terrain_mesh_sampler(terrain, 255, 255, TERRAIN_X0, TERRAIN_X1, TERRAIN_Z0, TERRAIN_Z1)
     r_tris = _build_rivers(out_dir, terrain, mesh_y, args.profile)
     timer.mark("rivers")
     b_tris = build_bridges_obj(out_dir, terrain)
@@ -808,7 +854,7 @@ def main(argv: list[str] | None = None) -> int:
         )
     timer.mark("osm_buildings")
     s_tris, s_inst, cam_hints = build_street_detail_obj(
-        out_dir, _ROOT / "assets" / "props", terrain, t_nx, t_nz, TERRAIN_X0, TERRAIN_X1, TERRAIN_Z0, TERRAIN_Z1,
+        out_dir, _ROOT / "assets" / "props", terrain, 255, 255, TERRAIN_X0, TERRAIN_X1, TERRAIN_Z0, TERRAIN_Z1,
         roads=roads, aprons=upgraded_aprons, all_buildings=all_osm_blds, profile=args.profile, config_path=street_cfg,
         viaduct_piers=None, transit_data=transit_data,
         park_polys=park_polys, water_polys=water_polys_ctx, cycleways=cycleways,

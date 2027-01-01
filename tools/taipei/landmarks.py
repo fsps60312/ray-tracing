@@ -26,7 +26,7 @@ LANDMARK_EXCLUSIONS: tuple[tuple[str, float, float, float], ...] = (
     ("Miramar Ferris Wheel", 25.083600, 121.557200, 0.75),
     ("Presidential Office", 25.040000, 121.511900, 1.05),
     ("Taipei Main Station", 25.047800, 121.517000, 1.10),
-    ("Taipei Performing Arts Center", 25.084400, 121.524900, 0.90),
+    ("Taipei Performing Arts Center", 25.085000, 121.524170, 0.72),
     ("Taipei Music Center", 25.052600, 121.607900, 1.00),
     ("Songshan Airport Terminal", 25.063700, 121.551700, 1.00),
 )
@@ -470,9 +470,13 @@ def _build_taipei_main_station(ob: ObjBuilder, x: float, z: float, y0: float) ->
 
 
 def _build_tpac(ob: ObjBuilder, x: float, z: float, y0: float) -> None:
-    # Taipei Performing Arts Center (Shilin): cantilevered silver sphere + glass cube
-    ob.add_box("taipei_glass_blue", x, y0 - 0.12, z, 0.36, meters_to_world(48), 0.34, "taipei_roof_concrete")
-    _add_sphere(ob, "taipei_dome_shell", x + 0.38, y0 + meters_to_world(30), z + 0.24, 0.24)
+    # Taipei Performing Arts Center (Shilin): corrugated frosted-glass cube + cantilevered silver sphere + west box
+    ob.add_box("taipei_pole_metal", x, y0 - 0.12, z, 0.22, meters_to_world(12), 0.22, "taipei_roof_concrete")
+    ob.add_box("taipei_canopy_panel", x, y0 + meters_to_world(10), z, 0.26, meters_to_world(38), 0.28, "taipei_roof_concrete")
+    # Cantilevered west rectangular auditorium (Blue Box / Super Theater)
+    ob.add_box("taipei_pole_metal", x - 0.20, y0 + meters_to_world(16), z - 0.04, 0.20, meters_to_world(18), 0.18, "taipei_roof_concrete")
+    # Iconic cantilevered silver sphere (Grand Theater, ~35 m diameter) protruding boldly toward SE plaza
+    _add_sphere(ob, "taipei_dome_shell", x + 0.14, y0 + meters_to_world(24), z + 0.24, 0.175, segs=24, rings=14)
 
 
 def _build_tmc(ob: ObjBuilder, x: float, z: float, y0: float) -> None:
@@ -560,7 +564,7 @@ def build_landmarks_obj(out_dir, terrain: TerrainSampler) -> int:
     x, z = wgs84_to_world_xz(25.047800, 121.517000)
     _build_taipei_main_station(ob, x, z, terrain.sample_y(x, z))
 
-    x, z = wgs84_to_world_xz(25.084400, 121.524900)
+    x, z = wgs84_to_world_xz(25.085000, 121.524170)
     _build_tpac(ob, x, z, terrain.sample_y(x, z))
 
     x, z = wgs84_to_world_xz(25.052600, 121.607900)

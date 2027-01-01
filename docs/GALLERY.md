@@ -4,6 +4,42 @@ Example renders generated headlessly from the exact same `ScenePreset` definitio
 
 ---
 
+## v0.19.0 — 2027-01-01
+
+***4 new iconic Taipei viewpoints + cross-district building dedup + cross-slope grounding + ICAO runways + startup speedup:** eliminated **63,512** duplicate/flooded buildings (`191,870 → 128,358`) via nearest-center `_district_owns_point()` and `_building_in_water()`, corrected the **Xindian River** 9-point centerline, populated ALL `tertiary` (`hw_class == 2`) boulevards (**220,577** prop instances), added generic **ICAO airport runway & airfield turf** (`hw_class == 7`), fixed cross-slope prop/vehicle grounding (`mesh_y` at exact `(x, z)` synced to `taipei_ground.rtg` `255×255` DEM), moved **TPAC** to exact real-life coordinates `(25.08500, 121.52417)` with cantilevered smooth silver sphere (`segs=24, rings=14`), and achieved **5.7× faster `.rtp` load** (`build_initial_lod=false`) + **3.8× faster local detail rasterization**. `build/taipei/taipei_city.rtp` (**`13.32 MB`**, **`128,358` buildings**, **`220,577` instances**); `assets/taipei/taipei_city.rtb` (**`16.28 MB`**, **`501,371` tris**); **21 official Taipei views** at **128 SPP** (`final` preserves 512 SPP).*
+
+### Jiantan MRT & Taipei Performing Arts Center — Shilin (`taipei_jiantan_shilin`, Afternoon Sun, 128 SPP)
+![Taipei Jiantan Shilin](renders/taipei_jiantan_shilin.png)
+* **Version:** `v0.19.0` | **Settings:** `800x450`, 128 SPP, 8 bounces, `afternoon_sun`, `--ground-res 4096`, `q=2.989`, `tri=635,748/1,850,000`, `inst=6,229/238,724` in **`18.50 s`** (`total=20.49 s`).
+* **Showcases:** Unobstructed Red Line MRT viaduct & Jiantan Station sweeping beside the frosted-glass **TPAC** cube with its protruding cantilevered silver sphere, Shilin storefronts, glowing vertical signs, red curb lines, smooth sidewalk pavers, and Yangmingshan foothills.
+
+### Songshan Airport Runway 10/28 — Airplane Alley (`taipei_airplane_alley`, Afternoon Sun, 128 SPP)
+![Taipei Airplane Alley](renders/taipei_airplane_alley.png)
+* **Version:** `v0.19.0` | **Settings:** `800x450`, 128 SPP, 8 bounces, `afternoon_sun`, `--ground-res 4096`, **`total=5.18 s`** (`render=2.02 s`).
+* **Showcases:** Generic ICAO `hw_class == 7` airport runway with green airfield safety turf, parallel concrete taxiway, crisp square-ended asphalt threshold, 8-bar piano keys, white edge lines, and twin aiming-point blocks.
+
+### Guting Riverside Park & Xindian River Waterfront (`taipei_guting_xindian`, Afternoon Sun, 128 SPP)
+![Taipei Guting Xindian](renders/taipei_guting_xindian.png)
+* **Version:** `v0.19.0` | **Settings:** `800x450`, 128 SPP, 8 bounces, `afternoon_sun`, `--ground-res 4096`, **`total=12.08 s`** (`render=7.73 s`).
+* **Showcases:** Corrected 9-point Xindian River centerline restoring lush green Yonghe/Zhonghe riverside park lawns, with zero stray river-encroaching buildings after `_building_in_water()`.
+
+### Dazhi Jingye 3rd Rd & Wenhu Line MRT (`taipei_miramar_dazhi`, Afternoon Sun, 128 SPP)
+![Taipei Miramar Dazhi](renders/taipei_miramar_dazhi.png)
+* **Version:** `v0.19.0` | **Settings:** `800x450`, 128 SPP, 8 bounces, `afternoon_sun`, `--ground-res 4096`, **`total=13.36 s`** (`render=7.94 s`).
+* **Showcases:** City-wide `tertiary` (`hw_class == 2`) boulevard population lining Jingye 3rd Rd with banyan trees, street lamps, bus stops, and yellow taxi toward Jiannan Mountain & Miramar Ferris Wheel.
+
+### Dahu Park Lake & Neihu Foothills (`taipei_dahu_park`, Afternoon Sun, 128 SPP)
+![Taipei Dahu Park Lake](renders/taipei_dahu_park.png)
+* **Version:** `v0.19.0` | **Settings:** `800x450`, 128 SPP, 8 bounces, `afternoon_sun`, `--ground-res 4096`, **`total=6.56 s`** (`render=4.33 s`).
+* **Showcases:** Flooded shoreline buildings removed by `_building_in_water()`, preserving the clean reflective Dahu Lake basin, Wenhu Line MRT viaduct, and Neihu foothills.
+
+### Taipei City — Basin Panorama (`taipei_city`, Golden Hour, 128 SPP)
+![Taipei City](renders/taipei_city.png)
+* **Version:** `v0.19.0` | **Settings:** `800x450`, 128 SPP, 8 bounces, `golden_hour`, `--ground-res 4096`, `q=2.922`, `tri=1,844,077/1,850,000`, `inst=13,361/238,724` in **`6.89 s`** (`total=9.28 s`).
+* **Showcases:** Clean deduplicated 12-district Taipei basin (`128,358` buildings), crisp Songshan Airport Runway 10/28 green corridor across mid-frame, Taipei Dome, Taipei 101, Xinyi skyline, and winding Tamsui/Keelung rivers.
+
+---
+
 ## v0.18.0 — 2027-01-01
 
 ***4 new iconic real-life Taipei viewpoints + 6 generic city-wide realism & performance fixes:** un-buried all inland lakes/ponds above 14 m (conforming smoothly to terrain with tucked 60 cm stone collars), replaced blocky ground/turf hash noise with bilinear `smooth_noise2()`, added a `street_mode` road-overlap ownership mask, extended sidewalk pavers & red curbs to residential streets (`hw_class == 1`), fixed bright green rooftop parapet rims (`b.wall_mat` spandrel band), added universal carriageway clearance (`in_any_carriageway()`) + area-weighted mega-park canopy (**14,000** park trees; Daan Park `79 → 641`) + 3-tier retail/shophouse corridors (**10,000** facades), and sculpted a lean single-crown 11-tuft banyan BLAS (**`9,877` unique prop tris**) — cutting `taipei_street_view` to **`9.14 s`** @ 128 SPP (**44× faster** than unpruned nested clusters!). `build/taipei/taipei_city.rtp` (**`15.40 MB`**, **`191,870` buildings**, **`169,194` instances**); `assets/taipei/taipei_city.rtb` (**`14.54 MB`**, **`547,834` tris**); **17 official Taipei views** at **128 SPP** (`final` preserves 512 SPP).*

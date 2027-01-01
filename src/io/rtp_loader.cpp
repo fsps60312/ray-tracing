@@ -238,7 +238,8 @@ bool write_rtp_raw(const std::filesystem::path& path, const Scene& scene, std::s
 std::optional<Scene> load_rtp_bytes(std::span<const uint8_t> bytes,
                                     std::string* out_error,
                                     int ground_res,
-                                    int tri_budget) {
+                                    int tri_budget,
+                                    bool build_initial_lod) {
     if (bytes.size() < sizeof(RtpHeader)) {
         if (out_error) *out_error = "RTP file too small for header";
         return std::nullopt;
@@ -494,14 +495,17 @@ std::optional<Scene> load_rtp_bytes(std::span<const uint8_t> bytes,
     }
 
     scene.blueprint = std::move(bp);
-    scene.rebuild_adaptive_lod(scene.tri_budget);
+    if (build_initial_lod) {
+        scene.rebuild_adaptive_lod(scene.tri_budget);
+    }
     return scene;
 }
 
 std::optional<Scene> load_rtp_file(const std::filesystem::path& path,
                                    std::string* out_error,
                                    int ground_res,
-                                   int tri_budget) {
+                                   int tri_budget,
+                                   bool build_initial_lod) {
     std::ifstream in(path, std::ios::binary | std::ios::ate);
     if (!in) {
         if (out_error) *out_error = "Failed to open RTP file: " + path.string();
@@ -518,7 +522,7 @@ std::optional<Scene> load_rtp_file(const std::filesystem::path& path,
         if (out_error) *out_error = "Failed reading RTP file: " + path.string();
         return std::nullopt;
     }
-    return load_rtp_bytes(buf, out_error, ground_res, tri_budget);
+    return load_rtp_bytes(buf, out_error, ground_res, tri_budget, build_initial_lod);
 }
 
 } // namespace rt

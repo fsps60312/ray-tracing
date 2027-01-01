@@ -514,7 +514,8 @@ std::optional<Scene> load_scene_from_text(std::string_view text,
 
 std::optional<Scene> load_scene_from_file(const std::filesystem::path& path,
                                           std::string* out_error,
-                                          int ground_res) {
+                                          int ground_res,
+                                          bool build_initial_lod) {
     const std::filesystem::path resolved = resolve_asset_path(path, {});
     std::string ext = resolved.extension().string();
     std::transform(ext.begin(), ext.end(), ext.begin(),
@@ -539,7 +540,7 @@ std::optional<Scene> load_scene_from_file(const std::filesystem::path& path,
         return load_rtb_file(resolved, out_error, ground_res);
     }
     if (ext == ".rtp") {
-        return load_rtp_file(resolved, out_error, ground_res);
+        return load_rtp_file(resolved, out_error, ground_res, 1850000, build_initial_lod);
     }
     if (out_error) {
         *out_error = "Unsupported scene format '" + ext + "' (expected .obj, .scene, .rtb, or .rtp)";

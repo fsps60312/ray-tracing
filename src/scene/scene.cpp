@@ -356,7 +356,7 @@ bool Scene::update_ground_detail(int detail_res) {
     float focus_x = eye.x + ((fxz_len > 1e-4f) ? (fwd.x / fxz_len) * step_fwd : 0.0f);
     float focus_z = eye.z + ((fxz_len > 1e-4f) ? (fwd.z / fxz_len) * step_fwd : 0.0f);
 
-    const float half_win = 1.6f; // 320 m x 320 m local detail patch
+    const float half_win = 1.2f; // 240 m x 240 m local detail patch
     const float win_span = half_win * 2.0f;
     focus_x = clampf(focus_x, hdr.x0 + half_win, hdr.x1 - half_win);
     focus_z = clampf(focus_z, hdr.z0 + half_win, hdr.z1 - half_win);
@@ -373,7 +373,7 @@ bool Scene::update_ground_detail(int detail_res) {
     const float wz1 = wz0 + win_span;
 
     std::string err;
-    auto img = rasterize_rtg_region(ground_rtg_bytes, std::clamp(detail_res, 512, 4096), wx0, wx1, wz0, wz1, &err);
+    auto img = rasterize_rtg_region(ground_rtg_bytes, std::clamp(detail_res, 512, 2048), wx0, wx1, wz0, wz1, &err);
     if (!img) {
         std::fprintf(stderr, "[scene] WARN: detail rasterize failed (%s)\n", err.c_str());
         return false;

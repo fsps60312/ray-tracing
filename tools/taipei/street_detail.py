@@ -531,15 +531,13 @@ def build_street_detail_obj(
             while s <= seg_len:
                 px, pz = ax + ux * s, az + uz * s
                 if not _near_river(px, pz) and not in_any_apron(px, pz):
-                    y_rd = mesh_y(px, pz) + lift
-                    y_sw = y_rd + sw_h
                     for side in (-1.0, 1.0):
                         lx = px + rx * side * (hw + 0.017)
                         lz = pz + rz * side * (hw + 0.017)
                         if not inside_building(lx, lz) and not in_any_carriageway(lx, lz, 0.004) and not cam_blocked(lx, lz, 0.015) and claim_spot(lx, lz, 0.055):
-                            place("street_lamp_assembly.obj", lx, y_sw, lz, rot_y=_rot_neg_z(-side * rx, -side * rz))
+                            place("street_lamp_assembly.obj", lx, mesh_y(lx, lz) + lift + sw_h, lz, rot_y=_rot_neg_z(-side * rx, -side * rz))
                     if has_med and (step_i % 2 == 0) and claim_spot(px, pz, 0.06):
-                        place("street_lamp_median_assembly.obj", px, y_rd + 0.0035, pz, rot_y=_rot_neg_z(rx, rz))
+                        place("street_lamp_median_assembly.obj", px, mesh_y(px, pz) + lift + 0.0035, pz, rot_y=_rot_neg_z(rx, rz))
                     step_i += 1
                 s += lamp_step
             acc_lamp = s - seg_len
@@ -549,14 +547,13 @@ def build_street_detail_obj(
             while s <= seg_len:
                 px, pz = ax + ux * s, az + uz * s
                 if not _near_river(px, pz) and not in_any_apron(px, pz, 0.03):
-                    y_sw = mesh_y(px, pz) + lift + sw_h
                     for side in (-1.0, 1.0):
                         tx = px + rx * side * (hw + 0.026)
                         tz = pz + rz * side * (hw + 0.026)
                         if not inside_building(tx, tz) and not in_any_carriageway(tx, tz, 0.005) and not cam_blocked(tx, tz, 0.020) and claim_spot(tx, tz, 0.065):
                             sc = 0.88 + 0.24 * ((_hash_u32(r_idx, i, int(side > 0)) & 0xFF) / 255.0)
                             yaw = float(_hash_u32(r_idx, step_i, int(s * 100)) % 360)
-                            place("tree_banyan_assembly.obj", tx, y_sw, tz, rot_y=yaw, scale=sc)
+                            place("tree_banyan_assembly.obj", tx, mesh_y(tx, tz) + lift + sw_h, tz, rot_y=yaw, scale=sc)
                 s += tree_step
             acc_tree = s - seg_len
 
@@ -582,9 +579,9 @@ def build_street_detail_obj(
                     if not inside_building(sx, sz) and not in_any_carriageway(sx, sz, 0.004) and not cam_blocked(sx, sz, 0.04) and claim_spot(sx, sz, 0.12):
                         if transit_data is None:
                             u_obj = "youbike_rack_unit.obj" if (h % 4 == 0) else "bus_shelter_unit.obj"
-                            place(u_obj, sx, mesh_y(px, pz) + lift + sw_h, sz, rot_y=_rot_neg_z(-side * rx, -side * rz))
+                            place(u_obj, sx, mesh_y(sx, sz) + lift + sw_h, sz, rot_y=_rot_neg_z(-side * rx, -side * rz))
                         elif (h % 4 == 0):
-                            place("youbike_rack_unit.obj", sx, mesh_y(px, pz) + lift + sw_h, sz, rot_y=_rot_neg_z(-side * rx, -side * rz))
+                            place("youbike_rack_unit.obj", sx, mesh_y(sx, sz) + lift + sw_h, sz, rot_y=_rot_neg_z(-side * rx, -side * rz))
                 s += shelter_step
             acc_sh = s - seg_len
 
@@ -601,7 +598,7 @@ def build_street_detail_obj(
                         v_obj = ("sedan_taxi_taipei.obj", "sedan_car_taipei.obj", "scooter_taipei.obj", "city_bus_taipei.obj")[h % 4]
                         if v_obj == "city_bus_taipei.obj" and hw < 0.095:
                             v_obj = "sedan_car_taipei.obj"
-                        place(v_obj, vx, mesh_y(px, pz) + lift, vz, rot_y=rot_dir if side > 0 else rot_rev)
+                        place(v_obj, vx, mesh_y(vx, vz) + lift, vz, rot_y=rot_dir if side > 0 else rot_rev)
                 s += vehicle_step
             acc_veh = s - seg_len
 
@@ -616,7 +613,7 @@ def build_street_detail_obj(
                     uz_p = pz + rz * side * (hw + 0.022)
                     if not inside_building(ux_p, uz_p) and not in_any_carriageway(ux_p, uz_p, 0.004) and not cam_blocked(ux_p, uz_p, 0.015) and claim_spot(ux_p, uz_p, 0.06):
                         place(("hydrant_taipei.obj", "trash_bin_taipei.obj", "utility_box_taipei.obj")[h % 3],
-                              ux_p, mesh_y(px, pz) + lift + sw_h, uz_p, rot_y=rot_dir)
+                              ux_p, mesh_y(ux_p, uz_p) + lift + sw_h, uz_p, rot_y=rot_dir)
                 s += utility_step
             acc_ut = s - seg_len
 

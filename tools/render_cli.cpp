@@ -455,7 +455,7 @@ int main(int argc, char** argv) {
     if (!file_arg.empty()) {
         std::string err;
         const auto t_load0 = std::chrono::steady_clock::now();
-        auto scene = rt::load_scene_from_file(file_arg, &err, ground_res);
+        auto scene = rt::load_scene_from_file(file_arg, &err, ground_res, false);
         const double load_s = std::chrono::duration<double>(std::chrono::steady_clock::now() - t_load0).count();
         if (!scene) {
             std::fprintf(stderr, "[render_cli] ERROR: %s\n", err.c_str());

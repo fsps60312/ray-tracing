@@ -7,6 +7,28 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.19.0] - 2027-01-01
+
+### Added
+- **4 new iconic real-life Taipei viewpoints (`assets/scenes/taipei_views.json`, now 21 official views):**
+  - `taipei_jiantan_shilin` — Jiantan MRT & Taipei Performing Arts Center, Shilin (Afternoon Sun)
+  - `taipei_airplane_alley` — Songshan Airport Runway 10/28 / Binjiang St Airplane Alley (Afternoon Sun)
+  - `taipei_guting_xindian` — Guting Riverside Park & Xindian River Waterfront (Afternoon Sun)
+  - `taipei_miramar_dazhi` — Dazhi Jingye 3rd Rd / Wenhu Line MRT & Jiannan Mountain (Afternoon Sun)
+- **Generic ICAO airport runway & airfield safety turf (`src/io/ground_gen.cpp`, `hw_class == 7`):** Added Layer `3A0` green airfield safety grass (`±165 m`), parallel south concrete taxiway (`+95 m`, yellow centerline), square-ended asphalt runway rectangle (`draw_oriented_rect_aa`), white edge lines, 8-bar piano-key thresholds at both ends, and twin aiming-point blocks.
+- **City-wide `tertiary` boulevard props (`tools/taipei/street_config.json`):** Lowered `road_prop_min_hw.full` from `3 → 2` (`220,577` total prop instances across Taipei), transforming bare secondary/tertiary corridors like Jingye 3rd Rd into tree-, lamp-, bus-stop-, and taxi-lined boulevards.
+- **Per-stage wall-clock timing & `[timing][SLOW]` telemetry (`tools/render_cli.cpp`, `pack_rtb.cpp`, `render_views.py`, `taipei/build_city.py`):** Logs every build/pack/render stage duration and flags unexpected slowdowns immediately.
+
+### Changed
+- **5.7× faster CLI `.rtp` startup & 3.8× faster local ground detail (`src/io/rtp_loader.{h,cpp}`, `scene_loader.{h,cpp}`, `tools/render_cli.cpp`, `src/scene/scene.cpp`):** Added `build_initial_lod = false` so `render_cli` skips redundant default-camera LOD/BVH builds before applying `--cam`, and tightened `update_ground_detail()` to `half_win = 1.2f` (`240 m @ 2048 px` = `11.7 cm/px`).
+- **Showcase & full Taipei builds synced:** `assets/taipei/taipei_city.rtb` (**`501,371` tris**, **`16.28 MB`** RTB1, `27,148` buildings); `build/taipei/taipei_city.rtp` (**`128,358` deduplicated buildings**, **`220,577` instances**, **`13.32 MB`** RTP1).
+
+### Fixed
+- **Cross-district building duplication & water-encroaching buildings (`tools/taipei/build_city.py`):** Added nearest-center `_district_owns_point()` and `_building_in_water()` (rejects buildings whose centroid or `>= 2` corners lie inside `water_polys`), eliminating **`63,512` duplicate/river-encroaching buildings** (`191,870 → 128,358`, `15.40 MB → 13.32 MB` RTP1) and clearing stray buildings inside Xindian River and Dahu Lake.
+- **Xindian River centerline (`tools/taipei/loaders.py`):** Replaced inaccurate 4-point polyline (missing Guting/Gongguan bend by 1.6 km) with exact 9-point centerline (`hw=1.20`), restoring green Yonghe/Zhonghe riverside park lawns.
+- **Generic cross-slope street prop & vehicle grounding (`tools/taipei/street_detail.py`, `tools/taipei/build_city.py`):** Sampled `mesh_y` at each laterally offset lamp, tree, YouBike rack, vehicle, and utility box's exact `(x, z)` instead of the road centerline, and synced Python's `mesh_y` grid to `taipei_ground.rtg`'s `255×255` DEM grid — eliminating sunken/floating scooters and sidewalk furniture on sloped streets city-wide.
+- **Taipei Performing Arts Center (TPAC) real coordinates & silhouette (`tools/taipei/landmarks.py`):** Relocated TPAC to exact real-life `(25.08500, 121.52417)` (clearing Jiantan MRT Station & Red Line viaduct), replaced skyscraper lit-window box with OMA frosted corrugated-glass cube + cantilevered west auditorium, and sculpted a smooth protruding silver sphere (`segs=24, rings=14`, `r=0.175`).
+
 ## [0.18.0] - 2027-01-01
 
 ### Added

@@ -800,6 +800,42 @@ std::optional<ImageRgba8> rasterize_rtg_region(std::span<const uint8_t> bytes,
         }
     }
 
+    // Layer 3A0: Airport safety grass infield & parallel taxiway for hw_class == 7 (runways)
+    for (const auto& rd : roads) {
+        if (rd.hw_class != 7u) continue;
+        if (static_cast<uint64_t>(rd.pt_offset) + rd.pt_count > hdr.total_points || rd.pt_count < 2u) continue;
+        for (uint16_t i = 0u; i + 1u < rd.pt_count; ++i) {
+            const auto [ax, az] = get_world(rd.pt_offset + i);
+            const auto [bx, bz] = get_world(rd.pt_offset + i + 1u);
+            if (!seg_in_view(ax, az, bx, bz, 2.6f)) continue;
+            const auto [x0, y0] = world_to_px(ax, az);
+            const auto [x1, y1] = world_to_px(bx, bz);
+            const float dx = x1 - x0;
+            const float dy = y1 - y0;
+            const float len_px = std::hypot(dx, dy);
+            if (len_px < 1.0f) continue;
+            const float ux = dx / len_px;
+            const float uy = dy / len_px;
+            const float mx = 0.5f * (x0 + x1);
+            const float my = 0.5f * (y0 + y1);
+            const float hs = 0.5f * len_px;
+            // Wide mown green airfield turf safety strip
+            draw_oriented_rect_aa(rgba, sz, sz, mx, my, ux, uy,
+                                  -hs - 80.0f * px_per_meter, hs + 80.0f * px_per_meter,
+                                  -165.0f * px_per_meter, 165.0f * px_per_meter,
+                                  66.0f, 102.0f, 54.0f, 0.96f);
+            // Parallel concrete taxiway offset +95 m south with golden centerline
+            draw_oriented_rect_aa(rgba, sz, sz, mx, my, ux, uy,
+                                  -hs, hs,
+                                  83.0f * px_per_meter, 107.0f * px_per_meter,
+                                  112.0f, 114.0f, 116.0f, 0.96f);
+            draw_oriented_rect_aa(rgba, sz, sz, mx, my, ux, uy,
+                                  -hs, hs,
+                                  94.0f * px_per_meter, 96.0f * px_per_meter,
+                                  224.0f, 180.0f, 46.0f, 0.92f);
+        }
+    }
+
     // Layer 3A2: Granite curb casing across all non-bridge roads BEFORE any asphalt (never slices across crossings!)
     for (uint8_t cls = 1u; cls <= 6u; ++cls) {
         if (!street_mode && cls == 1u) continue;
@@ -857,7 +893,21 @@ std::optional<ImageRgba8> rasterize_rtg_region(std::span<const uint8_t> bytes,
                 if (!seg_in_view(ax, az, bx, bz, pad_w)) continue;
                 const auto [x0, y0] = world_to_px(ax, az);
                 const auto [x1, y1] = world_to_px(bx, bz);
-                if (street_mode) {
+                if (cls == 7u) {
+                    const float dx = x1 - x0;
+                    const float dy = y1 - y0;
+                    const float len_px = std::hypot(dx, dy);
+                    if (len_px >= 1.0f) {
+                        const float ux = dx / len_px;
+                        const float uy = dy / len_px;
+                        const float mx = 0.5f * (x0 + x1);
+                        const float my = 0.5f * (y0 + y1);
+                        const float hs = 0.5f * len_px;
+                        draw_oriented_rect_aa(rgba, sz, sz, mx, my, ux, uy,
+                                              -hs, hs, -half_px, half_px,
+                                              74.0f, 77.0f, 82.0f, 0.99f);
+                    }
+                } else if (street_mode) {
                     draw_capsule_world_tex(rgba, sz, sz, x0, y0, x1, y1, half_px,
                                            sub_x0, sub_z0, px_to_world, false, true, base_col.r,
                                            owner_ptr, my_id, inner_hw);
@@ -899,11 +949,54 @@ std::optional<ImageRgba8> rasterize_rtg_region(std::span<const uint8_t> bytes,
                     const float ny = dx / len;
 
                     if (cls == 7u) {
-                        draw_dashed_line(rgba, sz, sz, x0, y0, x1, y1,
-                                         std::max(4.0f, 16.0f * px_per_meter),
-                                         std::max(3.0f, 14.0f * px_per_meter),
+                        const float ux = dx / len;
+                        const float uy = dy / len;
+                        const float mx = 0.5f * (x0 + x1);
+                        const float my = 0.5f * (y0 + y1);
+                        const float hs = 0.5f * len;
+                        const float ew = std::max(0.55f, 0.65f * px_per_meter);
+                        // Solid white runway edge lines
+                        for (const float side : {-1.0f, 1.0f}) {
+                            const float et = side * (half_w_m - 1.8f) * px_per_meter;
+                            draw_oriented_rect_aa(rgba, sz, sz, mx, my, ux, uy,
+                                                  -hs, hs, et - ew, et + ew,
+                                                  238.0f, 238.0f, 232.0f, 0.95f);
+                        }
+                        // 8-bar white piano-key threshold markings at both ends
+                        const float bar_hw = std::max(0.45f, 0.9f * px_per_meter);
+                        for (const float end_s : {-1.0f, 1.0f}) {
+                            const float s_a = end_s * (hs - 40.0f * px_per_meter);
+                            const float s_b = end_s * (hs - 8.0f * px_per_meter);
+                            for (int bi = 0; bi < 8; ++bi) {
+                                const float ft = -0.78f + 1.56f * ((static_cast<float>(bi) + 0.5f) / 8.0f);
+                                const float tc = ft * half_px;
+                                draw_oriented_rect_aa(rgba, sz, sz, mx, my, ux, uy,
+                                                      std::min(s_a, s_b), std::max(s_a, s_b),
+                                                      tc - bar_hw, tc + bar_hw,
+                                                      242.0f, 242.0f, 236.0f, 0.96f);
+                            }
+                            // Twin white aiming-point blocks 280 m inward from each threshold
+                            if (len > 700.0f * px_per_meter) {
+                                const float ap_a = end_s * (hs - 305.0f * px_per_meter);
+                                const float ap_b = end_s * (hs - 255.0f * px_per_meter);
+                                for (const float side : {-1.0f, 1.0f}) {
+                                    const float at = side * 11.0f * px_per_meter;
+                                    draw_oriented_rect_aa(rgba, sz, sz, mx, my, ux, uy,
+                                                          std::min(ap_a, ap_b), std::max(ap_a, ap_b),
+                                                          at - 3.0f * px_per_meter, at + 3.0f * px_per_meter,
+                                                          242.0f, 242.0f, 236.0f, 0.96f);
+                                }
+                            }
+                        }
+                        // Dashed white centerline between threshold zones
+                        const float trim = std::min(hs * 0.25f, 55.0f * px_per_meter);
+                        draw_dashed_line(rgba, sz, sz,
+                                         x0 + ux * trim, y0 + uy * trim,
+                                         x1 - ux * trim, y1 - uy * trim,
+                                         std::max(4.0f, 24.0f * px_per_meter),
+                                         std::max(3.0f, 18.0f * px_per_meter),
                                          std::max(0.55f, 0.9f * px_per_meter),
-                                         236.0f, 236.0f, 230.0f, 0.95f);
+                                         238.0f, 238.0f, 232.0f, 0.95f);
                     } else if (street_mode) {
                         // Crisp red no-parking curb lines (cls 1..5) + white shoulder lines (cls 3..6), masked against overlaps
                         const float edge_w = (cls == 1u) ? std::max(0.50f, 0.075f * px_per_meter)
