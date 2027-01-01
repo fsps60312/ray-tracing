@@ -73,6 +73,9 @@ typedef ptrdiff_t GLsizeiptr;
 #ifndef GL_RGBA32F
 #define GL_RGBA32F 0x8814
 #endif
+#ifndef GL_RGBA16F
+#define GL_RGBA16F 0x881A
+#endif
 #ifndef GL_R8
 #define GL_R8 0x8229
 #endif

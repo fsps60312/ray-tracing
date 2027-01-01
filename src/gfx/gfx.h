@@ -88,7 +88,27 @@ inline void gfx_update_ssbo(const GpuBuffer& buf, std::span<const T> items) {
     gfx_update_ssbo(buf, std::as_bytes(items));
 }
 
+// Split GPU-only triangle buffers so BVH/TLAS intersection reads only 48 B/tri (hot)
+// and fetches the 64 B normal/material payload (cold) once per winning hit.
+struct alignas(16) GpuTriGeom {
+    Vec4 v0_u0;
+    Vec4 e1_v0;
+    Vec4 e2_u1;
+};
+static_assert(std::is_trivially_copyable_v<GpuTriGeom>);
+static_assert(sizeof(GpuTriGeom) == 48, "GpuTriGeom must be 48 bytes");
+
+struct alignas(16) GpuTriShade {
+    Vec4 n0_v1;
+    Vec4 n1_u2;
+    Vec4 n2_v2;
+    Vec4 mat_pad;
+};
+static_assert(std::is_trivially_copyable_v<GpuTriShade>);
+static_assert(sizeof(GpuTriShade) == 64, "GpuTriShade must be 64 bytes");
+
 [[nodiscard]] GpuTexture gfx_create_texture_rgba32f(int width, int height);
+[[nodiscard]] GpuTexture gfx_create_texture_rgba16f(int width, int height);
 void gfx_upload_texture_rgba32f(const GpuTexture& tex, int width, int height, std::span<const float> rgba);
 [[nodiscard]] GpuTexture gfx_create_texture_rgba8(int width, int height, std::span<const uint8_t> rgba);
 void gfx_upload_texture_rgba8(const GpuTexture& tex, int width, int height, std::span<const uint8_t> rgba);
@@ -104,6 +124,7 @@ void gfx_dispatch_compute(const GpuProgram& prog,
                           const GpuBuffer& sphere_ssbo,
                           int sphere_count,
                           const GpuBuffer& tri_ssbo,
+                          const GpuBuffer& tri_shade_ssbo,
                           const GpuBuffer& bvh_ssbo,
                           int bvh_node_count,
                           const GpuBuffer& mat_ssbo,
@@ -132,6 +153,7 @@ void gfx_dispatch_sparse_scatter(const GpuProgram& prog,
                                  const GpuBuffer& sphere_ssbo,
                                  int sphere_count,
                                  const GpuBuffer& tri_ssbo,
+                                 const GpuBuffer& tri_shade_ssbo,
                                  const GpuBuffer& bvh_ssbo,
                                  int bvh_node_count,
                                  const GpuBuffer& mat_ssbo,

@@ -29,6 +29,7 @@ struct GpuTracer::Impl {
 
     GpuBuffer sphere_ssbo;
     GpuBuffer tri_ssbo;
+    GpuBuffer tri_shade_ssbo;
     GpuBuffer bvh_ssbo;
     GpuBuffer mat_ssbo;
     GpuBuffer inst_ssbo;
@@ -62,7 +63,7 @@ struct GpuTracer::Impl {
         nav_h = std::max(1, height / 2);
         accum_tex = gfx_create_texture_rgba32f(width, height);
         nav_tex = gfx_create_texture_rgba32f(nav_w, nav_h);
-        known_tex = gfx_create_texture_rgba32f(width, height);
+        known_tex = gfx_create_texture_rgba16f(width, height);
 
         const size_t px_count = static_cast<size_t>(width) * static_cast<size_t>(height);
         std::vector<std::byte> zeros(px_count * 16u, std::byte{0});
@@ -72,7 +73,7 @@ struct GpuTracer::Impl {
         int lw = width;
         int lh = height;
         while (true) {
-            pyr.push_back(PyrLevel{gfx_create_texture_rgba32f(lw, lh), lw, lh});
+            pyr.push_back(PyrLevel{gfx_create_texture_rgba16f(lw, lh), lw, lh});
             if (lw <= 8 && lh <= 8) break;
             lw = std::max(1, (lw + 1) / 2);
             lh = std::max(1, (lh + 1) / 2);
@@ -97,14 +98,24 @@ struct GpuTracer::Impl {
         };
 
         static const GpuSphere kDummySphere{};
-        static const GpuTriangle kDummyTri{};
+        static const GpuTriGeom kDummyTriGeom{};
+        static const GpuTriShade kDummyTriShade{};
         static const GpuBvhNode kDummyNode{};
         static const GpuMaterial kDummyMat{};
         static const GpuInstance kDummyInst{};
 
         if (!sphere_ssbo || scene.dirty) {
             upload_or_create(sphere_ssbo, std::span<const GpuSphere>{scene.spheres}, kDummySphere);
-            upload_or_create(tri_ssbo, std::span<const GpuTriangle>{scene.triangles}, kDummyTri);
+            const size_t nt = scene.triangles.size();
+            std::vector<GpuTriGeom> t_geom(nt);
+            std::vector<GpuTriShade> t_shade(nt);
+            for (size_t i = 0u; i < nt; ++i) {
+                const auto& t = scene.triangles[i];
+                t_geom[i] = GpuTriGeom{t.v0_u0, t.e1_v0, t.e2_u1};
+                t_shade[i] = GpuTriShade{t.n0_v1, t.n1_u2, t.n2_v2, t.mat_pad};
+            }
+            upload_or_create(tri_ssbo, std::span<const GpuTriGeom>{t_geom}, kDummyTriGeom);
+            upload_or_create(tri_shade_ssbo, std::span<const GpuTriShade>{t_shade}, kDummyTriShade);
             upload_or_create(bvh_ssbo, std::span<const GpuBvhNode>{scene.bvh_nodes}, kDummyNode);
             upload_or_create(mat_ssbo, std::span<const GpuMaterial>{scene.materials}, kDummyMat);
             upload_or_create(inst_ssbo, std::span<const GpuInstance>{scene.instances}, kDummyInst);
@@ -218,6 +229,7 @@ void GpuTracer::render_frame(Scene& scene, int max_bounces, bool interactive_nav
         impl_->sphere_ssbo,
         static_cast<int>(scene.spheres.size()),
         impl_->tri_ssbo,
+        impl_->tri_shade_ssbo,
         impl_->bvh_ssbo,
         static_cast<int>(scene.bvh_nodes.size()),
         impl_->mat_ssbo,
@@ -276,6 +288,7 @@ void GpuTracer::render_frame_sparse(Scene& scene,
         impl_->sphere_ssbo,
         static_cast<int>(scene.spheres.size()),
         impl_->tri_ssbo,
+        impl_->tri_shade_ssbo,
         impl_->bvh_ssbo,
         static_cast<int>(scene.bvh_nodes.size()),
         impl_->mat_ssbo,
@@ -370,6 +383,7 @@ void GpuTracer::render_frame_sparse_profiled(Scene& scene,
         impl_->sphere_ssbo,
         static_cast<int>(scene.spheres.size()),
         impl_->tri_ssbo,
+        impl_->tri_shade_ssbo,
         impl_->bvh_ssbo,
         static_cast<int>(scene.bvh_nodes.size()),
         impl_->mat_ssbo,

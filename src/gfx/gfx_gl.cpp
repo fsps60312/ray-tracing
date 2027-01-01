@@ -271,6 +271,19 @@ GpuTexture gfx_create_texture_rgba32f(int width, int height) {
     return GpuTexture(tex);
 }
 
+GpuTexture gfx_create_texture_rgba16f(int width, int height) {
+    GLuint tex = 0;
+    glGenTextures(1, &tex);
+    glBindTexture(GL_TEXTURE_2D, tex);
+    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_LINEAR);
+    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_LINEAR);
+    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE);
+    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);
+    glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA16F, width, height, 0, GL_RGBA, GL_FLOAT, nullptr);
+    glBindTexture(GL_TEXTURE_2D, 0);
+    return GpuTexture(tex);
+}
+
 void gfx_upload_texture_rgba32f(const GpuTexture& tex, int width, int height, std::span<const float> rgba) {
     if (!tex || rgba.size() < static_cast<size_t>(width) * static_cast<size_t>(height) * 4u) return;
     glBindTexture(GL_TEXTURE_2D, tex.id());
@@ -340,6 +353,7 @@ void gfx_dispatch_compute(const GpuProgram& prog,
                           const GpuBuffer& sphere_ssbo,
                           int sphere_count,
                           const GpuBuffer& tri_ssbo,
+                          const GpuBuffer& tri_shade_ssbo,
                           const GpuBuffer& bvh_ssbo,
                           int bvh_node_count,
                           const GpuBuffer& mat_ssbo,
@@ -358,7 +372,7 @@ void gfx_dispatch_compute(const GpuProgram& prog,
                           float sky_intensity,
                           const Vec4& sun_dir_haze,
                           float sun_direct) {
-    if (!prog || !accum_tex || !sphere_ssbo || !tri_ssbo || !bvh_ssbo || !mat_ssbo || !inst_ssbo || !tex_atlas ||
+    if (!prog || !accum_tex || !sphere_ssbo || !tri_ssbo || !tri_shade_ssbo || !bvh_ssbo || !mat_ssbo || !inst_ssbo || !tex_atlas ||
         width <= 0 || height <= 0) {
         return;
     }
@@ -371,6 +385,7 @@ void gfx_dispatch_compute(const GpuProgram& prog,
     rt_gl::glBindBufferBase(GL_SHADER_STORAGE_BUFFER, 3, bvh_ssbo.id());
     rt_gl::glBindBufferBase(GL_SHADER_STORAGE_BUFFER, 4, mat_ssbo.id());
     rt_gl::glBindBufferBase(GL_SHADER_STORAGE_BUFFER, 5, inst_ssbo.id());
+    rt_gl::glBindBufferBase(GL_SHADER_STORAGE_BUFFER, 7, tri_shade_ssbo.id());
 
     rt_gl::glActiveTexture(GL_TEXTURE0);
     glBindTexture(GL_TEXTURE_2D, tex_atlas.id());
@@ -426,6 +441,7 @@ void gfx_dispatch_sparse_scatter(const GpuProgram& prog,
                                  const GpuBuffer& sphere_ssbo,
                                  int sphere_count,
                                  const GpuBuffer& tri_ssbo,
+                                 const GpuBuffer& tri_shade_ssbo,
                                  const GpuBuffer& bvh_ssbo,
                                  int bvh_node_count,
                                  const GpuBuffer& mat_ssbo,
@@ -446,7 +462,7 @@ void gfx_dispatch_sparse_scatter(const GpuProgram& prog,
                                  float sky_intensity,
                                  const Vec4& sun_dir_haze,
                                  float sun_direct) {
-    if (!prog || !sparse_ssbo || !sphere_ssbo || !tri_ssbo || !bvh_ssbo || !mat_ssbo || !inst_ssbo || !tex_atlas ||
+    if (!prog || !sparse_ssbo || !sphere_ssbo || !tri_ssbo || !tri_shade_ssbo || !bvh_ssbo || !mat_ssbo || !inst_ssbo || !tex_atlas ||
         width <= 0 || height <= 0 || grid_w <= 0 || grid_h <= 0) {
         return;
     }
@@ -458,6 +474,7 @@ void gfx_dispatch_sparse_scatter(const GpuProgram& prog,
     rt_gl::glBindBufferBase(GL_SHADER_STORAGE_BUFFER, 4, mat_ssbo.id());
     rt_gl::glBindBufferBase(GL_SHADER_STORAGE_BUFFER, 5, inst_ssbo.id());
     rt_gl::glBindBufferBase(GL_SHADER_STORAGE_BUFFER, 6, sparse_ssbo.id());
+    rt_gl::glBindBufferBase(GL_SHADER_STORAGE_BUFFER, 7, tri_shade_ssbo.id());
 
     rt_gl::glActiveTexture(GL_TEXTURE0);
     glBindTexture(GL_TEXTURE_2D, tex_atlas.id());
@@ -508,7 +525,7 @@ void gfx_dispatch_sparse_resolve(const GpuProgram& prog,
     const GLuint pid = prog.id();
     rt_gl::glUseProgram(pid);
     rt_gl::glBindBufferBase(GL_SHADER_STORAGE_BUFFER, 6, sparse_ssbo.id());
-    rt_gl::glBindImageTexture(0, dst_tex.id(), 0, GL_FALSE, 0, GL_WRITE_ONLY, GL_RGBA32F);
+    rt_gl::glBindImageTexture(0, dst_tex.id(), 0, GL_FALSE, 0, GL_WRITE_ONLY, GL_RGBA16F);
     rt_gl::glUniform1i(rt_gl::glGetUniformLocation(pid, "u_width"), width);
     rt_gl::glUniform1i(rt_gl::glGetUniformLocation(pid, "u_height"), height);
     const auto gx = static_cast<GLuint>((width + 7) / 8);
@@ -530,7 +547,7 @@ void gfx_dispatch_pull(const GpuProgram& prog,
     rt_gl::glActiveTexture(GL_TEXTURE0);
     glBindTexture(GL_TEXTURE_2D, src_tex.id());
     rt_gl::glUniform1i(rt_gl::glGetUniformLocation(pid, "u_src"), 0);
-    rt_gl::glBindImageTexture(0, dst_tex.id(), 0, GL_FALSE, 0, GL_WRITE_ONLY, GL_RGBA32F);
+    rt_gl::glBindImageTexture(0, dst_tex.id(), 0, GL_FALSE, 0, GL_WRITE_ONLY, GL_RGBA16F);
     rt_gl::glUniform1i(rt_gl::glGetUniformLocation(pid, "u_src_w"), src_w);
     rt_gl::glUniform1i(rt_gl::glGetUniformLocation(pid, "u_src_h"), src_h);
     rt_gl::glUniform1i(rt_gl::glGetUniformLocation(pid, "u_dst_w"), dst_w);
@@ -557,7 +574,7 @@ void gfx_dispatch_push(const GpuProgram& prog,
     rt_gl::glActiveTexture(GL_TEXTURE1);
     glBindTexture(GL_TEXTURE_2D, base_known_tex ? base_known_tex.id() : coarse_tex.id());
     rt_gl::glUniform1i(rt_gl::glGetUniformLocation(pid, "u_base_known"), 1);
-    rt_gl::glBindImageTexture(0, dst_tex.id(), 0, GL_FALSE, 0, GL_READ_WRITE, GL_RGBA32F);
+    rt_gl::glBindImageTexture(0, dst_tex.id(), 0, GL_FALSE, 0, GL_READ_WRITE, GL_RGBA16F);
     rt_gl::glUniform1i(rt_gl::glGetUniformLocation(pid, "u_dst_w"), dst_w);
     rt_gl::glUniform1i(rt_gl::glGetUniformLocation(pid, "u_dst_h"), dst_h);
     rt_gl::glUniform1i(rt_gl::glGetUniformLocation(pid, "u_is_base"), is_base ? 1 : 0);

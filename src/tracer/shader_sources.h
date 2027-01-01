@@ -64,10 +64,12 @@ inline constexpr std::string_view kGlslSsboStorage = R"(struct GpuSphere {
     vec4 albedo_type;
     vec4 params;
 };
-struct GpuTriangle {
+struct GpuTriGeom {
     vec4 v0_u0;
     vec4 e1_v0;
     vec4 e2_u1;
+};
+struct GpuTriShade {
     vec4 n0_v1;
     vec4 n1_u2;
     vec4 n2_v2;
@@ -89,10 +91,11 @@ struct GpuInstance {
 };
 
 layout(std430, binding = 1) readonly buffer SphereBuffer { GpuSphere u_spheres[]; };
-layout(std430, binding = 2) readonly buffer TriangleBuffer { GpuTriangle u_tris[]; };
+layout(std430, binding = 2) readonly buffer TriGeomBuffer { GpuTriGeom u_tri_geom[]; };
 layout(std430, binding = 3) readonly buffer BvhBuffer { GpuBvhNode u_bvh[]; };
 layout(std430, binding = 4) readonly buffer MaterialBuffer { GpuMaterial u_mats[]; };
 layout(std430, binding = 5) readonly buffer InstanceBuffer { GpuInstance u_insts[]; };
+layout(std430, binding = 7) readonly buffer TriShadeBuffer { GpuTriShade u_tri_shade[]; };
 
 vec4 rt_sphere_cr(int i) { return u_spheres[i].center_radius; }
 vec4 rt_sphere_at(int i) { return u_spheres[i].albedo_type; }
@@ -100,14 +103,17 @@ vec4 rt_sphere_pr(int i) { return u_spheres[i].params; }
 vec4 rt_bvh_min_l(int i) { return u_bvh[i].bmin_left; }
 vec4 rt_bvh_max_c(int i) { return u_bvh[i].bmax_count; }
 vec4 rt_tri_w(int tri_idx, int word) {
-    GpuTriangle t = u_tris[tri_idx];
-    if (word == 0) return t.v0_u0;
-    if (word == 1) return t.e1_v0;
-    if (word == 2) return t.e2_u1;
-    if (word == 3) return t.n0_v1;
-    if (word == 4) return t.n1_u2;
-    if (word == 5) return t.n2_v2;
-    return t.mat_pad;
+    if (word < 3) {
+        GpuTriGeom g = u_tri_geom[tri_idx];
+        if (word == 0) return g.v0_u0;
+        if (word == 1) return g.e1_v0;
+        return g.e2_u1;
+    }
+    GpuTriShade s = u_tri_shade[tri_idx];
+    if (word == 3) return s.n0_v1;
+    if (word == 4) return s.n1_u2;
+    if (word == 5) return s.n2_v2;
+    return s.mat_pad;
 }
 vec4 rt_mat_at(int i) { return u_mats[i].albedo_type; }
 vec4 rt_mat_pr(int i) { return u_mats[i].params; }
@@ -231,17 +237,19 @@ vec3 rt_primary_ray_dir(vec2 uv) {
                      u_cam_up.xyz * (ndc.y * half_h));
 }
 bool is_occluded(vec3 ro, vec3 rd) {
-    for (int i = 0; i < 128; ++i) {
-        if (i >= u_sphere_count) break;
-        vec4 cr = rt_sphere_cr(i);
-        vec3 oc = ro - cr.xyz;
-        float b = dot(oc, rd);
-        float disc = b * b - (dot(oc, oc) - cr.w * cr.w);
-        if (disc > 0.0) {
-            float sd = sqrt(disc);
-            float t = -b - sd;
-            if (t < 0.001) t = -b + sd;
-            if (t >= 0.001) return true;
+    if (u_sphere_count > 0) {
+        for (int i = 0; i < 128; ++i) {
+            if (i >= u_sphere_count) break;
+            vec4 cr = rt_sphere_cr(i);
+            vec3 oc = ro - cr.xyz;
+            float b = dot(oc, rd);
+            float disc = b * b - (dot(oc, oc) - cr.w * cr.w);
+            if (disc > 0.0) {
+                float sd = sqrt(disc);
+                float t = -b - sd;
+                if (t < 0.001) t = -b + sd;
+                if (t >= 0.001) return true;
+            }
         }
     }
     bool has_static = (u_bvh_node_count > 0 && u_tlas_root != 0);
@@ -252,8 +260,8 @@ bool is_occluded(vec3 ro, vec3 rd) {
         abs(rd.y) > 1e-8 ? 1.0 / rd.y : (rd.y >= 0.0 ? 1e30 : -1e30),
         abs(rd.z) > 1e-8 ? 1.0 / rd.z : (rd.z >= 0.0 ? 1e30 : -1e30)
     );
+    int stack[40];
     if (has_static) {
-        int stack[64];
         int sp = 0;
         if (hit_aabb_t(rt_bvh_min_l(0).xyz, rt_bvh_max_c(0).xyz, ro, inv_rd, 1e30) < 1e29) {
             stack[sp++] = 0;
@@ -290,13 +298,20 @@ bool is_occluded(vec3 ro, vec3 rd) {
                 int ri = offset + 1;
                 float tl = hit_aabb_t(rt_bvh_min_l(li).xyz, rt_bvh_max_c(li).xyz, ro, inv_rd, 1e30);
                 float tr = hit_aabb_t(rt_bvh_min_l(ri).xyz, rt_bvh_max_c(ri).xyz, ro, inv_rd, 1e30);
-                if (tl < 1e29 && sp + 1 <= 64) stack[sp++] = li;
-                if (tr < 1e29 && sp + 1 <= 64) stack[sp++] = ri;
+                if (tl < 1e29 && tr < 1e29) {
+                    if (sp + 2 <= 40) {
+                        if (tl < tr) { stack[sp++] = ri; stack[sp++] = li; }
+                        else { stack[sp++] = li; stack[sp++] = ri; }
+                    }
+                } else if (tl < 1e29) {
+                    if (sp < 40) stack[sp++] = li;
+                } else if (tr < 1e29) {
+                    if (sp < 40) stack[sp++] = ri;
+                }
             }
         }
     }
     if (has_tlas) {
-        int stack[64];
         int sp = 0;
         if (hit_aabb_t(rt_bvh_min_l(u_tlas_root).xyz, rt_bvh_max_c(u_tlas_root).xyz, ro, inv_rd, 1e30) < 1e29) {
             stack[sp++] = u_tlas_root;
@@ -327,7 +342,7 @@ bool is_occluded(vec3 ro, vec3 rd) {
                     );
                     int blas_root = int(rb.z + 0.5);
                     int base_sp = sp;
-                    if (hit_aabb_t(rt_bvh_min_l(blas_root).xyz, rt_bvh_max_c(blas_root).xyz, lro, linv, 1e30) < 1e29 && sp < 64) {
+                    if (hit_aabb_t(rt_bvh_min_l(blas_root).xyz, rt_bvh_max_c(blas_root).xyz, lro, linv, 1e30) < 1e29 && sp < 40) {
                         stack[sp++] = blas_root;
                     }
                     for (int bi = 0; bi < 512; ++bi) {
@@ -358,16 +373,36 @@ bool is_occluded(vec3 ro, vec3 rd) {
                                 if (t >= 0.001) return true;
                             }
                         } else {
-                            if (hit_aabb_t(rt_bvh_min_l(bo).xyz, rt_bvh_max_c(bo).xyz, lro, linv, 1e30) < 1e29 && sp < 64) stack[sp++] = bo;
-                            if (hit_aabb_t(rt_bvh_min_l(bo + 1).xyz, rt_bvh_max_c(bo + 1).xyz, lro, linv, 1e30) < 1e29 && sp < 64) stack[sp++] = bo + 1;
+                            float tl = hit_aabb_t(rt_bvh_min_l(bo).xyz, rt_bvh_max_c(bo).xyz, lro, linv, 1e30);
+                            float tr = hit_aabb_t(rt_bvh_min_l(bo + 1).xyz, rt_bvh_max_c(bo + 1).xyz, lro, linv, 1e30);
+                            if (tl < 1e29 && tr < 1e29) {
+                                if (sp + 2 <= 40) {
+                                    if (tl < tr) { stack[sp++] = bo + 1; stack[sp++] = bo; }
+                                    else { stack[sp++] = bo; stack[sp++] = bo + 1; }
+                                }
+                            } else if (tl < 1e29) {
+                                if (sp < 40) stack[sp++] = bo;
+                            } else if (tr < 1e29) {
+                                if (sp < 40) stack[sp++] = bo + 1;
+                            }
                         }
                     }
                 }
             } else {
                 int li = offset;
                 int ri = offset + 1;
-                if (hit_aabb_t(rt_bvh_min_l(li).xyz, rt_bvh_max_c(li).xyz, ro, inv_rd, 1e30) < 1e29 && sp < 64) stack[sp++] = li;
-                if (hit_aabb_t(rt_bvh_min_l(ri).xyz, rt_bvh_max_c(ri).xyz, ro, inv_rd, 1e30) < 1e29 && sp < 64) stack[sp++] = ri;
+                float tl = hit_aabb_t(rt_bvh_min_l(li).xyz, rt_bvh_max_c(li).xyz, ro, inv_rd, 1e30);
+                float tr = hit_aabb_t(rt_bvh_min_l(ri).xyz, rt_bvh_max_c(ri).xyz, ro, inv_rd, 1e30);
+                if (tl < 1e29 && tr < 1e29) {
+                    if (sp + 2 <= 40) {
+                        if (tl < tr) { stack[sp++] = ri; stack[sp++] = li; }
+                        else { stack[sp++] = li; stack[sp++] = ri; }
+                    }
+                } else if (tl < 1e29) {
+                    if (sp < 40) stack[sp++] = li;
+                } else if (tr < 1e29) {
+                    if (sp < 40) stack[sp++] = ri;
+                }
             }
         }
     }
@@ -397,28 +432,30 @@ vec3 trace_ray(vec3 ro, vec3 rd, inout uint rng) {
         vec2 hit_uv = vec2(0.0);
         bool front = true;
 
-        for (int i = 0; i < 128; ++i) {
-            if (i >= u_sphere_count) break;
-            vec4 cr = rt_sphere_cr(i);
-            vec3 c = cr.xyz;
-            float r = cr.w;
-            vec3 oc = ro - c;
-            float b = dot(oc, rd);
-            float cc = dot(oc, oc) - r * r;
-            float disc = b * b - cc;
-            if (disc > 0.0) {
-                float sd = sqrt(disc);
-                float t = -b - sd;
-                if (t < 0.001) t = -b + sd;
-                if (t >= 0.001 && t < best_t) {
-                    best_t = t;
-                    is_tri = false;
-                    hit_idx = i;
-                    best_ti = -1;
-                    hit_pos = ro + rd * t;
-                    vec3 out_n = (hit_pos - c) / r;
-                    front = dot(rd, out_n) < 0.0;
-                    hit_n = front ? out_n : -out_n;
+        if (u_sphere_count > 0) {
+            for (int i = 0; i < 128; ++i) {
+                if (i >= u_sphere_count) break;
+                vec4 cr = rt_sphere_cr(i);
+                vec3 c = cr.xyz;
+                float r = cr.w;
+                vec3 oc = ro - c;
+                float b = dot(oc, rd);
+                float cc = dot(oc, oc) - r * r;
+                float disc = b * b - cc;
+                if (disc > 0.0) {
+                    float sd = sqrt(disc);
+                    float t = -b - sd;
+                    if (t < 0.001) t = -b + sd;
+                    if (t >= 0.001 && t < best_t) {
+                        best_t = t;
+                        is_tri = false;
+                        hit_idx = i;
+                        best_ti = -1;
+                        hit_pos = ro + rd * t;
+                        vec3 out_n = (hit_pos - c) / r;
+                        front = dot(rd, out_n) < 0.0;
+                        hit_n = front ? out_n : -out_n;
+                    }
                 }
             }
         }
@@ -431,7 +468,7 @@ vec3 trace_ray(vec3 ro, vec3 rd, inout uint rng) {
                 abs(rd.y) > 1e-8 ? 1.0 / rd.y : (rd.y >= 0.0 ? 1e30 : -1e30),
                 abs(rd.z) > 1e-8 ? 1.0 / rd.z : (rd.z >= 0.0 ? 1e30 : -1e30)
             );
-            int stack[64];
+            int stack[48];
 
             if (has_static) {
                 int sp = 0;
@@ -478,14 +515,14 @@ vec3 trace_ray(vec3 ro, vec3 rd, inout uint rng) {
                         float tl = hit_aabb_t(rt_bvh_min_l(li).xyz, rt_bvh_max_c(li).xyz, ro, inv_rd, best_t);
                         float tr = hit_aabb_t(rt_bvh_min_l(ri).xyz, rt_bvh_max_c(ri).xyz, ro, inv_rd, best_t);
                         if (tl < best_t && tr < best_t) {
-                            if (sp + 2 <= 64) {
+                            if (sp + 2 <= 48) {
                                 if (tl < tr) { stack[sp++] = ri; stack[sp++] = li; }
                                 else { stack[sp++] = li; stack[sp++] = ri; }
                             }
                         } else if (tl < best_t) {
-                            if (sp + 1 <= 64) stack[sp++] = li;
+                            if (sp + 1 <= 48) stack[sp++] = li;
                         } else if (tr < best_t) {
-                            if (sp + 1 <= 64) stack[sp++] = ri;
+                            if (sp + 1 <= 48) stack[sp++] = ri;
                         }
                     }
                 }
@@ -524,7 +561,7 @@ vec3 trace_ray(vec3 ro, vec3 rd, inout uint rng) {
                             int mat_ov = (rb.w >= -0.5) ? int(rb.w + 0.5) : -1;
                             int base_sp = sp;
                             float max_lt = best_t * inv_s;
-                            if (hit_aabb_t(rt_bvh_min_l(blas_root).xyz, rt_bvh_max_c(blas_root).xyz, lro, linv, max_lt) < max_lt && sp < 64) {
+                            if (hit_aabb_t(rt_bvh_min_l(blas_root).xyz, rt_bvh_max_c(blas_root).xyz, lro, linv, max_lt) < max_lt && sp < 48) {
                                 stack[sp++] = blas_root;
                             }
                             for (int bi = 0; bi < 1024; ++bi) {
@@ -569,14 +606,14 @@ vec3 trace_ray(vec3 ro, vec3 rd, inout uint rng) {
                                     float tl = hit_aabb_t(rt_bvh_min_l(bo).xyz, rt_bvh_max_c(bo).xyz, lro, linv, max_lt);
                                     float tr = hit_aabb_t(rt_bvh_min_l(bo + 1).xyz, rt_bvh_max_c(bo + 1).xyz, lro, linv, max_lt);
                                     if (tl < max_lt && tr < max_lt) {
-                                        if (sp + 2 <= 64) {
+                                        if (sp + 2 <= 48) {
                                             if (tl < tr) { stack[sp++] = bo + 1; stack[sp++] = bo; }
                                             else { stack[sp++] = bo; stack[sp++] = bo + 1; }
                                         }
                                     } else if (tl < max_lt) {
-                                        if (sp + 1 <= 64) stack[sp++] = bo;
+                                        if (sp + 1 <= 48) stack[sp++] = bo;
                                     } else if (tr < max_lt) {
-                                        if (sp + 1 <= 64) stack[sp++] = bo + 1;
+                                        if (sp + 1 <= 48) stack[sp++] = bo + 1;
                                     }
                                 }
                             }
@@ -587,14 +624,14 @@ vec3 trace_ray(vec3 ro, vec3 rd, inout uint rng) {
                         float tl = hit_aabb_t(rt_bvh_min_l(li).xyz, rt_bvh_max_c(li).xyz, ro, inv_rd, best_t);
                         float tr = hit_aabb_t(rt_bvh_min_l(ri).xyz, rt_bvh_max_c(ri).xyz, ro, inv_rd, best_t);
                         if (tl < best_t && tr < best_t) {
-                            if (sp + 2 <= 64) {
+                            if (sp + 2 <= 48) {
                                 if (tl < tr) { stack[sp++] = ri; stack[sp++] = li; }
                                 else { stack[sp++] = li; stack[sp++] = ri; }
                             }
                         } else if (tl < best_t) {
-                            if (sp + 1 <= 64) stack[sp++] = li;
+                            if (sp + 1 <= 48) stack[sp++] = li;
                         } else if (tr < best_t) {
-                            if (sp + 1 <= 64) stack[sp++] = ri;
+                            if (sp + 1 <= 48) stack[sp++] = ri;
                         }
                     }
                 }
@@ -752,8 +789,8 @@ vec3 trace_ray(vec3 ro, vec3 rd, inout uint rng) {
         } else {
             break;
         }
-        if (bounce >= 3 && bounce + 1 < u_max_bounces) {
-            float p = clamp(max(throughput.x, max(throughput.y, throughput.z)), 0.05, 0.95);
+        if (bounce >= 2 && bounce + 1 < u_max_bounces) {
+            float p = clamp(max(throughput.x, max(throughput.y, throughput.z)), 0.10, 0.95);
             if (rand01(rng) > p) break;
             throughput *= (1.0 / p);
         }
@@ -926,7 +963,7 @@ layout(local_size_x = 8, local_size_y = 8) in;
 layout(std430, binding = 6) readonly buffer SparseAccumBuf {
     uint accum_px[];
 };
-layout(rgba32f, binding = 0) writeonly uniform image2D u_dst;
+layout(rgba16f, binding = 0) writeonly uniform image2D u_dst;
 uniform int u_width;
 uniform int u_height;
 void main() {
@@ -951,7 +988,7 @@ void main() {
     return R"(#version 430 core
 layout(local_size_x = 8, local_size_y = 8) in;
 uniform sampler2D u_src;
-layout(rgba32f, binding = 0) writeonly uniform image2D u_dst;
+layout(rgba16f, binding = 0) writeonly uniform image2D u_dst;
 uniform int u_src_w;
 uniform int u_src_h;
 uniform int u_dst_w;
@@ -960,24 +997,17 @@ void main() {
     ivec2 dst_px = ivec2(gl_GlobalInvocationID.xy);
     if (dst_px.x >= u_dst_w || dst_px.y >= u_dst_h) return;
 
-    const float kTent[4] = float[4](1.0, 3.0, 3.0, 1.0);
-    ivec2 base = dst_px * 2;
-    vec3 sum_rgb = vec3(0.0);
-    float sum_w = 0.0;
-    for (int oy = -1; oy <= 2; ++oy) {
-        int sy = clamp(base.y + oy, 0, u_src_h - 1);
-        float wy = kTent[oy + 1];
-        for (int ox = -1; ox <= 2; ++ox) {
-            int sx = clamp(base.x + ox, 0, u_src_w - 1);
-            float k = wy * kTent[ox + 1];
-            vec4 s = texelFetch(u_src, ivec2(sx, sy), 0);
-            float w = s.a * k;
-            sum_rgb += s.rgb * w;
-            sum_w += w;
-        }
-    }
-    if (sum_w > 1e-6) {
-        imageStore(u_dst, dst_px, vec4(sum_rgb / sum_w, clamp(sum_w / 16.0, 0.0, 1.0)));
+    // 4 hardware bilinear taps on premultiplied RGBA reproduce the exact (1,3,3,1)^2 tent filter.
+    vec2 inv_src = 1.0 / vec2(float(u_src_w), float(u_src_h));
+    vec2 b = vec2(dst_px * 2);
+    vec4 acc = textureLod(u_src, (b + vec2(0.25, 0.25)) * inv_src, 0.0)
+             + textureLod(u_src, (b + vec2(1.75, 0.25)) * inv_src, 0.0)
+             + textureLod(u_src, (b + vec2(0.25, 1.75)) * inv_src, 0.0)
+             + textureLod(u_src, (b + vec2(1.75, 1.75)) * inv_src, 0.0);
+    if (acc.a > 1e-6) {
+        float out_a = min(acc.a, 1.0);
+        vec3 mean_rgb = acc.rgb / acc.a;
+        imageStore(u_dst, dst_px, vec4(mean_rgb * out_a, out_a));
     } else {
         imageStore(u_dst, dst_px, vec4(0.0));
     }
@@ -990,32 +1020,42 @@ void main() {
 layout(local_size_x = 8, local_size_y = 8) in;
 uniform sampler2D u_coarse;
 uniform sampler2D u_base_known;
-layout(rgba32f, binding = 0) uniform image2D u_dst;
+layout(rgba16f, binding = 0) uniform image2D u_dst;
 uniform int u_dst_w;
 uniform int u_dst_h;
 uniform int u_is_base;
+shared vec4 s_known[12][12];
 void main() {
     ivec2 px = ivec2(gl_GlobalInvocationID.xy);
-    if (px.x >= u_dst_w || px.y >= u_dst_h) return;
-
-    vec2 uv = (vec2(px) + 0.5) / vec2(float(u_dst_w), float(u_dst_h));
-    vec4 coarse = textureLod(u_coarse, uv, 0.0);
-
     if (u_is_base != 0) {
-        vec4 cur = texelFetch(u_base_known, px, 0);
+        // Cooperatively cache a 12x12 tile (+2 halo) in shared memory before any early exit.
+        ivec2 wg_base = ivec2(gl_WorkGroupID.xy) * 8 - 2;
+        ivec2 max_px = ivec2(u_dst_w - 1, u_dst_h - 1);
+        for (uint k = gl_LocalInvocationIndex; k < 144u; k += 64u) {
+            int ty = int(k / 12u);
+            int tx = int(k - uint(ty) * 12u);
+            ivec2 sp = clamp(wg_base + ivec2(tx, ty), ivec2(0), max_px);
+            s_known[ty][tx] = texelFetch(u_base_known, sp, 0);
+        }
+        barrier();
+        if (px.x >= u_dst_w || px.y >= u_dst_h) return;
+
+        int lx = int(gl_LocalInvocationID.x) + 2;
+        int ly = int(gl_LocalInvocationID.y) + 2;
+        vec4 cur = s_known[ly][lx];
         if (cur.a > 0.5) {
             imageStore(u_dst, px, vec4(cur.rgb, 1.0));
             return;
         }
-        // Local 5x5 Shepard inverse-distance interpolation blended over Pull-Push coarse fill.
+        vec2 uv = (vec2(px) + 0.5) / vec2(float(u_dst_w), float(u_dst_h));
+        vec4 c_raw = textureLod(u_coarse, uv, 0.0);
+        vec3 coarse_rgb = (c_raw.a > 1e-5) ? (c_raw.rgb / c_raw.a) : vec3(0.0);
         vec3 idw_rgb = vec3(0.0);
         float w_sum = 0.0;
         for (int dy = -2; dy <= 2; ++dy) {
-            int sy = clamp(px.y + dy, 0, u_dst_h - 1);
             for (int dx = -2; dx <= 2; ++dx) {
                 if (dx == 0 && dy == 0) continue;
-                int sx = clamp(px.x + dx, 0, u_dst_w - 1);
-                vec4 s = texelFetch(u_base_known, ivec2(sx, sy), 0);
+                vec4 s = s_known[ly + dy][lx + dx];
                 if (s.a > 0.5) {
                     float w = 1.0 / float(dx * dx + dy * dy);
                     idw_rgb += s.rgb * w;
@@ -1023,16 +1063,21 @@ void main() {
                 }
             }
         }
-        vec3 out_rgb = coarse.rgb;
+        vec3 out_rgb = coarse_rgb;
         if (w_sum > 1e-6) {
             idw_rgb /= w_sum;
-            out_rgb = mix(coarse.rgb, idw_rgb, clamp(w_sum * 0.65, 0.0, 1.0));
+            out_rgb = mix(coarse_rgb, idw_rgb, clamp(w_sum * 0.65, 0.0, 1.0));
         }
         imageStore(u_dst, px, vec4(out_rgb, 1.0));
     } else {
+        if (px.x >= u_dst_w || px.y >= u_dst_h) return;
+        vec2 uv = (vec2(px) + 0.5) / vec2(float(u_dst_w), float(u_dst_h));
+        vec4 c_raw = textureLod(u_coarse, uv, 0.0);
+        vec3 coarse_rgb = (c_raw.a > 1e-5) ? (c_raw.rgb / c_raw.a) : vec3(0.0);
         vec4 cur = imageLoad(u_dst, px);
-        vec3 rgb = (cur.a > 1e-5) ? mix(coarse.rgb, cur.rgb, cur.a) : coarse.rgb;
-        imageStore(u_dst, px, vec4(rgb, max(cur.a, coarse.a)));
+        vec3 mean_rgb = coarse_rgb * (1.0 - cur.a) + cur.rgb;
+        float out_a = max(cur.a, c_raw.a);
+        imageStore(u_dst, px, vec4(mean_rgb * out_a, out_a));
     }
 }
 )";
