@@ -1,4 +1,4 @@
-# DIY C++23 Ray Tracer (`v0.21.0`)
+# DIY C++23 Ray Tracer (`v0.22.0`)
 
 A zero-external-dependency **C++23** GPU/CPU path tracer supporting open/portable **`.obj` / `.mtl` / `.png` / `.scene`** assets with BVH acceleration, an OpenGL 4.3 compute backend, a matching pure-C++ CPU debug tracer (`Shift + LMB` / `Space` pixel inspector), a DIY immediate-mode UI, a multi-scene render gallery, and a self-contained **WebGPU / WebGL 2** browser preview.
 
@@ -62,14 +62,27 @@ See [docs/GALLERY.md](docs/GALLERY.md) for render specs, [docs/DATA_LICENSES.md]
 | `make test` | Run CPU tracer unit & `constexpr` layout tests |
 | `make test-san` | Run CPU tracer tests under ASan + UBSan |
 | `make render-examples` | Headlessly render all registered scenes (GPU-accelerated 512 SPP) to `docs/renders/*.png` |
+| `make render-video` | Record a JSON camera script (`VIDEO_SCRIPT`, `VIDEO_OUT`) to H.264 `yuv420p` `.mp4` via persistent GPU `render_cli --script` + `ffmpeg` |
 | `make taipei-fetch` / `make taipei-showcase` / `make taipei-full` | Fetch open-data Taipei OSM & Mapzen/SRTM DEM in parallel (`data/taipei/`, gitignored, incl. river/park multipolygons, cycleways & New Taipei rim) and build showcase (`assets/taipei/taipei_city.rtb`, **506,637** tris, **16.42 MB** RTB1) or full parametric blueprint (`build/taipei/taipei_city.rtp`, **126,078** deduplicated/sliver-filtered bldgs, **1,584** parks, **2,380** cycleways, **230,577** instances, **13.43 MB** RTP1) reusing **41** `assets/props/` units (**9,877** unique tris) |
 | `make preview-taipei-views` / `make render-taipei-views` | Replay JSON-configured Taipei views (`assets/scenes/taipei_views.json`, **25 views**, defaults to `build/taipei/taipei_city.rtp`) at 64 SPP (`preview`), 128 SPP fast-iteration (`official`), or 512 SPP (`final`) |
-| `./build/raytracer path/to/model.{obj,scene,rtb,rtp}` | Open any standalone `.obj`, `.scene`, prebuilt-BVH `.rtb`, or parametric multi-LOD `.rtp` file directly (also supports `render_cli --file <path> --tri-budget N`) |
+| `./build/raytracer path/to/model.{obj,scene,rtb,rtp} [--script path.json]` | Open any standalone `.obj`, `.scene`, `.rtb`, or `.rtp` file directly, optionally playing a version-controlled JSON camera script (`--paused` to start paused) |
 | `make web` | Extract and validate `web/blogspot-embed.html` from `web/index.html` |
 | `make dashboard` | Launch local dev progress dashboard at `http://127.0.0.1:8765` (live halfway render preview + `/live` pop-out, CPU/RAM/GPU telemetry, task progress % & ETA, logs, renders + side-by-side compare, local `/web/` preview) |
 | `make clean` | Remove `build/` |
 
 On native Windows (CMD/PowerShell) with **w64devkit**, **MSYS2**, or **Zig**, run `build_win.bat`.
+
+## Camera Scripting & MP4 Video Recording
+
+All three frontends — native `./build/raytracer --script <file.json>`, headless `tools/render_video.py`, and the Web preview (`Play Tour` button or drag-drop `.json`) — share one `version: 1` JSON camera script schema (`src/scene/camera_script.cpp`, `web/src/camera_script.js`):
+
+* Supports `look_at` and `orbit` modes (mixed freely), Catmull-Rom or linear interpolation, shortest-angle yaw unwrapping across `±π`, keyframe `hold` pauses, hard `cut` transitions, and optional animated `lighting_presets` (`sun`, `sky`, `sun_direct`, `haze`, `exposure`).
+* Sample scripts: [`assets/scenes/showcase_tour.json`](assets/scenes/showcase_tour.json) (6 s Studio Spheres loop) and [`assets/scenes/taipei_tour.json`](assets/scenes/taipei_tour.json) (Taipei skyline → Xiangshan dusk → hard cut to Dazhi Bridge).
+* Record MP4 video (persistent single-load GPU session, optional `ffmpeg` H.264 `yuv420p` muxing):
+  ```bash
+  python3 tools/render_video.py --script assets/scenes/showcase_tour.json --out build/videos/showcase_tour.mp4
+  python3 tools/render_video.py --script assets/scenes/taipei_tour.json --out build/videos/taipei_tour.mp4 --fps 12 --width 640 --height 360 --spp 16
+  ```
 
 ## Web Preview (GitHub Pages & Blogspot)
 
@@ -96,6 +109,7 @@ On native Windows (CMD/PowerShell) with **w64devkit**, **MSYS2**, or **Zig**, ru
 | **Reset Camera** | `Reset Cam` button / double-click *(Web)* | `R` | `Reset Cam` / double-tap | `Reset Cam` / double-click *(Web)* |
 | **Switch Scene** | Scene selector / `Next Scene` button | `N` (`1`–`4` on Web) | Scene selector | Scene selector / `Next Scene` |
 | **Inspect Pixel *(Native)*** | `Drag: Inspect` + Left-click (`Shift+LMB`) | `Space` (center pixel) | — | `Drag: Inspect` + Tap |
+| **Play/Pause Script** | `Play Tour` / `Play Script` button | `P` (auto-pauses on manual move) | `Play Tour` button | `Play Tour` button |
 | **GPU / CPU Toggle *(Native)*** | UI panel button | `M` | — | UI panel button |
 
 Hold `Shift` with keyboard movement/look/zoom for 2× speed. All sliders/buttons also work with standard mouse, touch, or keyboard tabbing. On Web, click the viewport to focus it for keyboard navigation.

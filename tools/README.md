@@ -3,10 +3,11 @@
 Zero-dependency developer automation scripts and headless utilities (C++23 + Python 3 stdlib only).
 
 ## Files
-- `render_cli.cpp` — headless CLI (`--scene <id|all>` or `--file <path.obj|path.scene>`), `--cam`, `--ground-res`, `--sun/--sky/--haze/--sun-direct` lighting overrides, `--live-ppm PATH` / `--live-interval SEC` atomic halfway-rendered preview snapshots, `--gpu-info` JSON probe, multi-threaded CPU renderer (sample-major progressive when live preview is active), and PPM writer using `src/math/color.h`.
+- `render_cli.cpp` — headless CLI (`--scene <id|all>`, `--file <path>`, or `--script <script.json>` sequence mode), `--cam`, `--ground-res`, `--tri-budget`, `--fps/--start-frame/--end-frame/--frame-prefix`, `--sun/--sky/--haze/--sun-direct` lighting overrides, `--live-ppm PATH` / `--live-interval SEC` atomic halfway-rendered preview snapshots, `--gpu-info` JSON probe, multi-threaded CPU renderer, and PPM writer using `src/math/color.h`.
+- `render_video.py` — zero-dep JSON camera script to H.264 `yuv420p` `.mp4` recorder wrapping persistent `render_cli --script` + optional `ffmpeg` muxing (with `--sample-png-dir` start/mid/end inspection exports and graceful fallback when `ffmpeg` is absent).
 - `render_views.py` — replayable JSON-driven multi-view render runner wrapping `render_cli` + `ppm_to_png.py` (`orbit`/`look_at` cameras, lighting presets, `preview`/`official` profiles, `--live-ppm`, optional `--open-window`, `render_manifest.json`).
 - `live_preview.py` — zero-dep standalone live halfway-rendered preview server & optional desktop app-window opener (`--ppm`, `--open-only`), shared by `dev_dashboard.py` (`/live`, `/api/live-preview`, `/live-preview.png`).
-- `render_egl.h/.cpp` — headless EGL GPU backend (GL 4.3 Compute → GL 3.3+ Fragment FBO) reusing `src/gfx/gl_defs.h` and `src/tracer/shader_sources.h`.
+- `render_egl.h/.cpp` — headless EGL/WGL GPU backend (GL 4.3 Compute → GL 3.3+ Fragment FBO) with `render_scene_gpu_session()` persistent multi-frame shader/FBO/SSBO/atlas caching and in-place `glTexSubImage2D` detail updates.
 - `png_util.py` — stdlib-only (`zlib` + `struct`) RGB/RGBA PNG encoder & decoder shared by `ppm_to_png.py`, `gen_assets.py`, `compress_rtb.py`, and `taipei/`.
 - `pack_rtb.cpp` — packs any `.scene`/`.obj` into a raw `RTB1` binary with prebuilt C++ 8-bin SAH BVH and deduplicated indexed vertices.
 - `compress_rtb.py` — PNG-encodes the `RTB1` atlas and zlib-compresses its geometry/BVH payload (~4.2× smaller).

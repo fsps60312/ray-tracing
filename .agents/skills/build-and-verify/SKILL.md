@@ -64,6 +64,7 @@ Expected WSL2 / Intel Iris Xe baselines:
 - `build_city.py`: `showcase` `~15–25 s`, `full` `~90–140 s` (`districts` `~60–95 s`, `street_detail` `~15–25 s`, other stages `< 10 s`)
 - `pack_rtb` + `compress_rtb.py`: `~6–18 s`
 - `render_cli.exe` (`128 SPP`, `800×450`): `load_s` `~0.45–0.8 s`, `lod_s` `~0.3–1.2 s`, `detail_s` `~0.3–0.6 s`, `render_s` `~3–25 s` (`25–200 ms/spp`), `io_s` `< 0.3 s`, `ppm_to_png` `< 0.5 s`
+- `tools/render_video.py` (persistent GL Compute session, `640×360`): `showcase_tour` `144 f @ 32 SPP` = `7.14 s` (`47 ms/f` + `1.76 s` `ffmpeg`); `taipei_tour` `.rtp` `48 f @ 16 SPP` = `48.67 s` (`load=0.45 s`, `avg=0.967 s/f` incl. LOD rebuilds, `ffmpeg=1.52 s`)
 
 Whenever any stage prints `[timing][SLOW]` or runs `> 2×` baseline:
 1. **Stop immediately** instead of letting long batches run.
@@ -82,4 +83,5 @@ Whenever any stage prints `[timing][SLOW]` or runs `> 2×` baseline:
 - **Native Windows WGL GL 4.3 Compute (`make render-cli-win`) & Intel VTune:** Cross-compiling `build/render_cli.exe` with Zig Clang 22 + `-g` (`-Wl,--subsystem,console`) unlocks native Intel Iris Xe OpenGL 4.3 Compute (**~6–10× faster** than WSL2 Mesa D3D12 FBO!) and full symbol/line resolution in Intel VTune Profiler (`vtune.exe -collect hotspots`, user-mode works without admin). When invoking Windows `.exe` binaries from WSL2 Python/bash, ALWAYS redirect stdin (`stdin=subprocess.DEVNULL` or `< /dev/null`) or WSL2 interop hangs at 0% CPU.
 - **WSL2 9p `weakly_canonical()` stall:** On scenes with 100k+ `instance` directives, cache `canonical_key()` results in `ObjAssetCache::path_key_cache` so `pack_rtb` never calls `stat()` 116k times over 9p.
 - **Smooth interactive navigation & strip-parallel `RTG1`:** Keep `AsyncSceneUpdater` off the UI thread with `gen_` invalidation, split `atlas_dirty`/`materials_dirty` from `scene.dirty`, reuse `detail_tex` via `gfx_upload_texture_rgba8`, and use per-strip `owner` masks in `rasterize_rtg_decoded()` (`detail_s` dropped `1.39 s → 0.34 s` @ `2048 px`). Always drop resolution to `0.5×` & bounces to `2` during active camera input (`Fast Nav`).
+- **WSL2 `.exe` relative paths:** Windows `render_cli.exe` treats absolute Linux `/mnt/c/...` paths as `C:\mnt\c\...`. In Python wrappers (`tools/render_video.py`), pass `os.path.relpath(p.resolve(), cwd)` via `to_cli_path()` so paths work identically on Linux and Windows.
 

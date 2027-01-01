@@ -53,6 +53,7 @@ JS_ORDER = [
     "scenes.js",
     "app.js",
     "obj_loader.js",
+    "camera_script.js",
     "controls.js",
     "backend_webgpu.js",
     "backend_webgl2.js",

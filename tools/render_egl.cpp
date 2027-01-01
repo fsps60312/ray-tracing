@@ -169,6 +169,68 @@ struct HeadlessEglContext::Impl {
     std::string renderer;
     EglGlFuncs gl{};
 
+    struct PersistentState {
+        // Compute path
+        GLuint c_prog = 0;
+        GLuint c_sph_b = 0;
+        GLuint c_tri_b = 0;
+        GLuint c_bvh_b = 0;
+        GLuint c_mat_b = 0;
+        GLuint c_inst_b = 0;
+        GLint c_u_start = -1;
+        GLint c_u_count = -1;
+        int c_samples_per_pass = kSamplesPerPass;
+        bool c_init = false;
+
+        // Fragment FBO fallback path
+        GLuint f_prog = 0;
+        GLuint f_vao = 0;
+        GLuint f_sph_t = 0;
+        GLuint f_tri_t = 0;
+        GLuint f_bvh_t = 0;
+        GLuint f_mat_t = 0;
+        GLuint f_inst_t = 0;
+        GLint f_u_start = -1;
+        GLint f_u_count = -1;
+        int f_samples_per_pass = kSamplesPerPass;
+        bool f_init = false;
+
+        // Shared textures / framebuffer
+        GLuint atlas_tex = 0;
+        GLuint detail_tex = 0;
+        GLuint accum_tex = 0;
+        GLuint fbo = 0;
+        int accum_w = 0;
+        int accum_h = 0;
+        int detail_w = 0;
+        int detail_h = 0;
+        const Scene* last_scene = nullptr;
+
+        void release(const EglGlFuncs& g) noexcept {
+            if (fbo) { g.glDeleteFramebuffers(1, &fbo); fbo = 0; }
+            if (accum_tex) { glDeleteTextures(1, &accum_tex); accum_tex = 0; }
+            if (atlas_tex) { glDeleteTextures(1, &atlas_tex); atlas_tex = 0; }
+            if (detail_tex) { glDeleteTextures(1, &detail_tex); detail_tex = 0; }
+            if (c_sph_b) { g.glDeleteBuffers(1, &c_sph_b); c_sph_b = 0; }
+            if (c_tri_b) { g.glDeleteBuffers(1, &c_tri_b); c_tri_b = 0; }
+            if (c_bvh_b) { g.glDeleteBuffers(1, &c_bvh_b); c_bvh_b = 0; }
+            if (c_mat_b) { g.glDeleteBuffers(1, &c_mat_b); c_mat_b = 0; }
+            if (c_inst_b) { g.glDeleteBuffers(1, &c_inst_b); c_inst_b = 0; }
+            if (c_prog) { g.glDeleteProgram(c_prog); c_prog = 0; }
+            if (f_sph_t) { glDeleteTextures(1, &f_sph_t); f_sph_t = 0; }
+            if (f_tri_t) { glDeleteTextures(1, &f_tri_t); f_tri_t = 0; }
+            if (f_bvh_t) { glDeleteTextures(1, &f_bvh_t); f_bvh_t = 0; }
+            if (f_mat_t) { glDeleteTextures(1, &f_mat_t); f_mat_t = 0; }
+            if (f_inst_t) { glDeleteTextures(1, &f_inst_t); f_inst_t = 0; }
+            if (f_vao) { g.glDeleteVertexArrays(1, &f_vao); f_vao = 0; }
+            if (f_prog) { g.glDeleteProgram(f_prog); f_prog = 0; }
+            accum_w = accum_h = detail_w = detail_h = 0;
+            c_init = f_init = false;
+            last_scene = nullptr;
+        }
+    };
+    PersistentState ps{};
+
     ~Impl() noexcept { destroy(); }
 
     void destroy() noexcept {
@@ -181,6 +243,7 @@ struct HeadlessEglContext::Impl {
             return;
         }
         if (dpy != EGL_NO_DISPLAY) {
+            ps.release(gl);
             eglMakeCurrent(dpy, EGL_NO_SURFACE, EGL_NO_SURFACE, EGL_NO_CONTEXT);
             if (surf != EGL_NO_SURFACE) eglDestroySurface(dpy, surf);
             if (ctx != EGL_NO_CONTEXT) eglDestroyContext(dpy, ctx);
@@ -191,6 +254,7 @@ struct HeadlessEglContext::Impl {
         }
 #elif defined(_WIN32)
         if (hglrc) {
+            if (!device_lost) ps.release(gl);
             wglMakeCurrent(nullptr, nullptr);
             wglDeleteContext(hglrc);
             hglrc = nullptr;
@@ -394,18 +458,20 @@ const std::string& HeadlessEglContext::renderer() const noexcept {
     return impl_ ? impl_->renderer : kEmpty;
 }
 
-std::optional<std::vector<Vec3>> render_scene_gpu(
+std::optional<std::vector<Vec3>> render_scene_gpu_session(
     HeadlessEglContext& egl,
-    const Scene& scene,
+    Scene& scene,
     int width,
     int height,
     int spp,
     int max_bounces,
     std::string& out_mode_label,
+    bool quiet_progress,
     const PreviewCallback& on_preview,
     double preview_interval_s) {
-    if (!egl.impl_) return std::nullopt;
+    if (!egl.impl_ || egl.impl_->device_lost) return std::nullopt;
     const auto& gl = egl.impl_->gl;
+    auto& ps = egl.impl_->ps;
     const float aspect = static_cast<float>(width) / static_cast<float>(height);
     const GpuCamera cam = scene.camera.compute_gpu_camera(aspect);
 
@@ -426,79 +492,118 @@ std::optional<std::vector<Vec3>> render_scene_gpu(
         }
         on_preview(completed, spp, preview_buf);
     };
-    const GLuint atlas_tex = gl_util::create_rgba8_texture(scene.atlas_width, scene.atlas_height, scene.atlas_rgba);
-    const GLuint detail_tex = gl_util::create_rgba8_texture(scene.detail_width, scene.detail_height, scene.detail_rgba);
-    const auto free_scene_tex = [&]() {
-        glDeleteTextures(1, &detail_tex);
-        glDeleteTextures(1, &atlas_tex);
-    };
+
+    const bool scene_changed = (ps.last_scene != &scene);
+
+    // Ensure shared atlas texture is uploaded only when changed.
+    if (!ps.atlas_tex || scene_changed || scene.atlas_dirty) {
+        if (ps.atlas_tex) glDeleteTextures(1, &ps.atlas_tex);
+        ps.atlas_tex = gl_util::create_rgba8_texture(scene.atlas_width, scene.atlas_height, scene.atlas_rgba);
+        scene.atlas_dirty = false;
+    }
+
+    // Update ground detail overlay in-place via glTexSubImage2D when dimensions match.
+    if (!ps.detail_tex || scene_changed || scene.detail_dirty) {
+        if (ps.detail_tex && scene.detail_width == ps.detail_w && scene.detail_height == ps.detail_h) {
+            glBindTexture(GL_TEXTURE_2D, ps.detail_tex);
+            glPixelStorei(GL_UNPACK_ALIGNMENT, 1);
+            glTexSubImage2D(GL_TEXTURE_2D, 0, 0, 0, ps.detail_w, ps.detail_h,
+                            GL_RGBA, GL_UNSIGNED_BYTE, scene.detail_rgba.data());
+            glBindTexture(GL_TEXTURE_2D, 0);
+        } else {
+            if (ps.detail_tex) glDeleteTextures(1, &ps.detail_tex);
+            ps.detail_tex = gl_util::create_rgba8_texture(scene.detail_width, scene.detail_height, scene.detail_rgba);
+            ps.detail_w = scene.detail_width;
+            ps.detail_h = scene.detail_height;
+        }
+        scene.detail_dirty = false;
+    }
+
+    // Ensure accumulation texture & FBO match requested resolution.
+    if (!ps.accum_tex || ps.accum_w != width || ps.accum_h != height) {
+        if (ps.accum_tex) glDeleteTextures(1, &ps.accum_tex);
+        glGenTextures(1, &ps.accum_tex);
+        glBindTexture(GL_TEXTURE_2D, ps.accum_tex);
+        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_NEAREST);
+        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_NEAREST);
+        glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA32F, width, height, 0, GL_RGBA, GL_FLOAT, nullptr);
+        glBindTexture(GL_TEXTURE_2D, 0);
+        ps.accum_w = width;
+        ps.accum_h = height;
+        if (!ps.fbo) gl.glGenFramebuffers(1, &ps.fbo);
+        gl.glBindFramebuffer(GL_FRAMEBUFFER, ps.fbo);
+        gl.glFramebufferTexture2D(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, GL_TEXTURE_2D, ps.accum_tex, 0);
+    } else {
+        gl.glBindFramebuffer(GL_FRAMEBUFFER, ps.fbo);
+    }
 
     if (egl.impl_->has_compute) {
-        const std::string compute_src = shaders::build_compute_batch_shader();
-        const GLuint cs = gl_util::compile_shader(gl, GL_COMPUTE_SHADER, compute_src, "render_cli");
-        if (!cs) {
-            free_scene_tex();
-            return std::nullopt;
-        }
-        const GLuint prog = gl_util::link_program(gl, cs, 0, "render_cli");
-        gl.glDeleteShader(cs);
-        if (!prog) {
-            free_scene_tex();
-            return std::nullopt;
+        if (!ps.c_init) {
+            const std::string compute_src = shaders::build_compute_batch_shader();
+            const GLuint cs = gl_util::compile_shader(gl, GL_COMPUTE_SHADER, compute_src, "render_cli");
+            if (!cs) return std::nullopt;
+            const GLuint prog = gl_util::link_program(gl, cs, 0, "render_cli");
+            gl.glDeleteShader(cs);
+            if (!prog) return std::nullopt;
+            ps.c_prog = prog;
+            gl.glGenBuffers(1, &ps.c_sph_b);
+            gl.glGenBuffers(1, &ps.c_tri_b);
+            gl.glGenBuffers(1, &ps.c_bvh_b);
+            gl.glGenBuffers(1, &ps.c_mat_b);
+            gl.glGenBuffers(1, &ps.c_inst_b);
+            ps.c_u_start = gl.glGetUniformLocation(ps.c_prog, "u_sample_start");
+            ps.c_u_count = gl.glGetUniformLocation(ps.c_prog, "u_sample_count");
+            ps.c_samples_per_pass = (scene.triangles.size() > 500000u) ? 1 :
+                                    (scene.triangles.size() > 300000u) ? 2 :
+                                    (scene.triangles.size() > 50000u) ? 4 : kSamplesPerPass;
+            ps.c_init = true;
         }
 
-        auto make_ssbo = [&](const void* data, size_t bytes, size_t min_bytes) {
-            GLuint b = 0;
-            gl.glGenBuffers(1, &b);
-            gl.glBindBuffer(GL_SHADER_STORAGE_BUFFER, b);
+        auto upload_ssbo = [&](GLuint buf, const void* data, size_t bytes, size_t min_bytes) {
+            gl.glBindBuffer(GL_SHADER_STORAGE_BUFFER, buf);
             if (bytes > 0u) {
                 gl.glBufferData(GL_SHADER_STORAGE_BUFFER, static_cast<GLsizeiptr>(bytes), data, GL_DYNAMIC_DRAW);
             } else {
                 std::vector<uint8_t> z(min_bytes, 0u);
                 gl.glBufferData(GL_SHADER_STORAGE_BUFFER, static_cast<GLsizeiptr>(z.size()), z.data(), GL_DYNAMIC_DRAW);
             }
-            return b;
         };
 
-        const GLuint sph_b = make_ssbo(scene.spheres.data(), scene.spheres.size() * sizeof(GpuSphere), sizeof(GpuSphere));
-        const GLuint tri_b = make_ssbo(scene.triangles.data(), scene.triangles.size() * sizeof(GpuTriangle), sizeof(GpuTriangle));
-        const GLuint bvh_b = make_ssbo(scene.bvh_nodes.data(), scene.bvh_nodes.size() * sizeof(GpuBvhNode), sizeof(GpuBvhNode));
-        const GLuint mat_b = make_ssbo(scene.materials.data(), scene.materials.size() * sizeof(GpuMaterial), sizeof(GpuMaterial));
-        const GLuint inst_b = make_ssbo(scene.instances.data(), scene.instances.size() * sizeof(GpuInstance), sizeof(GpuInstance));
+        if (scene_changed || scene.dirty) {
+            upload_ssbo(ps.c_sph_b, scene.spheres.data(), scene.spheres.size() * sizeof(GpuSphere), sizeof(GpuSphere));
+            upload_ssbo(ps.c_tri_b, scene.triangles.data(), scene.triangles.size() * sizeof(GpuTriangle), sizeof(GpuTriangle));
+            upload_ssbo(ps.c_bvh_b, scene.bvh_nodes.data(), scene.bvh_nodes.size() * sizeof(GpuBvhNode), sizeof(GpuBvhNode));
+            upload_ssbo(ps.c_mat_b, scene.materials.data(), scene.materials.size() * sizeof(GpuMaterial), sizeof(GpuMaterial));
+            upload_ssbo(ps.c_inst_b, scene.instances.data(), scene.instances.size() * sizeof(GpuInstance), sizeof(GpuInstance));
+            scene.dirty = false;
+            scene.materials_dirty = false;
+        } else if (scene.materials_dirty) {
+            upload_ssbo(ps.c_mat_b, scene.materials.data(), scene.materials.size() * sizeof(GpuMaterial), sizeof(GpuMaterial));
+            scene.materials_dirty = false;
+        }
+        ps.last_scene = &scene;
 
-        GLuint tex = 0;
-        glGenTextures(1, &tex);
-        glBindTexture(GL_TEXTURE_2D, tex);
-        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_NEAREST);
-        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_NEAREST);
-        glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA32F, width, height, 0, GL_RGBA, GL_FLOAT, nullptr);
+        glDisable(GL_BLEND);
+        glClearColor(0.0f, 0.0f, 0.0f, 0.0f);
+        glClear(GL_COLOR_BUFFER_BIT);
 
-        GLuint fbo = 0;
-        gl.glGenFramebuffers(1, &fbo);
-        gl.glBindFramebuffer(GL_FRAMEBUFFER, fbo);
-        gl.glFramebufferTexture2D(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, GL_TEXTURE_2D, tex, 0);
-
-        gl.glUseProgram(prog);
-        gl.glBindImageTexture(0, tex, 0, GL_FALSE, 0, GL_READ_WRITE, GL_RGBA32F);
-        gl.glBindBufferBase(GL_SHADER_STORAGE_BUFFER, 1, sph_b);
-        gl.glBindBufferBase(GL_SHADER_STORAGE_BUFFER, 2, tri_b);
-        gl.glBindBufferBase(GL_SHADER_STORAGE_BUFFER, 3, bvh_b);
-        gl.glBindBufferBase(GL_SHADER_STORAGE_BUFFER, 4, mat_b);
-        gl.glBindBufferBase(GL_SHADER_STORAGE_BUFFER, 5, inst_b);
+        gl.glUseProgram(ps.c_prog);
+        gl.glBindImageTexture(0, ps.accum_tex, 0, GL_FALSE, 0, GL_READ_WRITE, GL_RGBA32F);
+        gl.glBindBufferBase(GL_SHADER_STORAGE_BUFFER, 1, ps.c_sph_b);
+        gl.glBindBufferBase(GL_SHADER_STORAGE_BUFFER, 2, ps.c_tri_b);
+        gl.glBindBufferBase(GL_SHADER_STORAGE_BUFFER, 3, ps.c_bvh_b);
+        gl.glBindBufferBase(GL_SHADER_STORAGE_BUFFER, 4, ps.c_mat_b);
+        gl.glBindBufferBase(GL_SHADER_STORAGE_BUFFER, 5, ps.c_inst_b);
         gl.glActiveTexture(GL_TEXTURE0);
-        glBindTexture(GL_TEXTURE_2D, atlas_tex);
-        gl.glUniform1i(gl.glGetUniformLocation(prog, "u_tex_atlas"), 0);
+        glBindTexture(GL_TEXTURE_2D, ps.atlas_tex);
+        gl.glUniform1i(gl.glGetUniformLocation(ps.c_prog, "u_tex_atlas"), 0);
         gl.glActiveTexture(GL_TEXTURE0 + 1u);
-        glBindTexture(GL_TEXTURE_2D, detail_tex);
-        gl.glUniform1i(gl.glGetUniformLocation(prog, "u_detail_tex"), 1);
-        bind_common_scene_uniforms(gl, prog, scene, cam, max_bounces);
+        glBindTexture(GL_TEXTURE_2D, ps.detail_tex);
+        gl.glUniform1i(gl.glGetUniformLocation(ps.c_prog, "u_detail_tex"), 1);
+        bind_common_scene_uniforms(gl, ps.c_prog, scene, cam, max_bounces);
 
-        int samples_per_pass = (scene.triangles.size() > 500000u) ? 1 :
-                               (scene.triangles.size() > 300000u) ? 2 :
-                               (scene.triangles.size() > 50000u) ? 4 : kSamplesPerPass;
         constexpr int kMaxComputePass = 16;
-        const GLint u_start = gl.glGetUniformLocation(prog, "u_sample_start");
-        const GLint u_count = gl.glGetUniformLocation(prog, "u_sample_count");
+        int& samples_per_pass = ps.c_samples_per_pass;
         const auto gx = static_cast<GLuint>((width + 7) / 8);
         const auto gy = static_cast<GLuint>((height + 7) / 8);
         const auto t_start = std::chrono::steady_clock::now();
@@ -507,8 +612,8 @@ std::optional<std::vector<Vec3>> render_scene_gpu(
         for (int s = 0; s < spp; ) {
             const int batch = std::min(samples_per_pass, spp - s);
             const auto pass_t0 = std::chrono::steady_clock::now();
-            gl.glUniform1i(u_start, s);
-            gl.glUniform1i(u_count, batch);
+            gl.glUniform1i(ps.c_u_start, s);
+            gl.glUniform1i(ps.c_u_count, batch);
             gl.glDispatchCompute(gx, gy, 1);
             gl.glMemoryBarrier(GL_SHADER_IMAGE_ACCESS_BARRIER_BIT | GL_TEXTURE_FETCH_BARRIER_BIT);
             glFinish();
@@ -523,15 +628,17 @@ std::optional<std::vector<Vec3>> render_scene_gpu(
                 }
             }
             const int completed = s;
-            const double since = std::chrono::duration<double>(now - last_report).count();
-            if (since >= 1.5 || (completed == spp && spp >= 32)) {
-                const double elapsed = std::chrono::duration<double>(now - t_start).count();
-                const double pct = 100.0 * static_cast<double>(completed) / static_cast<double>(spp);
-                const double eta = (completed > 0) ? elapsed * static_cast<double>(spp - completed) / static_cast<double>(completed) : 0.0;
-                std::printf("[progress] stage=render_gpu done=%d total=%d pct=%.1f elapsed_s=%.1f eta_s=%.1f label=GPU %d/%d spp\n",
-                            completed, spp, pct, elapsed, eta, completed, spp);
-                std::fflush(stdout);
-                last_report = now;
+            if (!quiet_progress) {
+                const double since = std::chrono::duration<double>(now - last_report).count();
+                if (since >= 1.5 || (completed == spp && spp >= 32)) {
+                    const double elapsed = std::chrono::duration<double>(now - t_start).count();
+                    const double pct = 100.0 * static_cast<double>(completed) / static_cast<double>(spp);
+                    const double eta = (completed > 0) ? elapsed * static_cast<double>(spp - completed) / static_cast<double>(completed) : 0.0;
+                    std::printf("[progress] stage=render_gpu done=%d total=%d pct=%.1f elapsed_s=%.1f eta_s=%.1f label=GPU %d/%d spp\n",
+                                completed, spp, pct, elapsed, eta, completed, spp);
+                    std::fflush(stdout);
+                    last_report = now;
+                }
             }
             if (on_preview && completed < spp &&
                 std::chrono::duration<double>(now - last_preview).count() >= safe_interval) {
@@ -542,77 +649,62 @@ std::optional<std::vector<Vec3>> render_scene_gpu(
         glFinish();
         glReadPixels(0, 0, width, height, GL_RGBA, GL_FLOAT, rgba.data());
         const GLenum err = glGetError();
-
-        gl.glBindFramebuffer(GL_FRAMEBUFFER, 0);
-        gl.glDeleteFramebuffers(1, &fbo);
-        glDeleteTextures(1, &tex);
-        gl.glDeleteBuffers(1, &sph_b);
-        gl.glDeleteBuffers(1, &tri_b);
-        gl.glDeleteBuffers(1, &bvh_b);
-        gl.glDeleteBuffers(1, &mat_b);
-        gl.glDeleteBuffers(1, &inst_b);
-        gl.glDeleteProgram(prog);
         if (err != GL_NO_ERROR) {
             std::fprintf(stderr, "[render_cli] WARN: GL error 0x%x after readback; falling back to CPU\n",
                          static_cast<unsigned>(err));
             egl.impl_->device_lost = true;
-            free_scene_tex();
             return std::nullopt;
         }
         out_mode_label = "GL Compute";
     } else {
-        const std::string vs_src = shaders::build_fullscreen_vert_330();
-        const std::string fs_src = shaders::build_fragment_batch_shader();
-        const GLuint vs = gl_util::compile_shader(gl, GL_VERTEX_SHADER, vs_src, "render_cli");
-        const GLuint fs = gl_util::compile_shader(gl, GL_FRAGMENT_SHADER, fs_src, "render_cli");
-        if (!vs || !fs) {
-            if (vs) gl.glDeleteShader(vs);
-            if (fs) gl.glDeleteShader(fs);
-            free_scene_tex();
-            return std::nullopt;
+        if (!ps.f_init) {
+            const std::string vs_src = shaders::build_fullscreen_vert_330();
+            const std::string fs_src = shaders::build_fragment_batch_shader();
+            const GLuint vs = gl_util::compile_shader(gl, GL_VERTEX_SHADER, vs_src, "render_cli");
+            const GLuint fs = gl_util::compile_shader(gl, GL_FRAGMENT_SHADER, fs_src, "render_cli");
+            if (!vs || !fs) {
+                if (vs) gl.glDeleteShader(vs);
+                if (fs) gl.glDeleteShader(fs);
+                return std::nullopt;
+            }
+            const GLuint prog = gl_util::link_program(gl, vs, fs, "render_cli");
+            gl.glDeleteShader(vs);
+            gl.glDeleteShader(fs);
+            if (!prog) return std::nullopt;
+            ps.f_prog = prog;
+            gl.glGenVertexArrays(1, &ps.f_vao);
+            ps.f_u_start = gl.glGetUniformLocation(ps.f_prog, "u_sample_start");
+            ps.f_u_count = gl.glGetUniformLocation(ps.f_prog, "u_sample_count");
+            ps.f_samples_per_pass = (scene.triangles.size() > 500000u) ? 1 :
+                                    (scene.triangles.size() > 300000u) ? 2 :
+                                    (scene.triangles.size() > 50000u) ? 4 : kSamplesPerPass;
+            ps.f_init = true;
         }
-        const GLuint prog = gl_util::link_program(gl, vs, fs, "render_cli");
-        gl.glDeleteShader(vs);
-        gl.glDeleteShader(fs);
-        if (!prog) {
-            free_scene_tex();
-            return std::nullopt;
-        }
 
-        const GLuint sph_t = create_rgba32f_data_tex(scene.spheres.data(), scene.spheres.size() * 3u);
-        const GLuint tri_t = create_rgba32f_data_tex(scene.triangles.data(), scene.triangles.size() * 7u);
-        const GLuint bvh_t = create_rgba32f_data_tex(scene.bvh_nodes.data(), scene.bvh_nodes.size() * 2u);
-        const GLuint mat_t = create_rgba32f_data_tex(scene.materials.data(), scene.materials.size() * 4u);
-        const GLuint inst_t = create_rgba32f_data_tex(scene.instances.data(), scene.instances.size() * 2u);
-
-        GLuint vao = 0;
-        gl.glGenVertexArrays(1, &vao);
-
-        GLuint tex = 0;
-        glGenTextures(1, &tex);
-        glBindTexture(GL_TEXTURE_2D, tex);
-        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_NEAREST);
-        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_NEAREST);
-        glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA32F, width, height, 0, GL_RGBA, GL_FLOAT, nullptr);
-
-        GLuint fbo = 0;
-        gl.glGenFramebuffers(1, &fbo);
-        gl.glBindFramebuffer(GL_FRAMEBUFFER, fbo);
-        gl.glFramebufferTexture2D(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, GL_TEXTURE_2D, tex, 0);
         if (gl.glCheckFramebufferStatus(GL_FRAMEBUFFER) != GL_FRAMEBUFFER_COMPLETE) {
             std::fprintf(stderr, "[render_cli] RGBA32F FBO incomplete\n");
-            gl.glDeleteFramebuffers(1, &fbo);
-            glDeleteTextures(1, &tex);
-            glDeleteTextures(1, &sph_t);
-            glDeleteTextures(1, &tri_t);
-            glDeleteTextures(1, &bvh_t);
-            glDeleteTextures(1, &mat_t);
-            glDeleteTextures(1, &inst_t);
-            free_scene_tex();
-            gl.glDeleteVertexArrays(1, &vao);
-            gl.glDeleteProgram(prog);
             return std::nullopt;
         }
+
+        if (scene_changed || scene.dirty) {
+            if (ps.f_sph_t) glDeleteTextures(1, &ps.f_sph_t);
+            if (ps.f_tri_t) glDeleteTextures(1, &ps.f_tri_t);
+            if (ps.f_bvh_t) glDeleteTextures(1, &ps.f_bvh_t);
+            if (ps.f_mat_t) glDeleteTextures(1, &ps.f_mat_t);
+            if (ps.f_inst_t) glDeleteTextures(1, &ps.f_inst_t);
+            ps.f_sph_t = create_rgba32f_data_tex(scene.spheres.data(), scene.spheres.size() * 3u);
+            ps.f_tri_t = create_rgba32f_data_tex(scene.triangles.data(), scene.triangles.size() * 7u);
+            ps.f_bvh_t = create_rgba32f_data_tex(scene.bvh_nodes.data(), scene.bvh_nodes.size() * 2u);
+            ps.f_mat_t = create_rgba32f_data_tex(scene.materials.data(), scene.materials.size() * 4u);
+            ps.f_inst_t = create_rgba32f_data_tex(scene.instances.data(), scene.instances.size() * 2u);
+            scene.dirty = false;
+            scene.materials_dirty = false;
+        } else if (scene.materials_dirty) {
+            if (ps.f_mat_t) glDeleteTextures(1, &ps.f_mat_t);
+            ps.f_mat_t = create_rgba32f_data_tex(scene.materials.data(), scene.materials.size() * 4u);
+            scene.materials_dirty = false;
+        }
+        ps.last_scene = &scene;
 
         glViewport(0, 0, width, height);
         glDisable(GL_DEPTH_TEST);
@@ -622,39 +714,35 @@ std::optional<std::vector<Vec3>> render_scene_gpu(
         glEnable(GL_BLEND);
         glBlendFunc(GL_ONE, GL_ONE);
 
-        gl.glUseProgram(prog);
-        gl.glBindVertexArray(vao);
-        gl.glActiveTexture(GL_TEXTURE0 + 0u); glBindTexture(GL_TEXTURE_2D, atlas_tex);
-        gl.glActiveTexture(GL_TEXTURE0 + 1u); glBindTexture(GL_TEXTURE_2D, sph_t);
-        gl.glActiveTexture(GL_TEXTURE0 + 2u); glBindTexture(GL_TEXTURE_2D, tri_t);
-        gl.glActiveTexture(GL_TEXTURE0 + 3u); glBindTexture(GL_TEXTURE_2D, bvh_t);
-        gl.glActiveTexture(GL_TEXTURE0 + 4u); glBindTexture(GL_TEXTURE_2D, mat_t);
-        gl.glActiveTexture(GL_TEXTURE0 + 5u); glBindTexture(GL_TEXTURE_2D, inst_t);
-        gl.glActiveTexture(GL_TEXTURE0 + 6u); glBindTexture(GL_TEXTURE_2D, detail_tex);
-        gl.glUniform1i(gl.glGetUniformLocation(prog, "u_tex_atlas"), 0);
-        gl.glUniform1i(gl.glGetUniformLocation(prog, "u_sphere_tex"), 1);
-        gl.glUniform1i(gl.glGetUniformLocation(prog, "u_tri_tex"), 2);
-        gl.glUniform1i(gl.glGetUniformLocation(prog, "u_bvh_tex"), 3);
-        gl.glUniform1i(gl.glGetUniformLocation(prog, "u_mat_tex"), 4);
-        gl.glUniform1i(gl.glGetUniformLocation(prog, "u_inst_tex"), 5);
-        gl.glUniform1i(gl.glGetUniformLocation(prog, "u_detail_tex"), 6);
-        gl.glUniform2f(gl.glGetUniformLocation(prog, "u_res"), static_cast<float>(width), static_cast<float>(height));
-        bind_common_scene_uniforms(gl, prog, scene, cam, max_bounces);
+        gl.glUseProgram(ps.f_prog);
+        gl.glBindVertexArray(ps.f_vao);
+        gl.glActiveTexture(GL_TEXTURE0 + 0u); glBindTexture(GL_TEXTURE_2D, ps.atlas_tex);
+        gl.glActiveTexture(GL_TEXTURE0 + 1u); glBindTexture(GL_TEXTURE_2D, ps.f_sph_t);
+        gl.glActiveTexture(GL_TEXTURE0 + 2u); glBindTexture(GL_TEXTURE_2D, ps.f_tri_t);
+        gl.glActiveTexture(GL_TEXTURE0 + 3u); glBindTexture(GL_TEXTURE_2D, ps.f_bvh_t);
+        gl.glActiveTexture(GL_TEXTURE0 + 4u); glBindTexture(GL_TEXTURE_2D, ps.f_mat_t);
+        gl.glActiveTexture(GL_TEXTURE0 + 5u); glBindTexture(GL_TEXTURE_2D, ps.f_inst_t);
+        gl.glActiveTexture(GL_TEXTURE0 + 6u); glBindTexture(GL_TEXTURE_2D, ps.detail_tex);
+        gl.glUniform1i(gl.glGetUniformLocation(ps.f_prog, "u_tex_atlas"), 0);
+        gl.glUniform1i(gl.glGetUniformLocation(ps.f_prog, "u_sphere_tex"), 1);
+        gl.glUniform1i(gl.glGetUniformLocation(ps.f_prog, "u_tri_tex"), 2);
+        gl.glUniform1i(gl.glGetUniformLocation(ps.f_prog, "u_bvh_tex"), 3);
+        gl.glUniform1i(gl.glGetUniformLocation(ps.f_prog, "u_mat_tex"), 4);
+        gl.glUniform1i(gl.glGetUniformLocation(ps.f_prog, "u_inst_tex"), 5);
+        gl.glUniform1i(gl.glGetUniformLocation(ps.f_prog, "u_detail_tex"), 6);
+        gl.glUniform2f(gl.glGetUniformLocation(ps.f_prog, "u_res"), static_cast<float>(width), static_cast<float>(height));
+        bind_common_scene_uniforms(gl, ps.f_prog, scene, cam, max_bounces);
 
-        int samples_per_pass = (scene.triangles.size() > 500000u) ? 1 :
-                               (scene.triangles.size() > 300000u) ? 2 :
-                               (scene.triangles.size() > 50000u) ? 4 : kSamplesPerPass;
         constexpr int kMaxFboPass = 8;
-        const GLint u_start = gl.glGetUniformLocation(prog, "u_sample_start");
-        const GLint u_count = gl.glGetUniformLocation(prog, "u_sample_count");
+        int& samples_per_pass = ps.f_samples_per_pass;
         const auto t_start = std::chrono::steady_clock::now();
         auto last_report = t_start;
         auto last_preview = t_start;
         for (int s = 0; s < spp; ) {
             const int batch = std::min(samples_per_pass, spp - s);
             const auto pass_t0 = std::chrono::steady_clock::now();
-            gl.glUniform1i(u_start, s);
-            gl.glUniform1i(u_count, batch);
+            gl.glUniform1i(ps.f_u_start, s);
+            gl.glUniform1i(ps.f_u_count, batch);
             glDrawArrays(GL_TRIANGLES, 0, 3);
             glFinish();
             const auto now = std::chrono::steady_clock::now();
@@ -668,15 +756,17 @@ std::optional<std::vector<Vec3>> render_scene_gpu(
                 }
             }
             const int completed = s;
-            const double since = std::chrono::duration<double>(now - last_report).count();
-            if (since >= 1.5 || (completed == spp && spp >= 32)) {
-                const double elapsed = std::chrono::duration<double>(now - t_start).count();
-                const double pct = 100.0 * static_cast<double>(completed) / static_cast<double>(spp);
-                const double eta = (completed > 0) ? elapsed * static_cast<double>(spp - completed) / static_cast<double>(completed) : 0.0;
-                std::printf("[progress] stage=render_gpu done=%d total=%d pct=%.1f elapsed_s=%.1f eta_s=%.1f label=GPU %d/%d spp\n",
-                            completed, spp, pct, elapsed, eta, completed, spp);
-                std::fflush(stdout);
-                last_report = now;
+            if (!quiet_progress) {
+                const double since = std::chrono::duration<double>(now - last_report).count();
+                if (since >= 1.5 || (completed == spp && spp >= 32)) {
+                    const double elapsed = std::chrono::duration<double>(now - t_start).count();
+                    const double pct = 100.0 * static_cast<double>(completed) / static_cast<double>(spp);
+                    const double eta = (completed > 0) ? elapsed * static_cast<double>(spp - completed) / static_cast<double>(completed) : 0.0;
+                    std::printf("[progress] stage=render_gpu done=%d total=%d pct=%.1f elapsed_s=%.1f eta_s=%.1f label=GPU %d/%d spp\n",
+                                completed, spp, pct, elapsed, eta, completed, spp);
+                    std::fflush(stdout);
+                    last_report = now;
+                }
             }
             if (on_preview && completed < spp &&
                 std::chrono::duration<double>(now - last_preview).count() >= safe_interval) {
@@ -686,31 +776,18 @@ std::optional<std::vector<Vec3>> render_scene_gpu(
         }
         glFinish();
         glReadPixels(0, 0, width, height, GL_RGBA, GL_FLOAT, rgba.data());
-        const GLenum err = glGetError();
-
         glDisable(GL_BLEND);
         gl.glBindVertexArray(0);
-        gl.glBindFramebuffer(GL_FRAMEBUFFER, 0);
-        gl.glDeleteFramebuffers(1, &fbo);
-        glDeleteTextures(1, &tex);
-        glDeleteTextures(1, &sph_t);
-        glDeleteTextures(1, &tri_t);
-        glDeleteTextures(1, &bvh_t);
-        glDeleteTextures(1, &mat_t);
-        glDeleteTextures(1, &inst_t);
-        gl.glDeleteVertexArrays(1, &vao);
-        gl.glDeleteProgram(prog);
+        const GLenum err = glGetError();
         if (err != GL_NO_ERROR) {
             std::fprintf(stderr, "[render_cli] WARN: GL error 0x%x after readback; falling back to CPU\n",
                          static_cast<unsigned>(err));
             egl.impl_->device_lost = true;
-            free_scene_tex();
             return std::nullopt;
         }
         out_mode_label = "GL Fragment FBO";
     }
 
-    free_scene_tex();
     const float inv_spp = 1.0f / static_cast<float>(spp);
     std::vector<Vec3> accum(pixel_count);
     for (size_t i = 0; i < pixel_count; ++i) {
@@ -719,6 +796,23 @@ std::optional<std::vector<Vec3>> render_scene_gpu(
                         rgba[i * 4u + 2u] * inv_spp};
     }
     return accum;
+}
+
+std::optional<std::vector<Vec3>> render_scene_gpu(
+    HeadlessEglContext& egl,
+    const Scene& scene,
+    int width,
+    int height,
+    int spp,
+    int max_bounces,
+    std::string& out_mode_label,
+    const PreviewCallback& on_preview,
+    double preview_interval_s) {
+    // Preserve const-ref compatibility for single-shot callers while clearing dirty flags on a local proxy?
+    // Safe: dirty flags are cache-upload bookkeeping only; cast is safe since single-shot callers don't rely on them.
+    Scene& mutable_scene = const_cast<Scene&>(scene);
+    return render_scene_gpu_session(egl, mutable_scene, width, height, spp, max_bounces,
+                                    out_mode_label, false, on_preview, preview_interval_s);
 }
 #else
 struct HeadlessEglContext::Impl {};
@@ -731,6 +825,11 @@ bool HeadlessEglContext::has_compute() const noexcept { return false; }
 const std::string& HeadlessEglContext::renderer() const noexcept {
     static const std::string kEmpty{};
     return kEmpty;
+}
+
+std::optional<std::vector<Vec3>> render_scene_gpu_session(
+    HeadlessEglContext&, Scene&, int, int, int, int, std::string&, bool, const PreviewCallback&, double) {
+    return std::nullopt;
 }
 
 std::optional<std::vector<Vec3>> render_scene_gpu(

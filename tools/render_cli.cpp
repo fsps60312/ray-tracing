@@ -2,12 +2,14 @@
 #include "math/color.h"
 #include "math/math.h"
 #include "render_egl.h"
+#include "scene/camera_script.h"
 #include "scene/scene.h"
 #include "tracer/tracer.h"
 
 #include <algorithm>
 #include <atomic>
 #include <chrono>
+#include <cmath>
 #include <cstdint>
 #include <cstdio>
 #include <cstdlib>
@@ -234,17 +236,30 @@ void write_live_meta_atomic(const std::filesystem::path& ppm_path,
 
 int main(int argc, char** argv) {
     std::string_view scene_arg = "all";
+    bool scene_explicit = false;
     std::string file_arg;
+    std::string script_arg;
     std::string out_name_arg;
     std::string cam_arg;
+    std::string frame_prefix = "frame_";
     BackendPref backend_pref = BackendPref::Auto;
     int width = 800;
+    bool width_explicit = false;
     int height = 450;
+    bool height_explicit = false;
     int spp = 512;
+    bool spp_explicit = false;
     int max_bounces = 8;
+    bool bounces_explicit = false;
     int ground_res = 2048;
+    bool ground_res_explicit = false;
     int tri_budget = 1850000;
+    bool tri_budget_explicit = false;
+    float fps_override = 0.0f;
+    int start_frame = 0;
+    int end_frame = -1;
     float exposure = 1.0f;
+    bool exposure_explicit = false;
     std::string sun_arg;
     std::optional<float> sky_override;
     std::optional<float> haze_override;
@@ -265,8 +280,13 @@ int main(int argc, char** argv) {
             return argv[++i];
         };
 
-        if (arg == "--scene") scene_arg = next_val();
+        if (arg == "--scene") { scene_arg = next_val(); scene_explicit = true; }
         else if (arg == "--file") file_arg = next_val();
+        else if (arg == "--script") script_arg = next_val();
+        else if (arg == "--fps") fps_override = static_cast<float>(std::atof(next_val()));
+        else if (arg == "--start-frame") start_frame = std::max(0, std::atoi(next_val()));
+        else if (arg == "--end-frame") end_frame = std::atoi(next_val());
+        else if (arg == "--frame-prefix") frame_prefix = next_val();
         else if (arg == "--out-name") out_name_arg = next_val();
         else if (arg == "--cam") cam_arg = next_val();
         else if (arg == "--backend") {
@@ -280,13 +300,13 @@ int main(int argc, char** argv) {
                 return 2;
             }
         }
-        else if (arg == "--width") width = std::atoi(next_val());
-        else if (arg == "--height") height = std::atoi(next_val());
-        else if (arg == "--spp") spp = std::atoi(next_val());
-        else if (arg == "--bounces") max_bounces = std::atoi(next_val());
-        else if (arg == "--ground-res") ground_res = std::atoi(next_val());
-        else if (arg == "--tri-budget") tri_budget = std::max(2000, std::atoi(next_val()));
-        else if (arg == "--exposure") exposure = static_cast<float>(std::atof(next_val()));
+        else if (arg == "--width") { width = std::atoi(next_val()); width_explicit = true; }
+        else if (arg == "--height") { height = std::atoi(next_val()); height_explicit = true; }
+        else if (arg == "--spp") { spp = std::atoi(next_val()); spp_explicit = true; }
+        else if (arg == "--bounces") { max_bounces = std::atoi(next_val()); bounces_explicit = true; }
+        else if (arg == "--ground-res") { ground_res = std::atoi(next_val()); ground_res_explicit = true; }
+        else if (arg == "--tri-budget") { tri_budget = std::max(2000, std::atoi(next_val())); tri_budget_explicit = true; }
+        else if (arg == "--exposure") { exposure = static_cast<float>(std::atof(next_val())); exposure_explicit = true; }
         else if (arg == "--sun") sun_arg = next_val();
         else if (arg == "--sky") sky_override = static_cast<float>(std::atof(next_val()));
         else if (arg == "--haze") haze_override = static_cast<float>(std::atof(next_val()));
@@ -297,10 +317,11 @@ int main(int argc, char** argv) {
         else if (arg == "--out-dir") out_dir = next_val();
         else {
             std::fprintf(stderr,
-                         "Usage: render_cli [--scene <id|all> | --file <path.obj|path.scene>] "
+                         "Usage: render_cli [--scene <id|all> | --file <path> | --script <script.json>] "
                          "[--backend <auto|gpu|cpu>] [--width W] [--height H] [--spp N] "
-                         "[--bounces B] [--ground-res N] [--tri-budget N] [--exposure E] [--cam tx,ty,tz,yaw,pitch,dist,fov] "
-                         "[--sun x,y,z] [--sky S] [--haze H] [--sun-direct D] "
+                         "[--bounces B] [--ground-res N] [--tri-budget N] [--exposure E] [--fps F] "
+                         "[--start-frame N] [--end-frame N] [--frame-prefix STR] "
+                         "[--cam tx,ty,tz,yaw,pitch,dist,fov] [--sun x,y,z] [--sky S] [--haze H] [--sun-direct D] "
                          "[--live-ppm PATH] [--live-interval SEC] [--out-name NAME] [--out-dir DIR] [--gpu-info]\n");
             return 2;
         }
@@ -451,6 +472,151 @@ int main(int argc, char** argv) {
         if (sun_direct_override) scene.sun_direct = std::max(0.0f, *sun_direct_override);
         return true;
     };
+
+    if (!script_arg.empty()) {
+        std::string err;
+        auto script = rt::load_camera_script_file(script_arg, &err);
+        if (!script) {
+            std::fprintf(stderr, "[render_cli] ERROR: %s\n", err.c_str());
+            return 1;
+        }
+        const int eff_w = width_explicit ? width : script->width;
+        const int eff_h = height_explicit ? height : script->height;
+        const int eff_spp = spp_explicit ? spp : script->spp;
+        const int eff_bounces = bounces_explicit ? max_bounces : script->bounces;
+        const int eff_ground_res = ground_res_explicit ? ground_res : script->ground_res;
+        const int eff_tri_budget = tri_budget_explicit ? tri_budget : script->tri_budget;
+        const float eff_fps = (fps_override > 0.0f) ? fps_override : script->fps;
+        if (eff_w <= 0 || eff_h <= 0 || eff_spp <= 0 || eff_bounces <= 0 || eff_fps <= 0.0f) {
+            std::fprintf(stderr, "[render_cli] ERROR: invalid script render settings.\n");
+            return 2;
+        }
+
+        // Resolve scene source: explicit --file > --scene > script.scene_file > fallback > preset > default
+        std::string chosen_file;
+        std::optional<rt::Scene> loaded_scene;
+        std::string scene_label;
+        const auto t_load0 = std::chrono::steady_clock::now();
+        if (!file_arg.empty()) {
+            chosen_file = file_arg;
+        } else if (!scene_explicit) {
+            if (!script->scene_file.empty() && std::filesystem::exists(script->scene_file)) {
+                chosen_file = script->scene_file;
+            } else if (!script->fallback_scene_file.empty() && std::filesystem::exists(script->fallback_scene_file)) {
+                chosen_file = script->fallback_scene_file;
+            }
+        }
+        if (!chosen_file.empty()) {
+            std::string load_err;
+            loaded_scene = rt::load_scene_from_file(chosen_file, &load_err, eff_ground_res, false);
+            if (!loaded_scene) {
+                std::fprintf(stderr, "[render_cli] ERROR: %s\n", load_err.c_str());
+                return 1;
+            }
+            scene_label = chosen_file;
+        } else {
+            const std::string_view preset_id = scene_explicit ? scene_arg : std::string_view(script->preset);
+            if (!preset_id.empty()) {
+                loaded_scene = rt::create_scene_by_id(preset_id);
+                scene_label = std::string(preset_id);
+            }
+            if (!loaded_scene) {
+                const auto presets = rt::get_scene_presets();
+                loaded_scene = presets[0].build();
+                scene_label = std::string(presets[0].id);
+            }
+        }
+        const double load_s = std::chrono::duration<double>(std::chrono::steady_clock::now() - t_load0).count();
+        rt::Scene& sc = *loaded_scene;
+        sc.tri_budget = eff_tri_budget;
+        const float dur = script->duration();
+        const int total_frames = (dur <= 1e-5f)
+                                     ? 1
+                                     : std::max(1, static_cast<int>(std::lround(dur * eff_fps)));
+        const int f0 = std::clamp(start_frame, 0, total_frames);
+        const int f1 = (end_frame < 0) ? total_frames : std::clamp(end_frame, f0, total_frames);
+        const int frame_count = f1 - f0;
+        if (frame_count <= 0) {
+            std::fprintf(stderr, "[render_cli] ERROR: empty frame range [%d, %d) of %d\n", f0, f1, total_frames);
+            return 2;
+        }
+        std::printf("[render_video] script=%s scene=%s backend=%s (%s) frames=[%d,%d)/%d fps=%.2f dur=%.2fs res=%dx%d spp=%d bounces=%d load=%.2fs\n",
+                    script_arg.c_str(), scene_label.c_str(),
+                    use_gpu ? (egl.has_compute() ? "GL Compute" : "GL FBO") : "CPU",
+                    use_gpu ? egl.renderer().c_str() : "multi-thread",
+                    f0, f1, total_frames, static_cast<double>(eff_fps), static_cast<double>(dur),
+                    eff_w, eff_h, eff_spp, eff_bounces, load_s);
+        std::fflush(stdout);
+
+        double lod_total_s = 0.0;
+        double detail_total_s = 0.0;
+        double render_total_s = 0.0;
+        double io_total_s = 0.0;
+        const auto t_seq0 = std::chrono::steady_clock::now();
+
+        for (int f = f0; f < f1; ++f) {
+            const float t = (total_frames == 1)
+                                ? 0.0f
+                                : (script->loop
+                                       ? (static_cast<float>(f) / eff_fps)
+                                       : ((static_cast<float>(f) / static_cast<float>(total_frames - 1)) * dur));
+            const rt::CameraSample samp = script->evaluate(t);
+            float frame_exposure = exposure_explicit ? exposure : 1.0f;
+            script->apply_to(sc, frame_exposure, t);
+            if (exposure_explicit) frame_exposure = exposure;
+            if (!apply_scene_overrides(sc)) return 2;
+
+            if (sc.blueprint) {
+                const auto t_lod0 = std::chrono::steady_clock::now();
+                const float move_thresh = (f == f0 || samp.is_cut) ? 0.0f : 2.0f;
+                sc.update_adaptive_lod(move_thresh);
+                lod_total_s += std::chrono::duration<double>(std::chrono::steady_clock::now() - t_lod0).count();
+            }
+            if (sc.ground_mat_index >= 0) {
+                const auto t_det0 = std::chrono::steady_clock::now();
+                sc.update_ground_detail(std::min(eff_ground_res, 4096));
+                detail_total_s += std::chrono::duration<double>(std::chrono::steady_clock::now() - t_det0).count();
+            }
+
+            const auto t_ren0 = std::chrono::steady_clock::now();
+            std::optional<std::vector<rt::Vec3>> pixels;
+            std::string mode_label;
+            if (use_gpu) {
+                pixels = rt::cli::render_scene_gpu_session(
+                    egl, sc, eff_w, eff_h, eff_spp, eff_bounces, mode_label, /*quiet_progress=*/true);
+                if (!pixels && backend_pref == BackendPref::Gpu) return 1;
+                if (!pixels) use_gpu = false;
+            }
+            if (!pixels) {
+                unsigned int nthreads = 0u;
+                pixels = render_scene_cpu(sc, eff_w, eff_h, eff_spp, eff_bounces, nthreads);
+            }
+            render_total_s += std::chrono::duration<double>(std::chrono::steady_clock::now() - t_ren0).count();
+
+            char fname[128]{};
+            std::snprintf(fname, sizeof(fname), "%s%05d.ppm", frame_prefix.c_str(), f);
+            const std::filesystem::path frame_path = std::filesystem::path(out_dir) / fname;
+            const auto t_io0 = std::chrono::steady_clock::now();
+            if (!write_ppm_rgb(frame_path, eff_w, eff_h, *pixels, frame_exposure)) return 1;
+            io_total_s += std::chrono::duration<double>(std::chrono::steady_clock::now() - t_io0).count();
+
+            const int done = (f - f0) + 1;
+            const double elapsed = std::chrono::duration<double>(std::chrono::steady_clock::now() - t_seq0).count();
+            const double pct = 100.0 * static_cast<double>(done) / static_cast<double>(frame_count);
+            const double eta = elapsed * static_cast<double>(frame_count - done) / static_cast<double>(done);
+            std::printf("[progress] stage=render_video done=%d total=%d pct=%.1f elapsed_s=%.1f eta_s=%.1f label=Frame %d/%d\n",
+                        done, frame_count, pct, elapsed, eta, f + 1, total_frames);
+            std::fflush(stdout);
+        }
+
+        const double seq_s = std::chrono::duration<double>(std::chrono::steady_clock::now() - t_seq0).count();
+        const double avg_s = seq_s / static_cast<double>(frame_count);
+        std::printf("[timing] stage=render_video frames=%d load_s=%.2f lod_s=%.2f detail_s=%.2f render_s=%.2f io_s=%.2f total_s=%.2f avg_frame_s=%.3f\n",
+                    frame_count, load_s, lod_total_s, detail_total_s, render_total_s, io_total_s,
+                    load_s + seq_s, avg_s);
+        std::fflush(stdout);
+        return 0;
+    }
 
     if (!file_arg.empty()) {
         std::string err;

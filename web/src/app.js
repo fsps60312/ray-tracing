@@ -13,6 +13,7 @@
   const scrollSel = root.querySelector('[data-role="scroll-mode"]');
   const btnRealTaipei = root.querySelector('[data-role="load-real-taipei"]');
   const groundResSel = root.querySelector('[data-role="ground-res"]');
+  const btnTour = root.querySelector('[data-role="toggle-tour"]');
   const btnLoad = root.querySelector('[data-role="load-files"]');
   const fileInput = root.querySelector('[data-role="file-input"]');
   const btnResetCam = root.querySelector('[data-role="reset-cam"]');
@@ -39,8 +40,23 @@
     atlas: { w: 1, h: 1, data: new Uint8Array([255,255,255,255]) },
     geoDirty: true,
     lastMoveAt: 0,
-    fastNav: true
+    fastNav: true,
+    cameraScript: null,
+    scriptPlaying: false,
+    scriptTime: 0
   };
+
+  function updateTourButton() {
+    if (!btnTour) return;
+    btnTour.textContent = state.scriptPlaying ? "Pause Tour" : "Play Tour";
+  }
+
+  function stopTourIfPlaying() {
+    if (state.scriptPlaying) {
+      state.scriptPlaying = false;
+      updateTourButton();
+    }
+  }
 
   function syncSliders() {
     const set = (role, val, fmt) => {
@@ -148,6 +164,8 @@
     state.tlasRoot = -1;
     state.atlas = atlas;
     state.geoDirty = true;
+    stopTourIfPlaying();
+    if (state.cameraScript && state.cameraScript.isBuiltin) state.cameraScript = null;
     syncSliders();
   }
 

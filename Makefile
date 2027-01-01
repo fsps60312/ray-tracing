@@ -28,6 +28,7 @@ SCENE_IO_SRCS := \
 	src/scene/scene.cpp \
 	src/scene/bvh.cpp \
 	src/scene/async_updater.cpp \
+	src/scene/camera_script.cpp \
 	src/io/deflate.cpp \
 	src/io/ground_gen.cpp \
 	src/io/png_loader.cpp \
@@ -106,7 +107,7 @@ else
 	WIN_CXX :=
 endif
 
-.PHONY: all win linux test test-san render-cli render-cli-win pack-rtb render-examples taipei-fetch taipei-showcase taipei-full web dashboard check-version check-docs check-all check clean
+.PHONY: all win linux test test-san render-cli render-cli-win pack-rtb render-examples render-video taipei-fetch taipei-showcase taipei-full web dashboard check-version check-docs check-all check clean
 
 all: win
 
@@ -198,6 +199,11 @@ test-san: build/test_cpu_tracer_san
 render-examples: build/render_cli
 	./build/render_cli --scene all --backend auto --width 800 --height 450 --spp 512 --bounces 8 --out-dir docs/renders
 	$(PYTHON) tools/ppm_to_png.py --remove-ppm docs/renders
+
+VIDEO_SCRIPT ?= assets/scenes/taipei_tour.json
+VIDEO_OUT ?= build/videos/taipei_tour.mp4
+render-video: build/render_cli
+	$(PYTHON) tools/render_video.py --script $(VIDEO_SCRIPT) --out $(VIDEO_OUT)
 
 taipei-fetch:
 	$(PYTHON) tools/taipei/fetch_open_data.py --districts all --mode summary

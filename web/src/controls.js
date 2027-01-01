@@ -3,6 +3,17 @@
   btnResetCam.addEventListener("click", () => loadScene(state.sceneId));
   btnResetAccum.addEventListener("click", () => { state.frame = 0; });
   btnLoad.addEventListener("click", () => fileInput.click());
+  function toggleTour() {
+    if (!state.scriptPlaying) {
+      if (!state.cameraScript) state.cameraScript = buildBuiltinTourForScene(state.sceneId);
+      if (!state.cameraScript.loop && state.scriptTime >= state.cameraScript.duration - 1e-4) state.scriptTime = 0;
+      state.scriptPlaying = true;
+    } else {
+      state.scriptPlaying = false;
+    }
+    updateTourButton();
+  }
+  if (btnTour) btnTour.addEventListener("click", toggleTour);
   if (btnRealTaipei) btnRealTaipei.addEventListener("click", () => loadRealTaipeiCity());
   if (groundResSel) groundResSel.addEventListener("change", async () => {
     const res = parseInt(groundResSel.value, 10) || 2048;
@@ -46,6 +57,7 @@
   bindRange("sky", v => state.sky = v, v => v.toFixed(2), true);
 
   function panCamera(dx, dy) {
+    stopTourIfPlaying();
     const cam = computeCamera(canvas.width / canvas.height);
     const scale = state.distance * 0.0022;
     for (let i = 0; i < 3; i++) state.target[i] += cam.right[i] * (-dx * scale) + cam.up[i] * (dy * scale);
@@ -53,6 +65,7 @@
     state.lastMoveAt = performance.now();
   }
   function lookCamera(dx, dy) {
+    stopTourIfPlaying();
     const eye = computeCamera(canvas.width / canvas.height).origin_fov;
     state.yaw -= dx * 0.007;
     state.pitch = Math.max(-1.45, Math.min(1.45, state.pitch + dy * 0.007));
@@ -64,12 +77,14 @@
     state.lastMoveAt = performance.now();
   }
   function orbitCamera(dx, dy) {
+    stopTourIfPlaying();
     state.yaw -= dx * 0.007;
     state.pitch = Math.max(-1.45, Math.min(1.45, state.pitch + dy * 0.007));
     state.frame = 0;
     state.lastMoveAt = performance.now();
   }
   function zoomCamera(delta) {
+    stopTourIfPlaying();
     state.distance = Math.max(0.2, Math.min(500.0, state.distance * Math.exp(-delta * 0.12)));
     state.frame = 0;
     state.lastMoveAt = performance.now();
@@ -156,9 +171,10 @@
   root.addEventListener("keydown", e => {
     shiftHeld = e.shiftKey; if (isTyping(e.target)) return;
     const k = e.key.toLowerCase();
-    const ok = ["arrowup","arrowdown","arrowleft","arrowright","w","a","s","d","q","e","+","=","-","_","[","]","r","n","1","2","3","4","0"].includes(k);
+    const ok = ["arrowup","arrowdown","arrowleft","arrowright","w","a","s","d","q","e","+","=","-","_","[","]","r","n","p","1","2","3","4","0"].includes(k);
     if (!ok) return;
     if (k.startsWith("arrow") || k === "+" || k === "=" || k === "-" || k === "[" || k === "]") e.preventDefault();
+    if (k === "p") { toggleTour(); return; }
     if (k === "[" || k === "]") {
       state.moveSpeed = Math.max(0.02, Math.min(50.0, k === "[" ? state.moveSpeed / 1.5 : state.moveSpeed * 1.5));
       const el = root.querySelector('input[data-role="move-speed"]');
@@ -189,6 +205,7 @@
     const rgt = (heldKeys.has("d")?1:0) - (heldKeys.has("a")?1:0);
     const up  = (heldKeys.has("e")?1:0) - (heldKeys.has("q")?1:0);
     if (fwd || rgt || up) {
+      stopTourIfPlaying();
       const cam = computeCamera(canvas.width / canvas.height);
       const spd = state.moveSpeed * dt * mul;
       for (let i = 0; i < 3; i++) {

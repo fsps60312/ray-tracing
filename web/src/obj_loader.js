@@ -556,6 +556,24 @@
 
   async function loadUserFiles(fileList) {
     const files = Array.from(fileList);
+    const jsonFile = files.find(f => f.name.toLowerCase().endsWith(".json"));
+    if (jsonFile && files.length === 1) {
+      try {
+        const parsed = parseCameraScript(JSON.parse(await jsonFile.text()));
+        state.cameraScript = parsed;
+        state.scriptTime = 0;
+        state.scriptPlaying = true;
+        applyCameraScriptToState(parsed, 0);
+        state.frame = 0;
+        syncSliders();
+        updateTourButton();
+        statsEl.textContent = `Loaded script: ${parsed.name}`;
+      } catch (err) {
+        console.error("Camera script load failed:", err);
+        statsEl.textContent = `Script error: ${err.message || err}`;
+      }
+      return;
+    }
     const rtbFile = files.find(f => f.name.toLowerCase().endsWith(".rtb"));
     if (rtbFile) {
       statsEl.textContent = `Loading ${rtbFile.name}...`;

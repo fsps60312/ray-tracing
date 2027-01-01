@@ -1,0 +1,101 @@
+{
+  "version": 1,
+  "name": "Taipei City Showcase Tour",
+  "scene_file": "build/taipei/taipei_city.rtp",
+  "fallback_scene_file": "assets/taipei/taipei_city.rtb",
+  "fps": 24,
+  "width": 800,
+  "height": 450,
+  "spp": 32,
+  "bounces": 6,
+  "ground_res": 2048,
+  "tri_budget": 1850000,
+  "loop": false,
+  "interpolation": "catmull_rom",
+  "lighting_presets": {
+    "golden_hour": {
+      "sun": [-0.85, 0.28, -0.44],
+      "sky": 0.65,
+      "sun_direct": 3.2,
+      "haze": 0.0014,
+      "exposure": 1.0
+    },
+    "afternoon_sun": {
+      "sun": [-0.68, 0.52, -0.51],
+      "sky": 0.72,
+      "sun_direct": 3.4,
+      "haze": 0.0010,
+      "exposure": 1.0
+    },
+    "xiangshan_dusk": {
+      "sun": [-0.96, 0.09, -0.26],
+      "sky": 0.34,
+      "sun_direct": 1.15,
+      "haze": 0.0016,
+      "exposure": 1.48
+    }
+  },
+  "keyframes": [
+    {
+      "t": 0.0,
+      "hold": 0.3,
+      "lighting": "golden_hour",
+      "camera": {
+        "mode": "orbit",
+        "target": [35.0, 1.6, 8.0],
+        "yaw": 0.44,
+        "pitch": 0.19,
+        "distance": 36.0,
+        "fov": 42.0
+      }
+    },
+    {
+      "duration": 3.2,
+      "ease": "smootherstep",
+      "lighting": "afternoon_sun",
+      "camera": {
+        "mode": "orbit",
+        "target": [46.5, 2.0, 14.2],
+        "yaw": 0.92,
+        "pitch": 0.22,
+        "distance": 21.0,
+        "fov": 42.0
+      }
+    },
+    {
+      "duration": 3.0,
+      "ease": "smootherstep",
+      "lighting": "xiangshan_dusk",
+      "camera": {
+        "mode": "look_at",
+        "eye": [58.2, 1.92, 22.8],
+        "target": [48.0, 2.30, 15.1],
+        "fov": 44.0
+      }
+    },
+    {
+      "duration": 0.0,
+      "cut": true,
+      "hold": 0.2,
+      "lighting": "afternoon_sun",
+      "camera": {
+        "mode": "look_at",
+        "eye": [32.8, 0.42, -29.1],
+        "target": [27.5, 0.46, -31.2],
+        "fov": 50.0
+      }
+    },
+    {
+      "duration": 2.8,
+      "hold": 0.3,
+      "ease": "smootherstep",
+      "lighting": "golden_hour",
+      "camera": {
+        "mode": "look_at",
+        "eye": [31.2, 0.72, -27.8],
+        "target": [27.0, 0.50, -31.5],
+        "fov": 48.0
+      }
+    }
+  ]
+}

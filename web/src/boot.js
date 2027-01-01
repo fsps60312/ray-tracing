@@ -18,6 +18,25 @@
       const dt = Math.min(0.1, Math.max(0.0, (now - lastFrameTime) * 0.001));
       lastFrameTime = now;
       applyKeyboardCamera(dt);
+      if (state.scriptPlaying && state.cameraScript) {
+        const dur = state.cameraScript.duration;
+        state.scriptTime += dt;
+        if (dur > 1e-5) {
+          if (state.cameraScript.loop) state.scriptTime %= dur;
+          else if (state.scriptTime >= dur) {
+            state.scriptTime = dur;
+            state.scriptPlaying = false;
+            updateTourButton();
+          }
+        } else {
+          state.scriptTime = 0;
+          state.scriptPlaying = false;
+          updateTourButton();
+        }
+        applyCameraScriptToState(state.cameraScript, state.scriptTime);
+        state.frame = 0;
+        state.lastMoveAt = now;
+      }
       const nav = state.fastNav && state.lastMoveAt > 0 && (now - state.lastMoveAt) < 160;
       if (wasNav && !nav) state.frame = 0;
       wasNav = nav;

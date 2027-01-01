@@ -2,6 +2,7 @@
 #include "io/scene_loader.h"
 #include "platform/platform.h"
 #include "scene/async_updater.h"
+#include "scene/camera_script.h"
 #include "scene/scene.h"
 #include "tracer/tracer.h"
 #include "ui/ui.h"
@@ -11,6 +12,7 @@
 #include <array>
 #include <cmath>
 #include <cstdio>
+#include <filesystem>
 #include <optional>
 #include <string>
 #include <string_view>
@@ -43,20 +45,65 @@ int main(int argc, char** argv) {
     const auto presets = get_scene_presets();
     size_t preset_idx = 0;
     std::string custom_scene_path;
-    Scene scene;
-    if (argc > 1) {
+    std::string script_path;
+    bool start_paused = false;
+    for (int i = 1; i < argc; ++i) {
+        const std::string_view arg(argv[i]);
+        if (arg == "--script" && i + 1 < argc) {
+            script_path = argv[++i];
+        } else if (arg == "--paused") {
+            start_paused = true;
+        } else if (custom_scene_path.empty() && !arg.starts_with("--")) {
+            custom_scene_path = std::string(arg);
+        }
+    }
+
+    std::optional<CameraScript> camera_script;
+    if (!script_path.empty()) {
         std::string err;
-        if (auto loaded = load_scene_from_file(argv[1], &err)) {
-            custom_scene_path = argv[1];
+        camera_script = load_camera_script_file(script_path, &err);
+        if (!camera_script) {
+            std::fprintf(stderr, "[main] Failed to load script '%s': %s\n", script_path.c_str(), err.c_str());
+        }
+    }
+
+    if (custom_scene_path.empty() && camera_script) {
+        if (!camera_script->scene_file.empty() && std::filesystem::exists(camera_script->scene_file)) {
+            custom_scene_path = camera_script->scene_file;
+        } else if (!camera_script->fallback_scene_file.empty() &&
+                   std::filesystem::exists(camera_script->fallback_scene_file)) {
+            custom_scene_path = camera_script->fallback_scene_file;
+        } else if (!camera_script->preset.empty()) {
+            for (size_t i = 0; i < presets.size(); ++i) {
+                if (presets[i].id == camera_script->preset) {
+                    preset_idx = i;
+                    break;
+                }
+            }
+        }
+    }
+
+    Scene scene;
+    if (!custom_scene_path.empty()) {
+        std::string err;
+        if (auto loaded = load_scene_from_file(custom_scene_path, &err)) {
             scene = std::move(*loaded);
         } else {
-            std::fprintf(stderr, "[main] Failed to load '%s': %s\n", argv[1], err.c_str());
+            std::fprintf(stderr, "[main] Failed to load '%s': %s\n", custom_scene_path.c_str(), err.c_str());
+            custom_scene_path.clear();
             scene = presets[preset_idx].build();
         }
     } else {
         scene = presets[preset_idx].build();
     }
     TraceSettings settings{};
+    bool script_playing = camera_script.has_value() && !start_paused;
+    float script_time = 0.0f;
+    bool script_loop = camera_script ? camera_script->loop : true;
+    if (camera_script) {
+        scene.tri_budget = camera_script->tri_budget;
+        camera_script->apply_to(scene, settings.exposure, 0.0f);
+    }
 
     GpuTracer gpu_tracer;
     if (!gpu_tracer.init(kInitWidth, kInitHeight)) {
@@ -227,6 +274,37 @@ int main(int argc, char** argv) {
             settings.mode = (settings.mode == TracerMode::GPU) ? TracerMode::CPU : TracerMode::GPU;
         }
 
+        if (input.key_pressed(Key::P) && camera_script) {
+            if (!script_playing && !script_loop && script_time >= camera_script->duration() - 1e-4f) {
+                script_time = 0.0f;
+            }
+            script_playing = !script_playing;
+        }
+
+        if (cam_changed && script_playing) {
+            script_playing = false;
+        }
+
+        if (camera_script && script_playing) {
+            const float dur = camera_script->duration();
+            script_time += dt;
+            if (dur > 1e-5f) {
+                if (script_loop) {
+                    script_time = std::fmod(script_time, dur);
+                    if (script_time < 0.0f) script_time += dur;
+                } else if (script_time >= dur) {
+                    script_time = dur;
+                    script_playing = false;
+                }
+            } else {
+                script_time = 0.0f;
+                script_playing = false;
+            }
+            camera_script->loop = script_loop;
+            camera_script->apply_to(scene, settings.exposure, script_time);
+            cam_changed = true;
+        }
+
         if (input.key_pressed(Key::Space)) {
             inspect_screen_pixel(static_cast<float>(input.fb_width) * 0.5f,
                                  static_cast<float>(input.fb_height) * 0.5f);
@@ -335,7 +413,8 @@ int main(int argc, char** argv) {
         std::snprintf(panel_title.data(), panel_title.size(),
                       "Ray Tracer v%.*s",
                       static_cast<int>(kVersionString.size()), kVersionString.data());
-        ui_begin_panel(ui, panel_title.data(), 16.0f, 16.0f, 320.0f, 704.0f);
+        const float panel_h = camera_script.has_value() ? 848.0f : 704.0f;
+        ui_begin_panel(ui, panel_title.data(), 16.0f, 16.0f, 320.0f, panel_h);
 
         ui_labelf(ui, "FPS: %.1f (%.2f ms)", static_cast<double>(display_fps), static_cast<double>(display_ms));
         ui_labelf(ui, "Res: %dx%d",
@@ -405,6 +484,33 @@ int main(int argc, char** argv) {
 
         ui_checkbox(ui, "VSync", settings.vsync);
         ui_checkbox(ui, "Fast Nav (0.5x)", settings.fast_nav);
+
+        if (camera_script.has_value()) {
+            ui_spacer(ui, 6.0f);
+            const std::string_view sname = camera_script->name.empty() ? std::string_view("Camera Script")
+                                                                       : std::string_view(camera_script->name);
+            ui_labelf(ui, "Script: %.*s", static_cast<int>(sname.size()), sname.data());
+            if (ui_button(ui, script_playing ? "Pause Script (P)" : "Play Script (P)")) {
+                if (!script_playing && !script_loop && script_time >= camera_script->duration() - 1e-4f) {
+                    script_time = 0.0f;
+                }
+                script_playing = !script_playing;
+            }
+            if (ui_button(ui, "Restart Script")) {
+                script_time = 0.0f;
+                camera_script->apply_to(scene, settings.exposure, 0.0f);
+                last_cam_move_time = now;
+                reset_all_accum();
+            }
+            ui_checkbox(ui, "Loop Script", script_loop);
+            const float dur = std::max(0.01f, camera_script->duration());
+            if (ui_slider_float(ui, "Script Time", script_time, 0.0f, dur)) {
+                camera_script->loop = script_loop;
+                camera_script->apply_to(scene, settings.exposure, script_time);
+                last_cam_move_time = now;
+                reset_all_accum();
+            }
+        }
 
         ui_spacer(ui, 4.0f);
         if (ui_button(ui, "Reset Camera (R)")) {

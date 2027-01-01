@@ -7,6 +7,7 @@
 #include "math/math.h"
 #include "platform/platform.h"
 #include "scene/async_updater.h"
+#include "scene/camera_script.h"
 #include "scene/scene.h"
 #include "tracer/tracer.h"
 #include "ui/font8x8.h"
@@ -523,6 +524,67 @@ int main() {
         require(rt_sc->materials_dirty && !rt_sc->dirty && !rt_sc->atlas_dirty,
                 "sync_material_params sets only materials_dirty");
         std::printf("[test] multi-LOD ground detail + AsyncSceneUpdater OK (T0=512/2048, T1=1536, T2=1024, T3=global)\n");
+    }
+
+    // 16. CameraScript JSON parsing, hold, shortest-angle yaw unwrap, cut isolation, and lighting interpolation
+    {
+        const char* kScriptJson = R"({
+            "version": 1,
+            "name": "Test Script",
+            "fps": 24,
+            "loop": false,
+            "interpolation": "catmull_rom",
+            "lighting_presets": {
+                "day": { "sun": [0, 1, 0], "sky": 1.0, "sun_direct": 3.0, "haze": 0.001, "exposure": 1.0 },
+                "dusk": { "sun": [1, 0.2, 0], "sky": 0.4, "sun_direct": 1.0, "haze": 0.002, "exposure": 1.6 }
+            },
+            "keyframes": [
+                { "t": 0.0, "hold": 0.5, "lighting": "day",
+                  "camera": { "mode": "orbit", "target": [0, 1, 0], "yaw": 3.0, "pitch": 0.2, "distance": 10.0, "fov": 45.0 } },
+                { "duration": 2.0, "ease": "linear", "lighting": "dusk",
+                  "camera": { "mode": "orbit", "target": [0, 1, 0], "yaw": -3.0, "pitch": 0.2, "distance": 10.0, "fov": 45.0 } },
+                { "duration": 0.0, "cut": true, "hold": 0.2, "lighting": "day",
+                  "camera": { "mode": "look_at", "eye": [5, 2, 5], "target": [0, 0, 0], "fov": 60.0 } }
+            ]
+        })";
+        std::string err;
+        auto sc = parse_camera_script_json(kScriptJson, &err);
+        require(sc.has_value(), "parse valid CameraScript JSON");
+        require(std::fabs(sc->duration() - 2.7f) < 1e-4f, "CameraScript duration matches sum of holds + durations");
+
+        // Hold interval stability
+        const CameraSample s_hold = sc->evaluate(0.25f);
+        require(std::fabs(s_hold.camera.yaw - 3.0f) < 1e-4f, "CameraScript holds exact yaw during hold window");
+        require(std::fabs(s_hold.sky - 1.0f) < 1e-4f, "CameraScript holds exact sky during hold window");
+
+        // Shortest-angle yaw unwrap across +/-pi: midpoint between 3.0 and -3.0 must be near +pi (not 0)
+        const CameraSample s_mid = sc->evaluate(1.5f);
+        const float dist_from_pi = std::fabs(std::fabs(s_mid.camera.yaw) - 3.14159265f);
+        require(dist_from_pi < 0.1f, "CameraScript unwraps yaw across +/-pi along shortest arc");
+        require(std::fabs(length(s_mid.sun) - 1.0f) < 1e-4f, "CameraScript keeps interpolated sun normalized");
+        require(std::fabs(s_mid.sky - 0.7f) < 1e-3f, "CameraScript interpolates sky intensity");
+        require(std::fabs(s_mid.exposure - 1.3f) < 1e-3f, "CameraScript interpolates exposure");
+
+        // Hard cut transition
+        const CameraSample s_pre_cut = sc->evaluate(2.49f);
+        const CameraSample s_at_cut = sc->evaluate(2.50f);
+        require(!s_pre_cut.is_cut, "CameraScript before cut is not cut");
+        require(s_at_cut.is_cut, "CameraScript at cut flags is_cut");
+        require(length(s_at_cut.camera.position() - Vec3{5.0f, 2.0f, 5.0f}) < 1e-3f, "CameraScript cut snaps eye position");
+
+        // Malformed JSON rejected cleanly
+        std::string bad_err;
+        require(!parse_camera_script_json("{bad json", &bad_err).has_value() && !bad_err.empty(),
+                "CameraScript rejects malformed JSON with error");
+
+        // Sample scripts on disk parse cleanly
+        std::string f_err;
+        auto sh = load_camera_script_file("assets/scenes/showcase_tour.json", &f_err);
+        require(sh.has_value() && sh->keyframes.size() >= 2u, "showcase_tour.json parses cleanly");
+        auto tp = load_camera_script_file("assets/scenes/taipei_tour.json", &f_err);
+        require(tp.has_value() && tp->keyframes.size() >= 2u, "taipei_tour.json parses cleanly");
+        std::printf("[test] CameraScript JSON + spline/yaw/cut/lighting OK (showcase=%.1fs, taipei=%.1fs)\n",
+                    static_cast<double>(sh->duration()), static_cast<double>(tp->duration()));
     }
 
     std::printf("ALL TESTS PASSED\n");

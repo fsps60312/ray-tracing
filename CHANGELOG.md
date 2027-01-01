@@ -7,6 +7,23 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.22.0] - 2027-01-01
+
+### Added
+- **Generic JSON camera scripting (`src/scene/camera_script.{h,cpp}`, `web/src/camera_script.js`):** Single-source-of-truth `version: 1` JSON schema shared across native interactive playback, headless video recording, and WebGPU/WebGL 2 preview.
+  - Self-contained zero-dependency recursive-descent C++ JSON parser (bounded depth, UTF-8 `\uXXXX` escapes, clear byte-offset errors).
+  - Supports mixed `look_at` / `orbit` keyframes, Catmull-Rom / linear interpolation, shortest-angle yaw unwrapping across `±π`, keyframe `hold` intervals, zero-duration `cut` transitions (with cut-boundary spline isolation and cut precedence), and optional animated `lighting_presets` (`sun`, `sky`, `sun_direct`, `haze`, `exposure`).
+  - Added Test 16 in `tests/test_cpu_tracer.cpp` verifying parsing, holds, yaw wrap, cut precedence/isolation, lighting interpolation, malformed JSON rejection, and sample script loading under both release and ASan+UBSan.
+- **Persistent multi-frame GPU render session (`tools/render_egl.{h,cpp}`):** Added `render_scene_gpu_session()` reusing compiled GL 4.3 Compute / Fragment FBO programs, accumulation texture, static atlas, and SSBOs across frames, with in-place `glTexSubImage2D` detail-texture updates and per-frame FBO clears for zero ghosting.
+- **Headless script sequence mode & MP4 recorder (`tools/render_cli.cpp`, `tools/render_video.py`, `Makefile`):**
+  - Added `--script`, `--fps`, `--start-frame`, `--end-frame`, and `--frame-prefix` to `render_cli`.
+  - Added zero-dep `tools/render_video.py` + `make render-video` (auto-detects WSL2 `build/render_cli.exe` with relative-path conversion, muxes PPM frames directly to H.264 `yuv420p` `.mp4` via `ffmpeg` when installed, optional `--sample-png-dir` inspection export).
+  - Measured Intel Iris Xe benchmarks (`640×360`): `showcase_tour.mp4` (`144 f @ 32 SPP`, `24 fps`) = **`7.14 s`** (`47 ms/f` + `1.76 s` `ffmpeg`); `taipei_tour.mp4` preview (`48 f @ 16 SPP`, `12 fps`, full 126k-bldg `.rtp`) = **`48.67 s`** (`load=0.45 s`, `avg=0.967 s/f`, `ffmpeg=1.52 s`).
+- **Interactive playback & sample scripts (`src/main.cpp`, `src/platform/*`, `web/src/*`, `assets/scenes/`):**
+  - Native `./build/raytracer [scene] --script <file.json> [--paused]` with `P` hotkey, UI Play/Pause/Restart/Loop controls, and timeline scrubber (auto-pauses on manual camera move).
+  - Web `Play Tour` button, `.json` drag-drop/file picker support, `P` hotkey, and per-preset built-in tours.
+  - Added `assets/scenes/showcase_tour.json` and `assets/scenes/taipei_tour.json`.
+
 ## [0.21.0] - 2027-01-01
 
 ### Added

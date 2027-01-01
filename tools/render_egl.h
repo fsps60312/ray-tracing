@@ -29,6 +29,17 @@ public:
 private:
     struct Impl;
     std::unique_ptr<Impl> impl_;
+    friend std::optional<std::vector<Vec3>> render_scene_gpu_session(
+        HeadlessEglContext& egl,
+        Scene& scene,
+        int width,
+        int height,
+        int spp,
+        int max_bounces,
+        std::string& out_mode_label,
+        bool quiet_progress,
+        const PreviewCallback& on_preview,
+        double preview_interval_s);
     friend std::optional<std::vector<Vec3>> render_scene_gpu(
         HeadlessEglContext& egl,
         const Scene& scene,
@@ -48,6 +59,19 @@ private:
     return false;
 #endif
 }
+
+// Persistent multi-frame GPU renderer: caches compiled shaders, FBO, static atlas, and SSBOs across calls.
+[[nodiscard]] std::optional<std::vector<Vec3>> render_scene_gpu_session(
+    HeadlessEglContext& egl,
+    Scene& scene,
+    int width,
+    int height,
+    int spp,
+    int max_bounces,
+    std::string& out_mode_label,
+    bool quiet_progress = false,
+    const PreviewCallback& on_preview = {},
+    double preview_interval_s = 1.5);
 
 [[nodiscard]] std::optional<std::vector<Vec3>> render_scene_gpu(
     HeadlessEglContext& egl,

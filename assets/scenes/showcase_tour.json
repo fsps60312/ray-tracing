@@ -1,0 +1,63 @@
+{
+  "version": 1,
+  "name": "Studio Spheres Orbit Tour",
+  "preset": "showcase",
+  "fps": 24,
+  "width": 640,
+  "height": 360,
+  "spp": 32,
+  "bounces": 6,
+  "loop": true,
+  "interpolation": "catmull_rom",
+  "keyframes": [
+    {
+      "t": 0.0,
+      "hold": 0.3,
+      "camera": {
+        "mode": "orbit",
+        "target": [0.0, 0.85, 0.0],
+        "yaw": 0.35,
+        "pitch": 0.22,
+        "distance": 6.2,
+        "fov": 45.0
+      }
+    },
+    {
+      "duration": 1.8,
+      "ease": "smootherstep",
+      "camera": {
+        "mode": "orbit",
+        "target": [0.0, 0.85, 0.0],
+        "yaw": 1.92,
+        "pitch": 0.34,
+        "distance": 5.0,
+        "fov": 40.0
+      }
+    },
+    {
+      "duration": 1.8,
+      "ease": "smootherstep",
+      "camera": {
+        "mode": "orbit",
+        "target": [0.0, 0.85, 0.0],
+        "yaw": -2.75,
+        "pitch": 0.16,
+        "distance": 5.8,
+        "fov": 48.0
+      }
+    },
+    {
+      "duration": 1.8,
+      "hold": 0.3,
+      "ease": "smootherstep",
+      "camera": {
+        "mode": "orbit",
+        "target": [0.0, 0.85, 0.0],
+        "yaw": 0.35,
+        "pitch": 0.22,
+        "distance": 6.2,
+        "fov": 45.0
+      }
+    }
+  ]
+}
