@@ -17,6 +17,8 @@ LANDMARK_EXCLUSIONS: tuple[tuple[str, float, float, float], ...] = (
     ("Cathay Landmark", 25.039850, 121.566450, 0.78),
     ("Shin Kong Life Tower", 25.046170, 121.515290, 0.72),
     ("Taipei Dome", 25.042200, 121.560000, 1.65),
+    ("Sun Yat-sen Memorial Hall", 25.040000, 121.560200, 0.72),
+    ("Longshan Temple", 25.037200, 121.499900, 0.50),
     ("CKS Memorial Hall", 25.034810, 121.521520, 1.30),
     ("National Concert Hall", 25.036990, 121.519260, 0.92),
     ("National Theater", 25.035320, 121.518250, 0.92),
@@ -62,6 +64,14 @@ def is_excluded_from_park_trees(x: float, z: float) -> bool:
     # Dazhi Bridge approach & main sightline lawn corridor (keep iconic Grand Hotel view unobstructed)
     if 26.8 <= x <= 34.5 and -32.2 <= z <= -28.2:
         return True
+    # Sun Yat-sen Memorial Hall front plaza apron (keep NW->SE Taipei 101 axis unobstructed)
+    sx, sz = wgs84_to_world_xz(25.040000, 121.560200)
+    if math.hypot(x - sx, z - sz) < 0.85:
+        return True
+    # Longshan Temple compact granite forecourt
+    lx, lz = wgs84_to_world_xz(25.037200, 121.499900)
+    if math.hypot(x - lx, z - lz) < 0.55:
+        return True
     return False
 
 
@@ -106,11 +116,15 @@ def _add_sphere(ob: ObjBuilder, mat: str, cx: float, cy: float, cz: float, radiu
         for s in range(segs):
             a0 = (s / segs) * 2.0 * math.pi
             a1 = ((s + 1) / segs) * 2.0 * math.pi
-            v00 = (cx + radius * cp0 * math.cos(a0), cy + radius * sp0, cz + radius * cp0 * math.sin(a0))
-            v10 = (cx + radius * cp0 * math.cos(a1), cy + radius * sp0, cz + radius * cp0 * math.sin(a1))
-            v11 = (cx + radius * cp1 * math.cos(a1), cy + radius * sp1, cz + radius * cp1 * math.sin(a1))
-            v01 = (cx + radius * cp1 * math.cos(a0), cy + radius * sp1, cz + radius * cp1 * math.sin(a0))
-            ob.add_quad(mat, v00, v10, v11, v01)
+            n00 = (cp0 * math.cos(a0), sp0, cp0 * math.sin(a0))
+            n10 = (cp0 * math.cos(a1), sp0, cp0 * math.sin(a1))
+            n11 = (cp1 * math.cos(a1), sp1, cp1 * math.sin(a1))
+            n01 = (cp1 * math.cos(a0), sp1, cp1 * math.sin(a0))
+            v00 = (cx + radius * n00[0], cy + radius * n00[1], cz + radius * n00[2])
+            v10 = (cx + radius * n10[0], cy + radius * n10[1], cz + radius * n10[2])
+            v11 = (cx + radius * n11[0], cy + radius * n11[1], cz + radius * n11[2])
+            v01 = (cx + radius * n01[0], cy + radius * n01[1], cz + radius * n01[2])
+            ob.add_quad(mat, v00, v10, v11, v01, normals=(n00, n10, n11, n01))
 
 
 def _build_taipei_101(ob: ObjBuilder, x: float, z: float, y0: float) -> None:
@@ -133,23 +147,48 @@ def _build_taipei_101(ob: ObjBuilder, x: float, z: float, y0: float) -> None:
 
 
 def _build_taipei_dome(ob: ObjBuilder, x: float, z: float, y0: float) -> None:
-    segs = 20
+    # Smooth 32-seg x 4-ring titanium elliptical dome with exact outward ellipsoidal vertex normals
+    segs = 32
+    rings = 4
     rx, rz = 1.25, 0.90
-    y_wall = y0 + meters_to_world(30.0)
-    y_top = y0 + meters_to_world(72.0)
+    y_wall = y0 + meters_to_world(26.0)
+    y_top = y0 + meters_to_world(68.0)
+    dh = y_top - y_wall
+
+    def _norm3(nx: float, ny: float, nz: float) -> tuple[float, float, float]:
+        ln = math.sqrt(nx * nx + ny * ny + nz * nz)
+        return (nx / ln, ny / ln, nz / ln) if ln > 1e-8 else (0.0, 1.0, 0.0)
+
+    def _dome_pt_n(a: float, phi: float) -> tuple[tuple[float, float, float], tuple[float, float, float]]:
+        cp, sp = math.cos(phi), math.sin(phi)
+        ca, sa = math.cos(a), math.sin(a)
+        pt = (x + rx * cp * ca, y_wall + dh * sp, z + rz * cp * sa)
+        n = _norm3((cp * ca) / rx, sp / max(dh, 1e-4), (cp * sa) / rz)
+        return pt, n
+
     for i in range(segs):
         a0 = (i / segs) * 2.0 * math.pi
         a1 = ((i + 1) / segs) * 2.0 * math.pi
-        p0 = (x + rx * math.cos(a0), y0 - 0.12, z + rz * math.sin(a0))
-        p1 = (x + rx * math.cos(a1), y0 - 0.12, z + rz * math.sin(a1))
-        p2 = (x + rx * math.cos(a1), y_wall, z + rz * math.sin(a1))
-        p3 = (x + rx * math.cos(a0), y_wall, z + rz * math.sin(a0))
-        ob.add_quad("taipei_landmark_stone", p0, p1, p2, p3)
-        r_mid = 0.55
-        q0 = (x + rx * r_mid * math.cos(a0), y_top - 0.08, z + rz * r_mid * math.sin(a0))
-        q1 = (x + rx * r_mid * math.cos(a1), y_top - 0.08, z + rz * r_mid * math.sin(a1))
-        ob.add_quad("taipei_dome_shell", p3, p2, q1, q0)
-        ob.add_tri("taipei_dome_shell", q0, q1, (x, y_top, z))
+        ca0, sa0 = math.cos(a0), math.sin(a0)
+        ca1, sa1 = math.cos(a1), math.sin(a1)
+        nw0 = _norm3(ca0 / rx, 0.0, sa0 / rz)
+        nw1 = _norm3(ca1 / rx, 0.0, sa1 / rz)
+        p0 = (x + rx * ca0, y0 - 0.12, z + rz * sa0)
+        p1 = (x + rx * ca1, y0 - 0.12, z + rz * sa1)
+        p2 = (x + rx * ca1, y_wall, z + rz * sa1)
+        p3 = (x + rx * ca0, y_wall, z + rz * sa0)
+        ob.add_quad("taipei_landmark_stone", p0, p1, p2, p3, normals=(nw0, nw1, nw1, nw0))
+        for r in range(rings):
+            ph0 = (r / rings) * (math.pi * 0.5)
+            ph1 = ((r + 1) / rings) * (math.pi * 0.5)
+            v00, n00 = _dome_pt_n(a0, ph0)
+            v10, n10 = _dome_pt_n(a1, ph0)
+            if r + 1 < rings:
+                v11, n11 = _dome_pt_n(a1, ph1)
+                v01, n01 = _dome_pt_n(a0, ph1)
+                ob.add_quad("taipei_dome_shell", v00, v10, v11, v01, normals=(n00, n10, n11, n01))
+            else:
+                ob.add_tri("taipei_dome_shell", v00, v10, (x, y_top, z), normals=(n00, n10, (0.0, 1.0, 0.0)))
 
 
 class _RotObj:
@@ -479,6 +518,88 @@ def _build_tpac(ob: ObjBuilder, x: float, z: float, y0: float) -> None:
     _add_sphere(ob, "taipei_dome_shell", x + 0.14, y0 + meters_to_world(24), z + 0.24, 0.175, segs=24, rings=14)
 
 
+def _build_sys_memorial(ob: ObjBuilder, x: float, z: float, y0: float) -> None:
+    # Sun Yat-sen Memorial Hall (國父紀念館): Wang Da-hong modernist white colonnade + sweeping golden roof + NW reflecting pool
+    ob.add_box("taipei_plaza_stone", x, y0 - 0.12, z, 0.58, meters_to_world(3.2) + 0.12, 0.52, "taipei_plaza_stone")
+    ob.add_box("taipei_pole_metal", x, y0 + meters_to_world(3.2), z, 0.38, meters_to_world(16.5), 0.34, "taipei_roof_concrete")
+    # Crisp white concrete modernist perimeter columns (8 front/back, 6 sides) + upper stone cornice
+    y_col0 = y0 + meters_to_world(3.2)
+    h_col = meters_to_world(16.8)
+    for i in range(8):
+        ox = -0.46 + i * (0.92 / 7.0)
+        for sz in (-0.42, 0.42):
+            ob.add_box("taipei_landmark_stone", x + ox, y_col0, z + sz, 0.018, h_col, 0.018, "taipei_landmark_stone")
+    for j in range(1, 5):
+        oz = -0.42 + j * (0.84 / 5.0)
+        for sx in (-0.46, 0.46):
+            ob.add_box("taipei_landmark_stone", x + sx, y_col0, z + oz, 0.018, h_col, 0.018, "taipei_landmark_stone")
+    ob.add_box("taipei_landmark_stone", x, y0 + meters_to_world(19.6), z, 0.50, meters_to_world(2.0), 0.46, "taipei_landmark_stone")
+    # Sweeping golden-yellow modernist upturned palace roof (lower overhang + main sloped hip + ridge)
+    _add_frustum_box(
+        ob, "taipei_landmark_gold", "taipei_landmark_gold",
+        x, z, y0 + meters_to_world(21.4), y0 + meters_to_world(24.6),
+        0.72, 0.64, 0.54, 0.46,
+    )
+    _add_frustum_box(
+        ob, "taipei_landmark_gold", "taipei_landmark_gold",
+        x, z, y0 + meters_to_world(24.6), y0 + meters_to_world(29.8),
+        0.54, 0.46, 0.24, 0.07,
+    )
+    ob.add_box("taipei_landmark_gold", x, y0 + meters_to_world(29.8), z, 0.26, meters_to_world(0.9), 0.04, "taipei_landmark_gold")
+    # Flush foreground reflective terrace pool (NW plaza edge)
+    ob.add_box("taipei_plaza_stone", x - 0.56, y0 - 0.02, z - 0.42, 0.25, 0.026, 0.19, "taipei_plaza_stone")
+    ob.add_box("taipei_river", x - 0.56, y0 - 0.01, z - 0.42, 0.22, 0.020, 0.16, "taipei_river")
+
+
+def _build_longshan_temple(ob: ObjBuilder, x: float, z: float, y0: float) -> None:
+    # Bangka Longshan Temple (艋舺龍山寺): warm granite forecourt + vermilion siheyuan halls + swallowtail terracotta/gold roofs
+    ob.add_box("taipei_plaza_stone", x, y0 - 0.10, z, 0.38, 0.108, 0.46, "taipei_plaza_stone")
+    # South-facing San-Chuan Front Hall (三川殿)
+    zf = z + 0.24
+    ob.add_box("taipei_landmark_crimson", x, y0 + 0.008, zf, 0.22, meters_to_world(7.5), 0.09, "taipei_landmark_crimson")
+    _add_frustum_box(
+        ob, "taipei_station_roof", "taipei_station_roof",
+        x, zf, y0 + meters_to_world(7.5), y0 + meters_to_world(12.2),
+        0.28, 0.13, 0.16, 0.028,
+    )
+    ob.add_box("taipei_landmark_gold", x, y0 + meters_to_world(12.2), zf, 0.20, meters_to_world(0.9), 0.020, "taipei_landmark_gold")
+    # Flanking East/West Bell & Drum Towers (鐘鼓樓)
+    for sx in (-0.26, 0.26):
+        zt = z + 0.20
+        ob.add_box("taipei_landmark_crimson", x + sx, y0 + 0.008, zt, 0.055, meters_to_world(9.0), 0.055, "taipei_landmark_crimson")
+        _add_frustum_box(
+            ob, "taipei_station_roof", "taipei_station_roof",
+            x + sx, zt, y0 + meters_to_world(9.0), y0 + meters_to_world(13.5),
+            0.095, 0.095, 0.032, 0.032,
+        )
+        ob.add_box("taipei_landmark_gold", x + sx, y0 + meters_to_world(13.5), zt, 0.024, meters_to_world(1.1), 0.024, "taipei_landmark_gold")
+    # Grand Central Main Hall (圓通寶殿)
+    zm = z - 0.04
+    ob.add_box("taipei_plaza_stone", x, y0 + 0.008, zm, 0.28, meters_to_world(1.6), 0.16, "taipei_plaza_stone")
+    ob.add_box("taipei_landmark_crimson", x, y0 + meters_to_world(1.6), zm, 0.24, meters_to_world(10.5), 0.13, "taipei_landmark_crimson")
+    _add_frustum_box(
+        ob, "taipei_station_roof", "taipei_station_roof",
+        x, zm, y0 + meters_to_world(12.1), y0 + meters_to_world(16.2),
+        0.31, 0.18, 0.22, 0.11,
+    )
+    ob.add_box("taipei_landmark_gold", x, y0 + meters_to_world(16.2), zm, 0.20, meters_to_world(1.2), 0.09, "taipei_landmark_crimson")
+    _add_frustum_box(
+        ob, "taipei_station_roof", "taipei_station_roof",
+        x, zm, y0 + meters_to_world(17.4), y0 + meters_to_world(21.6),
+        0.24, 0.13, 0.14, 0.028,
+    )
+    ob.add_box("taipei_landmark_gold", x, y0 + meters_to_world(21.6), zm, 0.18, meters_to_world(1.0), 0.022, "taipei_landmark_gold")
+    # Rear Hall (後殿)
+    zr = z - 0.30
+    ob.add_box("taipei_landmark_crimson", x, y0 + 0.008, zr, 0.22, meters_to_world(8.5), 0.09, "taipei_landmark_crimson")
+    _add_frustum_box(
+        ob, "taipei_station_roof", "taipei_station_roof",
+        x, zr, y0 + meters_to_world(8.5), y0 + meters_to_world(13.2),
+        0.27, 0.13, 0.15, 0.028,
+    )
+    ob.add_box("taipei_landmark_gold", x, y0 + meters_to_world(13.2), zr, 0.18, meters_to_world(0.9), 0.020, "taipei_landmark_gold")
+
+
 def _build_tmc(ob: ObjBuilder, x: float, z: float, y0: float) -> None:
     # Taipei Music Center (Nangang): sculpted faceted silver shell
     _add_frustum_box(
@@ -563,6 +684,12 @@ def build_landmarks_obj(out_dir, terrain: TerrainSampler) -> int:
 
     x, z = wgs84_to_world_xz(25.047800, 121.517000)
     _build_taipei_main_station(ob, x, z, terrain.sample_y(x, z))
+
+    x, z = wgs84_to_world_xz(25.040000, 121.560200)
+    _build_sys_memorial(ob, x, z, terrain.sample_y(x, z))
+
+    x, z = wgs84_to_world_xz(25.037200, 121.499900)
+    _build_longshan_temple(ob, x, z, terrain.sample_y(x, z))
 
     x, z = wgs84_to_world_xz(25.085000, 121.524170)
     _build_tpac(ob, x, z, terrain.sample_y(x, z))

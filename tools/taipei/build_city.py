@@ -575,8 +575,15 @@ def _build_district_worker(args: tuple[str, str, str]) -> tuple[str, int, int]:
             continue
         if _building_in_water(b):
             continue
-        # Drop tiny sheds/kiosks (< 14 m^2) under 8 m so real small shops/walkups are preserved
-        if b.height_m < 8.0 and abs(signed_area_2d(b.poly_xz)) < 0.0014:
+        # Drop micro-footprints (< 10 m^2 regardless of height), tall toothpick slivers (< 2.2 m wide & >= 12 m tall), and tiny low sheds
+        area_w = abs(signed_area_2d(b.poly_xz))
+        perim_w = sum(
+            math.hypot(b.poly_xz[(i + 1) % len(b.poly_xz)][0] - b.poly_xz[i][0],
+                       b.poly_xz[(i + 1) % len(b.poly_xz)][1] - b.poly_xz[i][1])
+            for i in range(len(b.poly_xz))
+        )
+        eff_w = (4.0 * area_w / perim_w) if perim_w > 1e-6 else 0.0
+        if area_w < 0.0010 or (b.height_m >= 12.0 and eff_w < 0.022) or (b.height_m < 8.0 and area_w < 0.0014):
             continue
         filtered.append(b)
 
@@ -661,7 +668,14 @@ def _build_new_taipei_rim(out_dir: pathlib.Path, terrain: TerrainSampler, profil
             continue
         if _point_near_river(cx, cz, pad=0.10):
             continue
-        if b.height_m < 8.0 and abs(signed_area_2d(b.poly_xz)) < 0.0014:
+        area_w = abs(signed_area_2d(b.poly_xz))
+        perim_w = sum(
+            math.hypot(b.poly_xz[(i + 1) % len(b.poly_xz)][0] - b.poly_xz[i][0],
+                       b.poly_xz[(i + 1) % len(b.poly_xz)][1] - b.poly_xz[i][1])
+            for i in range(len(b.poly_xz))
+        )
+        eff_w = (4.0 * area_w / perim_w) if perim_w > 1e-6 else 0.0
+        if area_w < 0.0010 or (b.height_m >= 12.0 and eff_w < 0.022) or (b.height_m < 8.0 and area_w < 0.0014):
             continue
         filtered.append(b)
 

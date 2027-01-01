@@ -7,6 +7,27 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.20.0] - 2027-01-01
+
+### Added
+- **4 new iconic real-life Taipei viewpoints (`assets/scenes/taipei_views.json`, now 25 official views):**
+  - `taipei_sys_memorial` — Sun Yat-sen Memorial Hall Plaza Toward Taipei 101 (Afternoon Sun)
+  - `taipei_dome` — Taipei Dome & Guangfu S Rd, Xinyi (Afternoon Sun)
+  - `taipei_bihu_park` — Bihu Park Lake & Neihu Hillside Residences (Afternoon Sun)
+  - `taipei_longshan_temple` — Bangka Park & Longshan Temple, Wanhua (Afternoon Sun)
+- **2 iconic heritage landmarks (`tools/taipei/landmarks.py`):**
+  - **Sun Yat-sen Memorial Hall (`國父紀念館`):** Wang Da-hong modernist granite plinth, white concrete perimeter colonnade, sweeping golden-yellow upturned palace roof, and NW reflecting pool framed against Taipei 101.
+  - **Bangka Longshan Temple (`艋舺龍山寺`):** Warm granite forecourt, south-facing vermilion San-Chuan Front Hall, flanking Bell & Drum Towers, double-eave Central Main Hall, and Rear Hall with golden-terracotta swallowtail roof tiers.
+- **Smooth per-vertex normal support in `ObjBuilder` (`tools/taipei/geometry.py`):** Added optional `normals=` parameter on `add_tri()` and `add_quad()` (fully backward compatible with `normal=`).
+
+### Changed
+- **Fair 2-round sqrt-weighted park canopy across ALL 1,584 OSM parks (`tools/taipei/street_detail.py`):** Replaced single-pass area-greedy fill with a 2-round fair distribution (`max_park_trees = 24,000` in `full`, `3,800` in `showcase`; Round 1 seeds up to `22` / `8` trees into every urban park before Round 2 tops up mega-parks to `sqrt(area) * 42`), turning bare Chungshan Cultural Park, Bangka Park, and Bihu Park shorelines lush while preserving Daan Forest Park's full canopy.
+- **Showcase & full Taipei builds synced:** `assets/taipei/taipei_city.rtb` (**`506,637` tris**, **`16.42 MB`** RTB1, `27,146` buildings, `40,044` instances); `build/taipei/taipei_city.rtp` (**`126,078` buildings**, **`230,577` instances**, **`13.43 MB`** RTP1, `landmarks=3,906` tri).
+
+### Fixed
+- **Tall toothpick / micro-sliver OSM buildings city-wide (`tools/taipei/build_city.py`):** Filtered footprints with `area < 10 m²`, tall slivers with `height >= 12 m && eff_w < 2.2 m` (`4 * area / perimeter`), and tiny low sheds across all 12 districts + New Taipei rim — removing **`2,280` toothpick pillar artifacts** (`128,358 → 126,078` buildings), including the 4 right-foreground columns near Sun Yat-sen Memorial Hall.
+- **Flat polygonal faceting on curved landmark shells (`tools/taipei/landmarks.py`):** Added exact outward radial vertex normals to `_add_sphere()` (mirror-smooth **TPAC** cantilevered chrome orb) and upgraded `_build_taipei_dome()` to a **32-segment × 4-ring smooth titanium elliptical dome** with exact outward ellipsoidal normals.
+
 ## [0.19.0] - 2027-01-01
 
 ### Added

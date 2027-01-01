@@ -310,6 +310,50 @@
         "target": [40.45, 0.44, -39.60],
         "fov": 60.0
       }
+    },
+    {
+      "id": "taipei_sys_memorial",
+      "title": "Sun Yat-sen Memorial Hall Plaza Toward Taipei 101 (Afternoon Sun)",
+      "lighting": "afternoon_sun",
+      "camera": {
+        "mode": "look_at",
+        "eye": [42.72, 0.098, 7.52],
+        "target": [44.20, 0.36, 9.45],
+        "fov": 58.0
+      }
+    },
+    {
+      "id": "taipei_dome",
+      "title": "Taipei Dome & Guangfu S Rd — Xinyi (Afternoon Sun)",
+      "lighting": "afternoon_sun",
+      "camera": {
+        "mode": "look_at",
+        "eye": [41.72, 0.112, 7.05],
+        "target": [43.31, 0.34, 6.03],
+        "fov": 58.0
+      }
+    },
+    {
+      "id": "taipei_bihu_park",
+      "title": "Bihu Park Lake & Neihu Hillside Residences (Afternoon Sun)",
+      "lighting": "afternoon_sun",
+      "camera": {
+        "mode": "look_at",
+        "eye": [65.93, 0.138, -37.38],
+        "target": [68.20, 0.26, -39.50],
+        "fov": 56.0
+      }
+    },
+    {
+      "id": "taipei_longshan_temple",
+      "title": "Bangka Park & Longshan Temple — Wanhua (Afternoon Sun)",
+      "lighting": "afternoon_sun",
+      "camera": {
+        "mode": "look_at",
+        "eye": [-17.10, 0.109, 13.36],
+        "target": [-17.21, 0.20, 11.81],
+        "fov": 56.0
+      }
     }
   ]
 }

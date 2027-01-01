@@ -249,6 +249,11 @@ class ObjBuilder:
         uv1: tuple[float, float] = (1.0, 0.0),
         uv2: tuple[float, float] = (0.0, 1.0),
         normal: tuple[float, float, float] | None = None,
+        normals: tuple[
+            tuple[float, float, float],
+            tuple[float, float, float],
+            tuple[float, float, float],
+        ] | None = None,
     ) -> None:
         e1x, e1y, e1z = p1[0] - p0[0], p1[1] - p0[1], p1[2] - p0[2]
         e2x, e2y, e2z = p2[0] - p0[0], p2[1] - p0[1], p2[2] - p0[2]
@@ -257,14 +262,20 @@ class ObjBuilder:
         cz = e1x * e2y - e1y * e2x
         if cx * cx + cy * cy + cz * cz < 1e-22:
             return
-        ni = self._add_norm(*(normal if normal is not None else (cx, cy, cz)))
         v0 = self._add_vert(*p0)
         v1 = self._add_vert(*p1)
         v2 = self._add_vert(*p2)
         t0 = self._add_uv(*uv0)
         t1 = self._add_uv(*uv1)
         t2 = self._add_uv(*uv2)
-        self.faces.append((mat, [(v0, t0, ni), (v1, t1, ni), (v2, t2, ni)]))
+        if normals is not None:
+            n0 = self._add_norm(*normals[0])
+            n1 = self._add_norm(*normals[1])
+            n2 = self._add_norm(*normals[2])
+            self.faces.append((mat, [(v0, t0, n0), (v1, t1, n1), (v2, t2, n2)]))
+        else:
+            ni = self._add_norm(*(normal if normal is not None else (cx, cy, cz)))
+            self.faces.append((mat, [(v0, t0, ni), (v1, t1, ni), (v2, t2, ni)]))
 
     def add_quad(
         self,
@@ -278,6 +289,12 @@ class ObjBuilder:
         uv2: tuple[float, float] = (1.0, 1.0),
         uv3: tuple[float, float] = (0.0, 1.0),
         normal: tuple[float, float, float] | None = None,
+        normals: tuple[
+            tuple[float, float, float],
+            tuple[float, float, float],
+            tuple[float, float, float],
+            tuple[float, float, float],
+        ] | None = None,
     ) -> None:
         e1x, e1y, e1z = p1[0] - p0[0], p1[1] - p0[1], p1[2] - p0[2]
         e2x, e2y, e2z = p2[0] - p0[0], p2[1] - p0[1], p2[2] - p0[2]
@@ -291,13 +308,6 @@ class ObjBuilder:
         ok1 = (c1x * c1x + c1y * c1y + c1z * c1z) >= 1e-22
         ok2 = (c2x * c2x + c2y * c2y + c2z * c2z) >= 1e-22
         if ok1 and ok2:
-            if normal is not None:
-                n = normal
-            else:
-                n = (c1x + c2x, c1y + c2y, c1z + c2z)
-                if n[0] * n[0] + n[1] * n[1] + n[2] * n[2] < 1e-22:
-                    n = (c1x, c1y, c1z)
-            ni = self._add_norm(*n)
             v0 = self._add_vert(*p0)
             v1 = self._add_vert(*p1)
             v2 = self._add_vert(*p2)
@@ -306,11 +316,27 @@ class ObjBuilder:
             t1 = self._add_uv(*uv1)
             t2 = self._add_uv(*uv2)
             t3 = self._add_uv(*uv3)
-            self.faces.append((mat, [(v0, t0, ni), (v1, t1, ni), (v2, t2, ni), (v3, t3, ni)]))
+            if normals is not None:
+                n0 = self._add_norm(*normals[0])
+                n1 = self._add_norm(*normals[1])
+                n2 = self._add_norm(*normals[2])
+                n3 = self._add_norm(*normals[3])
+                self.faces.append((mat, [(v0, t0, n0), (v1, t1, n1), (v2, t2, n2), (v3, t3, n3)]))
+            else:
+                if normal is not None:
+                    n = normal
+                else:
+                    n = (c1x + c2x, c1y + c2y, c1z + c2z)
+                    if n[0] * n[0] + n[1] * n[1] + n[2] * n[2] < 1e-22:
+                        n = (c1x, c1y, c1z)
+                ni = self._add_norm(*n)
+                self.faces.append((mat, [(v0, t0, ni), (v1, t1, ni), (v2, t2, ni), (v3, t3, ni)]))
         elif ok1:
-            self.add_tri(mat, p0, p1, p2, uv0, uv1, uv2, normal)
+            n_tri = (normals[0], normals[1], normals[2]) if normals is not None else None
+            self.add_tri(mat, p0, p1, p2, uv0, uv1, uv2, normal, normals=n_tri)
         elif ok2:
-            self.add_tri(mat, p0, p2, p3, uv0, uv2, uv3, normal)
+            n_tri = (normals[0], normals[2], normals[3]) if normals is not None else None
+            self.add_tri(mat, p0, p2, p3, uv0, uv2, uv3, normal, normals=n_tri)
 
     def add_box(
         self,

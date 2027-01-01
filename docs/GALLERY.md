@@ -4,6 +4,41 @@ Example renders generated headlessly from the exact same `ScenePreset` definitio
 
 ---
 
+## v0.20.0 — 2027-01-01
+
+***4 new iconic Taipei viewpoints + micro-sliver building filter + fair 2-round park canopy + smooth curved landmark shells + 2 heritage landmarks:** eliminated **2,280** tall toothpick/micro-sliver OSM buildings city-wide (`128,358 → 126,078`), distributed **24,000** shade trees across **all 1,584** real OSM parks (fair Round-1 seed + Round-2 mega-park top-up), added exact per-vertex outward normals to **TPAC**'s cantilevered silver orb and a **32×4 smooth titanium elliptical Taipei Dome**, and added **Sun Yat-sen Memorial Hall** + **Bangka Longshan Temple**. `build/taipei/taipei_city.rtp` (**`13.43 MB`**, **`126,078` buildings**, **`230,577` instances**); `assets/taipei/taipei_city.rtb` (**`16.42 MB`**, **`506,637` tris**); **25 official Taipei views** at **128 SPP** (`final` preserves 512 SPP).*
+
+### Sun Yat-sen Memorial Hall Plaza Toward Taipei 101 (`taipei_sys_memorial`, Afternoon Sun, 128 SPP)
+![Taipei Sun Yat-sen Memorial Hall](renders/taipei_sys_memorial.png)
+* **Version:** `v0.20.0` | **Settings:** `800x450`, 128 SPP, 8 bounces, `afternoon_sun`, `--ground-res 4096`, `q=2.989`, `tri=1,188,426/1,850,000`, `inst=9,646/248,724` in **`26.08 s`** (`total=28.37 s`).
+* **Showcases:** Wang Da-hong modernist granite plinth, white concrete colonnade, sweeping golden-yellow upturned palace roof, NW reflecting pool, Chungshan Cultural Park shade trees, Xinyi towers & Taipei 101 behind — **zero** toothpick sliver pillars.
+
+### Taipei Dome & Guangfu S Rd (`taipei_dome`, Afternoon Sun, 128 SPP)
+![Taipei Dome](renders/taipei_dome.png)
+* **Version:** `v0.20.0` | **Settings:** `800x450`, 128 SPP, 8 bounces, `afternoon_sun`, `--ground-res 4096`, `q=2.989`, `tri=1,159,324/1,850,000`, `inst=9,851/248,724` in **`4.90 s`** (`total=7.03 s`).
+* **Showcases:** Silky-smooth **32-segment × 4-ring titanium-silver elliptical Taipei Dome** with exact ellipsoidal vertex normals (zero polygonal faceting!), brick-red bike lane, red curb lines, banyan street trees, and Xinyi skyline.
+
+### Bihu Park Lake & Neihu Hillside Residences (`taipei_bihu_park`, Afternoon Sun, 128 SPP)
+![Taipei Bihu Park](renders/taipei_bihu_park.png)
+* **Version:** `v0.20.0` | **Settings:** `800x450`, 128 SPP, 8 bounces, `afternoon_sun`, `--ground-res 4096`, `q=2.989`, `tri=500,859/1,850,000`, `inst=3,539/248,724` in **`4.14 s`** (`total=5.41 s`).
+* **Showcases:** Inland lake (`~15.5 m`) reflecting lush Round-1/Round-2 park trees along the far shoreline against Neihu foothills with zero flooded buildings.
+
+### Bangka Park & Longshan Temple (`taipei_longshan_temple`, Afternoon Sun, 128 SPP)
+![Taipei Longshan Temple](renders/taipei_longshan_temple.png)
+* **Version:** `v0.20.0` | **Settings:** `800x450`, 128 SPP, 8 bounces, `afternoon_sun`, `--ground-res 4096`, `q=2.989`, `tri=1,422,502/1,850,000`, `inst=12,973/248,724` in **`5.86 s`** (`total=7.86 s`).
+* **Showcases:** Vermilion & golden-terracotta Bangka Longshan Temple rising cleanly across tree-shaded Bangka Park in historic Wanhua.
+
+### Jiantan MRT & Taipei Performing Arts Center — Smooth Chrome Orb (`taipei_jiantan_shilin`, Afternoon Sun, 128 SPP)
+![Taipei Jiantan Shilin](renders/taipei_jiantan_shilin.png)
+* **Version:** `v0.20.0` | **Settings:** `800x450`, 128 SPP, 8 bounces, `afternoon_sun`, `--ground-res 4096`, `q=2.989`, `tri=635,570/1,850,000`, `inst=7,124/248,724` in **`22.81 s`** (`total=26.26 s`).
+* **Showcases:** Upgraded **mirror-smooth** radial-normal cantilevered TPAC silver sphere cleanly reflecting sky and plaza beside Jiantan MRT Station.
+
+### Daan Forest Park — Regression Check (`taipei_daan_park`, Afternoon Sun, 128 SPP)
+![Taipei Daan Forest Park](renders/taipei_daan_park.png)
+* **Version:** `v0.20.0` | **Settings:** `800x450`, 128 SPP, 8 bounces, `afternoon_sun`, `--ground-res 4096`, `q=2.989`, `tri=1,756,715/1,850,000`, `inst=11,418/248,724` in **`5.65 s`** (`total=8.09 s`).
+
+---
+
 ## v0.19.0 — 2027-01-01
 
 ***4 new iconic Taipei viewpoints + cross-district building dedup + cross-slope grounding + ICAO runways + startup speedup:** eliminated **63,512** duplicate/flooded buildings (`191,870 → 128,358`) via nearest-center `_district_owns_point()` and `_building_in_water()`, corrected the **Xindian River** 9-point centerline, populated ALL `tertiary` (`hw_class == 2`) boulevards (**220,577** prop instances), added generic **ICAO airport runway & airfield turf** (`hw_class == 7`), fixed cross-slope prop/vehicle grounding (`mesh_y` at exact `(x, z)` synced to `taipei_ground.rtg` `255×255` DEM), moved **TPAC** to exact real-life coordinates `(25.08500, 121.52417)` with cantilevered smooth silver sphere (`segs=24, rings=14`), and achieved **5.7× faster `.rtp` load** (`build_initial_lod=false`) + **3.8× faster local detail rasterization**. `build/taipei/taipei_city.rtp` (**`13.32 MB`**, **`128,358` buildings**, **`220,577` instances**); `assets/taipei/taipei_city.rtb` (**`16.28 MB`**, **`501,371` tris**); **21 official Taipei views** at **128 SPP** (`final` preserves 512 SPP).*

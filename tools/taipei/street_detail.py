@@ -838,49 +838,69 @@ def build_street_detail_obj(
 
         park_order = [(i, abs(signed_area_2d(poly)), poly) for i, poly in enumerate(park_polys) if len(poly) >= 3]
         park_order.sort(key=lambda t: -t[1])
-        max_park_trees = 2400 if profile == "showcase" else 14000
+        max_park_trees = 3800 if profile == "showcase" else 24000
+        round1_limit = 8 if profile == "showcase" else 22
+        max_per_park = 95 if profile == "showcase" else 320
         park_trees = 0
         grid_step = 0.17
+
+        # Prepare valid parks with sqrt-weighted caps and deterministically shuffled cell grids
+        park_states: list[tuple[int, int, float, float, float, float, list[tuple[float, float]], list[tuple[int, int]]]] = []
         for p_idx, p_area, poly in park_order:
-            if park_trees >= max_park_trees:
-                break
             xs = [q[0] for q in poly]
             zs = [q[1] for q in poly]
             px0, px1 = min(xs), max(xs)
             pz0, pz1 = min(zs), max(zs)
-            if (px1 - px0) < 0.14 or (pz1 - pz0) < 0.14:
+            if (px1 - px0) < 0.12 or (pz1 - pz0) < 0.12:
                 continue
             ix0 = int(math.floor(px0 / grid_step))
             ix1 = int(math.floor(px1 / grid_step))
             iz0 = int(math.floor(pz0 / grid_step))
             iz1 = int(math.floor(pz1 / grid_step))
-            # Area-proportional cap with deterministic hashed cell order so mega-parks fill evenly!
-            per_park = 0
-            per_park_cap = max(3, min(620 if profile == "full" else 160, int(p_area * 28.0)))
+            per_park_cap = max(3, min(max_per_park, int(math.sqrt(p_area) * 42.0)))
             cells = [(ix, iz) for iz in range(iz0, iz1 + 1) for ix in range(ix0, ix1 + 1)]
             cells.sort(key=lambda c: _hash_u32(p_idx, c[0], c[1]))
-            for ix, iz in cells:
-                if park_trees >= max_park_trees or per_park >= per_park_cap:
+            park_states.append((p_idx, per_park_cap, px0, px1, pz0, pz1, poly, cells))
+
+        placed_per_park: dict[int, int] = {}
+        cursor_per_park: dict[int, int] = {}
+
+        def _fill_park_round(limit_per_park: int | None) -> None:
+            nonlocal park_trees
+            for p_idx, per_park_cap, px0, px1, pz0, pz1, poly, cells in park_states:
+                if park_trees >= max_park_trees:
                     break
-                h = _hash_u32(p_idx, ix, iz)
-                tx = (ix + 0.2 + 0.6 * ((h & 0xFF) / 255.0)) * grid_step
-                tz = (iz + 0.2 + 0.6 * (((h >> 8) & 0xFF) / 255.0)) * grid_step
-                if not (px0 <= tx <= px1 and pz0 <= tz <= pz1):
-                    continue
-                if not _point_in_poly_2d(tx, tz, poly):
-                    continue
-                # Gentle organic grove/lawn modulation for sunlit clearings amidst dense shady groves
-                if (math.sin(tx * 1.9 + tz * 1.1) + math.cos(tx * 1.3 - tz * 2.1)) < -0.82:
-                    continue
-                if is_excluded_from_park_trees(tx, tz) or _near_water(tx, tz, 0.025) or _near_any_road(tx, tz):
-                    continue
-                if inside_building(tx, tz) or cam_blocked(tx, tz, 0.20) or not claim_spot(tx, tz, 0.11):
-                    continue
-                sc = 0.85 + 0.60 * (((h >> 16) & 0xFF) / 255.0)
-                yaw = float((h >> 20) % 360)
-                place("tree_banyan_assembly.obj", tx, mesh_y(tx, tz), tz, rot_y=yaw, scale=sc)
-                park_trees += 1
-                per_park += 1
+                target = per_park_cap if limit_per_park is None else min(per_park_cap, limit_per_park)
+                per_park = placed_per_park.get(p_idx, 0)
+                cur = cursor_per_park.get(p_idx, 0)
+                while cur < len(cells) and per_park < target and park_trees < max_park_trees:
+                    ix, iz = cells[cur]
+                    cur += 1
+                    h = _hash_u32(p_idx, ix, iz)
+                    tx = (ix + 0.2 + 0.6 * ((h & 0xFF) / 255.0)) * grid_step
+                    tz = (iz + 0.2 + 0.6 * (((h >> 8) & 0xFF) / 255.0)) * grid_step
+                    if not (px0 <= tx <= px1 and pz0 <= tz <= pz1):
+                        continue
+                    if not _point_in_poly_2d(tx, tz, poly):
+                        continue
+                    # Gentle organic grove/lawn modulation for sunlit clearings amidst dense shady groves
+                    if (math.sin(tx * 1.9 + tz * 1.1) + math.cos(tx * 1.3 - tz * 2.1)) < -0.82:
+                        continue
+                    if is_excluded_from_park_trees(tx, tz) or _near_water(tx, tz, 0.025) or _near_any_road(tx, tz):
+                        continue
+                    if inside_building(tx, tz) or cam_blocked(tx, tz, 0.20) or not claim_spot(tx, tz, 0.11):
+                        continue
+                    sc = 0.85 + 0.60 * (((h >> 16) & 0xFF) / 255.0)
+                    yaw = float((h >> 20) % 360)
+                    place("tree_banyan_assembly.obj", tx, mesh_y(tx, tz), tz, rot_y=yaw, scale=sc)
+                    park_trees += 1
+                    per_park += 1
+                placed_per_park[p_idx] = per_park
+                cursor_per_park[p_idx] = cur
+
+        # Round 1 guarantees EVERY urban/neighborhood park gets shade trees before mega-parks top up
+        _fill_park_round(round1_limit)
+        _fill_park_round(None)
 
     # 2e. City-wide street-corridor commercial storefronts, vertical signs & balconies across ALL 12 districts
     corridor_facades = 0
