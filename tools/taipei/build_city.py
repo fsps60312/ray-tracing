@@ -676,6 +676,36 @@ def _write_scene_manifest(scene_out: pathlib.Path, out_dir: pathlib.Path, profil
     scene_out.write_text("\n".join(lines) + "\n", encoding="utf-8")
 
 
+class _StageTimer:
+    def __init__(self) -> None:
+        self._t0 = time.monotonic()
+        self._last = self._t0
+        self.stages: list[tuple[str, float]] = []
+
+    def mark(self, name: str) -> None:
+        now = time.monotonic()
+        self.stages.append((name, now - self._last))
+        self._last = now
+
+    def summary(self, profile: str) -> None:
+        total = time.monotonic() - self._t0
+        shown = [(n, d) for n, d in sorted(self.stages, key=lambda kv: -kv[1]) if d >= 0.05]
+        fmt = ", ".join(f"{n}={d:.2f}s" for n, d in shown)
+        print(f"[timing] build_city (profile={profile}) total={total:.2f}s: {fmt}", flush=True)
+        for name, dur in shown:
+            if name == "districts":
+                limit = 140.0 if profile == "full" else 25.0
+            elif name == "street_detail":
+                limit = 40.0 if profile == "full" else 12.0
+            else:
+                limit = 20.0 if profile == "full" else 8.0
+            if dur > limit:
+                print(
+                    f"[timing][SLOW] build_city stage '{name}' took {dur:.2f}s (budget {limit:.1f}s for {profile})!",
+                    flush=True,
+                )
+
+
 def main(argv: list[str] | None = None) -> int:
     ap = argparse.ArgumentParser(description="Build modular Taipei City 3D scene from open data.")
     ap.add_argument("--profile", choices=("showcase", "full"), default="showcase")
@@ -684,15 +714,19 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument("--street-config", default="tools/taipei/street_config.json")
     args = ap.parse_args(argv)
 
+    timer = _StageTimer()
     out_dir = _ROOT / args.out_dir
     scene_out = _ROOT / args.scene_out
     street_cfg = _ROOT / args.street_config
     (out_dir / "districts").mkdir(parents=True, exist_ok=True)
 
     terrain = TerrainSampler(DTM_DIR, DEM_DIR)
+    timer.mark("terrain")
     print(f"[taipei] Terrain source: {terrain.mode}")
     generate_taipei_materials(out_dir, tex_size=256)
+    timer.mark("materials")
     prop_stats = generate_prop_library(_ROOT / "assets" / "props")
+    timer.mark("props")
     print(f"[taipei] Prop library: {len(prop_stats)} reusable OBJ units ({sum(prop_stats.values())} unique tri)")
 
     park_polys: list[list[tuple[float, float]]] = []
@@ -701,6 +735,7 @@ def main(argv: list[str] | None = None) -> int:
         park_polys = load_osm_polygons(park_path, lambda t: t.get("leisure") == "park")
     roads = load_detailed_osm_roads(OSM_DIR)
     cycleways = load_osm_cycleways(OSM_DIR)
+    timer.mark("osm_roads_parks")
     print(f"[taipei] Packing RTG1 vector ground map: {len(park_polys)} parks, {len(roads)} detailed roads, {len(cycleways)} cycleways...")
     write_rtg_ground_map(
         out_dir / "taipei_ground.rtg",
@@ -712,6 +747,7 @@ def main(argv: list[str] | None = None) -> int:
         dem_size=256,
         cycleways=cycleways,
     )
+    timer.mark("rtg_pack")
 
     t_nx = 96 if args.profile == "showcase" else 160
     t_nz = 120 if args.profile == "showcase" else 200
@@ -719,13 +755,18 @@ def main(argv: list[str] | None = None) -> int:
     t_tris = t_nx * t_nz * 2
     mesh_y = _make_terrain_mesh_sampler(terrain, t_nx, t_nz, TERRAIN_X0, TERRAIN_X1, TERRAIN_Z0, TERRAIN_Z1)
     r_tris = _build_rivers(out_dir, terrain, mesh_y, args.profile)
+    timer.mark("rivers")
     b_tris = build_bridges_obj(out_dir, terrain)
+    timer.mark("bridges")
     l_tris = build_landmarks_obj(out_dir, terrain)
+    timer.mark("landmarks")
     intersections = build_road_graph(roads, min_hw_class=2)
+    timer.mark("road_graph")
     print(f"[taipei] Road graph: {len(intersections)} merged surface intersections across 12 districts")
     from tools.taipei.street_detail import load_street_config
     scfg = load_street_config(street_cfg)
     _, upgraded_aprons, _ = build_city_arterial_roads_obj(out_dir, roads, intersections, mesh_y, args.profile, scfg.get("rules"))
+    timer.mark("arterials")
 
     elevated_rails = load_osm_elevated_rail(OSM_DIR)
     skybridges = load_osm_skybridges(OSM_DIR)
@@ -739,6 +780,7 @@ def main(argv: list[str] | None = None) -> int:
         out_dir, roads, elevated_rails, skybridges, floodwalls, upgraded_aprons, mesh_y, args.profile,
         mrt_stations=mrt_stations, bus_island_zones=bus_island_zones,
     )
+    timer.mark("elevated")
     print(
         f"[taipei] Elevated structures (proc_mesh): "
         f"expressways={elev_stats['expressway_sweeps']}, mrt={elev_stats['mrt_sweeps']} (stations={elev_stats['mrt_stations']}), "
@@ -764,12 +806,14 @@ def main(argv: list[str] | None = None) -> int:
             water_p,
             lambda t: t.get("natural") == "water" or t.get("water") == "river" or t.get("waterway") == "riverbank",
         )
+    timer.mark("osm_buildings")
     s_tris, s_inst, cam_hints = build_street_detail_obj(
         out_dir, _ROOT / "assets" / "props", terrain, t_nx, t_nz, TERRAIN_X0, TERRAIN_X1, TERRAIN_Z0, TERRAIN_Z1,
         roads=roads, aprons=upgraded_aprons, all_buildings=all_osm_blds, profile=args.profile, config_path=street_cfg,
         viaduct_piers=None, transit_data=transit_data,
         park_polys=park_polys, water_polys=water_polys_ctx, cycleways=cycleways,
     )
+    timer.mark("street_detail")
     print(f"[taipei] Context: terrain={t_tris} tri, rivers={r_tris} tri, bridges={b_tris} tri, landmarks={l_tris} tri, intersections={len(upgraded_aprons)}, floodwalls_obj={s_tris} tri (+{s_inst} TLAS/BLAS prop instances)")
     rd_tris = 0
     for cid, cstr in cam_hints.items():
@@ -778,11 +822,13 @@ def main(argv: list[str] | None = None) -> int:
     # Export compact real-DEM preview grid for offline Web preview bundling
     dem_preview = export_dem_grid(terrain, 32, 36, TERRAIN_X0, TERRAIN_X1, TERRAIN_Z0, TERRAIN_Z1)
     (out_dir / "dem_preview.json").write_text(json.dumps(dem_preview, separators=(",", ":")), encoding="utf-8")
+    timer.mark("dem_preview")
 
     # Build city-wide road & upgraded-intersection exclusion set & share bare-earth terrain via fork
     global _INFILL_BLOCKED_CELLS, _SHARED_TERRAIN
     _INFILL_BLOCKED_CELLS = _build_infill_exclusion_cells(roads, upgraded_aprons)
     _SHARED_TERRAIN = terrain
+    timer.mark("infill_grid")
     print(f"[taipei] Infill exclusion grid: {len(_INFILL_BLOCKED_CELLS)} blocked 20 m cells (all hw>=1 roads + {len(upgraded_aprons)} upgraded intersections)")
 
     tasks = [(d.slug, args.profile, str(out_dir)) for d in DISTRICTS]
@@ -823,20 +869,24 @@ def main(argv: list[str] | None = None) -> int:
                 flush=True,
             )
 
+    timer.mark("districts")
     for slug, nb, nt in results:
         total_blds += nb
         total_d_tris += nt
         print(f"  - {slug:11s}: {nb:4d} buildings, {nt:5d} tri")
 
     rim_nb, rim_nt = _build_new_taipei_rim(out_dir, terrain, args.profile)
+    timer.mark("new_taipei_rim")
     if rim_nb > 0:
         total_blds += rim_nb
         total_d_tris += rim_nt
         print(f"  - {'new_taipei':11s}: {rim_nb:4d} buildings, {rim_nt:5d} tri")
 
     _write_scene_manifest(scene_out, out_dir, args.profile, has_rim=(rim_nb > 0))
+    timer.mark("manifest")
     total_tris = t_tris + r_tris + b_tris + l_tris + rd_tris + s_tris + total_d_tris
     print(f"[taipei] Wrote {scene_out.relative_to(_ROOT)} | {total_blds} buildings | {total_tris} total triangles")
+    timer.summary(args.profile)
     return 0
 
 

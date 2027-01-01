@@ -56,6 +56,20 @@ print(f"machine=0x{m:x} magic=0x{mg:x} subsystem={sub} size={len(d)}")
 '
 ```
 
+## Stage Timing & Slow-Stage Anomaly Protocol
+Measure wall-clock timing on every build, pack, and render stage (`[timing] ...` lines in `render_cli`, `pack_rtb`, `render_views.py`, and `build_city.py`).
+
+Expected WSL2 / Intel Iris Xe baselines:
+- `make check`: cold `~38 s`, single-TU `~9–15 s`, no-op `~4 s`
+- `build_city.py`: `showcase` `~15–25 s`, `full` `~90–140 s` (`districts` `~60–95 s`, `street_detail` `~15–25 s`, other stages `< 10 s`)
+- `pack_rtb` + `compress_rtb.py`: `~6–18 s`
+- `render_cli.exe` (`128 SPP`, `800×450`): `load_s` `~2–6 s`, `lod_s` `~1–4 s`, `detail_s` `~0.5–2 s`, `render_s` `~3–25 s` (`25–200 ms/spp`), `io_s` `< 0.3 s`, `ppm_to_png` `< 0.5 s`
+
+Whenever any stage prints `[timing][SLOW]` or runs `> 2×` baseline:
+1. **Stop immediately** instead of letting long batches run.
+2. Run a 4-SPP or single-stage A/B probe to isolate the culprit (e.g., overlapping BLAS triangles / GPU SIMD warp divergence, excessive TLAS instances, 9p `stat()` storm, or `O(N^2)` Python loop).
+3. Fix the root cause and re-measure before resuming.
+
 ## Learned Notes
 - **WSL2 9p stall:** Extracting Zig onto `/mnt/c` stalls (>120s); extracting to `/tmp/zig` finishes in ~12s and keeps `ZIG_GLOBAL_CACHE_DIR`/`ZIG_LOCAL_CACHE_DIR` fast.
 - **GCC 11.4.0 DWARF+ASan hang:** Stack-allocated 16 KB `constexpr` arrays (e.g., `build_font_atlas()`) hang `g++ -g -fsanitize=address,undefined`; always mark them `static constexpr`.

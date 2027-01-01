@@ -176,6 +176,8 @@ def main(argv: list[str] | None = None) -> int:
             flush=True,
         )
         print(f"[render_views] {vid} ({args.profile} | {lname or 'default'}): {' '.join(rel_cmd)}", flush=True)
+        render_s = 0.0
+        png_s = 0.0
         elapsed = 0.0
         if not args.dry_run:
             out_dir.mkdir(parents=True, exist_ok=True)
@@ -184,17 +186,24 @@ def main(argv: list[str] | None = None) -> int:
             if r.returncode != 0:
                 print(f"[render_views] ERROR: render_cli failed for {vid} (rc={r.returncode})", file=sys.stderr)
                 return r.returncode
-            elapsed = round(time.monotonic() - t0, 2)
-            completed_times.append(elapsed)
+            render_s = round(time.monotonic() - t0, 2)
+            completed_times.append(render_s)
             if not args.skip_png:
+                tp0 = time.monotonic()
                 p_cmd = [sys.executable, str(ROOT / "tools" / "ppm_to_png.py"), "--remove-ppm", str(out_dir)]
                 rp = subprocess.run(p_cmd, cwd=ROOT)
                 if rp.returncode != 0:
                     return rp.returncode
+                png_s = round(time.monotonic() - tp0, 2)
+            elapsed = round(render_s + png_s, 2)
             elapsed_after = time.monotonic() - batch_t0
             rem = total_views - (idx + 1)
             eta_after = (sum(completed_times) / len(completed_times)) * rem if rem > 0 else 0.0
             pct_after = (100.0 * (idx + 1) / total_views) if total_views > 0 else 100.0
+            print(
+                f"[timing] view={vid} render={render_s:.2f}s png={png_s:.2f}s total={elapsed:.2f}s",
+                flush=True,
+            )
             print(
                 f"[progress] stage=render_views done={idx+1} total={total_views} pct={pct_after:.1f} "
                 f"elapsed_s={elapsed_after:.1f} eta_s={eta_after:.1f} label=Done {idx+1}/{total_views}: {vid}",
@@ -206,12 +215,32 @@ def main(argv: list[str] | None = None) -> int:
             "title": view.get("title", vid),
             "profile": args.profile,
             "lighting": lname,
+            "render_s": render_s,
+            "png_s": png_s,
             "elapsed_s": elapsed,
             "output": str((out_dir / f"{vid}.png").relative_to(ROOT)),
             "command": " ".join(rel_cmd),
         })
 
     if not args.dry_run:
+        batch_total = time.monotonic() - batch_t0
+        slow_thresh = {"preview": 25.0, "official": 45.0, "final": 180.0}.get(args.profile, 45.0)
+        sorted_entries = sorted(manifest_entries, key=lambda e: e["render_s"], reverse=True)
+        parts = [f"{e['id']}={e['render_s']:.2f}s+{e['png_s']:.2f}s" for e in sorted_entries]
+        print(f"[timing] render_views summary ({args.profile}, total={batch_total:.2f}s): " + ", ".join(parts), flush=True)
+        median_t = sorted(completed_times)[len(completed_times) // 2] if completed_times else 0.0
+        for e in sorted_entries:
+            rs = e["render_s"]
+            if rs > slow_thresh:
+                print(
+                    f"[timing][SLOW] render_views: {e['id']} render={rs:.2f}s exceeds {slow_thresh:.1f}s {args.profile} budget!",
+                    flush=True,
+                )
+            elif len(completed_times) >= 3 and rs > max(20.0, median_t * 3.0):
+                print(
+                    f"[timing][SLOW] render_views: {e['id']} render={rs:.2f}s is >3x batch median ({median_t:.2f}s)!",
+                    flush=True,
+                )
         mpath = ROOT / "build" / "taipei" / "render_manifest.json"
         mpath.parent.mkdir(parents=True, exist_ok=True)
         mpath.write_text(json.dumps({

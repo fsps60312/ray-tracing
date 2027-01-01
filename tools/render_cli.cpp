@@ -351,7 +351,8 @@ int main(int argc, char** argv) {
 
     std::filesystem::create_directories(out_dir);
 
-    auto render_one = [&](const std::string& id, const rt::Scene& scene) -> bool {
+    auto render_one = [&](const std::string& id, const rt::Scene& scene,
+                          double load_s, double lod_s, double detail_s) -> bool {
         const std::filesystem::path out_path = std::filesystem::path(out_dir) / (id + ".ppm");
         const std::filesystem::path live_path(live_ppm_arg);
         const bool use_live = !live_ppm_arg.empty();
@@ -377,29 +378,48 @@ int main(int argc, char** argv) {
             if (!gpu_pixels && backend_pref == BackendPref::Gpu) return false;
         }
 
+        double render_s = 0.0;
+        double io_s = 0.0;
         if (gpu_pixels) {
-            const double sec = std::chrono::duration<double>(std::chrono::steady_clock::now() - t0).count();
+            const auto t_render_end = std::chrono::steady_clock::now();
+            render_s = std::chrono::duration<double>(t_render_end - t0).count();
             if (!write_ppm_rgb(out_path, width, height, *gpu_pixels, exposure)) return false;
             if (use_live && write_ppm_rgb_atomic(live_path, width, height, *gpu_pixels, exposure)) {
-                write_live_meta_atomic(live_path, id, width, height, spp, spp, sec, gpu_label, false);
+                write_live_meta_atomic(live_path, id, width, height, spp, spp, render_s, gpu_label, false);
             }
+            io_s = std::chrono::duration<double>(std::chrono::steady_clock::now() - t_render_end).count();
             std::printf("[render_cli] GPU (%s | %s): wrote %s (%dx%d, %d spp, %d bounces, %zu tri) in %.2fs\n",
                         gpu_label.c_str(), egl.renderer().c_str(), out_path.string().c_str(),
-                        width, height, spp, max_bounces, scene.triangles.size(), sec);
+                        width, height, spp, max_bounces, scene.triangles.size(), render_s + io_s);
         } else {
             unsigned int nthreads = 0u;
             const auto cpu_pixels = render_scene_cpu(
                 scene, width, height, spp, max_bounces, nthreads,
                 make_preview_cb("CPU"), live_interval_s);
-            const double sec = std::chrono::duration<double>(std::chrono::steady_clock::now() - t0).count();
+            const auto t_render_end = std::chrono::steady_clock::now();
+            render_s = std::chrono::duration<double>(t_render_end - t0).count();
             if (!write_ppm_rgb(out_path, width, height, cpu_pixels, exposure)) return false;
             if (use_live && write_ppm_rgb_atomic(live_path, width, height, cpu_pixels, exposure)) {
-                write_live_meta_atomic(live_path, id, width, height, spp, spp, sec, "CPU", false);
+                write_live_meta_atomic(live_path, id, width, height, spp, spp, render_s, "CPU", false);
             }
+            io_s = std::chrono::duration<double>(std::chrono::steady_clock::now() - t_render_end).count();
             std::printf("[render_cli] CPU (%u threads): wrote %s (%dx%d, %d spp, %d bounces, %zu tri) in %.2fs\n",
                         nthreads, out_path.string().c_str(), width, height, spp, max_bounces,
-                        scene.triangles.size(), sec);
+                        scene.triangles.size(), render_s + io_s);
         }
+        const double ms_per_spp = (spp > 0) ? (render_s * 1000.0 / static_cast<double>(spp)) : 0.0;
+        const double total_s = load_s + lod_s + detail_s + render_s + io_s;
+        std::printf("[timing] render_cli(%s): load=%.2fs lod=%.2fs detail=%.2fs render=%.2fs (%.1f ms/spp) io=%.2fs total=%.2fs\n",
+                    id.c_str(), load_s, lod_s, detail_s, render_s, ms_per_spp, io_s, total_s);
+        if (gpu_pixels && ms_per_spp > 350.0) {
+            std::printf("[timing][SLOW] render_cli(%s): GPU %.1f ms/spp exceeds 350 ms/spp threshold — inspect BLAS/TLAS overlap or culling!\n",
+                        id.c_str(), ms_per_spp);
+        }
+        if (load_s > 15.0 || lod_s > 8.0 || detail_s > 5.0) {
+            std::printf("[timing][SLOW] render_cli(%s): setup stage slow (load=%.2fs lod=%.2fs detail=%.2fs)\n",
+                        id.c_str(), load_s, lod_s, detail_s);
+        }
+        std::fflush(stdout);
         return true;
     };
 
@@ -434,14 +454,19 @@ int main(int argc, char** argv) {
 
     if (!file_arg.empty()) {
         std::string err;
+        const auto t_load0 = std::chrono::steady_clock::now();
         auto scene = rt::load_scene_from_file(file_arg, &err, ground_res);
+        const double load_s = std::chrono::duration<double>(std::chrono::steady_clock::now() - t_load0).count();
         if (!scene) {
             std::fprintf(stderr, "[render_cli] ERROR: %s\n", err.c_str());
             return 1;
         }
         if (!apply_scene_overrides(*scene)) return 2;
+        double lod_s = 0.0;
         if (scene->blueprint) {
+            const auto t_lod0 = std::chrono::steady_clock::now();
             scene->rebuild_adaptive_lod(tri_budget);
+            lod_s = std::chrono::duration<double>(std::chrono::steady_clock::now() - t_lod0).count();
             const auto& ls = scene->lod_stats;
             std::printf("[render_cli] Adaptive LOD: q=%.3f, tri=%zu/%d (bld L0=%zu L1=%zu L2=%zu L3=%zu cull=%zu | swp L0=%zu L1=%zu L2=%zu tex=%zu | inst=%zu/%zu)\n",
                         static_cast<double>(ls.quality_scale), ls.total_tris, ls.tri_budget,
@@ -449,11 +474,13 @@ int main(int argc, char** argv) {
                         ls.sweep_lod0, ls.sweep_lod1, ls.sweep_lod2, ls.sweep_tex_only,
                         ls.inst_active, ls.inst_active + ls.inst_culled);
         }
+        const auto t_det0 = std::chrono::steady_clock::now();
         scene->update_ground_detail(std::min(ground_res, 4096));
+        const double detail_s = std::chrono::duration<double>(std::chrono::steady_clock::now() - t_det0).count();
         const std::string stem = out_name_arg.empty()
                                      ? std::filesystem::path(file_arg).stem().string()
                                      : out_name_arg;
-        return render_one(stem, *scene) ? 0 : 1;
+        return render_one(stem, *scene, load_s, lod_s, detail_s) ? 0 : 1;
     }
 
     const auto presets = rt::get_scene_presets();
@@ -461,13 +488,17 @@ int main(int argc, char** argv) {
     for (const auto& preset : presets) {
         if (scene_arg != "all" && scene_arg != preset.id) continue;
         rendered_any = true;
+        const auto t_load0 = std::chrono::steady_clock::now();
         rt::Scene sc = preset.build();
+        const double load_s = std::chrono::duration<double>(std::chrono::steady_clock::now() - t_load0).count();
         if (!apply_scene_overrides(sc)) return 2;
+        const auto t_det0 = std::chrono::steady_clock::now();
         sc.update_ground_detail(std::min(ground_res, 4096));
+        const double detail_s = std::chrono::duration<double>(std::chrono::steady_clock::now() - t_det0).count();
         const std::string stem = (!out_name_arg.empty() && scene_arg != "all")
                                      ? out_name_arg
                                      : std::string(preset.id);
-        if (!render_one(stem, sc)) return 1;
+        if (!render_one(stem, sc, load_s, 0.0, detail_s)) return 1;
     }
     if (!rendered_any) {
         std::fprintf(stderr, "[render_cli] Unknown scene id: %.*s\n",
