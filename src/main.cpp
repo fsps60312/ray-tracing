@@ -621,18 +621,20 @@ int main(int argc, char** argv) {
             }
         }
 
-        const float look_px = 220.0f * dt * speed_mul;
-        const float o_x = (input.key_down(Key::Right) ? 1.0f : 0.0f) - (input.key_down(Key::Left) ? 1.0f : 0.0f);
-        const float o_y = (input.key_down(Key::Down) ? 1.0f : 0.0f) - (input.key_down(Key::Up) ? 1.0f : 0.0f);
-        if (o_x != 0.0f || o_y != 0.0f) {
-            scene.camera.look(o_x * look_px, o_y * look_px);
-            cam_changed = true;
-        }
+        if (!drive_mode) {
+            const float look_px = 220.0f * dt * speed_mul;
+            const float o_x = (input.key_down(Key::Right) ? 1.0f : 0.0f) - (input.key_down(Key::Left) ? 1.0f : 0.0f);
+            const float o_y = (input.key_down(Key::Down) ? 1.0f : 0.0f) - (input.key_down(Key::Up) ? 1.0f : 0.0f);
+            if (o_x != 0.0f || o_y != 0.0f) {
+                scene.camera.look(o_x * look_px, o_y * look_px);
+                cam_changed = true;
+            }
 
-        const float z_dir = (input.key_down(Key::Plus) ? 1.0f : 0.0f) - (input.key_down(Key::Minus) ? 1.0f : 0.0f);
-        if (z_dir != 0.0f) {
-            scene.camera.zoom(z_dir * 4.0f * dt * speed_mul);
-            cam_changed = true;
+            const float z_dir = (input.key_down(Key::Plus) ? 1.0f : 0.0f) - (input.key_down(Key::Minus) ? 1.0f : 0.0f);
+            if (z_dir != 0.0f) {
+                scene.camera.zoom(z_dir * 4.0f * dt * speed_mul);
+                cam_changed = true;
+            }
         }
 
         if (input.key_pressed(Key::N)) {

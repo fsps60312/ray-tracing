@@ -540,6 +540,19 @@ function buildBodyHarness(mode, cfg) {
       if (!(out.drive.speedKmh > 5.0 && out.drive.grounded >= 3)) {
         throw new Error("Drive Mode physics check failed: " + JSON.stringify(out.drive));
       }
+      // Reset car ("r") and hold reverse ("s") to verify automatic reverse engagement on WebGPU
+      appRoot.dispatchEvent(new KeyboardEvent("keydown", { key: "r", bubbles: true }));
+      appRoot.dispatchEvent(new KeyboardEvent("keyup", { key: "r", bubbles: true }));
+      await sleep(200);
+      appRoot.dispatchEvent(new KeyboardEvent("keydown", { key: "s", bubbles: true }));
+      await sleep(1400);
+      appRoot.dispatchEvent(new KeyboardEvent("keyup", { key: "s", bubbles: true }));
+      await sleep(150);
+      out.driveReverse = Object.assign({}, window.__rtDriveStats);
+      await log("Drive Reverse OK: " + JSON.stringify(out.driveReverse));
+      if (!(out.driveReverse.gear === -1 && out.driveReverse.speedKmh < -5.0)) {
+        throw new Error("Drive Mode reverse check failed: " + JSON.stringify(out.driveReverse));
+      }
       driveBtn.click();
       await sleep(200);
     }

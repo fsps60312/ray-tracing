@@ -1173,8 +1173,37 @@ int main() {
         const auto car_insp = phys_tracer.inspect_pixel(phys_sc, 32, 18, 2, true);
         require(car_insp.has_value() && car_insp->hit && car_insp->is_triangle,
                 "CpuTracer hits dynamic car mesh");
-        std::printf("[test] Vehicle 3D physics OK (front=%.1f%% 0-100=%.2fs 100-0=%.1fm dive=%.2fdeg roll=%.2fdeg tris=%zu bvh=%zu)\n",
-                    front_pct, t_0_100, dist_100_0, min_pitch, max_roll,
+
+        // 23g. Automatic reverse engagement, rev limiter, reverse -> forward, and gear 2+ -> stop -> reverse
+        car.spawn_on_ground(collider, 0.0, 0.0, 0.0);
+        require(car.gear() == 1 && std::fabs(car.speed_ms()) < 0.1,
+                "car spawns stationary in gear 1");
+        for (int i = 0; i < 120; ++i) car.step(1.0 / 60.0, brk, collider);
+        const double rev_2s_kmh = car.speed_ms() * 3.6;
+        const double rev_2s_z = car.body().position.z;
+        require(car.gear() == -1, "holding brake/reverse from stop engages reverse gear");
+        require(rev_2s_kmh < -20.0, "reverse accelerates past -20 km/h within 2s");
+        require(rev_2s_z > 5.0, "car moves backward along +Z while reversing");
+        require(car.throttle_applied() > 0.9 && car.brake_applied() < 0.05,
+                "reverse telemetry maps S/Down to throttle with brake lights off");
+
+        for (int i = 0; i < 240; ++i) car.step(1.0 / 60.0, brk, collider);
+        const double rev_max_kmh = car.speed_ms() * 3.6;
+        require(rev_max_kmh > -75.0 && rev_max_kmh < -40.0,
+                "reverse top speed is realistically limited by rev limiter");
+
+        for (int i = 0; i < 240; ++i) car.step(1.0 / 60.0, gas, collider);
+        require(car.gear() >= 1 && car.speed_ms() * 3.6 > 15.0,
+                "holding gas while reversing brakes smoothly, shifts to forward gear, and accelerates");
+
+        // Accelerate to >60 km/h (gear >= 2), then brake continuously to a stop and straight into reverse
+        for (int i = 0; i < 240 && car.speed_ms() * 3.6 < 65.0; ++i) car.step(1.0 / 60.0, gas, collider);
+        for (int i = 0; i < 270; ++i) car.step(1.0 / 60.0, brk, collider);
+        require(car.gear() == -1 && car.speed_ms() * 3.6 < -10.0,
+                "continuous brake from gear 2+ stops and transitions directly into reverse");
+
+        std::printf("[test] Vehicle 3D physics OK (front=%.1f%% 0-100=%.2fs 100-0=%.1fm dive=%.2fdeg roll=%.2fdeg rev2s=%.1fkm/h revMax=%.1fkm/h tris=%zu bvh=%zu)\n",
+                    front_pct, t_0_100, dist_100_0, min_pitch, max_roll, rev_2s_kmh, rev_max_kmh,
                     phys_sc.dyn_tri_geom.size(), phys_sc.dyn_bvh_nodes.size());
     }
 

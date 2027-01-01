@@ -7,6 +7,18 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.32.1] - 2027-01-01
+
+### Fixed
+- **Automatic reverse gear engagement in 3D car driving physics (`src/physics/vehicle_3d.cpp`, `src/main.cpp`):**
+  - Fixed a drivetrain ping-pong bug where `Vehicle3D::compute_forces()` swapped `drive_cmd = eff_brake` in Reverse and passed `drive_cmd` into `update_drivetrain()`, immediately triggering the Reverse → Gear 1 shift every substep. `update_drivetrain()` now evaluates gear selection from raw user pedals (`eff_throttle` / `eff_brake`) before mapping effective drive/brake commands and sets `last_throttle_`/`last_brake_` to the mapped commands so brake lights turn off and white reverse lamps glow while backing up.
+  - Enabled direct transitions from any forward gear (`>= 1`) into Reverse once nearly stopped (`fwd_speed < 0.15 m/s`, `!handbrake`, `raw_brake > 0.25`, `raw_throttle < 0.05`) and added a soft redline rev limiter for Reverse & 6th gear.
+  - Changed `Vehicle3D::spawn_on_ground()` warm-settle to use `handbrake` instead of `brake` and explicitly reset gear, cooldown, RPM, pedals, and wheel spin after settling so the car always spawns stationary in Gear 1.
+  - Guarded desktop arrow-key camera look and `+/-` zoom in `src/main.cpp` with `if (!drive_mode)` so holding Down Arrow to reverse does not fight the Drive Mode camera.
+- **Reverse regression tests (`tests/test_cpu_tracer.cpp`, `tools/test_wasm.mjs`, `tools/bench_web.mjs`):**
+  - Added Test 23g verifying spawn in Gear 1, reverse engagement & movement, reverse rev limiter, Reverse → Forward recovery, and Gear 2+ → stop → Reverse transition.
+  - Added reverse checks in Wasm Test 5 (`tools/test_wasm.mjs`) and Chrome WebGPU Drive Mode E2E (`tools/bench_web.mjs`).
+
 ## [0.32.0] - 2027-01-01
 
 ### Added

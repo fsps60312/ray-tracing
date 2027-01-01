@@ -271,7 +271,24 @@ async function main() {
     assert(tel[0] > 15.0, `Expected speed > 15 km/h after 1s throttle, got ${tel[0]}`);
     assert(tel[12] >= 3, `Expected >= 3 grounded wheels, got ${tel[12]}`);
     assert(triC > 300 && bvhC > 100 && matC === 8, `Unexpected drive mesh counts: ${triC}/${bvhC}/${matC}`);
-    report.drive = { speedKmh: Number(tel[0].toFixed(1)), gear: Math.round(tel[3]), grounded: Math.round(tel[12]), triC, bvhC };
+    const fwdSpeed = Number(tel[0].toFixed(1));
+    const fwdGear = Math.round(tel[3]);
+    const grounded = Math.round(tel[12]);
+
+    // Reverse regression check: reset car, hold brake/reverse for 1.5s
+    const okReset = ex.rt_drive_init(dh, 0.01, 44.20, 11.20, -1.5707963);
+    assert(okReset === 1, "rt_drive_init reset for reverse test failed");
+    for (let i = 0; i < 90; i++) {
+      const okStep = ex.rt_drive_step(dh, 1 / 60, 0.0, 1.0, 0.0, 0, 0, 0.0, 0.24);
+      assert(okStep === 1, `rt_drive_step reverse failed at step ${i}`);
+    }
+    const rTel = new Float32Array(ex.memory.buffer, ex.rt_drive_telemetry_ptr() >>> 0, 32);
+    const revSpeed = Number(rTel[0].toFixed(1));
+    const revGear = Math.round(rTel[3]);
+    assert(revGear === -1, `Expected reverse gear -1, got ${revGear}`);
+    assert(revSpeed < -15.0, `Expected reverse speed < -15 km/h after 1.5s brake/reverse, got ${revSpeed}`);
+
+    report.drive = { speedKmh: fwdSpeed, gear: fwdGear, revSpeedKmh: revSpeed, revGear, grounded, triC, bvhC };
     ex.rt_scene_destroy(dh);
   }
 
@@ -290,7 +307,7 @@ async function main() {
     }
     if (report.drive) {
       const d = report.drive;
-      console.log(`[test_wasm] DRIVE speed=${d.speedKmh}km/h gear=${d.gear} grounded=${d.grounded} tris=${d.triC} bvh=${d.bvhC}`);
+      console.log(`[test_wasm] DRIVE speed=${d.speedKmh}km/h gear=${d.gear} rev=${d.revSpeedKmh}km/h(R=${d.revGear}) grounded=${d.grounded} tris=${d.triC} bvh=${d.bvhC}`);
     }
   }
 }

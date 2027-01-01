@@ -107,7 +107,7 @@ void Vehicle3D::spawn_on_ground(const IWorldCollider3D& collider, double x_m, do
     reset({x_m, rest_com_y, z_m}, yaw_rad);
     // Warm-settle for 0.35 s so suspension starts crisp and rock-steady.
     VehicleInput idle{};
-    idle.brake = 0.5;
+    idle.handbrake = true;
     for (int i = 0; i < 21; ++i) {
         step(1.0 / 60.0, idle, collider);
     }
@@ -115,6 +115,16 @@ void Vehicle3D::spawn_on_ground(const IWorldCollider3D& collider, double x_m, do
     body_.angular_velocity = Vec3d{0.0};
     prev_vel_world_ = Vec3d{0.0};
     last_accel_local_ = Vec3d{0.0};
+    gear_ = 1;
+    shift_cooldown_ = 0.0;
+    rpm_ = kIdleRpm;
+    last_throttle_ = 0.0;
+    last_brake_ = 0.0;
+    last_handbrake_ = false;
+    for (auto& w : wheels_) {
+        w.omega = 0.0;
+        w.spin_angle = 0.0;
+    }
     cam_initialized_ = false;
 }
 
@@ -136,24 +146,23 @@ void Vehicle3D::reset_forces() noexcept {
     body_.ResetForces();
 }
 
-void Vehicle3D::update_drivetrain(double dt, double throttle, double brake, bool handbrake) noexcept {
+void Vehicle3D::update_drivetrain(double dt, double raw_throttle, double raw_brake, bool handbrake) noexcept {
     const double fwd_speed = dot(body_.velocity, body_.orientation.Forward());
     speed_ms_ = fwd_speed;
     shift_cooldown_ = std::max(0.0, shift_cooldown_ - dt);
 
-    // Automatic reverse <-> first transition with safe stop hysteresis.
-    if (gear_ >= 1 && brake > 0.25 && throttle < 0.05 && fwd_speed < 0.5) {
-        if (gear_ == 1 && fwd_speed < 0.15) {
-            gear_ = -1;
-            shift_cooldown_ = 0.25;
-        }
-    } else if (gear_ == -1 && throttle > 0.2 && fwd_speed > -0.5) {
+    // Automatic reverse <-> first transition with safe stop hysteresis (using raw user pedals).
+    if (gear_ >= 1 && !handbrake && raw_brake > 0.25 && raw_throttle < 0.05 && fwd_speed < 0.15) {
+        gear_ = -1;
+        shift_cooldown_ = 0.25;
+    } else if (gear_ == -1 && raw_throttle > 0.20 && fwd_speed > -0.5) {
         gear_ = 1;
         shift_cooldown_ = 0.25;
     } else if (gear_ == 0) {
         gear_ = 1;
     }
 
+    const double active_drive = (gear_ == -1) ? raw_brake : raw_throttle;
     const double ratio = kGearRatios[static_cast<size_t>(gear_ + 1)];
     double avg_wheel_omega = 0.0;
     for (const auto& w : wheels_) {
@@ -161,7 +170,7 @@ void Vehicle3D::update_drivetrain(double dt, double throttle, double brake, bool
     }
     avg_wheel_omega *= 0.25;
     const double wheel_rpm = std::fabs(avg_wheel_omega) * std::fabs(ratio) * spec_.final_drive * (60.0 / (2.0 * kPi));
-    const double target_rpm = clampd(std::max(kIdleRpm + throttle * 650.0, wheel_rpm), kIdleRpm, kRedlineRpm);
+    const double target_rpm = clampd(std::max(kIdleRpm + active_drive * 650.0, wheel_rpm), kIdleRpm, kRedlineRpm);
     rpm_ += (target_rpm - rpm_) * clampd(dt * 12.0, 0.0, 1.0);
 
     if (shift_cooldown_ <= 0.0 && !handbrake) {
@@ -190,6 +199,9 @@ void Vehicle3D::compute_forces(const VehicleInput& raw_input, const IWorldCollid
     const double fwd_speed = dot(body_.velocity, body_.orientation.Forward());
     const double abs_speed = std::fabs(fwd_speed);
 
+    // Update gear selection using raw user pedals BEFORE mapping effective drive/brake commands.
+    update_drivetrain(dt, eff_throttle, eff_brake, handbrake);
+
     // Effective drive/brake swap cleanly while reversing.
     double drive_cmd = eff_throttle;
     double brake_cmd = eff_brake;
@@ -200,13 +212,14 @@ void Vehicle3D::compute_forces(const VehicleInput& raw_input, const IWorldCollid
         } else if (eff_throttle > 0.05 && fwd_speed < -0.2) {
             drive_cmd = 0.0;
             brake_cmd = eff_throttle;
+        } else {
+            drive_cmd = 0.0;
+            brake_cmd = 0.0;
         }
     }
-    last_throttle_ = eff_throttle;
-    last_brake_ = eff_brake;
+    last_throttle_ = drive_cmd;
+    last_brake_ = brake_cmd;
     last_handbrake_ = handbrake;
-
-    update_drivetrain(dt, drive_cmd, eff_brake, handbrake);
 
     // Speed-sensitive max steer angle + Ackermann geometry.
     const double speed_t = clampd(abs_speed / 33.33, 0.0, 1.0); // 0..120 km/h
@@ -289,7 +302,17 @@ void Vehicle3D::compute_forces(const VehicleInput& raw_input, const IWorldCollid
 
     // Step 3: Drive torque from 6-speed gearbox & engine curve (88% AWD efficiency).
     const double ratio = kGearRatios[static_cast<size_t>(gear_ + 1)];
-    const double total_drive_torque = engine_torque(rpm_) * drive_cmd * ratio * spec_.final_drive * 0.88;
+    double rev_cut = 1.0;
+    if (gear_ == -1 || gear_ == 6) {
+        double avg_w = 0.0;
+        for (const auto& w : wheels_) avg_w += std::fabs(w.omega);
+        avg_w *= 0.25;
+        const double drv_rpm = std::max(rpm_, avg_w * std::fabs(ratio) * spec_.final_drive * (60.0 / (2.0 * kPi)));
+        if (drv_rpm > kRedlineRpm - 120.0) {
+            rev_cut = clampd((kRedlineRpm + 80.0 - drv_rpm) / 200.0, 0.0, 1.0);
+        }
+    }
+    const double total_drive_torque = engine_torque(rpm_) * drive_cmd * rev_cut * ratio * spec_.final_drive * 0.88;
     const double front_drive_t = total_drive_torque * (1.0 - spec_.awd_rear_bias) * 0.5;
     const double rear_drive_t = total_drive_torque * spec_.awd_rear_bias * 0.5;
 
