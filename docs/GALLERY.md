@@ -4,6 +4,12 @@ Example renders generated headlessly from the exact same `ScenePreset` definitio
 
 ---
 
+## v0.38.0 — 2027-01-02
+
+***Texture-first flat-graphic prop atlas (`prop_atlas.png`) + reflective curved convex mirror (`convex_mirror_tw.obj`):** consolidated all 11 MOTC road signs (incl. flat diagonal-X `sign_no_parking_tw.obj` — zero protruding 3D tube shadows, crisp `停` / `讓` / `注意行人` / `50` / `⛔` / `↑` / hook-turn / hazard chevrons) and 15 flat-panel street/civic/storefront/ground props onto a single shared zero-dep `1024×512` PNG atlas (`tools/taipei/prop_textures.py` → `assets/props/prop_atlas.png`, packed atlas unchanged at `2048×2573`), cutting unique prop triangles **`17,184 → 16,024`** even after upgrading `convex_mirror_tw.obj` (`92 → 386` tris) to a smooth 20×5 spherical chrome cap dome (`prop_mirror_chrome`, `Pr 0.004`) with a seamless 180° non-emissive safety-orange rain hood. Preserved mirror-grade metals (`roughness <= 0.02`) inside `Scene::sync_material_params()` (`src/scene/scene.cpp`) and `packRoughness()` (`web/src/app.js`). Archived all 25 pre-fix renders and 9 intermediate `_retry1` renders under [`render/deprecated/2027-01-02/`](../render/deprecated/2027-01-02/). All 25 refreshed `verify_*.png` catalog images below are visually verified.*
+
+---
+
 ## v0.37.0 — 2027-01-02
 
 ***Full Taipei City Baseline & Verification Catalog (78 unobstructed in-city views) + CJK vector-stroke stencils/signs + 3 zero-instance prop fixes:** fixed `signal_controller_box.obj` (`0 → 478`), `sign_no_entry_tw.obj` (`0 → 823`; `sign_oneway_tw.obj` `349 → 627`), and `civic_ambulance_taipei.obj` (`0 → 164`) in `tools/taipei/street_detail.py`; added original zero-dep geometric sans-serif CJK vector stencils (`src/io/cjk_stencils.h`) for **`慢`**, **`禁行機車`**, and **`公車停靠區`**; upgraded **`sign_yield_tw.obj`** (`讓`) and **`sign_stop_tw.obj`** (`停` hollow `口`); switched Win32 road-name sign GDI rasterization to `ANTIALIASED_QUALITY` (zero RGB ClearType fringes); added deterministic locator `tools/taipei/find_verify_views.py` + replayable `assets/scenes/taipei_verify_views.json`; and visually verified **78/78 PNGs** across all **71/71 placed prop types** (`67` views, incl. dedicated close-ups of `中山南路` cantilever & `襄陽路` street-lamp road-name signs) and **11 MOTC road-marking views**. `assets/taipei/taipei_city.rtb` (`showcase`, **`19.68 MB`**, `55,132` inst); `build/taipei/taipei_city.rtp` (`full`, synced to `assets/taipei/taipei_city.rtp`, **`14.92 MB`**, **`335,207`** inst).*

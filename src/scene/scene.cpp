@@ -119,7 +119,8 @@ void Scene::sync_material_params() noexcept {
     }
     for (auto& m : materials) {
         const auto mat_id = static_cast<uint32_t>(m.albedo_type.w + 0.5f);
-        if (mat_id == std::to_underlying(MaterialType::Metal)) {
+        // Preserve mirror-polished metals (e.g., convex safety mirror chrome <= 0.02)
+        if (mat_id == std::to_underlying(MaterialType::Metal) && m.params.x > 0.02f) {
             m.params.x = metal_roughness;
         }
     }

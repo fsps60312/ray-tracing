@@ -1,0 +1,829 @@
+"""Zero-dependency procedural texture atlas generator for Taipei street props & MOTC signs.
+
+Generates a single compact 1024x512 RGB PNG (assets/props/prop_atlas.png) containing
+anti-aliased MOTC road signs (incl. Traditional Chinese 停/讓/注意行人), hazard chevrons,
+cabinet louvers/doors, AC fan grilles, trash/recycling icons, postbox plates, smart bus-stop
+E-paper display, medical cross, fire-bay shutter, drain/tactile patterns, and wide overhead
+gantry / storefront fascia boards (zero trademarks).
+
+Pure Python stdlib + tools/png_util.py.
+"""
+
+from __future__ import annotations
+
+import math
+import pathlib
+import sys
+
+_ROOT = pathlib.Path(__file__).resolve().parents[2]
+if str(_ROOT) not in sys.path:
+    sys.path.insert(0, str(_ROOT))
+
+from tools.png_util import write_png_rgb
+
+ATLAS_W = 1024
+ATLAS_H = 512
+CELL = 128
+TILE_PAD = 4
+
+# (col, row, col_span, row_span) in 128x128 cell grid (8 cols x 4 rows)
+PROP_TILES: dict[str, tuple[int, int, int, int]] = {
+    # Row 0: MOTC regulatory / warning signs
+    "sign_stop_tw": (0, 0, 1, 1),
+    "sign_yield_tw": (1, 0, 1, 1),
+    "sign_speed_50_tw": (2, 0, 1, 1),
+    "sign_no_entry_tw": (3, 0, 1, 1),
+    "sign_oneway_tw": (4, 0, 1, 1),
+    "sign_no_parking_tw": (5, 0, 1, 1),
+    "sign_hook_turn_tw": (6, 0, 1, 1),
+    "sign_warn_ped_tw": (7, 0, 1, 1),
+    # Row 1: more signs + street cabinets / AC / camera
+    "sign_warn_signal_tw": (0, 1, 1, 1),
+    "sign_guide_crossing_tw": (1, 1, 1, 1),
+    "sign_chevron_hazard_tw": (2, 1, 1, 1),
+    "sign_warn_ped_aux": (3, 1, 1, 1),
+    "utility_box_door": (4, 1, 1, 1),
+    "signal_controller_door": (5, 1, 1, 1),
+    "ac_unit_front": (6, 1, 1, 1),
+    "speed_camera_front": (7, 1, 1, 1),
+    # Row 2: street furniture + civic + ground patterns
+    "trash_bin_front": (0, 2, 1, 1),
+    "postbox_red": (1, 2, 1, 1),
+    "postbox_green": (2, 2, 1, 1),
+    "bus_stop_panel": (3, 2, 1, 1),
+    "civic_hospital_cross": (4, 2, 1, 1),
+    "civic_fire_shutter": (5, 2, 1, 1),
+    "drain_grate_top": (6, 2, 1, 1),
+    "tactile_tile_top": (7, 2, 1, 1),
+    # Row 3: wide 256x128 boards
+    "overhead_gantry_board": (0, 3, 2, 1),
+    "storefront_convenience_fascia": (2, 3, 2, 1),
+    "storefront_pharmacy_fascia": (4, 3, 2, 1),
+    "storefront_horiz_fascia": (6, 3, 2, 1),
+}
+
+
+def prop_tile_uv(name: str, pad: int = TILE_PAD) -> tuple[float, float, float, float]:
+    """Return inset (u0, v0, u1, v1) UV rect for tile `name` (PNG top-down -> shader v=1-y/H)."""
+    col, row, cw, ch = PROP_TILES[name]
+    x0 = col * CELL
+    y0 = row * CELL
+    x1 = x0 + cw * CELL
+    y1 = y0 + ch * CELL
+    u0 = (x0 + pad) / ATLAS_W
+    u1 = (x1 - pad) / ATLAS_W
+    v0 = 1.0 - (y1 - pad) / ATLAS_H
+    v1 = 1.0 - (y0 + pad) / ATLAS_H
+    return (u0, v0, u1, v1)
+
+
+def _clamp01(v: float) -> float:
+    return 0.0 if v < 0.0 else (1.0 if v > 1.0 else v)
+
+
+def _dist_seg(px: float, py: float, x0: float, y0: float, x1: float, y1: float) -> float:
+    dx, dy = x1 - x0, y1 - y0
+    l2 = dx * dx + dy * dy
+    if l2 < 1e-8:
+        return math.hypot(px - x0, py - y0)
+    t = _clamp01(((px - x0) * dx + (py - y0) * dy) / l2)
+    return math.hypot(px - (x0 + t * dx), py - (y0 + t * dy))
+
+
+def _sd_box(px: float, py: float, cx: float, cy: float, hx: float, hy: float) -> float:
+    dx = abs(px - cx) - hx
+    dy = abs(py - cy) - hy
+    return math.hypot(max(dx, 0.0), max(dy, 0.0)) + min(max(dx, dy), 0.0)
+
+
+def _sd_tri(
+    px: float, py: float,
+    ax: float, ay: float,
+    bx: float, by: float,
+    cx: float, cy: float,
+) -> float:
+    """Signed distance to triangle (negative inside, positive outside)."""
+    e0x, e0y = bx - ax, by - ay
+    e1x, e1y = cx - bx, cy - by
+    e2x, e2y = ax - cx, ay - cy
+    v0x, v0y = px - ax, py - ay
+    v1x, v1y = px - bx, py - by
+    v2x, v2y = px - cx, py - cy
+    d0 = _dist_seg(px, py, ax, ay, bx, by)
+    d1 = _dist_seg(px, py, bx, by, cx, cy)
+    d2 = _dist_seg(px, py, cx, cy, ax, ay)
+    d = min(d0, d1, d2)
+    s = 1.0 if (e0x * e1y - e0y * e1x) >= 0.0 else -1.0
+    c0 = s * (e0x * v0y - e0y * v0x)
+    c1 = s * (e1x * v1y - e1y * v1x)
+    c2 = s * (e2x * v2y - e2y * v2x)
+    if c0 >= 0.0 and c1 >= 0.0 and c2 >= 0.0:
+        return -d
+    return d
+
+
+def _sd_regular_poly(px: float, py: float, cx: float, cy: float, r_in: float, n: int, rot_rad: float = 0.0) -> float:
+    """Signed distance to regular convex n-gon centered at (cx, cy) with vertex radius r_in."""
+    pts = [
+        (cx + r_in * math.cos(rot_rad + (i / n) * 2.0 * math.pi),
+         cy + r_in * math.sin(rot_rad + (i / n) * 2.0 * math.pi))
+        for i in range(n)
+    ]
+    min_d = 1e9
+    inside = True
+    for i in range(n):
+        ax, ay = pts[i]
+        bx, by = pts[(i + 1) % n]
+        min_d = min(min_d, _dist_seg(px, py, ax, ay, bx, by))
+        if (bx - ax) * (py - ay) - (by - ay) * (px - ax) < 0.0:
+            inside = False
+    return -min_d if inside else min_d
+
+
+class _TileCanvas:
+    """Lightweight RGB tile rasterizer with anti-aliased SDF primitives."""
+
+    def __init__(self, w: int, h: int, bg: tuple[int, int, int]) -> None:
+        self.w = w
+        self.h = h
+        self.buf = bytearray(bg) * (w * h)
+
+    def _blend_px(self, x: int, y: int, col: tuple[int, int, int], a: float) -> None:
+        if x < 0 or x >= self.w or y < 0 or y >= self.h or a <= 0.0:
+            return
+        if a >= 1.0:
+            i = (y * self.w + x) * 3
+            self.buf[i] = col[0]
+            self.buf[i + 1] = col[1]
+            self.buf[i + 2] = col[2]
+            return
+        i = (y * self.w + x) * 3
+        ia = 1.0 - a
+        self.buf[i] = int(self.buf[i] * ia + col[0] * a + 0.5)
+        self.buf[i + 1] = int(self.buf[i + 1] * ia + col[1] * a + 0.5)
+        self.buf[i + 2] = int(self.buf[i + 2] * ia + col[2] * a + 0.5)
+
+    def fill_rect(self, x0: float, y0: float, x1: float, y1: float, col: tuple[int, int, int]) -> None:
+        ix0 = max(0, int(math.floor(x0 - 1.0)))
+        ix1 = min(self.w, int(math.ceil(x1 + 1.0)))
+        iy0 = max(0, int(math.floor(y0 - 1.0)))
+        iy1 = min(self.h, int(math.ceil(y1 + 1.0)))
+        cx, cy = 0.5 * (x0 + x1), 0.5 * (y0 + y1)
+        hx, hy = 0.5 * (x1 - x0), 0.5 * (y1 - y0)
+        for y in range(iy0, iy1):
+            py = y + 0.5
+            for x in range(ix0, ix1):
+                d = _sd_box(x + 0.5, py, cx, cy, hx, hy)
+                if d < 0.7:
+                    self._blend_px(x, y, col, _clamp01(0.5 - d))
+
+    def stroke_rect(self, x0: float, y0: float, x1: float, y1: float, t: float, col: tuple[int, int, int]) -> None:
+        self.line(x0, y0, x1, y0, t, col)
+        self.line(x1, y0, x1, y1, t, col)
+        self.line(x1, y1, x0, y1, t, col)
+        self.line(x0, y1, x0, y0, t, col)
+
+    def fill_circle(self, cx: float, cy: float, r: float, col: tuple[int, int, int]) -> None:
+        ix0 = max(0, int(math.floor(cx - r - 1.5)))
+        ix1 = min(self.w, int(math.ceil(cx + r + 1.5)))
+        iy0 = max(0, int(math.floor(cy - r - 1.5)))
+        iy1 = min(self.h, int(math.ceil(cy + r + 1.5)))
+        for y in range(iy0, iy1):
+            dy = y + 0.5 - cy
+            for x in range(ix0, ix1):
+                d = math.hypot(x + 0.5 - cx, dy) - r
+                if d < 0.75:
+                    self._blend_px(x, y, col, _clamp01(0.5 - d))
+
+    def stroke_circle(self, cx: float, cy: float, r: float, t: float, col: tuple[int, int, int]) -> None:
+        ht = 0.5 * t
+        ix0 = max(0, int(math.floor(cx - r - ht - 1.5)))
+        ix1 = min(self.w, int(math.ceil(cx + r + ht + 1.5)))
+        iy0 = max(0, int(math.floor(cy - r - ht - 1.5)))
+        iy1 = min(self.h, int(math.ceil(cy + r + ht + 1.5)))
+        for y in range(iy0, iy1):
+            dy = y + 0.5 - cy
+            for x in range(ix0, ix1):
+                d = abs(math.hypot(x + 0.5 - cx, dy) - r) - ht
+                if d < 0.75:
+                    self._blend_px(x, y, col, _clamp01(0.5 - d))
+
+    def fill_tri(
+        self,
+        ax: float, ay: float, bx: float, by: float, cx: float, cy: float,
+        col: tuple[int, int, int],
+    ) -> None:
+        ix0 = max(0, int(math.floor(min(ax, bx, cx) - 1.5)))
+        ix1 = min(self.w, int(math.ceil(max(ax, bx, cx) + 1.5)))
+        iy0 = max(0, int(math.floor(min(ay, by, cy) - 1.5)))
+        iy1 = min(self.h, int(math.ceil(max(ay, by, cy) + 1.5)))
+        for y in range(iy0, iy1):
+            py = y + 0.5
+            for x in range(ix0, ix1):
+                d = _sd_tri(x + 0.5, py, ax, ay, bx, by, cx, cy)
+                if d < 0.75:
+                    self._blend_px(x, y, col, _clamp01(0.5 - d))
+
+    def fill_poly(self, cx: float, cy: float, r: float, n: int, rot_rad: float, col: tuple[int, int, int]) -> None:
+        ix0 = max(0, int(math.floor(cx - r - 1.5)))
+        ix1 = min(self.w, int(math.ceil(cx + r + 1.5)))
+        iy0 = max(0, int(math.floor(cy - r - 1.5)))
+        iy1 = min(self.h, int(math.ceil(cy + r + 1.5)))
+        for y in range(iy0, iy1):
+            py = y + 0.5
+            for x in range(ix0, ix1):
+                d = _sd_regular_poly(x + 0.5, py, cx, cy, r, n, rot_rad)
+                if d < 0.75:
+                    self._blend_px(x, y, col, _clamp01(0.5 - d))
+
+    def line(self, x0: float, y0: float, x1: float, y1: float, width: float, col: tuple[int, int, int]) -> None:
+        hr = 0.5 * width
+        ix0 = max(0, int(math.floor(min(x0, x1) - hr - 1.5)))
+        ix1 = min(self.w, int(math.ceil(max(x0, x1) + hr + 1.5)))
+        iy0 = max(0, int(math.floor(min(y0, y1) - hr - 1.5)))
+        iy1 = min(self.h, int(math.ceil(max(y0, y1) + hr + 1.5)))
+        for y in range(iy0, iy1):
+            py = y + 0.5
+            for x in range(ix0, ix1):
+                d = _dist_seg(x + 0.5, py, x0, y0, x1, y1) - hr
+                if d < 0.75:
+                    self._blend_px(x, y, col, _clamp01(0.5 - d))
+
+    def draw_glyph(
+        self,
+        strokes: tuple[tuple[float, float, float, float], ...],
+        gx: float, gy: float, gw: float, gh: float,
+        sw: float, col: tuple[int, int, int],
+    ) -> None:
+        for sx0, sy0, sx1, sy1 in strokes:
+            self.line(gx + sx0 * gw, gy + sy0 * gh, gx + sx1 * gw, gy + sy1 * gh, sw, col)
+
+
+# Geometric sans-serif (黑體) vector stroke tables in normalized [0..1]x[0..1] space
+# (x=0 left, x=1 right, y=0 top, y=1 bottom). `停` matches src/io/cjk_stencils.h.
+_GLYPH_TING = (
+    # Left 亻
+    (0.28, 0.09, 0.09, 0.46),
+    (0.22, 0.29, 0.22, 0.94),
+    # Right 亭: dot + horizontal
+    (0.61, 0.06, 0.64, 0.16),
+    (0.35, 0.17, 0.90, 0.17),
+    # 口
+    (0.44, 0.27, 0.81, 0.27),
+    (0.44, 0.27, 0.44, 0.43),
+    (0.81, 0.27, 0.81, 0.43),
+    (0.44, 0.43, 0.81, 0.43),
+    # 冖
+    (0.35, 0.53, 0.90, 0.53),
+    (0.35, 0.53, 0.35, 0.66),
+    (0.90, 0.53, 0.90, 0.66),
+    # 丁
+    (0.41, 0.65, 0.85, 0.65),
+    (0.63, 0.65, 0.63, 0.94),
+    (0.63, 0.94, 0.49, 0.89),
+)
+
+_GLYPH_RANG = (
+    # Left 言 radical
+    (0.19, 0.08, 0.24, 0.18),
+    (0.06, 0.24, 0.36, 0.24),
+    (0.10, 0.38, 0.32, 0.38),
+    (0.10, 0.52, 0.32, 0.52),
+    (0.10, 0.66, 0.32, 0.66),
+    (0.10, 0.66, 0.10, 0.90),
+    (0.32, 0.66, 0.32, 0.90),
+    (0.10, 0.90, 0.32, 0.90),
+    # Right 襄 component: top 亠 + twin 口 + 井 + 𧘇
+    (0.66, 0.05, 0.69, 0.14),
+    (0.42, 0.16, 0.92, 0.16),
+    (0.45, 0.25, 0.63, 0.25),
+    (0.45, 0.25, 0.45, 0.38),
+    (0.63, 0.25, 0.63, 0.38),
+    (0.45, 0.38, 0.63, 0.38),
+    (0.71, 0.25, 0.89, 0.25),
+    (0.71, 0.25, 0.71, 0.38),
+    (0.89, 0.25, 0.89, 0.38),
+    (0.71, 0.38, 0.89, 0.38),
+    # 井 grid
+    (0.44, 0.48, 0.90, 0.48),
+    (0.44, 0.59, 0.90, 0.59),
+    (0.40, 0.70, 0.94, 0.70),
+    (0.56, 0.42, 0.56, 0.70),
+    (0.78, 0.42, 0.78, 0.70),
+    # Bottom legs
+    (0.58, 0.70, 0.39, 0.93),
+    (0.51, 0.80, 0.51, 0.95),
+    (0.51, 0.95, 0.65, 0.89),
+    (0.86, 0.74, 0.72, 0.84),
+    (0.66, 0.74, 0.92, 0.94),
+)
+
+_GLYPH_ZHU = (
+    # 氵
+    (0.14, 0.14, 0.24, 0.24),
+    (0.09, 0.39, 0.20, 0.49),
+    (0.12, 0.88, 0.22, 0.63),
+    # 主
+    (0.59, 0.08, 0.63, 0.20),
+    (0.35, 0.26, 0.90, 0.26),
+    (0.62, 0.26, 0.62, 0.88),
+    (0.39, 0.55, 0.86, 0.55),
+    (0.30, 0.88, 0.94, 0.88),
+)
+
+_GLYPH_YI = (
+    # 立
+    (0.48, 0.06, 0.51, 0.14),
+    (0.20, 0.16, 0.80, 0.16),
+    (0.32, 0.17, 0.38, 0.28),
+    (0.68, 0.17, 0.62, 0.28),
+    (0.12, 0.31, 0.88, 0.31),
+    # 日
+    (0.24, 0.40, 0.76, 0.40),
+    (0.24, 0.40, 0.24, 0.64),
+    (0.76, 0.40, 0.76, 0.64),
+    (0.24, 0.52, 0.76, 0.52),
+    (0.24, 0.64, 0.76, 0.64),
+    # 心
+    (0.19, 0.75, 0.12, 0.90),
+    (0.33, 0.74, 0.38, 0.92),
+    (0.38, 0.92, 0.72, 0.92),
+    (0.72, 0.92, 0.76, 0.83),
+    (0.50, 0.72, 0.58, 0.82),
+    (0.82, 0.73, 0.92, 0.86),
+)
+
+_GLYPH_XING = (
+    (0.34, 0.09, 0.10, 0.31),
+    (0.36, 0.32, 0.09, 0.59),
+    (0.25, 0.45, 0.25, 0.94),
+    (0.46, 0.16, 0.87, 0.16),
+    (0.41, 0.41, 0.92, 0.41),
+    (0.71, 0.41, 0.71, 0.94),
+    (0.71, 0.94, 0.56, 0.89),
+)
+
+_GLYPH_REN = (
+    (0.50, 0.10, 0.45, 0.44),
+    (0.45, 0.44, 0.14, 0.92),
+    (0.45, 0.44, 0.86, 0.92),
+)
+
+# Color palette (sRGB 0..255)
+C_RED = (206, 26, 26)
+C_BLUE = (14, 86, 174)
+C_GREEN = (16, 108, 64)
+C_GREEN_BRIGHT = (16, 146, 72)
+C_ORANGE = (232, 104, 18)
+C_YELLOW = (244, 198, 18)
+C_WHITE = (246, 246, 242)
+C_OFFWHITE = (224, 224, 218)
+C_BLACK = (20, 22, 26)
+C_DARK_GREY = (46, 50, 56)
+C_MID_GREY = (128, 134, 140)
+C_STEEL = (188, 194, 200)
+C_STEEL_DARK = (140, 146, 154)
+C_SAGE = (110, 132, 114)
+C_SAGE_DARK = (62, 76, 66)
+C_POST_RED = (194, 34, 28)
+C_POST_GREEN = (24, 108, 56)
+C_NAVY = (22, 52, 108)
+C_AMBER = (240, 160, 24)
+
+
+def _draw_walker(tc: _TileCanvas, cx: float, cy: float, s: float, col: tuple[int, int, int]) -> None:
+    """Crisp MOTC walking-pedestrian pictogram centered around (cx, cy) with height ~s."""
+    # Head
+    tc.fill_circle(cx - s * 0.03, cy - s * 0.36, s * 0.11, col)
+    # Torso (slightly leaning forward)
+    tc.line(cx - s * 0.02, cy - s * 0.21, cx + s * 0.02, cy + s * 0.08, s * 0.16, col)
+    # Arms swinging
+    tc.line(cx - s * 0.02, cy - s * 0.18, cx - s * 0.22, cy - s * 0.02, s * 0.09, col)
+    tc.line(cx - s * 0.02, cy - s * 0.18, cx + s * 0.20, cy + s * 0.02, s * 0.09, col)
+    # Stride legs
+    tc.line(cx + s * 0.01, cy + s * 0.05, cx - s * 0.20, cy + s * 0.38, s * 0.11, col)
+    tc.line(cx + s * 0.03, cy + s * 0.05, cx + s * 0.21, cy + s * 0.38, s * 0.11, col)
+
+
+def _draw_sign_stop() -> _TileCanvas:
+    tc = _TileCanvas(CELL, CELL, C_RED)
+    r = CELL * 0.5 - TILE_PAD
+    rot = math.radians(22.5)
+    tc.fill_poly(64.0, 64.0, r, 8, rot, C_WHITE)
+    tc.fill_poly(64.0, 64.0, r - 6.0, 8, rot, C_RED)
+    tc.draw_glyph(_GLYPH_TING, 30.0, 30.0, 68.0, 68.0, 6.2, C_WHITE)
+    return tc
+
+
+def _draw_sign_yield() -> _TileCanvas:
+    tc = _TileCanvas(CELL, CELL, C_RED)
+    p = float(TILE_PAD)
+    s = float(CELL)
+    # Inverted triangle aligned to UV corners: top-left (p,p), top-right (s-p,p), bottom-center (s/2, s-p)
+    tc.fill_tri(p, p, s - p, p, s * 0.5, s - p, C_RED)
+    tc.fill_tri(p + 15.0, p + 10.0, s - p - 15.0, p + 10.0, s * 0.5, s - p - 18.0, C_WHITE)
+    tc.draw_glyph(_GLYPH_RANG, 45.0, 21.0, 38.0, 39.0, 2.9, C_BLACK)
+    return tc
+
+
+def _draw_sign_speed_50() -> _TileCanvas:
+    tc = _TileCanvas(CELL, CELL, C_RED)
+    r = CELL * 0.5 - TILE_PAD
+    tc.fill_circle(64.0, 64.0, r, C_RED)
+    tc.fill_circle(64.0, 64.0, r - 12.5, C_WHITE)
+    # Bold highway gothic '5' (left)
+    tc.line(35.0, 43.0, 56.0, 43.0, 8.2, C_BLACK)
+    tc.line(35.0, 43.0, 34.0, 62.0, 8.2, C_BLACK)
+    tc.line(34.0, 61.0, 48.0, 60.0, 8.0, C_BLACK)
+    tc.line(48.0, 60.0, 57.0, 67.0, 8.0, C_BLACK)
+    tc.line(57.0, 67.0, 57.0, 77.0, 8.2, C_BLACK)
+    tc.line(57.0, 77.0, 48.0, 85.0, 8.0, C_BLACK)
+    tc.line(48.0, 85.0, 36.0, 84.0, 8.0, C_BLACK)
+    # Bold highway gothic '0' (right)
+    tc.line(74.0, 44.0, 89.0, 44.0, 8.0, C_BLACK)
+    tc.line(74.0, 84.0, 89.0, 84.0, 8.0, C_BLACK)
+    tc.line(72.0, 48.0, 72.0, 80.0, 8.2, C_BLACK)
+    tc.line(91.0, 48.0, 91.0, 80.0, 8.2, C_BLACK)
+    return tc
+
+
+def _draw_sign_no_entry() -> _TileCanvas:
+    tc = _TileCanvas(CELL, CELL, C_RED)
+    r = CELL * 0.5 - TILE_PAD
+    tc.fill_circle(64.0, 64.0, r, C_WHITE)
+    tc.fill_circle(64.0, 64.0, r - 4.0, C_RED)
+    tc.fill_rect(22.0, 53.0, 106.0, 75.0, C_WHITE)
+    return tc
+
+
+def _draw_sign_oneway() -> _TileCanvas:
+    tc = _TileCanvas(CELL, CELL, C_BLUE)
+    tc.fill_rect(6.0, 6.0, 122.0, 122.0, C_WHITE)
+    tc.fill_rect(12.0, 12.0, 116.0, 116.0, C_BLUE)
+    # Bold symmetric upward arrow
+    tc.fill_rect(51.0, 54.0, 77.0, 108.0, C_WHITE)
+    tc.fill_tri(28.0, 58.0, 100.0, 58.0, 64.0, 20.0, C_WHITE)
+    return tc
+
+
+def _draw_sign_no_parking() -> _TileCanvas:
+    """MOTC circular NO STOPPING (禁止臨時停車): blue center, thick red border & diagonal red X."""
+    tc = _TileCanvas(CELL, CELL, C_RED)
+    r = CELL * 0.5 - TILE_PAD
+    tc.fill_circle(64.0, 64.0, r, C_RED)
+    tc.fill_circle(64.0, 64.0, r - 12.5, C_BLUE)
+    # Flat crisp diagonal red X bars inside the blue field (zero 3D tube shadow!)
+    d = r - 14.0
+    off = d * 0.7071
+    tc.line(64.0 - off, 64.0 - off, 64.0 + off, 64.0 + off, 12.0, C_RED)
+    tc.line(64.0 - off, 64.0 + off, 64.0 + off, 64.0 - off, 12.0, C_RED)
+    # Re-stroke outer red ring cleanly so ends of X blend seamlessly
+    tc.stroke_circle(64.0, 64.0, r - 6.25, 12.5, C_RED)
+    return tc
+
+
+def _draw_sign_hook_turn() -> _TileCanvas:
+    """MOTC blue circular two-stage left turn (機慢車兩段左轉): hook arrow + scooter icon."""
+    tc = _TileCanvas(CELL, CELL, C_BLUE)
+    r = CELL * 0.5 - TILE_PAD
+    tc.fill_circle(64.0, 64.0, r, C_WHITE)
+    tc.fill_circle(64.0, 64.0, r - 4.0, C_BLUE)
+    # Vertical stem rising on right, turning left with arrowhead
+    tc.line(86.0, 96.0, 86.0, 42.0, 10.0, C_WHITE)
+    tc.line(86.0, 42.0, 44.0, 42.0, 10.0, C_WHITE)
+    tc.fill_tri(48.0, 26.0, 48.0, 58.0, 24.0, 42.0, C_WHITE)
+    # Clean scooter pictogram at lower-left
+    tc.fill_circle(34.0, 89.0, 7.0, C_WHITE)
+    tc.fill_circle(62.0, 89.0, 7.0, C_WHITE)
+    tc.fill_circle(34.0, 89.0, 3.0, C_BLUE)
+    tc.fill_circle(62.0, 89.0, 3.0, C_BLUE)
+    tc.line(34.0, 86.0, 40.0, 70.0, 6.0, C_WHITE)
+    tc.line(40.0, 70.0, 46.0, 70.0, 5.0, C_WHITE)
+    tc.fill_rect(42.0, 77.0, 65.0, 85.0, C_WHITE)
+    tc.line(48.0, 76.0, 66.0, 76.0, 6.0, C_WHITE)
+    return tc
+
+
+def _draw_sign_warn_ped() -> _TileCanvas:
+    tc = _TileCanvas(CELL, CELL, C_RED)
+    p = float(TILE_PAD)
+    s = float(CELL)
+    tc.fill_tri(s * 0.5, p, p, s - p, s - p, s - p, C_RED)
+    tc.fill_tri(s * 0.5, p + 20.0, p + 18.0, s - p - 12.0, s - p - 18.0, s - p - 12.0, C_WHITE)
+    _draw_walker(tc, 64.0, 76.0, 46.0, C_BLACK)
+    # Crosswalk dashes along base
+    for bx in (40.0, 54.0, 68.0, 82.0):
+        tc.fill_rect(bx, 98.0, bx + 8.0, 104.0, C_BLACK)
+    return tc
+
+
+def _draw_sign_warn_signal() -> _TileCanvas:
+    tc = _TileCanvas(CELL, CELL, C_RED)
+    p = float(TILE_PAD)
+    s = float(CELL)
+    tc.fill_tri(s * 0.5, p, p, s - p, s - p, s - p, C_RED)
+    tc.fill_tri(s * 0.5, p + 20.0, p + 18.0, s - p - 12.0, s - p - 18.0, s - p - 12.0, C_WHITE)
+    tc.fill_rect(52.0, 50.0, 76.0, 102.0, C_BLACK)
+    tc.fill_circle(64.0, 60.5, 6.8, C_RED)
+    tc.fill_circle(64.0, 76.0, 6.8, C_YELLOW)
+    tc.fill_circle(64.0, 91.5, 6.8, C_GREEN_BRIGHT)
+    return tc
+
+
+def _draw_sign_guide_crossing() -> _TileCanvas:
+    tc = _TileCanvas(CELL, CELL, C_BLUE)
+    tc.fill_rect(6.0, 6.0, 122.0, 122.0, C_WHITE)
+    tc.fill_rect(11.0, 11.0, 117.0, 117.0, C_BLUE)
+    tc.fill_tri(64.0, 22.0, 19.0, 106.0, 109.0, 106.0, C_WHITE)
+    _draw_walker(tc, 64.0, 68.0, 48.0, C_BLACK)
+    for bx in (35.0, 49.0, 63.0, 77.0, 91.0):
+        tc.fill_rect(bx - 3.5, 92.0, bx + 3.5, 99.0, C_BLACK)
+    return tc
+
+
+def _draw_sign_chevron_hazard() -> _TileCanvas:
+    """Authentic MOTC alternating 45° diagonal yellow/black hazard marker."""
+    tc = _TileCanvas(CELL, CELL, C_YELLOW)
+    period = 36.0
+    for y in range(CELL):
+        for x in range(CELL):
+            phase = ((x + y) % period) / period
+            col = C_BLACK if phase < 0.48 else C_YELLOW
+            i = (y * CELL + x) * 3
+            tc.buf[i] = col[0]
+            tc.buf[i + 1] = col[1]
+            tc.buf[i + 2] = col[2]
+    return tc
+
+
+def _draw_sign_warn_ped_aux() -> _TileCanvas:
+    tc = _TileCanvas(CELL, CELL, C_YELLOW)
+    tc.stroke_rect(7.0, 12.0, 121.0, 116.0, 6.0, C_BLACK)
+    # 4 crisp Traditional Chinese chars '注意行人' (aspect-compensated for 3.3:1 yellow aux plate)
+    chars = (_GLYPH_ZHU, _GLYPH_YI, _GLYPH_XING, _GLYPH_REN)
+    for idx, ch in enumerate(chars):
+        tc.draw_glyph(ch, 14.0 + idx * 25.5, 26.0, 22.0, 76.0, 3.0, C_BLACK)
+    return tc
+
+
+def _draw_utility_box_door() -> _TileCanvas:
+    tc = _TileCanvas(CELL, CELL, C_SAGE)
+    # Subtle perimeter border & recessed center double-door seam
+    tc.stroke_rect(6.0, 6.0, 122.0, 122.0, 3.0, C_SAGE_DARK)
+    tc.fill_rect(62.0, 8.0, 66.0, 120.0, C_SAGE_DARK)
+    # Top & bottom vent louver slats on both doors
+    for dx in (16.0, 74.0):
+        for ly in (20.0, 28.0, 36.0, 88.0, 96.0, 104.0):
+            tc.fill_rect(dx, ly, dx + 38.0, ly + 4.5, C_SAGE_DARK)
+    # Brushed latch handles
+    tc.fill_rect(51.0, 58.0, 57.0, 74.0, C_STEEL)
+    tc.fill_rect(71.0, 58.0, 77.0, 74.0, C_STEEL)
+    # Small yellow high-voltage triangle emblem
+    tc.fill_tri(93.0, 52.0, 81.0, 72.0, 105.0, 72.0, C_YELLOW)
+    tc.line(93.0, 57.0, 91.0, 65.0, 2.2, C_BLACK)
+    tc.line(91.0, 65.0, 95.0, 64.0, 2.0, C_BLACK)
+    tc.line(95.0, 64.0, 92.5, 70.0, 2.2, C_BLACK)
+    return tc
+
+
+def _draw_signal_controller_door() -> _TileCanvas:
+    tc = _TileCanvas(CELL, CELL, C_STEEL)
+    tc.stroke_rect(8.0, 8.0, 120.0, 120.0, 4.0, C_DARK_GREY)
+    tc.fill_rect(12.0, 12.0, 116.0, 116.0, (198, 204, 210))
+    # Subtle door seam & lower cooling louver slats
+    tc.fill_rect(18.0, 18.0, 110.0, 110.0, (190, 196, 202))
+    tc.stroke_rect(18.0, 18.0, 110.0, 110.0, 2.5, C_STEEL_DARK)
+    for ly in (78.0, 85.0, 92.0, 99.0):
+        tc.fill_rect(28.0, ly, 100.0, ly + 4.0, C_DARK_GREY)
+    # Latch handle + small Taipei municipal blue/white ID plate
+    tc.fill_rect(96.0, 48.0, 104.0, 68.0, C_DARK_GREY)
+    tc.fill_rect(30.0, 28.0, 66.0, 44.0, C_BLUE)
+    tc.fill_rect(34.0, 33.0, 62.0, 39.0, C_WHITE)
+    return tc
+
+
+def _draw_ac_unit_front() -> _TileCanvas:
+    tc = _TileCanvas(CELL, CELL, (214, 212, 204))
+    tc.stroke_rect(6.0, 6.0, 122.0, 122.0, 3.0, C_MID_GREY)
+    # Dark circular fan grille on viewer-left
+    tc.fill_circle(48.0, 64.0, 38.0, C_BLACK)
+    # Stylized 3 fan blades inside dark cavity
+    for ang_deg in (30.0, 150.0, 270.0):
+        a = math.radians(ang_deg)
+        tc.line(48.0, 64.0, 48.0 + 30.0 * math.cos(a), 64.0 + 30.0 * math.sin(a), 14.0, (44, 48, 54))
+    tc.fill_circle(48.0, 64.0, 9.0, (60, 64, 70))
+    for rr in (16.0, 24.0, 32.0):
+        tc.stroke_circle(48.0, 64.0, rr, 2.0, (92, 96, 102))
+    # Right-side intake louver vents & small badge
+    tc.fill_rect(92.0, 14.0, 95.0, 114.0, C_MID_GREY)
+    for ly in range(26, 98, 9):
+        tc.fill_rect(100.0, float(ly), 116.0, float(ly + 4), (110, 114, 118))
+    tc.fill_rect(100.0, 102.0, 116.0, 110.0, C_BLUE)
+    return tc
+
+
+def _draw_speed_camera_front() -> _TileCanvas:
+    tc = _TileCanvas(CELL, CELL, (148, 150, 146))
+    tc.stroke_rect(6.0, 6.0, 122.0, 122.0, 4.0, C_DARK_GREY)
+    # Upper telephoto circular lens housing
+    tc.fill_rect(22.0, 16.0, 106.0, 66.0, C_BLACK)
+    tc.stroke_circle(64.0, 41.0, 20.0, 4.0, C_STEEL_DARK)
+    tc.fill_circle(64.0, 41.0, 14.0, (16, 26, 38))
+    tc.fill_circle(59.0, 36.0, 4.5, (110, 155, 196))
+    # Lower flash diffuser window
+    tc.fill_rect(24.0, 76.0, 104.0, 110.0, C_DARK_GREY)
+    tc.fill_rect(29.0, 81.0, 99.0, 105.0, (216, 224, 232))
+    for lx in range(36, 96, 8):
+        tc.line(float(lx), 82.0, float(lx), 104.0, 1.5, (170, 182, 196))
+    return tc
+
+
+def _draw_trash_bin_front() -> _TileCanvas:
+    tc = _TileCanvas(CELL, CELL, C_STEEL)
+    tc.stroke_rect(6.0, 6.0, 122.0, 122.0, 3.0, C_DARK_GREY)
+    tc.fill_rect(62.5, 8.0, 65.5, 120.0, C_DARK_GREY)
+    # Left blue (general waste) badge + icon
+    tc.fill_rect(14.0, 28.0, 56.0, 92.0, C_BLUE)
+    tc.fill_rect(20.0, 34.0, 50.0, 42.0, C_WHITE)
+    tc.fill_rect(26.0, 52.0, 44.0, 80.0, C_WHITE)
+    tc.fill_rect(29.0, 57.0, 41.0, 76.0, C_BLUE)
+    # Right green (recycling) badge + triangle arrow icon
+    tc.fill_rect(72.0, 28.0, 114.0, 92.0, C_GREEN)
+    tc.fill_rect(78.0, 34.0, 108.0, 42.0, C_WHITE)
+    tc.line(93.0, 50.0, 80.0, 76.0, 4.5, C_WHITE)
+    tc.line(80.0, 76.0, 106.0, 76.0, 4.5, C_WHITE)
+    tc.line(106.0, 76.0, 93.0, 50.0, 4.5, C_WHITE)
+    return tc
+
+
+def _draw_postbox(bg: tuple[int, int, int]) -> _TileCanvas:
+    tc = _TileCanvas(CELL, CELL, bg)
+    tc.stroke_rect(6.0, 6.0, 122.0, 122.0, 4.0, C_DARK_GREY)
+    # Mail drop slot with metallic hood lip
+    tc.fill_rect(20.0, 22.0, 108.0, 38.0, C_BLACK)
+    tc.fill_rect(18.0, 18.0, 110.0, 23.0, C_STEEL)
+    # White collection schedule plate
+    tc.fill_rect(24.0, 54.0, 104.0, 98.0, C_WHITE)
+    tc.fill_rect(28.0, 58.0, 100.0, 67.0, bg)
+    for ly in (74.0, 82.0, 90.0):
+        tc.fill_rect(32.0, ly, 92.0, ly + 4.0, C_DARK_GREY)
+    # Small brass keyhole dot
+    tc.fill_circle(98.0, 108.0, 4.0, C_STEEL)
+    return tc
+
+
+def _draw_bus_stop_panel() -> _TileCanvas:
+    tc = _TileCanvas(CELL, CELL, C_OFFWHITE)
+    tc.stroke_rect(5.0, 5.0, 123.0, 123.0, 4.0, C_DARK_GREY)
+    # Blue MOTC top header with bus icon
+    tc.fill_rect(8.0, 8.0, 120.0, 36.0, C_BLUE)
+    tc.fill_rect(20.0, 14.0, 46.0, 30.0, C_WHITE)
+    tc.fill_rect(23.0, 17.0, 43.0, 24.0, C_BLUE)
+    tc.fill_rect(54.0, 18.0, 108.0, 26.0, C_WHITE)
+    # Clean timetable rows
+    for r in range(5):
+        ry = 44.0 + r * 15.0
+        tc.fill_rect(14.0, ry, 42.0, ry + 10.0, C_BLUE if r % 2 == 0 else C_GREEN)
+        tc.fill_rect(48.0, ry + 2.0, 92.0, ry + 8.0, C_DARK_GREY)
+        tc.fill_rect(98.0, ry + 1.0, 114.0, ry + 9.0, C_AMBER if r == 0 else C_MID_GREY)
+    return tc
+
+
+def _draw_civic_hospital_cross() -> _TileCanvas:
+    tc = _TileCanvas(CELL, CELL, C_WHITE)
+    tc.stroke_rect(8.0, 8.0, 120.0, 120.0, 4.0, C_GREEN)
+    tc.fill_rect(50.0, 22.0, 78.0, 106.0, C_RED)
+    tc.fill_rect(22.0, 50.0, 106.0, 78.0, C_RED)
+    return tc
+
+
+def _draw_civic_fire_shutter() -> _TileCanvas:
+    tc = _TileCanvas(CELL, CELL, (142, 148, 154))
+    for y in range(CELL):
+        phase = y % 12
+        shade = 166 if phase < 4 else (138 if phase < 8 else 108)
+        if y >= CELL - 10:
+            shade = 42
+        for x in range(CELL):
+            i = (y * CELL + x) * 3
+            s = shade
+            if x < 6 or x >= CELL - 6:
+                s = max(32, s - 28)
+            tc.buf[i] = s
+            tc.buf[i + 1] = min(255, s + 2)
+            tc.buf[i + 2] = min(255, s + 6)
+    return tc
+
+
+def _draw_drain_grate_top() -> _TileCanvas:
+    tc = _TileCanvas(CELL, CELL, (68, 70, 74))
+    tc.stroke_rect(6.0, 6.0, 122.0, 122.0, 8.0, (92, 95, 100))
+    for sx in range(18, 112, 14):
+        tc.fill_rect(float(sx), 16.0, float(sx + 8), 112.0, (18, 20, 22))
+    tc.fill_rect(10.0, 60.0, 118.0, 68.0, (82, 85, 90))
+    return tc
+
+
+def _draw_tactile_tile_top() -> _TileCanvas:
+    tc = _TileCanvas(CELL, CELL, (226, 174, 24))
+    for sx in (16.0, 38.0, 60.0, 82.0, 104.0):
+        tc.fill_rect(sx - 5.0, 8.0, sx + 5.0, 120.0, (248, 204, 48))
+        tc.fill_rect(sx + 5.0, 8.0, sx + 8.0, 120.0, (180, 132, 12))
+    return tc
+
+
+def _draw_overhead_gantry_board() -> _TileCanvas:
+    tc = _TileCanvas(CELL * 2, CELL, C_GREEN)
+    tc.stroke_rect(9.0, 9.0, 247.0, 119.0, 6.0, C_WHITE)
+    # White highway shield badge on left + destination bars
+    tc.fill_rect(22.0, 22.0, 56.0, 56.0, C_WHITE)
+    tc.fill_rect(28.0, 30.0, 50.0, 48.0, C_GREEN)
+    tc.fill_rect(68.0, 24.0, 226.0, 44.0, C_WHITE)
+    tc.fill_rect(68.0, 54.0, 184.0, 68.0, C_WHITE)
+    # Twin upward lane arrows
+    for ax in (96.0, 180.0):
+        tc.fill_rect(ax - 7.0, 86.0, ax + 7.0, 112.0, C_WHITE)
+        tc.fill_tri(ax - 18.0, 92.0, ax + 18.0, 92.0, ax, 73.0, C_WHITE)
+    return tc
+
+
+def _draw_storefront_convenience_fascia() -> _TileCanvas:
+    tc = _TileCanvas(CELL * 2, CELL, C_WHITE)
+    tc.fill_rect(4.0, 8.0, 252.0, 32.0, C_ORANGE)
+    tc.fill_rect(4.0, 36.0, 252.0, 56.0, C_GREEN_BRIGHT)
+    tc.fill_rect(64.0, 66.0, 192.0, 88.0, C_GREEN)
+    tc.fill_rect(4.0, 98.0, 252.0, 120.0, C_POST_RED)
+    return tc
+
+
+def _draw_storefront_pharmacy_fascia() -> _TileCanvas:
+    tc = _TileCanvas(CELL * 2, CELL, C_WHITE)
+    tc.fill_rect(4.0, 6.0, 252.0, 22.0, C_GREEN_BRIGHT)
+    tc.fill_rect(4.0, 106.0, 252.0, 122.0, C_GREEN_BRIGHT)
+    # Bold emerald medical cross (aspect-compensated so it renders square on 4.6x0.97m fascia)
+    tc.fill_rect(35.0, 30.0, 45.0, 98.0, C_GREEN_BRIGHT)
+    tc.fill_rect(25.0, 52.0, 55.0, 76.0, C_GREEN_BRIGHT)
+    # Stylized generic lettering blocks
+    for bx in (76.0, 116.0, 156.0, 196.0):
+        tc.fill_rect(bx, 42.0, bx + 22.0, 86.0, C_GREEN)
+    return tc
+
+
+def _draw_storefront_horiz_fascia() -> _TileCanvas:
+    tc = _TileCanvas(CELL * 2, CELL, C_WHITE)
+    tc.stroke_rect(6.0, 6.0, 250.0, 122.0, 5.0, C_DARK_GREY)
+    tc.fill_rect(12.0, 12.0, 244.0, 34.0, C_BLUE)
+    for bx in (28.0, 72.0, 116.0, 160.0, 204.0):
+        tc.fill_rect(bx, 50.0, bx + 22.0, 96.0, C_DARK_GREY)
+    return tc
+
+
+def generate_prop_atlas(out_dir: pathlib.Path) -> pathlib.Path:
+    """Render and write assets/props/prop_atlas.png (1024x512 RGB PNG)."""
+    builders = {
+        "sign_stop_tw": _draw_sign_stop,
+        "sign_yield_tw": _draw_sign_yield,
+        "sign_speed_50_tw": _draw_sign_speed_50,
+        "sign_no_entry_tw": _draw_sign_no_entry,
+        "sign_oneway_tw": _draw_sign_oneway,
+        "sign_no_parking_tw": _draw_sign_no_parking,
+        "sign_hook_turn_tw": _draw_sign_hook_turn,
+        "sign_warn_ped_tw": _draw_sign_warn_ped,
+        "sign_warn_signal_tw": _draw_sign_warn_signal,
+        "sign_guide_crossing_tw": _draw_sign_guide_crossing,
+        "sign_chevron_hazard_tw": _draw_sign_chevron_hazard,
+        "sign_warn_ped_aux": _draw_sign_warn_ped_aux,
+        "utility_box_door": _draw_utility_box_door,
+        "signal_controller_door": _draw_signal_controller_door,
+        "ac_unit_front": _draw_ac_unit_front,
+        "speed_camera_front": _draw_speed_camera_front,
+        "trash_bin_front": _draw_trash_bin_front,
+        "postbox_red": lambda: _draw_postbox(C_POST_RED),
+        "postbox_green": lambda: _draw_postbox(C_POST_GREEN),
+        "bus_stop_panel": _draw_bus_stop_panel,
+        "civic_hospital_cross": _draw_civic_hospital_cross,
+        "civic_fire_shutter": _draw_civic_fire_shutter,
+        "drain_grate_top": _draw_drain_grate_top,
+        "tactile_tile_top": _draw_tactile_tile_top,
+        "overhead_gantry_board": _draw_overhead_gantry_board,
+        "storefront_convenience_fascia": _draw_storefront_convenience_fascia,
+        "storefront_pharmacy_fascia": _draw_storefront_pharmacy_fascia,
+        "storefront_horiz_fascia": _draw_storefront_horiz_fascia,
+    }
+    atlas = bytearray(ATLAS_W * ATLAS_H * 3)
+    for name, (col, row, cw, ch) in PROP_TILES.items():
+        tc = builders[name]()
+        x0 = col * CELL
+        y0 = row * CELL
+        tw = cw * CELL
+        th = ch * CELL
+        assert tc.w == tw and tc.h == th, f"Tile {name} size mismatch: {tc.w}x{tc.h} vs {tw}x{th}"
+        for ty in range(th):
+            src_off = ty * tw * 3
+            dst_off = ((y0 + ty) * ATLAS_W + x0) * 3
+            atlas[dst_off : dst_off + tw * 3] = tc.buf[src_off : src_off + tw * 3]
+
+    out_dir.mkdir(parents=True, exist_ok=True)
+    out_path = out_dir / "prop_atlas.png"
+    write_png_rgb(out_path, ATLAS_W, ATLAS_H, bytes(atlas))
+    return out_path

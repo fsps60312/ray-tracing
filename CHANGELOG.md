@@ -7,6 +7,19 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.38.0] - 2027-01-02
+
+### Added
+- **Zero-dep procedural prop texture atlas (`tools/taipei/prop_textures.py` → `assets/props/prop_atlas.png`, `1024×512`, `43 KB`):** 28 anti-aliased SDF/vector tiles shared by `prop_atlas_sign`, `prop_atlas_matte`, and `prop_atlas_lit` via `tex_cache` (zero atlas height increase — `taipei_city.rtp` & `taipei_city.rtb` remain `2048×2573`). Covers all 11 MOTC traffic signs (incl. crisp **`停`**, **`讓`**, **`50`**, **`⛔`**, **`↑`**, flat diagonal-X **`禁止臨時停車`**, two-stage hook turn, pedestrian warning + **`注意行人`** yellow plate, signal warning, crossing guide, diagonal yellow/black hazard chevrons) plus flat-panel street/civic/storefront/ground props (`utility_box_taipei`, `signal_controller_box`, `ac_unit_taipei`, `speed_camera_tw`, `trash_bin_taipei`, `postbox_taipei`, `bus_stop_pole`, `overhead_gantry_sign`, `storefront_convenience`, `storefront_pharmacy`, `storefront_sign_horiz`, `civic_hospital_sign`, `civic_fire_bay`, `drain_grate_unit`, `tactile_tile_unit`).
+- **Deprecated render archive (`render/deprecated/2027-01-02/`):** Preserved all 25 pre-fix `verify_*.png` renders and 9 intermediate `_retry1.png` renders with `README.md` documentation in `render/`, `render/deprecated/`, and `render/deprecated/2027-01-02/`.
+
+### Fixed
+- **Reflective blind-corner convex safety mirror (`convex_mirror_tw.obj`, `src/scene/scene.cpp`, `web/src/app.js`):** Replaced the flat rough `prop_steel_bright` disc and emissive yellow hood with a true smooth 20×5 spherical chrome cap dome (`prop_mirror_chrome`, `Pr 0.004`, exact radial outward normals, `0` winding errors) framed by a seamless 180° non-emissive `prop_safety_orange` housing & rain hood, and guarded `Scene::sync_material_params()` / `packRoughness()` so mirror-grade metals (`roughness <= 0.02`) are never overwritten by the global `metal_roughness` slider.
+- **Texture-first flat-graphic prop conversion (`tools/taipei/prop_library.py`):** Eliminated stacked 3D boxes/discs/slats and protruding red X tubes on `sign_no_parking_tw.obj` plus all 10 other MOTC signs and 15 flat-panel street/civic/storefront/ground props — cutting unique prop triangles **`17,184 → 16,024`** even with the higher-res curved mirror dome (`92 → 386` tris). Offset single-layer `-Z` sign faces to `z = -0.00062` (backs `+0.00050`) clear of the galvanized post (`r = 0.00045`).
+- **Non-overlapping delineator bands (`delineator_post_tw.obj`):** Switched to 5 flush stacked non-overlapping cylinder bands using non-emissive `prop_safety_orange`.
+- **Drive Mode LOD starvation (`web/src/boot.js`):** Guarded fine ground-detail refinement behind `(!state.hasBlueprint || !!state._drvLodCenter)` so entering Drive Mode finishes the 3D LOD rebuild around the car before refining `2048/1536/1024 px` ground rings.
+- **Rebuilt & visually verified:** Re-packed `assets/taipei/taipei_city.rtb` (`19.73 MB`), `build/taipei/taipei_city.rtp` (synced to `assets/taipei/taipei_city.rtp`, `14.97 MB`), and visually inspected all 25 refreshed `docs/renders/verify_*.png` catalog renders.
+
 ## [0.37.0] - 2027-01-02
 
 ### Added

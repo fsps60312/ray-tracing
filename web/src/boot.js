@@ -101,7 +101,7 @@
             if (p) {
               p.then((changed) => { state._drvGndNoopXZ = changed ? null : [ex, ez]; });
             }
-          } else if (!needDraft && needFine && speedKmh < 3.0 && stillMs >= 200) {
+          } else if (!needDraft && needFine && speedKmh < 3.0 && stillMs >= 200 && (!state.hasBlueprint || !!state._drvLodCenter)) {
             wasmStepGroundDetail(state, false, 1000, false);
           }
         }

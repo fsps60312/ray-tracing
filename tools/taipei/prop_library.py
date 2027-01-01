@@ -13,6 +13,7 @@ import math
 import pathlib
 
 from .geometry import ObjBuilder
+from .prop_textures import generate_prop_atlas, prop_tile_uv
 
 
 def _add_prism(
@@ -294,6 +295,141 @@ def _add_trapezoid_x(
     ob.add_quad(mat, b00, b01, t01, t00)
     ob.add_quad(mat, b01, b11, t11, t01)
     ob.add_quad(mat, b10, b00, t00, t10)
+
+
+def _add_textured_box_z(
+    ob: ObjBuilder,
+    body_mat: str,
+    x0: float,
+    x1: float,
+    y0: float,
+    y1: float,
+    z0: float,
+    z1: float,
+    front_mat: str | None = None,
+    front_uv: tuple[float, float, float, float] | None = None,
+    back_mat: str | None = None,
+    back_uv: tuple[float, float, float, float] | None = None,
+    top_mat: str | None = None,
+) -> None:
+    """Single 12-tri box with optional textured -Z (front) and +Z (back) faces (zero coplanar duplicates)."""
+    if x1 <= x0 or y1 <= y0 or z1 <= z0:
+        return
+    # Front (-Z): viewer at -Z looking +Z has LEFT=+X (x1), RIGHT=-X (x0)
+    if front_mat and front_uv:
+        u0, v0, u1, v1 = front_uv
+        ob.add_quad(front_mat, (x1, y0, z0), (x0, y0, z0), (x0, y1, z0), (x1, y1, z0), (u0, v0), (u1, v0), (u1, v1), (u0, v1), normal=(0, 0, -1))
+    else:
+        ob.add_quad(body_mat, (x1, y0, z0), (x0, y0, z0), (x0, y1, z0), (x1, y1, z0), normal=(0, 0, -1))
+    # Back (+Z): viewer at +Z looking -Z has LEFT=-X (x0), RIGHT=+X (x1)
+    if back_mat and back_uv:
+        u0, v0, u1, v1 = back_uv
+        ob.add_quad(back_mat, (x0, y0, z1), (x1, y0, z1), (x1, y1, z1), (x0, y1, z1), (u0, v0), (u1, v0), (u1, v1), (u0, v1), normal=(0, 0, 1))
+    else:
+        ob.add_quad(body_mat, (x0, y0, z1), (x1, y0, z1), (x1, y1, z1), (x0, y1, z1), normal=(0, 0, 1))
+    # Left (-X), Right (+X), Top (+Y), Bottom (-Y)
+    ob.add_quad(body_mat, (x0, y0, z0), (x0, y0, z1), (x0, y1, z1), (x0, y1, z0), normal=(-1, 0, 0))
+    ob.add_quad(body_mat, (x1, y0, z1), (x1, y0, z0), (x1, y1, z0), (x1, y1, z1), normal=(1, 0, 0))
+    ob.add_quad(top_mat or body_mat, (x0, y1, z1), (x1, y1, z1), (x1, y1, z0), (x0, y1, z0), normal=(0, 1, 0))
+    ob.add_quad(body_mat, (x0, y0, z0), (x1, y0, z0), (x1, y0, z1), (x0, y0, z1), normal=(0, -1, 0))
+
+
+def _add_textured_box_x(
+    ob: ObjBuilder,
+    body_mat: str,
+    x0: float,
+    x1: float,
+    y0: float,
+    y1: float,
+    z0: float,
+    z1: float,
+    neg_x_mat: str | None = None,
+    neg_x_uv: tuple[float, float, float, float] | None = None,
+) -> None:
+    """Single 12-tri box with optional textured -X face (viewer LEFT=-Z, RIGHT=+Z)."""
+    if x1 <= x0 or y1 <= y0 or z1 <= z0:
+        return
+    if neg_x_mat and neg_x_uv:
+        u0, v0, u1, v1 = neg_x_uv
+        ob.add_quad(neg_x_mat, (x0, y0, z0), (x0, y0, z1), (x0, y1, z1), (x0, y1, z0), (u0, v0), (u1, v0), (u1, v1), (u0, v1), normal=(-1, 0, 0))
+    else:
+        ob.add_quad(body_mat, (x0, y0, z0), (x0, y0, z1), (x0, y1, z1), (x0, y1, z0), normal=(-1, 0, 0))
+    ob.add_quad(body_mat, (x1, y0, z1), (x1, y0, z0), (x1, y1, z0), (x1, y1, z1), normal=(1, 0, 0))
+    ob.add_quad(body_mat, (x1, y0, z0), (x0, y0, z0), (x0, y1, z0), (x1, y1, z0), normal=(0, 0, -1))
+    ob.add_quad(body_mat, (x0, y0, z1), (x1, y0, z1), (x1, y1, z1), (x0, y1, z1), normal=(0, 0, 1))
+    ob.add_quad(body_mat, (x0, y1, z1), (x1, y1, z1), (x1, y1, z0), (x0, y1, z0), normal=(0, 1, 0))
+    ob.add_quad(body_mat, (x0, y0, z0), (x1, y0, z0), (x1, y0, z1), (x0, y0, z1), normal=(0, -1, 0))
+
+
+def _add_textured_box_top(
+    ob: ObjBuilder,
+    body_mat: str,
+    x0: float,
+    x1: float,
+    y0: float,
+    y1: float,
+    z0: float,
+    z1: float,
+    top_mat: str,
+    top_uv: tuple[float, float, float, float],
+) -> None:
+    """Single 12-tri box with UV-mapped +Y top face."""
+    if x1 <= x0 or y1 <= y0 or z1 <= z0:
+        return
+    u0, v0, u1, v1 = top_uv
+    ob.add_quad(top_mat, (x0, y1, z1), (x1, y1, z1), (x1, y1, z0), (x0, y1, z0), (u0, v0), (u1, v0), (u1, v1), (u0, v1), normal=(0, 1, 0))
+    ob.add_quad(body_mat, (x0, y0, z0), (x1, y0, z0), (x1, y0, z1), (x0, y0, z1), normal=(0, -1, 0))
+    ob.add_quad(body_mat, (x1, y0, z0), (x0, y0, z0), (x0, y1, z0), (x1, y1, z0), normal=(0, 0, -1))
+    ob.add_quad(body_mat, (x0, y0, z1), (x1, y0, z1), (x1, y1, z1), (x0, y1, z1), normal=(0, 0, 1))
+    ob.add_quad(body_mat, (x0, y0, z0), (x0, y0, z1), (x0, y1, z1), (x0, y1, z0), normal=(-1, 0, 0))
+    ob.add_quad(body_mat, (x1, y0, z1), (x1, y0, z0), (x1, y1, z0), (x1, y1, z1), normal=(1, 0, 0))
+
+
+def _add_textured_disc_z(
+    ob: ObjBuilder,
+    mat: str,
+    cy: float,
+    r: float,
+    z_face: float,
+    uv_rect: tuple[float, float, float, float],
+    segs: int = 16,
+    rot_deg: float = 0.0,
+) -> None:
+    """Single-layer UV-mapped n-gon disc facing -Z (viewer LEFT=+X maps to u0)."""
+    u0, v0, u1, v1 = uv_rect
+    uc = 0.5 * (u0 + u1)
+    vc = 0.5 * (v0 + v1)
+    hu = 0.5 * (u1 - u0)
+    hv = 0.5 * (v1 - v0)
+    c = (0.0, cy, z_face)
+    r0 = math.radians(rot_deg)
+    for i in range(segs):
+        a0 = r0 + (i / segs) * 2.0 * math.pi
+        a1 = r0 + ((i + 1) / segs) * 2.0 * math.pi
+        x0, dy0 = r * math.cos(a0), r * math.sin(a0)
+        x1, dy1 = r * math.cos(a1), r * math.sin(a1)
+        p0 = (x0, cy + dy0, z_face)
+        p1 = (x1, cy + dy1, z_face)
+        t0 = (uc - (x0 / r) * hu, vc + (dy0 / r) * hv)
+        t1 = (uc - (x1 / r) * hu, vc + (dy1 / r) * hv)
+        ob.add_tri(mat, c, p1, p0, (uc, vc), t1, t0, normal=(0, 0, -1))
+
+
+def _add_textured_tri_z(
+    ob: ObjBuilder,
+    mat: str,
+    pts2d: tuple[tuple[float, float], tuple[float, float], tuple[float, float]],
+    uvs2d: tuple[tuple[float, float], tuple[float, float], tuple[float, float]],
+    z_face: float,
+) -> None:
+    """Single-triangle UV-mapped face facing -Z with exact per-vertex UV pairing."""
+    (x0, y0), (x1, y1), (x2, y2) = pts2d
+    p0, p1, p2 = (x0, y0, z_face), (x1, y1, z_face), (x2, y2, z_face)
+    cross_z = (x1 - x0) * (y2 - y0) - (y1 - y0) * (x2 - x0)
+    if cross_z > 0.0:
+        ob.add_tri(mat, p0, p2, p1, uvs2d[0], uvs2d[2], uvs2d[1], normal=(0, 0, -1))
+    else:
+        ob.add_tri(mat, p0, p1, p2, uvs2d[0], uvs2d[1], uvs2d[2], normal=(0, 0, -1))
 
 
 def _write_props_mtl(out_dir: pathlib.Path) -> None:
@@ -667,6 +803,42 @@ Ks 0.55 0.55 0.50
 Pm 0.0
 Pr 0.28
 illum 2
+
+newmtl prop_mirror_chrome
+Kd 0.94 0.95 0.97
+Ks 0.98 0.99 1.00
+Pm 1.0
+Pr 0.004
+illum 3
+
+newmtl prop_safety_orange
+Kd 0.92 0.34 0.04
+Ks 0.65 0.55 0.45
+Pm 0.0
+Pr 0.24
+Ni 1.48
+illum 2
+
+newmtl prop_atlas_sign
+Kd 1.0 1.0 1.0
+Ks 0.55 0.55 0.55
+Pm 0.0
+Pr 0.26
+Ni 1.48
+map_Kd prop_atlas.png
+illum 2
+
+newmtl prop_atlas_matte
+Kd 1.0 1.0 1.0
+map_Kd prop_atlas.png
+illum 2
+
+newmtl prop_atlas_lit
+Kd 1.0 1.0 1.0
+Ke 1.15 1.15 1.15
+map_Kd prop_atlas.png
+map_Ke prop_atlas.png
+illum 2
 """
     (out_dir / "props.mtl").write_text(mtl, encoding="utf-8")
 
@@ -942,12 +1114,10 @@ def _gen_bollard_post(out_dir: pathlib.Path) -> int:
 
 def _gen_tactile_tile_unit(out_dir: pathlib.Path) -> int:
     ob = _new_ob()
-    # 2.0 m long (Z) x 0.60 m wide (X), beveled base + 5 raised guide ribs
-    _add_box_bounds(ob, "prop_yellow_tactile", -0.0030, 0.0030, 0.0, 0.00025, -0.0100, 0.0100)
-    for rx in (-0.0022, -0.0011, 0.0, 0.0011, 0.0022):
-        _add_box_bounds(ob, "prop_yellow_tactile", rx - 0.00022, rx + 0.00022, 0.00025, 0.00048, -0.0096, 0.0096)
-    return ob.write(out_dir / "tactile_tile_unit.obj", "Taipei yellow tactile paving module (2.0 x 0.6 m, guide ribs along Z)")
-
+    # Single 12-tri tactile paving slab with textured guide ribs on top (+Y)
+    _add_textured_box_top(ob, "prop_yellow_tactile", -0.0030, 0.0030, 0.0, 0.00035, -0.0100, 0.0100,
+                          "prop_atlas_matte", prop_tile_uv("tactile_tile_top"))
+    return ob.write(out_dir / "tactile_tile_unit.obj", "Taipei yellow tactile paving module (textured ribs, 2.0 x 0.6 m)")
 
 def _gen_zebra_stripe_unit(out_dir: pathlib.Path) -> int:
     ob = _new_ob()
@@ -958,24 +1128,13 @@ def _gen_zebra_stripe_unit(out_dir: pathlib.Path) -> int:
 
 def _gen_utility_box_taipei(out_dir: pathlib.Path) -> int:
     ob = _new_ob()
-    # Concrete plinth (1.36 x 0.88 x 0.24 m)
+    door_uv = prop_tile_uv("utility_box_door")
+    # Concrete plinth (1.36 x 0.88 x 0.24 m) + textured sage-green cabinet + rain cap
     _add_box_bounds(ob, "prop_concrete", -0.0068, 0.0068, 0.0, 0.0024, -0.0044, 0.0044)
-    # Sage-green cabinet body
-    _add_box_bounds(ob, "prop_utility_sage", -0.0062, 0.0062, 0.0024, 0.0144, -0.0038, 0.0038)
-    # Sloped overhanging rain cap
+    _add_textured_box_z(ob, "prop_utility_sage", -0.0062, 0.0062, 0.0024, 0.0144, -0.0038, 0.0038,
+                        "prop_atlas_matte", door_uv, "prop_atlas_matte", door_uv)
     _add_box_bounds(ob, "prop_curb_dark", -0.0066, 0.0066, 0.0144, 0.0154, -0.0042, 0.0042)
-    # Recessed double doors & vent louvers on -Z and +Z faces
-    for side in (-1.0, 1.0):
-        z_f = side * 0.0039
-        ob.add_quad("prop_curb_dark", (-0.0002, 0.0030, z_f), (0.0002, 0.0030, z_f), (0.0002, 0.0138, z_f), (-0.0002, 0.0138, z_f))
-        for vy in (0.0044, 0.0052, 0.0060, 0.0112, 0.0120):
-            _add_box_bounds(ob, "prop_curb_dark", -0.0050, -0.0014, vy, vy + 0.0004, min(side * 0.0038, side * 0.0041), max(side * 0.0038, side * 0.0041))
-            _add_box_bounds(ob, "prop_curb_dark", 0.0014, 0.0050, vy, vy + 0.0004, min(side * 0.0038, side * 0.0041), max(side * 0.0038, side * 0.0041))
-        # Door handles
-        _add_box_bounds(ob, "prop_steel_bright", -0.0012, -0.0008, 0.0080, 0.0094, min(side * 0.0038, side * 0.0043), max(side * 0.0038, side * 0.0043))
-        _add_box_bounds(ob, "prop_steel_bright", 0.0008, 0.0012, 0.0080, 0.0094, min(side * 0.0038, side * 0.0043), max(side * 0.0038, side * 0.0043))
-    return ob.write(out_dir / "utility_box_taipei.obj", "Taipei sage-green sidewalk transformer/signal cabinet")
-
+    return ob.write(out_dir / "utility_box_taipei.obj", "Taipei sage-green sidewalk transformer/signal cabinet (textured doors)")
 
 def _gen_bus_shelter_unit(out_dir: pathlib.Path) -> int:
     ob = _new_ob()
@@ -1013,18 +1172,12 @@ def _gen_hydrant_taipei(out_dir: pathlib.Path) -> int:
 
 def _gen_trash_bin_taipei(out_dir: pathlib.Path) -> int:
     ob = _new_ob()
+    bin_uv = prop_tile_uv("trash_bin_front")
     _add_box_bounds(ob, "prop_curb_dark", -0.0044, 0.0044, 0.0, 0.0008, -0.0022, 0.0022)
-    _add_box_bounds(ob, "prop_steel_bright", -0.0045, 0.0045, 0.0008, 0.0086, -0.0023, 0.0023)
-    # Recycling / waste colored badges on both long faces
-    for side in (-1.0, 1.0):
-        z0 = min(side * 0.0023, side * 0.0025)
-        z1 = max(side * 0.0023, side * 0.0025)
-        _add_box_bounds(ob, "prop_badge_blue", -0.0038, -0.0004, 0.0044, 0.0068, z0, z1)
-        _add_box_bounds(ob, "prop_badge_green", 0.0004, 0.0038, 0.0044, 0.0068, z0, z1)
-    # Hooded dark top cap
+    _add_textured_box_z(ob, "prop_steel_bright", -0.0045, 0.0045, 0.0008, 0.0086, -0.0023, 0.0023,
+                        "prop_atlas_matte", bin_uv, "prop_atlas_matte", bin_uv)
     _add_box_bounds(ob, "prop_steel_dark", -0.0047, 0.0047, 0.0086, 0.0108, -0.0024, 0.0024)
-    return ob.write(out_dir / "trash_bin_taipei.obj", "Dual-compartment brushed stainless Taipei sidewalk trash/recycling bin")
-
+    return ob.write(out_dir / "trash_bin_taipei.obj", "Dual-compartment brushed stainless Taipei trash/recycling bin (textured)")
 
 def _gen_scooter_taipei(out_dir: pathlib.Path) -> int:
     ob = _new_ob()
@@ -1255,30 +1408,14 @@ def _gen_vertical_sign_frame(out_dir: pathlib.Path) -> int:
 
 def _gen_ac_unit_taipei(out_dir: pathlib.Path) -> int:
     ob = _new_ob()
-    # Taiwanese split-AC outdoor condenser (冷氣室外機, 0.85 x 0.65 x 0.35 m), front faces -Z
-    _add_box_bounds(ob, "prop_ac_body", -0.00425, 0.00425, 0.0, 0.0065, -0.00175, 0.00175)
+    # Taiwanese split-AC outdoor condenser (0.85 x 0.65 x 0.35 m), textured front grille (-Z)
+    _add_textured_box_z(ob, "prop_ac_body", -0.00425, 0.00425, 0.0, 0.0065, -0.00175, 0.00175,
+                        "prop_atlas_matte", prop_tile_uv("ac_unit_front"))
     _add_box_bounds(ob, "prop_curb_dark", -0.0044, 0.0044, 0.0064, 0.0069, -0.0019, 0.0019)
-    # Dark circular fan grille on front (-Z)
-    segs = 10
-    cx, cy, r = -0.0012, 0.0033, 0.0022
-    for i in range(segs):
-        a0 = (i / segs) * 2.0 * math.pi
-        a1 = ((i + 1) / segs) * 2.0 * math.pi
-        ob.add_tri(
-            "prop_signal_body",
-            (cx, cy, -0.00182),
-            (cx + r * math.cos(a1), cy + r * math.sin(a1), -0.00182),
-            (cx + r * math.cos(a0), cy + r * math.sin(a0), -0.00182),
-            normal=(0, 0, -1),
-        )
-    # Side louver ribs & steel L-brackets
-    for ly in (0.0016, 0.0028, 0.0040, 0.0052):
-        _add_box_bounds(ob, "prop_curb_dark", 0.0018, 0.0036, ly, ly + 0.0004, -0.00185, -0.00175)
     for bx in (-0.0032, 0.0032):
         _add_box_bounds(ob, "prop_steel_dark", bx - 0.0003, bx + 0.0003, -0.0006, 0.0, -0.0016, 0.0022)
         _add_box_bounds(ob, "prop_steel_dark", bx - 0.0003, bx + 0.0003, -0.0034, 0.0004, 0.0018, 0.0024)
-    return ob.write(out_dir / "ac_unit_taipei.obj", "Taiwanese split-AC outdoor condenser unit (冷氣室外機, front -Z)")
-
+    return ob.write(out_dir / "ac_unit_taipei.obj", "Taiwanese split-AC outdoor condenser unit (textured fan front, -Z)")
 
 def _gen_balcony_bay_unit(out_dir: pathlib.Path) -> int:
     ob = _new_ob()
@@ -1299,29 +1436,21 @@ def _gen_balcony_bay_unit(out_dir: pathlib.Path) -> int:
 def _gen_overhead_gantry_sign(out_dir: pathlib.Path) -> int:
     ob = _new_ob()
     # Taiwanese emerald-green overhead arterial directional gantry (13.5 m wide along Z, 6.2 m clear height)
-    # Sign face looks toward -X (Westbound eye approaching from intersection).
     hz = 0.0675
     y_clear = 0.0620
-    # Dual galvanized steel gantry legs & octagonal base collars at +/-Z
+    board_uv = prop_tile_uv("overhead_gantry_board")
     for sz in (-hz, hz):
         _add_prism(ob, "prop_concrete", 0, sz, 0.0, 0.0040, 0.0045, 0.0038, segs=8, cap_top=True)
         _add_prism(ob, "prop_galvanized", 0, sz, 0.0040, y_clear + 0.0180, 0.0022, 0.0019, segs=10, cap_top=True)
-    # Twin horizontal truss beams spanning Z
     for ty in (y_clear + 0.0025, y_clear + 0.0145):
         _add_box_bounds(ob, "prop_galvanized", -0.0014, 0.0014, ty - 0.0014, ty + 0.0014, -hz, hz)
     for dz in (-0.052, -0.032, -0.012, 0.008, 0.028, 0.048):
         _add_box_bounds(ob, "prop_steel_dark", -0.0010, 0.0010, y_clear + 0.0025, y_clear + 0.0145, dz - 0.0006, dz + 0.0006)
-    # Two large emerald-green reflective directional sign boards facing -X
+    # Two clean UV-mapped emerald-green directional boards facing -X (zero coplanar layers)
     for cz in (-0.028, 0.022):
-        _add_box_bounds(ob, "prop_white", -0.0030, -0.0016, y_clear + 0.0010, y_clear + 0.0195, cz - 0.0215, cz + 0.0215)
-        _add_box_bounds(ob, "prop_sign_green", -0.0032, -0.0015, y_clear + 0.0016, y_clear + 0.0189, cz - 0.0209, cz + 0.0209)
-        # White directional text bars + upward lane arrow
-        ob.add_quad("prop_white", (-0.0033, y_clear + 0.0128, cz - 0.015), (-0.0033, y_clear + 0.0128, cz + 0.015), (-0.0033, y_clear + 0.0154, cz + 0.015), (-0.0033, y_clear + 0.0154, cz - 0.015), normal=(-1, 0, 0))
-        ob.add_quad("prop_white", (-0.0033, y_clear + 0.0092, cz - 0.010), (-0.0033, y_clear + 0.0092, cz + 0.010), (-0.0033, y_clear + 0.0110, cz + 0.010), (-0.0033, y_clear + 0.0110, cz - 0.010), normal=(-1, 0, 0))
-        ob.add_quad("prop_white", (-0.0033, y_clear + 0.0028, cz - 0.0016), (-0.0033, y_clear + 0.0028, cz + 0.0016), (-0.0033, y_clear + 0.0066, cz + 0.0016), (-0.0033, y_clear + 0.0066, cz - 0.0016), normal=(-1, 0, 0))
-        ob.add_tri("prop_white", (-0.0033, y_clear + 0.0058, cz - 0.0040), (-0.0033, y_clear + 0.0058, cz + 0.0040), (-0.0033, y_clear + 0.0086, cz), normal=(-1, 0, 0))
-    return ob.write(out_dir / "overhead_gantry_sign.obj", "Taiwanese emerald-green overhead arterial directional gantry (faces -X)")
-
+        _add_textured_box_x(ob, "prop_sign_green", -0.0032, -0.0015, y_clear + 0.0010, y_clear + 0.0195,
+                            cz - 0.0215, cz + 0.0215, "prop_atlas_sign", board_uv)
+    return ob.write(out_dir / "overhead_gantry_sign.obj", "Taiwanese emerald-green overhead directional gantry (textured boards, -X)")
 
 def _gen_mrt_entrance_canopy(out_dir: pathlib.Path) -> int:
     ob = _new_ob()
@@ -1541,12 +1670,10 @@ def _gen_planter_hedge_unit(out_dir: pathlib.Path) -> int:
 
 def _gen_drain_grate_unit(out_dir: pathlib.Path) -> int:
     ob = _new_ob()
-    # Slotted cast-iron gutter storm-drain grate (1.2 m x 0.44 m)
-    _add_box_bounds(ob, "prop_iron_dark", -0.0060, 0.0060, 0.0, 0.0004, -0.0022, 0.0022)
-    for sx in (-0.0048, -0.0032, -0.0016, 0.0, 0.0016, 0.0032, 0.0048):
-        _add_box_bounds(ob, "prop_signal_body", sx - 0.0004, sx + 0.0004, 0.0004, 0.00055, -0.0018, 0.0018)
-    return ob.write(out_dir / "drain_grate_unit.obj", "Roadside slotted cast-iron storm-drain gutter grate (1.2 x 0.44 m)")
-
+    # Single 12-tri slotted cast-iron gutter storm-drain grate (textured top face)
+    _add_textured_box_top(ob, "prop_iron_dark", -0.0060, 0.0060, 0.0, 0.00042, -0.0022, 0.0022,
+                          "prop_atlas_matte", prop_tile_uv("drain_grate_top"))
+    return ob.write(out_dir / "drain_grate_unit.obj", "Roadside slotted cast-iron storm-drain gutter grate (textured, 1.2 x 0.44 m)")
 
 def _gen_manhole_cover_unit(out_dir: pathlib.Path) -> int:
     ob = _new_ob()
@@ -1745,42 +1872,22 @@ def _gen_shop_awning_unit(out_dir: pathlib.Path) -> int:
 
 
 def _gen_storefront_sign_horiz(out_dir: pathlib.Path) -> int:
-    """4.2 m x 0.85 m framed horizontal 1F commercial fascia signboard (faces local -Z)."""
+    """4.2 m x 0.85 m framed horizontal 1F commercial fascia signboard (textured, faces local -Z)."""
     ob = _new_ob()
-    y0, y1 = 0.0355, 0.0440
-    hw, zf = 0.0210, -0.0028
-    # Outer galvanized frame box
-    _add_box_bounds(ob, "prop_steel_dark", -hw, hw, y1 - 0.0006, y1, zf, 0.0)
-    _add_box_bounds(ob, "prop_steel_dark", -hw, hw, y0, y0 + 0.0006, zf, 0.0)
-    _add_box_bounds(ob, "prop_steel_dark", -hw, -hw + 0.0006, y0, y1, zf, 0.0)
-    _add_box_bounds(ob, "prop_steel_dark", hw - 0.0006, hw, y0, y1, zf, 0.0)
-    # Recessed backlit signboard face
-    _add_box_bounds(ob, "prop_panel_glow", -hw + 0.0006, hw - 0.0006, y0 + 0.0006, y1 - 0.0006, zf + 0.0003, -0.0002)
-    # Top accent color stripe & stylized horizontal typography bars
-    ob.add_quad("prop_mrt_blue", (-hw + 0.0012, y1 - 0.0024, zf + 0.0002), (hw - 0.0012, y1 - 0.0024, zf + 0.0002),
-                (hw - 0.0012, y1 - 0.0010, zf + 0.0002), (-hw + 0.0012, y1 - 0.0010, zf + 0.0002), normal=(0, 0, -1))
-    ob.add_quad("prop_signal_body", (-0.0155, y0 + 0.0026, zf + 0.0002), (0.0145, y0 + 0.0026, zf + 0.0002),
-                (0.0145, y0 + 0.0044, zf + 0.0002), (-0.0155, y0 + 0.0044, zf + 0.0002), normal=(0, 0, -1))
-    return ob.write(out_dir / "storefront_sign_horiz.obj", "Framed horizontal 1F commercial fascia signboard (4.2 x 0.85 m, -Z)")
-
+    _add_textured_box_z(ob, "prop_steel_dark", -0.0210, 0.0210, 0.0355, 0.0440, -0.0028, 0.0,
+                        "prop_atlas_lit", prop_tile_uv("storefront_horiz_fascia"))
+    return ob.write(out_dir / "storefront_sign_horiz.obj", "Framed horizontal 1F commercial fascia signboard (textured, 4.2x0.85 m, -Z)")
 
 def _gen_postbox_taipei(out_dir: pathlib.Path) -> int:
     """Iconic Red & Green Twin Chunghwa Post Mailbox (紅綠雙色郵筒, 1.45 m tall, faces -Z)."""
     ob = _new_ob()
-    # Concrete base pad
     _add_box_bounds(ob, "prop_concrete", -0.0062, 0.0062, 0.0, 0.0008, -0.0036, 0.0036)
-    for sx, mat in ((-0.0028, "prop_post_red"), (0.0028, "prop_post_green")):
-        # Slim pedestal post
+    for sx, mat, tile in ((-0.0028, "prop_post_red", "postbox_red"), (0.0028, "prop_post_green", "postbox_green")):
         _add_prism(ob, "prop_steel_dark", sx, 0.0, 0.0008, 0.0062, 0.0007, 0.0007, segs=6, cap_top=True)
-        # Main rounded box body (0.62..1.38 m)
-        _add_box_bounds(ob, mat, sx - 0.0022, sx + 0.0022, 0.0062, 0.0138, -0.0022, 0.0022)
-        # Curved overhanging top cap
+        _add_textured_box_z(ob, mat, sx - 0.0022, sx + 0.0022, 0.0062, 0.0138, -0.0022, 0.0022,
+                            "prop_atlas_matte", prop_tile_uv(tile))
         _add_box_bounds(ob, mat, sx - 0.0024, sx + 0.0024, 0.0138, 0.0146, -0.0024, 0.0024)
-        # Dark mail drop slot on front (-Z) & white address badge
-        _add_box_bounds(ob, "prop_signal_body", sx - 0.0014, sx + 0.0014, 0.0116, 0.0124, -0.0024, -0.0021)
-        _add_box_bounds(ob, "prop_white", sx - 0.0012, sx + 0.0012, 0.0086, 0.0102, -0.0023, -0.0021)
-    return ob.write(out_dir / "postbox_taipei.obj", "Iconic Red & Green Twin Taipei Post Mailbox (1.45 m, faces -Z)")
-
+    return ob.write(out_dir / "postbox_taipei.obj", "Iconic Red & Green Twin Taipei Post Mailbox (textured fronts, -Z)")
 
 def _gen_park_bench_taipei(out_dir: pathlib.Path) -> int:
     """1.8 m wood-slat & cast-iron Taipei park bench (faces local -Z)."""
@@ -1957,21 +2064,17 @@ def _gen_viaduct_pier_unit(out_dir: pathlib.Path) -> int:
 def _gen_bus_stop_pole(out_dir: pathlib.Path) -> int:
     """Taipei smart E-paper solar bus stop sign pole (2.9 m tall, faces local -Z)."""
     ob = _new_ob()
-    # Cast base plinth + slim vertical stanchion
+    panel_uv = prop_tile_uv("bus_stop_panel")
     _add_prism(ob, "prop_curb_dark", 0.0, 0.0, 0.0, 0.0014, 0.0016, 0.0013, segs=8, cap_top=True)
     _add_prism(ob, "prop_steel_dark", 0.0, 0.0, 0.0014, 0.0285, 0.00055, 0.00055, segs=8, cap_top=False)
-    # Recessed E-paper route/arrival timetable display panel (1.1..2.1 m)
-    _add_box_bounds(ob, "prop_steel_dark", -0.0020, 0.0020, 0.0108, 0.0218, -0.0010, 0.0010)
-    _add_box_bounds(ob, "prop_panel_glow", -0.0016, 0.0016, 0.0116, 0.0196, -0.0012, -0.0009)
-    _add_box_bounds(ob, "prop_panel_glow", -0.0016, 0.0016, 0.0116, 0.0196, 0.0009, 0.0012)
-    _add_box_bounds(ob, "prop_mrt_blue", -0.0018, 0.0018, 0.0198, 0.0215, -0.0012, 0.0012)
+    # Double-sided backlit E-paper timetable display panel (1.08..2.18 m)
+    _add_textured_box_z(ob, "prop_steel_dark", -0.0020, 0.0020, 0.0108, 0.0218, -0.0010, 0.0010,
+                        "prop_atlas_lit", panel_uv, "prop_atlas_lit", panel_uv)
     # Top blue circular bus icon disc
     _add_box_bounds(ob, "prop_mrt_blue", -0.0026, 0.0026, 0.0230, 0.0276, -0.0006, 0.0006)
     _add_box_bounds(ob, "prop_white", -0.0018, 0.0018, 0.0242, 0.0266, -0.0008, 0.0008)
-    # Compact top solar panel cap (2.9 m)
     _add_box_bounds(ob, "prop_steel_dark", -0.0024, 0.0024, 0.0285, 0.0294, -0.0018, 0.0018)
-    return ob.write(out_dir / "bus_stop_pole.obj", "Taipei smart E-paper solar bus stop sign pole (2.9 m)")
-
+    return ob.write(out_dir / "bus_stop_pole.obj", "Taipei smart E-paper solar bus stop sign pole (textured display, 2.9 m)")
 
 def _gen_bus_island_station(out_dir: pathlib.Path) -> int:
     """Taipei dedicated bus-lane median island station (16.0 m X x 2.3 m Z, 20 cm raised platform)."""
@@ -2029,41 +2132,33 @@ def _gen_civic_police_totem(out_dir: pathlib.Path) -> int:
 def _gen_civic_fire_bay(out_dir: pathlib.Path) -> int:
     """6.0 m wide x 4.2 m tall crimson fire station apparatus bay portal & warning strobes (faces -Z)."""
     ob = _new_ob()
-    # Flanking crimson portal columns & concrete plinths
     for sx in (-0.0275, 0.0275):
         _add_box_bounds(ob, "prop_concrete", sx - 0.0030, sx + 0.0030, 0.0, 0.0032, -0.0050, 0.0020)
         _add_box_bounds(ob, "prop_hydrant_red", sx - 0.0026, sx + 0.0026, 0.0032, 0.0420, -0.0046, 0.0018)
-    # Recessed dark roll-up apparatus bay door with horizontal ribs
-    _add_box_bounds(ob, "prop_signal_body", -0.0248, 0.0248, 0.0, 0.0342, 0.0002, 0.0016)
-    for ry in (0.005, 0.010, 0.015, 0.020, 0.025, 0.030):
-        _add_box_bounds(ob, "prop_galvanized", -0.0242, 0.0242, ry, ry + 0.0007, -0.0004, 0.0002)
-    # Header fascia with white fire-station signboard band
+    # Single textured corrugated roll-up shutter door (zero stacked rib boxes)
+    _add_textured_box_z(ob, "prop_galvanized", -0.0248, 0.0248, 0.0, 0.0342, 0.0000, 0.0016,
+                        "prop_atlas_matte", prop_tile_uv("civic_fire_shutter"))
     _add_box_bounds(ob, "prop_hydrant_red", -0.0302, 0.0302, 0.0342, 0.0422, -0.0054, 0.0020)
     _add_box_bounds(ob, "prop_white", -0.0235, 0.0235, 0.0354, 0.0408, -0.0058, -0.0053)
-    # Twin glowing red & amber warning strobes flanking top header
     _add_box_bounds(ob, "prop_signal_red", -0.0290, -0.0256, 0.0365, 0.0398, -0.0064, -0.0052)
     _add_box_bounds(ob, "prop_amber_emissive", 0.0256, 0.0290, 0.0365, 0.0398, -0.0064, -0.0052)
-    return ob.write(out_dir / "civic_fire_bay.obj", "Taipei crimson fire station bay portal (6.0x4.2m, -Z)")
-
+    return ob.write(out_dir / "civic_fire_bay.obj", "Taipei crimson fire station bay portal (textured shutter, 6.0x4.2m, -Z)")
 
 def _gen_civic_hospital_sign(out_dir: pathlib.Path) -> int:
     """4.4 m illuminated hospital/clinic totem with medical cross & 4.2 m drop-off canopy (faces -Z)."""
     ob = _new_ob()
-    # Clean white vertical medical totem with emerald trim band
+    cross_uv = prop_tile_uv("civic_hospital_cross")
     _add_box_bounds(ob, "prop_concrete", -0.0052, 0.0052, 0.0, 0.0020, -0.0046, 0.0046)
     _add_box_bounds(ob, "prop_white", -0.0040, 0.0040, 0.0020, 0.0345, -0.0030, 0.0030)
     _add_box_bounds(ob, "prop_bus_emerald", -0.0042, 0.0042, 0.0110, 0.0245, -0.0032, 0.0032)
-    # Bold crimson medical cross (+) on both -Z and +Z faces above pillar
-    _add_box_bounds(ob, "prop_white", -0.0056, 0.0056, 0.0345, 0.0442, -0.0024, 0.0024)
-    for sz in (-0.0028, 0.0024):
-        _add_box_bounds(ob, "prop_hydrant_red", -0.0014, 0.0014, 0.0358, 0.0428, sz, sz + 0.0005)
-        _add_box_bounds(ob, "prop_hydrant_red", -0.0038, 0.0038, 0.0380, 0.0406, sz, sz + 0.0005)
+    # Single double-sided textured medical cross emblem box atop pillar
+    _add_textured_box_z(ob, "prop_white", -0.0056, 0.0056, 0.0345, 0.0442, -0.0024, 0.0024,
+                        "prop_atlas_matte", cross_uv, "prop_atlas_matte", cross_uv)
     # Cantilevered 4.2 m white/glass patient drop-off canopy (y=3.0..3.3 m)
     _add_box_bounds(ob, "prop_white", -0.0210, 0.0210, 0.0300, 0.0328, -0.0145, 0.0020)
     _add_box_bounds(ob, "prop_glass_tint", -0.0195, 0.0195, 0.0296, 0.0301, -0.0132, 0.0008)
     _add_box_bounds(ob, "prop_bus_emerald", -0.0212, 0.0212, 0.0302, 0.0318, -0.0148, -0.0143)
-    return ob.write(out_dir / "civic_hospital_sign.obj", "Taipei hospital/clinic cross totem & drop-off canopy (4.4 m, -Z)")
-
+    return ob.write(out_dir / "civic_hospital_sign.obj", "Taipei hospital/clinic cross totem & drop-off canopy (textured cross, -Z)")
 
 def _gen_civic_school_gate(out_dir: pathlib.Path) -> int:
     """5.6 m wide x 3.6 m tall brick & granite Taiwanese school gate with zone beacon (faces -Z)."""
@@ -2144,41 +2239,25 @@ def _gen_storefront_convenience(out_dir: pathlib.Path) -> int:
     """4.8 m backlit tri-stripe convenience-store fascia with projecting mini-blade (zero trademark, faces -Z)."""
     ob = _new_ob()
     hw, y0, y1, zf = 0.0240, 0.0315, 0.0415, -0.0034
-    # Recessed dark backing frame + bright backlit white signboard face
-    _add_box_bounds(ob, "prop_steel_dark", -hw, hw, y0, y1, zf + 0.0004, 0.0)
-    _add_box_bounds(ob, "prop_panel_glow", -hw + 0.0008, hw - 0.0008, y0 + 0.0008, y1 - 0.0008, zf + 0.0001, zf + 0.0006)
-    # Iconic Taiwanese tri-stripe geometric bands (orange / emerald / crimson — zero brand marks)
-    _add_box_bounds(ob, "prop_conv_orange", -hw + 0.0004, hw - 0.0004, 0.0390, 0.0412, zf, zf + 0.0003)
-    _add_box_bounds(ob, "prop_conv_green",  -hw + 0.0004, hw - 0.0004, 0.0366, 0.0384, zf, zf + 0.0003)
-    _add_box_bounds(ob, "prop_hydrant_red", -hw + 0.0004, hw - 0.0004, 0.0318, 0.0332, zf, zf + 0.0003)
-    # Stylized dark nameplate bar inside white band
-    _add_box_bounds(ob, "prop_conv_green", -0.0120, 0.0120, 0.0341, 0.0358, zf, zf + 0.0003)
+    _add_textured_box_z(ob, "prop_steel_dark", -hw, hw, y0, y1, zf, 0.0,
+                        "prop_atlas_lit", prop_tile_uv("storefront_convenience_fascia"))
     # Compact projecting mini-blade perpendicular to facade (-Z side, right end)
     _add_box_bounds(ob, "prop_steel_dark", hw - 0.0012, hw + 0.0004, 0.0318, 0.0412, -0.0120, zf + 0.0004)
     _add_box_bounds(ob, "prop_conv_orange", hw - 0.0014, hw + 0.0006, 0.0386, 0.0408, -0.0116, -0.0038)
     _add_box_bounds(ob, "prop_conv_green",  hw - 0.0014, hw + 0.0006, 0.0358, 0.0380, -0.0116, -0.0038)
-    return ob.write(out_dir / "storefront_convenience.obj", "Generic tri-stripe convenience store fascia (4.8 m, -Z)")
-
+    return ob.write(out_dir / "storefront_convenience.obj", "Generic tri-stripe convenience store fascia (textured, 4.8 m, -Z)")
 
 def _gen_storefront_pharmacy(out_dir: pathlib.Path) -> int:
-    """4.6 m crisp white/emerald pharmacy fascia with glowing green cross (+) relief & mini-blade (faces -Z)."""
+    """4.6 m crisp white/emerald pharmacy fascia with glowing green cross (+) & mini-blade (faces -Z)."""
     ob = _new_ob()
     hw, y0, y1, zf = 0.0230, 0.0315, 0.0412, -0.0034
-    _add_box_bounds(ob, "prop_steel_dark", -hw, hw, y0, y1, zf + 0.0004, 0.0)
-    _add_box_bounds(ob, "prop_panel_glow", -hw + 0.0008, hw - 0.0008, y0 + 0.0008, y1 - 0.0008, zf + 0.0001, zf + 0.0006)
-    # Top and bottom emerald trim bands
-    _add_box_bounds(ob, "prop_conv_green", -hw + 0.0004, hw - 0.0004, 0.0394, 0.0410, zf, zf + 0.0003)
-    _add_box_bounds(ob, "prop_conv_green", -hw + 0.0004, hw - 0.0004, 0.0317, 0.0332, zf, zf + 0.0003)
-    # Bold emerald pharmacy cross (+) relief at left side + stylized header bar
-    _add_box_bounds(ob, "prop_conv_green", -0.0182, -0.0156, 0.0338, 0.0388, zf - 0.0002, zf + 0.0003)
-    _add_box_bounds(ob, "prop_conv_green", -0.0196, -0.0142, 0.0352, 0.0374, zf - 0.0002, zf + 0.0003)
-    _add_box_bounds(ob, "prop_bus_emerald", -0.0105, 0.0175, 0.0350, 0.0374, zf, zf + 0.0003)
+    _add_textured_box_z(ob, "prop_steel_dark", -hw, hw, y0, y1, zf, 0.0,
+                        "prop_atlas_lit", prop_tile_uv("storefront_pharmacy_fascia"))
     # Compact projecting emerald cross mini-blade (-Z side, left end)
     _add_box_bounds(ob, "prop_panel_glow", -hw - 0.0004, -hw + 0.0012, 0.0322, 0.0404, -0.0114, zf + 0.0004)
     _add_box_bounds(ob, "prop_conv_green", -hw - 0.0006, -hw + 0.0014, 0.0338, 0.0388, -0.0086, -0.0066)
     _add_box_bounds(ob, "prop_conv_green", -hw - 0.0006, -hw + 0.0014, 0.0354, 0.0372, -0.0102, -0.0050)
-    return ob.write(out_dir / "storefront_pharmacy.obj", "Generic white & emerald pharmacy fascia with cross relief (4.6 m, -Z)")
-
+    return ob.write(out_dir / "storefront_pharmacy.obj", "Generic white & emerald pharmacy fascia (textured, 4.6 m, -Z)")
 
 def _gen_storefront_bank_fascia(out_dir: pathlib.Path) -> int:
     """5.4 m deep navy architectural bank fascia with brushed gold trims & flank pilasters (faces -Z)."""
@@ -2249,268 +2328,244 @@ def _add_tri_back_z(ob: ObjBuilder, mat: str, pts2d: tuple[tuple[float, float], 
 
 
 def _gen_sign_stop_tw(out_dir: pathlib.Path) -> int:
-    """MOTC octagonal red '停' stop sign (75 cm face, faces -Z; viewing -Z: +X is viewer LEFT)."""
+    """MOTC octagonal red '停' stop sign (75 cm face, single textured octagon, faces -Z)."""
     ob = _new_ob()
     _add_sign_post(ob, 0.0245)
     cy = 0.0245
-    _add_disc_z(ob, "prop_galvanized", cy, 0.0040, -0.0002, segs=8, rot_deg=22.5)
-    _add_disc_z(ob, "prop_white", cy, 0.00385, -0.0005, segs=8, rot_deg=22.5)
-    _add_disc_z(ob, "prop_sign_red", cy, 0.00345, -0.00065, segs=8, rot_deg=22.5)
-    # Bold geometric '停' glyph (viewer LEFT=+X: 亻 radical; viewer RIGHT=-X: 亭 stack)
-    _add_box_bounds(ob, "prop_white", 0.00125, 0.00160, cy - 0.0017, cy + 0.0009, -0.00086, -0.00065)
-    _add_box_bounds(ob, "prop_white", 0.00135, 0.00205, cy + 0.0007, cy + 0.00165, -0.00086, -0.00065)
-    # 亠 top dot + horizontal
-    _add_box_bounds(ob, "prop_white", -0.00065, -0.00025, cy + 0.00150, cy + 0.00192, -0.00086, -0.00065)
-    _add_box_bounds(ob, "prop_white", -0.00185, 0.00085, cy + 0.00112, cy + 0.00142, -0.00086, -0.00065)
-    # Hollow 口 box
-    _add_box_bounds(ob, "prop_white", -0.00145, 0.00045, cy + 0.00068, cy + 0.00094, -0.00086, -0.00065)
-    _add_box_bounds(ob, "prop_white", -0.00145, 0.00045, cy + 0.00010, cy + 0.00034, -0.00086, -0.00065)
-    _add_box_bounds(ob, "prop_white", 0.00018, 0.00045, cy + 0.00010, cy + 0.00094, -0.00086, -0.00065)
-    _add_box_bounds(ob, "prop_white", -0.00145, -0.00118, cy + 0.00010, cy + 0.00094, -0.00086, -0.00065)
-    # 冖 cover + 丁 stem
-    _add_box_bounds(ob, "prop_white", -0.00185, 0.00085, cy - 0.00036, cy - 0.00008, -0.00086, -0.00065)
-    _add_box_bounds(ob, "prop_white", -0.00140, 0.00040, cy - 0.00078, cy - 0.00052, -0.00086, -0.00065)
-    _add_box_bounds(ob, "prop_white", -0.00068, -0.00032, cy - 0.00170, cy - 0.00052, -0.00086, -0.00065)
-    _add_box_bounds(ob, "prop_white", -0.00068, 0.00005, cy - 0.00170, cy - 0.00140, -0.00086, -0.00065)
-    _add_disc_back_z(ob, "prop_galvanized", cy, 0.0040, 0.00015, segs=8, rot_deg=22.5)
-    return ob.write(out_dir / "sign_stop_tw.obj", "MOTC red octagon STOP sign (停車再開, 75 cm, -Z)")
-
+    _add_textured_disc_z(ob, "prop_atlas_sign", cy, 0.0040, -0.00062, prop_tile_uv("sign_stop_tw"), segs=8, rot_deg=22.5)
+    _add_disc_back_z(ob, "prop_galvanized", cy, 0.0040, 0.00050, segs=8, rot_deg=22.5)
+    return ob.write(out_dir / "sign_stop_tw.obj", "MOTC red octagon STOP sign (textured, 停車再開, 75 cm, -Z)")
 
 def _gen_sign_yield_tw(out_dir: pathlib.Path) -> int:
-    """MOTC inverted red-bordered white triangle '讓路' yield sign (90 cm, faces -Z; +X=viewer LEFT)."""
+    """MOTC inverted red-bordered white triangle '讓路' yield sign (90 cm, single textured tri, faces -Z)."""
     ob = _new_ob()
     _add_sign_post(ob, 0.0245)
     cy = 0.0248
+    u0, v0, u1, v1 = prop_tile_uv("sign_yield_tw")
+    uc = 0.5 * (u0 + u1)
+    # Viewer LEFT = +X -> u0; RIGHT = -X -> u1; bottom apex -> (uc, v0)
     outer = ((0.0, cy - 0.0046), (-0.0048, cy + 0.0038), (0.0048, cy + 0.0038))
-    inner = ((0.0, cy - 0.0031), (-0.0033, cy + 0.0027), (0.0033, cy + 0.0027))
-    _add_tri_z(ob, "prop_sign_red", outer, -0.0005)
-    _add_tri_z(ob, "prop_white", inner, -0.00065)
-    # Crisp geometric '讓' glyph centered inside white inner triangle (+X viewer LEFT: 言, -X viewer RIGHT: 襄)
-    z0, z1 = -0.00086, -0.00065
-    # Left 言 radical (x in [+0.00055, +0.00185])
-    _add_box_bounds(ob, "prop_signal_body", 0.00105, 0.00140, cy + 0.00170, cy + 0.00202, z0, z1)
-    _add_box_bounds(ob, "prop_signal_body", 0.00050, 0.00192, cy + 0.00125, cy + 0.00152, z0, z1)
-    _add_box_bounds(ob, "prop_signal_body", 0.00065, 0.00172, cy + 0.00072, cy + 0.00096, z0, z1)
-    _add_box_bounds(ob, "prop_signal_body", 0.00065, 0.00172, cy + 0.00022, cy + 0.00046, z0, z1)
-    # 言 bottom 口
-    _add_box_bounds(ob, "prop_signal_body", 0.00065, 0.00172, cy - 0.00024, cy + 0.00000, z0, z1)
-    _add_box_bounds(ob, "prop_signal_body", 0.00065, 0.00172, cy - 0.00112, cy - 0.00088, z0, z1)
-    _add_box_bounds(ob, "prop_signal_body", 0.00148, 0.00172, cy - 0.00112, cy + 0.00000, z0, z1)
-    _add_box_bounds(ob, "prop_signal_body", 0.00065, 0.00089, cy - 0.00112, cy + 0.00000, z0, z1)
-    # Right 襄 component (x in [-0.00190, +0.00025])
-    # Top 亠 + twin 口
-    _add_box_bounds(ob, "prop_signal_body", -0.00100, -0.00065, cy + 0.00172, cy + 0.00202, z0, z1)
-    _add_box_bounds(ob, "prop_signal_body", -0.00190, 0.00025, cy + 0.00136, cy + 0.00160, z0, z1)
-    _add_box_bounds(ob, "prop_signal_body", -0.00068, 0.00012, cy + 0.00072, cy + 0.00118, z0, z1)
-    _add_box_bounds(ob, "prop_signal_body", -0.00178, -0.00098, cy + 0.00072, cy + 0.00118, z0, z1)
-    # Middle triple horizontals + twin verticals (井)
-    _add_box_bounds(ob, "prop_signal_body", -0.00175, 0.00012, cy + 0.00026, cy + 0.00048, z0, z1)
-    _add_box_bounds(ob, "prop_signal_body", -0.00175, 0.00012, cy - 0.00018, cy + 0.00004, z0, z1)
-    _add_box_bounds(ob, "prop_signal_body", -0.00192, 0.00025, cy - 0.00064, cy - 0.00040, z0, z1)
-    _add_box_bounds(ob, "prop_signal_body", -0.00050, -0.00024, cy - 0.00052, cy + 0.00062, z0, z1)
-    _add_box_bounds(ob, "prop_signal_body", -0.00142, -0.00116, cy - 0.00052, cy + 0.00062, z0, z1)
-    # Lower 𧘇 legs
-    _add_box_bounds(ob, "prop_signal_body", -0.00060, 0.00018, cy - 0.00125, cy - 0.00058, z0, z1)
-    _add_box_bounds(ob, "prop_signal_body", -0.00182, -0.00095, cy - 0.00125, cy - 0.00058, z0, z1)
-    _add_tri_back_z(ob, "prop_galvanized", outer, 0.00015)
-    return ob.write(out_dir / "sign_yield_tw.obj", "MOTC inverted triangle YIELD sign (讓路, 90 cm, -Z)")
-
+    uvs = ((uc, v0), (u1, v1), (u0, v1))
+    _add_textured_tri_z(ob, "prop_atlas_sign", outer, uvs, -0.00062)
+    _add_tri_back_z(ob, "prop_galvanized", outer, 0.00050)
+    return ob.write(out_dir / "sign_yield_tw.obj", "MOTC inverted triangle YIELD sign (textured, 讓路, 90 cm, -Z)")
 
 def _gen_sign_speed_50_tw(out_dir: pathlib.Path) -> int:
-    """MOTC circular speed limit 50 sign (65 cm, faces -Z; viewer LEFT=+X -> '5', RIGHT=-X -> '0')."""
+    """MOTC circular speed limit 50 sign (65 cm, single textured disc, faces -Z)."""
     ob = _new_ob()
     _add_sign_post(ob, 0.0248)
     cy = 0.0250
-    _add_disc_z(ob, "prop_sign_red", cy, 0.0036, -0.0005, segs=12)
-    _add_disc_z(ob, "prop_white", cy, 0.00285, -0.00065, segs=12)
-    # Crisp geometric '5' on viewer LEFT (+X in [0.0003, 0.0019])
-    _add_box_bounds(ob, "prop_signal_body", 0.0003, 0.0019, cy + 0.0010, cy + 0.0014, -0.00082, -0.00065)
-    _add_box_bounds(ob, "prop_signal_body", 0.0014, 0.0019, cy - 0.0001, cy + 0.0014, -0.00082, -0.00065)
-    _add_box_bounds(ob, "prop_signal_body", 0.0003, 0.0019, cy - 0.0001, cy + 0.0003, -0.00082, -0.00065)
-    _add_box_bounds(ob, "prop_signal_body", 0.0003, 0.0008, cy - 0.0014, cy + 0.0003, -0.00082, -0.00065)
-    _add_box_bounds(ob, "prop_signal_body", 0.0003, 0.0019, cy - 0.0014, cy - 0.0010, -0.00082, -0.00065)
-    # Crisp geometric '0' on viewer RIGHT (-X in [-0.0019, -0.0003])
-    _add_box_bounds(ob, "prop_signal_body", -0.0019, -0.0003, cy + 0.0010, cy + 0.0014, -0.00082, -0.00065)
-    _add_box_bounds(ob, "prop_signal_body", -0.0019, -0.0003, cy - 0.0014, cy - 0.0010, -0.00082, -0.00065)
-    _add_box_bounds(ob, "prop_signal_body", -0.0019, -0.0014, cy - 0.0014, cy + 0.0014, -0.00082, -0.00065)
-    _add_box_bounds(ob, "prop_signal_body", -0.0008, -0.0003, cy - 0.0014, cy + 0.0014, -0.00082, -0.00065)
-    _add_disc_back_z(ob, "prop_galvanized", cy, 0.0036, 0.00015, segs=12)
-    return ob.write(out_dir / "sign_speed_50_tw.obj", "MOTC circular Speed Limit 50 sign (速限50, 65 cm, -Z)")
-
+    _add_textured_disc_z(ob, "prop_atlas_sign", cy, 0.0036, -0.00062, prop_tile_uv("sign_speed_50_tw"), segs=16)
+    _add_disc_back_z(ob, "prop_galvanized", cy, 0.0036, 0.00050, segs=16)
+    return ob.write(out_dir / "sign_speed_50_tw.obj", "MOTC circular Speed Limit 50 sign (textured, 速限50, 65 cm, -Z)")
 
 def _gen_sign_no_entry_tw(out_dir: pathlib.Path) -> int:
-    """MOTC solid red circular NO ENTRY sign (65 cm, faces -Z)."""
+    """MOTC solid red circular NO ENTRY sign (65 cm, single textured disc, faces -Z)."""
     ob = _new_ob()
     _add_sign_post(ob, 0.0245)
     cy = 0.0248
-    _add_disc_z(ob, "prop_white", cy, 0.0037, -0.00048, segs=12)
-    _add_disc_z(ob, "prop_sign_red", cy, 0.00345, -0.00062, segs=12)
-    _add_box_bounds(ob, "prop_white", -0.0025, 0.0025, cy - 0.0007, cy + 0.0007, -0.00082, -0.00062)
-    _add_disc_back_z(ob, "prop_galvanized", cy, 0.0037, 0.00015, segs=12)
-    return ob.write(out_dir / "sign_no_entry_tw.obj", "MOTC red NO ENTRY sign (禁止進入, 65 cm, -Z)")
-
+    _add_textured_disc_z(ob, "prop_atlas_sign", cy, 0.0037, -0.00062, prop_tile_uv("sign_no_entry_tw"), segs=16)
+    _add_disc_back_z(ob, "prop_galvanized", cy, 0.0037, 0.00050, segs=16)
+    return ob.write(out_dir / "sign_no_entry_tw.obj", "MOTC red NO ENTRY sign (textured, 禁止進入, 65 cm, -Z)")
 
 def _gen_sign_oneway_tw(out_dir: pathlib.Path) -> int:
-    """MOTC vertical blue rectangular ONE WAY sign (遵20.1 單行道, 45x75 cm, bold UP arrow, faces -Z)."""
+    """MOTC vertical blue rectangular ONE WAY sign (遵20.1 單行道, 45x75 cm, textured box, -Z)."""
     ob = _new_ob()
     _add_sign_post(ob, 0.0240)
     cy = 0.0258
-    _add_box_bounds(ob, "prop_galvanized", -0.0025, 0.0025, cy - 0.0039, cy + 0.0039, -0.0005, 0.0002)
-    _add_box_bounds(ob, "prop_white", -0.0024, 0.0024, cy - 0.0038, cy + 0.0038, -0.00062, -0.00048)
-    _add_box_bounds(ob, "prop_mrt_blue", -0.0021, 0.0021, cy - 0.0035, cy + 0.0035, -0.00074, -0.00058)
-    # Bold symmetric upward-pointing white arrow (+Y)
-    _add_box_bounds(ob, "prop_white", -0.00055, 0.00055, cy - 0.0027, cy + 0.0008, -0.00090, -0.00072)
-    _add_tri_z(ob, "prop_white", ((-0.00145, cy + 0.0004), (0.00145, cy + 0.0004), (0.0, cy + 0.0028)), -0.00084)
-    return ob.write(out_dir / "sign_oneway_tw.obj", "MOTC blue vertical ONE WAY sign (遵20.1 單行道, 45x75 cm, -Z)")
-
+    _add_textured_box_z(ob, "prop_galvanized", -0.0025, 0.0025, cy - 0.0039, cy + 0.0039, -0.00062, 0.00050,
+                        "prop_atlas_sign", prop_tile_uv("sign_oneway_tw"))
+    return ob.write(out_dir / "sign_oneway_tw.obj", "MOTC blue vertical ONE WAY sign (textured, 單行道, 45x75 cm, -Z)")
 
 def _gen_sign_no_parking_tw(out_dir: pathlib.Path) -> int:
-    """MOTC circular blue/red NO STOPPING/PARKING sign (禁止臨時停車, 65 cm, faces -Z)."""
+    """MOTC circular blue/red NO STOPPING sign (禁止臨時停車, 65 cm, flat textured disc — zero 3D X tubes)."""
     ob = _new_ob()
     _add_sign_post(ob, 0.0245)
     cy = 0.0248
-    _add_disc_z(ob, "prop_sign_red", cy, 0.0036, -0.0005, segs=12)
-    _add_disc_z(ob, "prop_mrt_blue", cy, 0.00285, -0.00064, segs=12)
-    # Diagonal red X bars representing NO STOPPING (禁止臨時停車)
-    _add_tube_segment(ob, "prop_sign_red", (-0.0022, cy - 0.0022, -0.00078), (0.0022, cy + 0.0022, -0.00078), 0.00038, 0.00038, segs=4)
-    _add_tube_segment(ob, "prop_sign_red", (-0.0022, cy + 0.0022, -0.00078), (0.0022, cy - 0.0022, -0.00078), 0.00038, 0.00038, segs=4)
-    _add_disc_back_z(ob, "prop_galvanized", cy, 0.0036, 0.00015, segs=12)
-    return ob.write(out_dir / "sign_no_parking_tw.obj", "MOTC blue/red NO STOPPING sign (禁止臨時停車, 65 cm, -Z)")
-
+    _add_textured_disc_z(ob, "prop_atlas_sign", cy, 0.0036, -0.00062, prop_tile_uv("sign_no_parking_tw"), segs=16)
+    _add_disc_back_z(ob, "prop_galvanized", cy, 0.0036, 0.00050, segs=16)
+    return ob.write(out_dir / "sign_no_parking_tw.obj", "MOTC blue/red NO STOPPING sign (textured, 禁止臨時停車, 65 cm, -Z)")
 
 def _gen_sign_hook_turn_tw(out_dir: pathlib.Path) -> int:
-    """MOTC blue circular two-stage left-turn sign (機慢車兩段左轉, 65 cm, faces -Z; viewer LEFT=+X)."""
+    """MOTC blue circular two-stage left-turn sign (機慢車兩段左轉, 65 cm, textured disc, -Z)."""
     ob = _new_ob()
     _add_sign_post(ob, 0.0252)
     cy = 0.0254
-    _add_disc_z(ob, "prop_white", cy, 0.0036, -0.00048, segs=12)
-    _add_disc_z(ob, "prop_mrt_blue", cy, 0.00335, -0.00062, segs=12)
-    # Vertical stem on viewer RIGHT (-X) rising up then turning LEFT (+X) with crisp arrowhead pointing LEFT (+X)
-    _add_box_bounds(ob, "prop_white", -0.0015, -0.0009, cy - 0.0018, cy + 0.0014, -0.00080, -0.00062)
-    _add_box_bounds(ob, "prop_white", -0.0015, 0.0015, cy + 0.0009, cy + 0.0015, -0.00080, -0.00062)
-    _add_tri_z(ob, "prop_white", ((0.0012, cy + 0.0002), (0.0012, cy + 0.0022), (0.0024, cy + 0.0012)), -0.00078)
-    # Compact white scooter silhouette block at lower-left (+X)
-    _add_box_bounds(ob, "prop_white", 0.0002, 0.0019, cy - 0.0016, cy - 0.0004, -0.00080, -0.00062)
-    _add_disc_back_z(ob, "prop_galvanized", cy, 0.0036, 0.00015, segs=12)
-    return ob.write(out_dir / "sign_hook_turn_tw.obj", "MOTC two-stage left-turn sign (兩段左轉, 65 cm, -Z)")
-
+    _add_textured_disc_z(ob, "prop_atlas_sign", cy, 0.0036, -0.00062, prop_tile_uv("sign_hook_turn_tw"), segs=16)
+    _add_disc_back_z(ob, "prop_galvanized", cy, 0.0036, 0.00050, segs=16)
+    return ob.write(out_dir / "sign_hook_turn_tw.obj", "MOTC two-stage left-turn sign (textured, 兩段左轉, 65 cm, -Z)")
 
 def _gen_sign_warn_ped_tw(out_dir: pathlib.Path) -> int:
-    """MOTC upright red-bordered white triangle warning sign + yellow auxiliary plate (注意行人/當心兒童, -Z)."""
+    """MOTC upright red-bordered white triangle warning sign + yellow auxiliary plate (textured, -Z)."""
     ob = _new_ob()
     _add_sign_post(ob, 0.0245)
     cy = 0.0248
+    u0, v0, u1, v1 = prop_tile_uv("sign_warn_ped_tw")
+    uc = 0.5 * (u0 + u1)
+    # Upright triangle: top apex -> (uc, v1), bottom-left (+X) -> (u0, v0), bottom-right (-X) -> (u1, v0)
     outer = ((0.0, cy + 0.0046), (-0.0048, cy - 0.0038), (0.0048, cy - 0.0038))
-    inner = ((0.0, cy + 0.0031), (-0.0033, cy - 0.0027), (0.0033, cy - 0.0027))
-    _add_tri_z(ob, "prop_sign_red", outer, -0.0005)
-    _add_tri_z(ob, "prop_white", inner, -0.00064)
-    # Dark walking figure silhouette (head + torso + stride legs)
-    _add_box_bounds(ob, "prop_signal_body", -0.00045, 0.00045, cy + 0.0009, cy + 0.0018, -0.00080, -0.00064)
-    _add_box_bounds(ob, "prop_signal_body", -0.00065, 0.00065, cy - 0.0005, cy + 0.0008, -0.00080, -0.00064)
-    _add_box_bounds(ob, "prop_signal_body", -0.0011, -0.0003, cy - 0.0018, cy - 0.0004, -0.00080, -0.00064)
-    _add_box_bounds(ob, "prop_signal_body", 0.0003, 0.0011, cy - 0.0018, cy - 0.0004, -0.00080, -0.00064)
-    _add_tri_back_z(ob, "prop_galvanized", outer, 0.00015)
-    # Yellow rectangular auxiliary plate beneath warning triangle
-    _add_box_bounds(ob, "prop_sign_yellow", -0.0036, 0.0036, cy - 0.0064, cy - 0.0042, -0.00064, 0.00015)
-    _add_box_bounds(ob, "prop_signal_body", -0.0024, 0.0024, cy - 0.0056, cy - 0.0050, -0.00078, -0.00062)
-    return ob.write(out_dir / "sign_warn_ped_tw.obj", "MOTC warning PEDESTRIAN/CHILDREN sign + yellow plate (-Z)")
-
+    uvs = ((uc, v1), (u1, v0), (u0, v0))
+    _add_textured_tri_z(ob, "prop_atlas_sign", outer, uvs, -0.00062)
+    _add_tri_back_z(ob, "prop_galvanized", outer, 0.00050)
+    # Textured yellow auxiliary plate ('注意行人')
+    _add_textured_box_z(ob, "prop_sign_yellow", -0.0036, 0.0036, cy - 0.0064, cy - 0.0042, -0.00062, 0.00050,
+                        "prop_atlas_sign", prop_tile_uv("sign_warn_ped_aux"))
+    return ob.write(out_dir / "sign_warn_ped_tw.obj", "MOTC warning PEDESTRIAN sign + yellow aux plate (textured, -Z)")
 
 def _gen_sign_warn_signal_tw(out_dir: pathlib.Path) -> int:
-    """MOTC upright warning traffic-signal-ahead sign (注意號誌, 90 cm, -Z)."""
+    """MOTC upright warning traffic-signal-ahead sign (注意號誌, 90 cm, textured tri, -Z)."""
     ob = _new_ob()
     _add_sign_post(ob, 0.0245)
     cy = 0.0248
+    u0, v0, u1, v1 = prop_tile_uv("sign_warn_signal_tw")
+    uc = 0.5 * (u0 + u1)
     outer = ((0.0, cy + 0.0046), (-0.0048, cy - 0.0038), (0.0048, cy - 0.0038))
-    inner = ((0.0, cy + 0.0031), (-0.0033, cy - 0.0027), (0.0033, cy - 0.0027))
-    _add_tri_z(ob, "prop_sign_red", outer, -0.0005)
-    _add_tri_z(ob, "prop_white", inner, -0.00064)
-    # Black vertical 3-aspect signal housing + R/Y/G dots
-    _add_box_bounds(ob, "prop_signal_body", -0.0009, 0.0009, cy - 0.0020, cy + 0.0018, -0.00078, -0.00062)
-    _add_box_bounds(ob, "prop_sign_red", -0.0005, 0.0005, cy + 0.0007, cy + 0.0015, -0.00086, -0.00074)
-    _add_box_bounds(ob, "prop_sign_yellow", -0.0005, 0.0005, cy - 0.0005, cy + 0.0003, -0.00086, -0.00074)
-    _add_box_bounds(ob, "prop_conv_green", -0.0005, 0.0005, cy - 0.0017, cy - 0.0009, -0.00086, -0.00074)
-    _add_tri_back_z(ob, "prop_galvanized", outer, 0.00015)
-    return ob.write(out_dir / "sign_warn_signal_tw.obj", "MOTC warning TRAFFIC SIGNAL AHEAD sign (注意號誌, -Z)")
-
+    uvs = ((uc, v1), (u1, v0), (u0, v0))
+    _add_textured_tri_z(ob, "prop_atlas_sign", outer, uvs, -0.00062)
+    _add_tri_back_z(ob, "prop_galvanized", outer, 0.00050)
+    return ob.write(out_dir / "sign_warn_signal_tw.obj", "MOTC warning TRAFFIC SIGNAL AHEAD sign (textured, 注意號誌, -Z)")
 
 def _gen_sign_guide_crossing_tw(out_dir: pathlib.Path) -> int:
-    """MOTC blue square pedestrian crossing guide sign (行人穿越道, 70x70 cm, -Z)."""
+    """MOTC blue square pedestrian crossing guide sign (行人穿越道, 70x70 cm, textured box, -Z)."""
     ob = _new_ob()
     _add_sign_post(ob, 0.0252)
     cy = 0.0254
-    _add_box_bounds(ob, "prop_galvanized", -0.0037, 0.0037, cy - 0.0037, cy + 0.0037, -0.00048, 0.00018)
-    _add_box_bounds(ob, "prop_white", -0.0036, 0.0036, cy - 0.0036, cy + 0.0036, -0.00060, -0.00046)
-    _add_box_bounds(ob, "prop_mrt_blue", -0.0033, 0.0033, cy - 0.0033, cy + 0.0033, -0.00070, -0.00054)
-    _add_tri_z(ob, "prop_white", ((0.0, cy + 0.0026), (-0.0027, cy - 0.0025), (0.0027, cy - 0.0025)), -0.00078)
-    _add_box_bounds(ob, "prop_signal_body", -0.0006, 0.0006, cy - 0.0012, cy + 0.0010, -0.00090, -0.00074)
-    _add_box_bounds(ob, "prop_signal_body", -0.0016, 0.0016, cy - 0.0022, cy - 0.0015, -0.00090, -0.00074)
-    return ob.write(out_dir / "sign_guide_crossing_tw.obj", "MOTC blue square PEDESTRIAN CROSSING guide sign (-Z)")
-
+    _add_textured_box_z(ob, "prop_galvanized", -0.0037, 0.0037, cy - 0.0037, cy + 0.0037, -0.00062, 0.00050,
+                        "prop_atlas_sign", prop_tile_uv("sign_guide_crossing_tw"))
+    return ob.write(out_dir / "sign_guide_crossing_tw.obj", "MOTC blue square PEDESTRIAN CROSSING guide sign (textured, -Z)")
 
 def _gen_sign_chevron_hazard_tw(out_dir: pathlib.Path) -> int:
-    """MOTC yellow/black refuge-island hazard chevron marker post (1.4 m tall, faces -Z)."""
+    """MOTC yellow/black refuge-island hazard chevron marker post (1.4 m tall, diagonal texture, -Z)."""
     ob = _new_ob()
+    chev_uv = prop_tile_uv("sign_chevron_hazard_tw")
     _add_box_bounds(ob, "prop_concrete", -0.0018, 0.0018, 0.0, 0.0012, -0.0018, 0.0018)
     _add_box_bounds(ob, "prop_galvanized", -0.0006, 0.0006, 0.0012, 0.0068, -0.0006, 0.0006)
-    # 3 alternating yellow/black chevron panel bands (0.68..1.40 m)
-    _add_box_bounds(ob, "prop_sign_yellow", -0.0022, 0.0022, 0.0068, 0.0140, -0.0006, 0.0006)
-    for by in (0.0078, 0.0102, 0.0124):
-        _add_box_bounds(ob, "prop_signal_body", -0.0023, 0.0023, by, by + 0.0010, -0.00072, -0.00055)
-    # Top amber reflector disc
+    _add_textured_box_z(ob, "prop_sign_yellow", -0.0022, 0.0022, 0.0068, 0.0140, -0.0006, 0.0006,
+                        "prop_atlas_sign", chev_uv, "prop_atlas_sign", chev_uv)
     _add_box_bounds(ob, "prop_amber_emissive", -0.0012, 0.0012, 0.0140, 0.0156, -0.0008, 0.0008)
-    return ob.write(out_dir / "sign_chevron_hazard_tw.obj", "MOTC yellow/black island hazard chevron post (1.4 m, -Z)")
-
+    return ob.write(out_dir / "sign_chevron_hazard_tw.obj", "MOTC diagonal yellow/black hazard chevron post (textured, 1.4 m, -Z)")
 
 def _gen_convex_mirror_tw(out_dir: pathlib.Path) -> int:
-    """2.6 m galvanized pole + 80 cm circular orange-hooded convex chrome safety mirror (faces -Z)."""
-    ob = _new_ob()
+    """2.6 m galvanized pole + 80 cm circular safety-orange hooded convex mirror dome (true mirror chrome, -Z)."""
+    ob = ObjBuilder("props.mtl", xz_decimals=5, y_decimals=5)
     _add_sign_post(ob, 0.0245)
     cy = 0.0252
-    # Orange rim backing, top rain hood & chrome convex disc facing -Z
-    _add_disc_z(ob, "prop_conv_orange", cy, 0.0044, -0.0002, segs=12)
-    _add_disc_z(ob, "prop_conv_orange", cy, 0.0044, 0.0004, segs=12)
-    _add_disc_z(ob, "prop_steel_bright", cy, 0.0038, -0.0006, segs=12)
-    _add_box_bounds(ob, "prop_conv_orange", -0.0032, 0.0032, cy + 0.0036, cy + 0.0046, -0.0018, 0.0002)
-    _add_box_bounds(ob, "prop_galvanized", -0.0008, 0.0008, cy - 0.0008, cy + 0.0008, -0.0002, 0.0010)
-    return ob.write(out_dir / "convex_mirror_tw.obj", "Taipei blind-corner orange-hooded convex chrome safety mirror (2.6 m, -Z)")
+    r_m = 0.00385
+    r_rim = 0.00445
+    R_sph = 0.0056
+    z_rim = -0.0004
+    dz_c = math.sqrt(R_sph * R_sph - r_m * r_m)
+    z_c = z_rim + dz_c
+    segs = 20
+    rings = 5
 
+    # Curved convex chrome spherical cap bulging toward -Z with exact radial outward normals
+    def _dome_pt_n(rho: float, ang: float) -> tuple[tuple[float, float, float], tuple[float, float, float]]:
+        ca, sa = math.cos(ang), math.sin(ang)
+        x = rho * ca
+        y = cy + rho * sa
+        dz = math.sqrt(max(0.0, R_sph * R_sph - rho * rho))
+        z = z_c - dz
+        return ((x, y, z), (x / R_sph, (y - cy) / R_sph, -dz / R_sph))
+
+    apex_p, apex_n = _dome_pt_n(0.0, 0.0)
+    for ri in range(rings):
+        rho0 = (ri / rings) * r_m
+        rho1 = ((ri + 1) / rings) * r_m
+        for si in range(segs):
+            a0 = (si / segs) * 2.0 * math.pi
+            a1 = ((si + 1) / segs) * 2.0 * math.pi
+            if ri == 0:
+                p1, n1 = _dome_pt_n(rho1, a0)
+                p2, n2 = _dome_pt_n(rho1, a1)
+                ob.add_tri("prop_mirror_chrome", apex_p, p2, p1, normals=(apex_n, n2, n1))
+            else:
+                p00, n00 = _dome_pt_n(rho0, a0)
+                p01, n01 = _dome_pt_n(rho0, a1)
+                p11, n11 = _dome_pt_n(rho1, a1)
+                p10, n10 = _dome_pt_n(rho1, a0)
+                ob.add_quad("prop_mirror_chrome", p00, p01, p11, p10, normals=(n00, n01, n11, n10))
+
+    # Non-emissive safety-orange circular rim bezel & back housing
+    for si in range(segs):
+        a0 = (si / segs) * 2.0 * math.pi
+        a1 = ((si + 1) / segs) * 2.0 * math.pi
+        c0, s0 = math.cos(a0), math.sin(a0)
+        c1, s1 = math.cos(a1), math.sin(a1)
+        # Front bezel ring connecting mirror edge to outer orange rim
+        ob.add_quad("prop_safety_orange",
+                    (r_m * c0, cy + r_m * s0, z_rim), (r_m * c1, cy + r_m * s1, z_rim),
+                    (r_rim * c1, cy + r_rim * s1, z_rim), (r_rim * c0, cy + r_rim * s0, z_rim),
+                    normal=(0, 0, -1))
+        # Outer cylindrical side shell (-0.0004 .. +0.0005)
+        ob.add_quad("prop_safety_orange",
+                    (r_rim * c0, cy + r_rim * s0, z_rim), (r_rim * c0, cy + r_rim * s0, 0.0005),
+                    (r_rim * c1, cy + r_rim * s1, 0.0005), (r_rim * c1, cy + r_rim * s1, z_rim))
+    _add_disc_back_z(ob, "prop_safety_orange", cy, r_rim, 0.0005, segs=segs)
+
+    # Seamless upper 180-deg safety-orange rain hood visor flush with housing shell (z=0.0005 -> -0.0026)
+    hood_segs = 16
+    r_h_in = r_rim - 0.00010
+    r_h_out = r_rim + 0.00042
+    for hi in range(hood_segs):
+        t0 = hi / hood_segs
+        t1 = (hi + 1) / hood_segs
+        a0 = math.pi * t0
+        a1 = math.pi * t1
+        c0, s0 = math.cos(a0), math.sin(a0)
+        c1, s1 = math.cos(a1), math.sin(a1)
+        tip0 = z_rim - 0.0022 * (math.sin(a0) ** 0.75)
+        tip1 = z_rim - 0.0022 * (math.sin(a1) ** 0.75)
+        # Outer hood shell
+        ob.add_quad("prop_safety_orange",
+                    (r_h_out * c0, cy + r_h_out * s0, 0.0005), (r_h_out * c1, cy + r_h_out * s1, 0.0005),
+                    (r_h_out * c1, cy + r_h_out * s1, tip1), (r_h_out * c0, cy + r_h_out * s0, tip0))
+        # Inner hood underside
+        ob.add_quad("prop_safety_orange",
+                    (r_h_in * c0, cy + r_h_in * s0, tip0), (r_h_in * c1, cy + r_h_in * s1, tip1),
+                    (r_h_in * c1, cy + r_h_in * s1, 0.0005), (r_h_in * c0, cy + r_h_in * s0, 0.0005))
+        # Front thin rim lip
+        ob.add_quad("prop_safety_orange",
+                    (r_h_in * c0, cy + r_h_in * s0, tip0), (r_h_out * c0, cy + r_h_out * s0, tip0),
+                    (r_h_out * c1, cy + r_h_out * s1, tip1), (r_h_in * c1, cy + r_h_in * s1, tip1),
+                    normal=(0, 0, -1))
+    # Rear galvanized mounting bracket
+    _add_box_bounds(ob, "prop_galvanized", -0.0008, 0.0008, cy - 0.0008, cy + 0.0008, 0.0004, 0.0012)
+    return ob.write(out_dir / "convex_mirror_tw.obj", "Taipei blind-corner hooded convex mirror dome (true chrome, 2.6 m, -Z)")
 
 def _gen_signal_controller_box(out_dir: pathlib.Path) -> int:
-    """MOTC Art. 225 stainless-steel traffic-signal controller cabinet (0.72x0.52x1.42 m, -Z)."""
+    """MOTC Art. 225 stainless-steel traffic-signal controller cabinet (textured front, 0.72x0.52x1.42 m, -Z)."""
     ob = _new_ob()
     _add_box_bounds(ob, "prop_concrete", -0.0042, 0.0042, 0.0, 0.0018, -0.0032, 0.0032)
-    _add_box_bounds(ob, "prop_galvanized", -0.0036, 0.0036, 0.0018, 0.0136, -0.0026, 0.0026)
-    # Recessed door panel seam, ventilation louvers & overhanging top rain hood
-    _add_box_bounds(ob, "prop_steel_bright", -0.0031, 0.0031, 0.0028, 0.0126, -0.0028, -0.0025)
-    for ly in (0.0038, 0.0046, 0.0054):
-        _add_box_bounds(ob, "prop_signal_body", -0.0020, 0.0020, ly, ly + 0.00035, -0.00295, -0.00275)
+    _add_textured_box_z(ob, "prop_galvanized", -0.0036, 0.0036, 0.0018, 0.0136, -0.0026, 0.0026,
+                        "prop_atlas_matte", prop_tile_uv("signal_controller_door"))
     _add_box_bounds(ob, "prop_curb_dark", -0.0040, 0.0040, 0.0136, 0.0144, -0.0030, 0.0030)
-    return ob.write(out_dir / "signal_controller_box.obj", "MOTC Art. 225 stainless traffic-signal controller cabinet (1.42 m, -Z)")
-
+    return ob.write(out_dir / "signal_controller_box.obj", "MOTC Art. 225 stainless traffic-signal controller cabinet (textured, -Z)")
 
 def _gen_delineator_post_tw(out_dir: pathlib.Path) -> int:
-    """75 cm elastic orange flexible delineator post (回復式導桿) with twin white reflective bands."""
+    """75 cm elastic orange flexible delineator post (回復式導桿) with 5 flush stacked bands (zero overlap)."""
     ob = _new_ob()
     _add_prism(ob, "prop_rubber", 0.0, 0.0, 0.0, 0.0008, 0.0013, 0.0011, segs=6, cap_top=True)
-    _add_prism(ob, "prop_conv_orange", 0.0, 0.0, 0.0008, 0.0075, 0.00052, 0.00048, segs=6, cap_top=True)
-    for y0, y1 in ((0.0038, 0.0048), (0.0056, 0.0066)):
-        _add_prism(ob, "prop_white", 0.0, 0.0, y0, y1, 0.00056, 0.00056, segs=6, cap_top=False)
-    return ob.write(out_dir / "delineator_post_tw.obj", "Taipei 75 cm orange flexible delineator post (回復式導桿)")
-
+    bands = (
+        (0.0008, 0.0038, "prop_safety_orange", False),
+        (0.0038, 0.0048, "prop_white", False),
+        (0.0048, 0.0056, "prop_safety_orange", False),
+        (0.0056, 0.0066, "prop_white", False),
+        (0.0066, 0.0075, "prop_safety_orange", True),
+    )
+    for y0, y1, mat, cap in bands:
+        _add_prism(ob, mat, 0.0, 0.0, y0, y1, 0.00050, 0.00050, segs=6, cap_top=cap)
+    return ob.write(out_dir / "delineator_post_tw.obj", "Taipei 75 cm orange flexible delineator post (non-overlapping bands)")
 
 def _gen_speed_camera_tw(out_dir: pathlib.Path) -> int:
-    """3.6 m grey steel pole + rectangular dual-lens speed-camera housing (測速照相桿, faces -Z)."""
+    """3.6 m grey steel pole + rectangular dual-lens speed-camera housing (textured front, -Z)."""
     ob = _new_ob()
     _add_prism(ob, "prop_concrete", 0.0, 0.0, 0.0, 0.0022, 0.0020, 0.0016, segs=6, cap_top=True)
     _add_prism(ob, "prop_galvanized", 0.0, 0.0, 0.0022, 0.0320, 0.00075, 0.00062, segs=6, cap_top=True)
-    # Iconic boxy grey camera cabinet (0.48 x 0.42 x 0.62 m) with sun visor & twin lens/flash windows
-    _add_box_bounds(ob, "prop_concrete", -0.0024, 0.0024, 0.0315, 0.0378, -0.0022, 0.0022)
+    _add_textured_box_z(ob, "prop_concrete", -0.0024, 0.0024, 0.0315, 0.0378, -0.0022, 0.0022,
+                        "prop_atlas_matte", prop_tile_uv("speed_camera_front"))
     _add_box_bounds(ob, "prop_steel_dark", -0.0026, 0.0026, 0.0376, 0.0384, -0.0032, 0.0024)
-    _add_box_bounds(ob, "prop_signal_body", -0.0016, 0.0016, 0.0350, 0.0370, -0.0025, -0.0021)
-    _add_box_bounds(ob, "prop_glass_tint", -0.0012, 0.0012, 0.0324, 0.0342, -0.0025, -0.0021)
-    return ob.write(out_dir / "speed_camera_tw.obj", "Taiwanese fixed speed-camera enforcement pole (測速照相桿, 3.6 m, -Z)")
-
+    return ob.write(out_dir / "speed_camera_tw.obj", "Taiwanese fixed speed-camera enforcement pole (textured front, 3.6 m, -Z)")
 
 def _gen_potted_plants_tw(out_dir: pathlib.Path) -> int:
     """Lean 3-pot residential doorstep planter cluster (1.4 x 0.55 m, terracotta & dark planters)."""
@@ -2530,6 +2585,7 @@ def generate_prop_library(out_dir: pathlib.Path) -> dict[str, int]:
     """Generate all reusable street-prop units + 4 composite assemblies and return {filename: tri_count}."""
     out_dir.mkdir(parents=True, exist_ok=True)
     _write_props_mtl(out_dir)
+    generate_prop_atlas(out_dir)
     generators = (
         ("pole_base_plinth.obj", _gen_pole_base_plinth),
         ("traffic_mast_cantilever.obj", _gen_traffic_mast_cantilever),

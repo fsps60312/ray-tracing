@@ -346,7 +346,10 @@
       if (state.spheres[i*12 + 7] === MAT_METAL) state.spheres[i*12 + 8] = state.roughness;
     }
     for (let i = 0; i < state.matCount; i++) {
-      if (state.mats[i*16 + 3] === MAT_METAL) state.mats[i*16 + 4] = state.roughness;
+      // Preserve mirror-polished metals (e.g., convex safety mirror chrome <= 0.02)
+      if (state.mats[i*16 + 3] === MAT_METAL && state.mats[i*16 + 4] > 0.02) {
+        state.mats[i*16 + 4] = state.roughness;
+      }
     }
     if (state.wasmHandle > 0) wasmSetRoughness(state.wasmHandle, state.roughness);
     state.geoDirty = true;

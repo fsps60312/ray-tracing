@@ -368,3 +368,39 @@ Ks 0.55 0.55 0.50
 Pm 0.0
 Pr 0.28
 illum 2
+
+newmtl prop_mirror_chrome
+Kd 0.94 0.95 0.97
+Ks 0.98 0.99 1.00
+Pm 1.0
+Pr 0.004
+illum 3
+
+newmtl prop_safety_orange
+Kd 0.92 0.34 0.04
+Ks 0.65 0.55 0.45
+Pm 0.0
+Pr 0.24
+Ni 1.48
+illum 2
+
+newmtl prop_atlas_sign
+Kd 1.0 1.0 1.0
+Ks 0.55 0.55 0.55
+Pm 0.0
+Pr 0.26
+Ni 1.48
+map_Kd prop_atlas.png
+illum 2
+
+newmtl prop_atlas_matte
+Kd 1.0 1.0 1.0
+map_Kd prop_atlas.png
+illum 2
+
+newmtl prop_atlas_lit
+Kd 1.0 1.0 1.0
+Ke 1.15 1.15 1.15
+map_Kd prop_atlas.png
+map_Ke prop_atlas.png
+illum 2
