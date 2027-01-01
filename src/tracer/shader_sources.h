@@ -671,7 +671,7 @@ vec3 trace_ray(vec3 ro, vec3 rd, inout uint rng) {
 
         if (bounce == 0) {
             g_first_hit_t = (best_t < 1e29) ? best_t : 1e20;
-            g_first_hit_is_decal = is_tri && u_detail_mat_index >= 0 && hit_idx == u_detail_mat_index && best_t < 1e15;
+            g_first_hit_is_decal = is_tri && u_detail_mat >= 0 && hit_idx == u_detail_mat && best_t < 1e15;
         }
 
         if (hit_idx < 0) {
