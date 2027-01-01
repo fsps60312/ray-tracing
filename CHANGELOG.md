@@ -7,6 +7,19 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.30.0] - 2027-01-01
+
+### Added
+- **Zero-reset deferred world-space hover-only road highlight (`src/tracer/shader_sources.h`, `src/tracer/gpu_tracer.cpp`, `web/src/backend_webgpu.js`, `src/gfx/gfx*.{h,cpp}`, `src/main.cpp`, `web/src/controls.js`, `web/src/overlay.js`):**
+  - OpenGL 4.3 (`build_sparse_present_frag_shader`) and WebGPU (`WGSL_DISP`) pack an `is_decal` LSB into `depth_buf` and composite hovered road highlights directly in the display/present pass with 3D shadow/occlusion modulation and Ring 0/1/2 `w_rem *= (1.0 - fade)` masking parity.
+  - Highlights appear only when hovering a road (no road names painted on asphalt) with zero progressive path-tracing accumulation resets.
+- **Exact 3D BVH+TLAS primary-ray occlusion for road hover picking (`src/scene/scene.{h,cpp}`, `src/ui/nav_overlay.{h,cpp}`, `src/wasm/wasm_api.cpp`, `web/src/wasm_bridge.js`, `web/src/overlay.js`, `tests/test_cpu_tracer.cpp`, `tools/bench_web.mjs`):**
+  - Added shared C++23/Wasm `Scene::raycast_primary` (supporting interleaved triangles and Wasm split `tri_geom_cache`/`tri_shade_cache`) plus per-`hw_class` half-width matching in `RoadLabelIndex::pick_road_at_world_xz` and coalesced async `wasmPickRay` (`rtPickSeq`).
+  - Roads highlight only when directly hovered without obstruction by buildings, viaducts, 3D sidewalks, trees, vehicles, poles, or sky.
+- **Refined real-life Taipei 3D street-name signs with dynamic bilingual atlas (`tools/taipei/prop_library.py`, `tools/taipei/street_detail.py`, `assets/props/*.obj`, `assets/taipei/taipei_city.{rtp,rtb}`, `src/io/proc_mesh.cpp`, `src/ui/nav_overlay.{h,cpp}`, `src/tracer/gpu_tracer.cpp`, `web/src/backend_webgpu.js`):**
+  - Upgraded traffic-signal cantilever arm with double-sided LED backlit aluminum lightbox (`street_sign_blade.obj` + `street_sign_face.obj`, `1.90 m × 0.50 m` at `5.00 m` clearance, cross street) and sidewalk street-light poles with projecting double-sided reflective sign (`street_lamp_sign_frame.obj` + `street_lamp_sign_face.obj`, `1.00 m × 0.36 m` at `3.15 m` height on twin stainless collars, current street).
+  - Driven by a shared C++23/Wasm 64-slot `256×64` dynamic bilingual sign atlas (`ensure_street_sign_atlas`, `find_road_for_sign`, `assign_street_sign_instances`, `abbreviate_taipei_road_en`), rasterized via Win32 GDI on Windows, `font8x8` on Linux, and Canvas2D + partial `writeTexture` on WebGPU, with matched sign-face culling parity in `src/io/proc_mesh.cpp`.
+
 ## [0.29.1] - 2027-01-01
 
 ### Fixed
