@@ -502,14 +502,17 @@ def build_street_detail_obj(
                 y_sig = arm_sw_y(px, pz, ap, arm.hw_class)
                 place("traffic_signal_assembly.obj", px, y_sig, pz, rot_y=rot_sig)
                 place("street_sign_face.obj", px, y_sig, pz, rot_y=rot_sig)
-                add_solid(px, pz, 0.016)
                 # MOTC Art. 225: 1 stainless traffic-signal controller cabinet per signalized intersection
-                if a_idx == 0 and max_arm_cls >= 3:
-                    cbx, cbz = px + ux * 0.013, pz + uz * 0.013
-                    if (not inside_building(cbx, cbz) and not in_any_carriageway(cbx, cbz, 0.004)
-                            and not cam_blocked(cbx, cbz, 0.012) and not hits_solid(cbx, cbz, 0.010)):
-                        place("signal_controller_box.obj", cbx, arm_sw_y(cbx, cbz, ap, arm.hw_class), cbz, rot_y=rot_sig)
-                        add_solid(cbx, cbz, 0.010)
+                cbx, cbz = px + ux * 0.022, pz + uz * 0.022
+                place_ctrl = (
+                    a_idx == 0 and max_arm_cls >= 3
+                    and not inside_building(cbx, cbz) and not in_any_carriageway(cbx, cbz, 0.004)
+                    and not cam_blocked(cbx, cbz, 0.012) and not hits_solid(cbx, cbz, 0.010)
+                )
+                add_solid(px, pz, 0.016)
+                if place_ctrl:
+                    place("signal_controller_box.obj", cbx, arm_sw_y(cbx, cbz, ap, arm.hw_class), cbz, rot_y=rot_sig)
+                    add_solid(cbx, cbz, 0.010)
 
             # Opposite pedestrian countdown/stop signal post on -r corner
             ppx = cx + ux * (s_xw1 + 0.014) - rx * (hw + 0.012)
@@ -544,18 +547,21 @@ def build_street_detail_obj(
             if arm.oneway:
                 if is_outgoing_ow:
                     # Outgoing one-way: NO ENTRY faces wrong-way traffic trying to enter from outside (+ux, +uz)
-                    owx = cx + ux * (s_xw1 + 0.030) - rx * (hw + 0.014)
-                    owz = cz + uz * (s_xw1 + 0.030) - rz * (hw + 0.014)
+                    # Clear of pedestrian_signal_post.obj at (s_xw1 + 0.014, -(hw + 0.012))
+                    owx = cx + ux * (s_xw1 + 0.048) - rx * (hw + 0.014)
+                    owz = cz + uz * (s_xw1 + 0.048) - rz * (hw + 0.014)
                     if not inside_building(owx, owz) and not cam_blocked(owx, owz, 0.012) and not hits_solid(owx, owz, 0.010) and claim_spot(owx, owz, 0.035):
                         place("sign_no_entry_tw.obj", owx, arm_sw_y(owx, owz, ap, arm.hw_class), owz, rot_y=rot_face_oncoming)
                         add_solid(owx, owz, 0.010)
                         road_signs_placed += 1
                 else:
                     # Incoming one-way: ONE WAY faces approaching drivers (+ux, +uz) OR NO ENTRY faces intersection center (-ux, -uz)
+                    # Clear of pedestrian_signal_post (0.014) / sign_stop/yield (0.045) on -rx, and traffic_signal_assembly (0.020) on +rx
                     use_ow = (h_arm & 2) == 0
                     s_side = -1.0 if use_ow else 1.0
-                    owx = cx + ux * (s_xw1 + 0.030) + rx * s_side * (hw + 0.014)
-                    owz = cz + uz * (s_xw1 + 0.030) + rz * s_side * (hw + 0.014)
+                    s_ow_off = 0.070 if use_ow else 0.056
+                    owx = cx + ux * (s_xw1 + s_ow_off) + rx * s_side * (hw + 0.014)
+                    owz = cz + uz * (s_xw1 + s_ow_off) + rz * s_side * (hw + 0.014)
                     if not inside_building(owx, owz) and not cam_blocked(owx, owz, 0.012) and not hits_solid(owx, owz, 0.010) and claim_spot(owx, owz, 0.035):
                         place("sign_oneway_tw.obj" if use_ow else "sign_no_entry_tw.obj",
                               owx, arm_sw_y(owx, owz, ap, arm.hw_class), owz,
@@ -1471,16 +1477,25 @@ def build_street_detail_obj(
                 add_solid(wsx, wsz, 0.010)
                 road_signs_placed += 1
         # Opportunistically park an ambulance parallel to the curb at hospitals & fire stations (right-hand flow)
-        if role in ("hospital", "fire_station") and not is_backfill:
-            amx, amz = emx + nx_e * 0.048 + fx_e * 0.026, emz + nz_e * 0.048 + fz_e * 0.026
-            if (not inside_building(amx, amz) and not in_any_carriageway(amx, amz, 0.003)
-                    and not in_drive_corridor(amx, amz, 0.030) and not cam_blocked(amx, amz, 0.04)
-                    and not hits_solid(amx, amz, 0.024) and claim_spot(amx, amz, 0.08)):
-                # In Taiwan right-hand traffic, when building faces outward (+nx, +nz), road lies at +n;
-                # curbside lane adjacent to building flows along (-nz, +nx).
-                amb_dx, amb_dz = -nz_e, nx_e
-                place("civic_ambulance_taipei.obj", amx, mesh_y(amx, amz) + road_lift, amz, rot_y=_rot_pos_x(amb_dx, amb_dz))
-                add_solid(amx, amz, 0.024)
+        # Keep strictly clear of entrance solid radius (0.028 + 0.024 = 0.052): offset along facade by ±0.060
+        if role in ("hospital", "fire_station"):
+            placed_amb = False
+            for f_sign in (1.0, -1.0):
+                if placed_amb:
+                    break
+                for n_off in (0.034, 0.044):
+                    amx = emx + nx_e * n_off + fx_e * (0.060 * f_sign)
+                    amz = emz + nz_e * n_off + fz_e * (0.060 * f_sign)
+                    if (not inside_building(amx, amz) and not in_any_carriageway(amx, amz, 0.003)
+                            and not in_drive_corridor(amx, amz, 0.030) and not cam_blocked(amx, amz, 0.04)
+                            and not hits_solid(amx, amz, 0.024) and claim_spot(amx, amz, 0.08)):
+                        # In Taiwan right-hand traffic, when building faces outward (+nx, +nz), road lies at +n;
+                        # curbside lane adjacent to building flows along (-nz, +nx).
+                        amb_dx, amb_dz = -nz_e, nx_e
+                        place("civic_ambulance_taipei.obj", amx, mesh_y(amx, amz) + road_lift, amz, rot_y=_rot_pos_x(amb_dx, amb_dz))
+                        add_solid(amx, amz, 0.024)
+                        placed_amb = True
+                        break
         return True
 
     if all_buildings and civic_cfg:

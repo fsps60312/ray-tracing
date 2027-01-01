@@ -1,0 +1,3100 @@
+{
+  "version": 1,
+  "description": "Deterministic in-city baseline/verification catalog for every MOTC traffic sign, road marking, and placed prop in Taipei City (76 views).",
+  "defaults": {
+    "scene_file": "build/taipei/taipei_city.rtp",
+    "fallback_scene_file": "assets/taipei/taipei_city.rtb",
+    "width": 480,
+    "height": 270,
+    "bounces": 3,
+    "ground_res": 2048,
+    "backend": "auto",
+    "sky": 0.85,
+    "sun_direct": 3.4,
+    "haze": 0.0006,
+    "exposure": 1.0
+  },
+  "profiles": {
+    "preview": {
+      "spp": 16,
+      "bounces": 2,
+      "out_dir": "build/taipei/verify_previews"
+    },
+    "official": {
+      "spp": 32,
+      "bounces": 3,
+      "out_dir": "docs/renders"
+    }
+  },
+  "lighting_presets": {},
+  "views": [
+    {
+      "id": "verify_sign_stop",
+      "title": "MOTC Regulatory STOP Sign (停車再開)",
+      "category": "traffic_sign",
+      "article": "Art. 58",
+      "targets": [
+        "sign_stop_tw.obj"
+      ],
+      "world_xz": [
+        -3.8436,
+        -2.0921
+      ],
+      "wgs84": [
+        25.049702,
+        121.513199
+      ],
+      "sun": [
+        0.5065,
+        0.5912,
+        -0.6277
+      ],
+      "camera": {
+        "mode": "look_at",
+        "eye": [
+          -3.8368,
+          0.0933,
+          -2.1234
+        ],
+        "target": [
+          -3.8436,
+          0.0948,
+          -2.0921
+        ],
+        "fov": 38.0
+      },
+      "candidate_rank": 0,
+      "candidate_count": 362
+    },
+    {
+      "id": "verify_sign_yield",
+      "title": "MOTC Regulatory YIELD Sign (讓路)",
+      "category": "traffic_sign",
+      "article": "Art. 57",
+      "targets": [
+        "sign_yield_tw.obj"
+      ],
+      "world_xz": [
+        0.5103,
+        2.0678
+      ],
+      "wgs84": [
+        25.045931,
+        121.517498
+      ],
+      "sun": [
+        -0.5822,
+        0.5912,
+        0.5582
+      ],
+      "camera": {
+        "mode": "look_at",
+        "eye": [
+          0.4989,
+          0.1132,
+          2.0998
+        ],
+        "target": [
+          0.5103,
+          0.1147,
+          2.0678
+        ],
+        "fov": 38.0
+      },
+      "candidate_rank": 0,
+      "candidate_count": 331
+    },
+    {
+      "id": "verify_sign_speed_50",
+      "title": "MOTC Regulatory Speed Limit 50 (速限 50)",
+      "category": "traffic_sign",
+      "article": "Art. 60",
+      "targets": [
+        "sign_speed_50_tw.obj"
+      ],
+      "world_xz": [
+        -3.384,
+        -3.7578
+      ],
+      "wgs84": [
+        25.051204,
+        121.51366
+      ],
+      "sun": [
+        0.5966,
+        0.5912,
+        -0.5428
+      ],
+      "camera": {
+        "mode": "look_at",
+        "eye": [
+          -3.3725,
+          0.108,
+          -3.7876
+        ],
+        "target": [
+          -3.384,
+          0.1095,
+          -3.7578
+        ],
+        "fov": 38.0
+      },
+      "candidate_rank": 0,
+      "candidate_count": 83
+    },
+    {
+      "id": "verify_sign_no_entry",
+      "title": "MOTC Regulatory NO ENTRY (禁止進入)",
+      "category": "traffic_sign",
+      "article": "Art. 73",
+      "targets": [
+        "sign_no_entry_tw.obj"
+      ],
+      "world_xz": [
+        -5.9251,
+        -0.3017
+      ],
+      "wgs84": [
+        25.048093,
+        121.511129
+      ],
+      "sun": [
+        -0.5742,
+        0.5912,
+        -0.5664
+      ],
+      "camera": {
+        "mode": "look_at",
+        "eye": [
+          -5.9555,
+          0.079,
+          -0.3116
+        ],
+        "target": [
+          -5.9251,
+          0.0805,
+          -0.3017
+        ],
+        "fov": 38.0
+      },
+      "candidate_rank": 0,
+      "candidate_count": 233
+    },
+    {
+      "id": "verify_sign_oneway",
+      "title": "MOTC Regulatory ONE WAY (單行道)",
+      "category": "traffic_sign",
+      "article": "Art. 75",
+      "targets": [
+        "sign_oneway_tw.obj"
+      ],
+      "world_xz": [
+        -6.9931,
+        -0.3918
+      ],
+      "wgs84": [
+        25.048178,
+        121.510071
+      ],
+      "sun": [
+        0.7849,
+        0.5912,
+        -0.1855
+      ],
+      "camera": {
+        "mode": "look_at",
+        "eye": [
+          -6.967,
+          0.0755,
+          -0.4136
+        ],
+        "target": [
+          -6.9931,
+          0.0775,
+          -0.3918
+        ],
+        "fov": 38.0
+      },
+      "candidate_rank": 0,
+      "candidate_count": 247
+    },
+    {
+      "id": "verify_sign_no_parking",
+      "title": "MOTC Regulatory NO STOPPING (禁止臨時停車)",
+      "category": "traffic_sign",
+      "article": "Art. 78",
+      "targets": [
+        "sign_no_parking_tw.obj"
+      ],
+      "world_xz": [
+        3.1752,
+        5.1978
+      ],
+      "wgs84": [
+        25.043096,
+        121.520127
+      ],
+      "sun": [
+        0.549,
+        0.5912,
+        0.5909
+      ],
+      "camera": {
+        "mode": "look_at",
+        "eye": [
+          3.2052,
+          0.1053,
+          5.209
+        ],
+        "target": [
+          3.1752,
+          0.1068,
+          5.1978
+        ],
+        "fov": 38.0
+      },
+      "candidate_rank": 0,
+      "candidate_count": 134
+    },
+    {
+      "id": "verify_sign_hook_turn",
+      "title": "MOTC Two-Stage Hook Turn (機慢車兩段左轉)",
+      "category": "traffic_sign",
+      "article": "Art. 65",
+      "targets": [
+        "sign_hook_turn_tw.obj"
+      ],
+      "world_xz": [
+        0.6651,
+        9.4164
+      ],
+      "wgs84": [
+        25.039297,
+        121.517623
+      ],
+      "sun": [
+        0.7745,
+        0.5912,
+        0.2251
+      ],
+      "camera": {
+        "mode": "look_at",
+        "eye": [
+          0.6966,
+          0.1023,
+          9.4106
+        ],
+        "target": [
+          0.6651,
+          0.1043,
+          9.4164
+        ],
+        "fov": 38.0
+      },
+      "candidate_rank": 0,
+      "candidate_count": 207
+    },
+    {
+      "id": "verify_sign_warn_ped",
+      "title": "MOTC Warning Pedestrian / School (注意行人/當心兒童)",
+      "category": "traffic_sign",
+      "article": "Art. 46",
+      "targets": [
+        "sign_warn_ped_tw.obj"
+      ],
+      "world_xz": [
+        3.8,
+        7.2375
+      ],
+      "wgs84": [
+        25.041253,
+        121.520738
+      ],
+      "sun": [
+        -0.7896,
+        0.5912,
+        -0.1643
+      ],
+      "camera": {
+        "mode": "look_at",
+        "eye": [
+          3.7652,
+          0.1049,
+          7.2467
+        ],
+        "target": [
+          3.8,
+          0.1069,
+          7.2375
+        ],
+        "fov": 40.0
+      },
+      "candidate_rank": 0,
+      "candidate_count": 48
+    },
+    {
+      "id": "verify_sign_warn_signal",
+      "title": "MOTC Warning Signal Ahead (注意號誌)",
+      "category": "traffic_sign",
+      "article": "Art. 47",
+      "targets": [
+        "sign_warn_signal_tw.obj"
+      ],
+      "world_xz": [
+        1.3145,
+        -8.672
+      ],
+      "wgs84": [
+        25.055624,
+        121.518336
+      ],
+      "sun": [
+        -0.4203,
+        0.5912,
+        0.6884
+      ],
+      "camera": {
+        "mode": "look_at",
+        "eye": [
+          1.3116,
+          0.0953,
+          -8.6381
+        ],
+        "target": [
+          1.3145,
+          0.0973,
+          -8.672
+        ],
+        "fov": 38.0
+      },
+      "candidate_rank": 0,
+      "candidate_count": 100
+    },
+    {
+      "id": "verify_sign_guide_crossing",
+      "title": "MOTC Guide Pedestrian Crossing (行人穿越道)",
+      "category": "traffic_sign",
+      "article": "Art. 114",
+      "targets": [
+        "sign_guide_crossing_tw.obj"
+      ],
+      "world_xz": [
+        -2.9325,
+        -6.4733
+      ],
+      "wgs84": [
+        25.053654,
+        121.514118
+      ],
+      "sun": [
+        0.5418,
+        0.5912,
+        -0.5975
+      ],
+      "camera": {
+        "mode": "look_at",
+        "eye": [
+          -2.9239,
+          0.1088,
+          -6.5041
+        ],
+        "target": [
+          -2.9325,
+          0.1108,
+          -6.4733
+        ],
+        "fov": 38.0
+      },
+      "candidate_rank": 0,
+      "candidate_count": 163
+    },
+    {
+      "id": "verify_sign_chevron_delin",
+      "title": "MOTC Refuge-Island Hazard Chevron & Delineators (危險標記+回復式導桿)",
+      "category": "traffic_sign",
+      "article": "Art. 137",
+      "targets": [
+        "sign_chevron_hazard_tw.obj",
+        "delineator_post_tw.obj"
+      ],
+      "world_xz": [
+        0.8916,
+        9.8357
+      ],
+      "wgs84": [
+        25.038917,
+        121.517846
+      ],
+      "sun": [
+        0.6907,
+        0.5912,
+        -0.4166
+      ],
+      "camera": {
+        "mode": "look_at",
+        "eye": [
+          0.921,
+          0.1,
+          9.7892
+        ],
+        "target": [
+          0.8916,
+          0.089,
+          9.8357
+        ],
+        "fov": 46.0
+      },
+      "candidate_rank": 0,
+      "candidate_count": 8
+    },
+    {
+      "id": "verify_convex_mirror",
+      "title": "Blind-Corner Orange-Hooded Convex Mirror (凸面鏡)",
+      "category": "traffic_sign",
+      "article": "Street Prop",
+      "targets": [
+        "convex_mirror_tw.obj"
+      ],
+      "world_xz": [
+        -2.0947,
+        1.3459
+      ],
+      "wgs84": [
+        25.046592,
+        121.514919
+      ],
+      "sun": [
+        0.0337,
+        0.5912,
+        0.8059
+      ],
+      "camera": {
+        "mode": "look_at",
+        "eye": [
+          -2.0773,
+          0.1044,
+          1.3774
+        ],
+        "target": [
+          -2.0947,
+          0.1064,
+          1.3459
+        ],
+        "fov": 40.0
+      },
+      "candidate_rank": 0,
+      "candidate_count": 226
+    },
+    {
+      "id": "verify_speed_camera",
+      "title": "Fixed Speed Enforcement Camera Pole (測速照相桿)",
+      "category": "traffic_sign",
+      "article": "Enforcement",
+      "targets": [
+        "speed_camera_tw.obj"
+      ],
+      "world_xz": [
+        -3.3227,
+        -26.0871
+      ],
+      "wgs84": [
+        25.071363,
+        121.513805
+      ],
+      "sun": [
+        0.4082,
+        0.5912,
+        -0.6956
+      ],
+      "camera": {
+        "mode": "look_at",
+        "eye": [
+          -3.3192,
+          0.0834,
+          -26.139
+        ],
+        "target": [
+          -3.3227,
+          0.0864,
+          -26.0871
+        ],
+        "fov": 45.0
+      },
+      "candidate_rank": 0,
+      "candidate_count": 13
+    },
+    {
+      "id": "verify_signal_controller",
+      "title": "MOTC Art. 225 Stainless Signal Controller Cabinet (號誌控制器箱)",
+      "category": "traffic_sign",
+      "article": "Art. 225",
+      "targets": [
+        "signal_controller_box.obj"
+      ],
+      "world_xz": [
+        1.6617,
+        4.8013
+      ],
+      "wgs84": [
+        25.04346,
+        121.518629
+      ],
+      "sun": [
+        -0.5928,
+        0.5912,
+        0.5469
+      ],
+      "camera": {
+        "mode": "look_at",
+        "eye": [
+          1.649,
+          0.1007,
+          4.835
+        ],
+        "target": [
+          1.6617,
+          0.0977,
+          4.8013
+        ],
+        "fov": 42.0
+      },
+      "candidate_rank": 0,
+      "candidate_count": 332
+    },
+    {
+      "id": "verify_prop_traffic_signal",
+      "title": "Cantilever Traffic Signal & Bilingual Street Sign (懸臂號誌+雙語路名牌)",
+      "category": "traffic_sign",
+      "article": "Art. 194",
+      "targets": [
+        "traffic_signal_assembly.obj",
+        "street_sign_face.obj"
+      ],
+      "world_xz": [
+        -10.5034,
+        11.7152
+      ],
+      "wgs84": [
+        25.037259,
+        121.506547
+      ],
+      "sun": [
+        0.7192,
+        0.5912,
+        -0.3651
+      ],
+      "camera": {
+        "mode": "look_at",
+        "eye": [
+          -10.4409,
+          0.1146,
+          11.6308
+        ],
+        "target": [
+          -10.5034,
+          0.1326,
+          11.7152
+        ],
+        "fov": 50.0
+      },
+      "candidate_rank": 3,
+      "candidate_count": 195
+    },
+    {
+      "id": "verify_sign_road_name_cantilever",
+      "title": "Cantilever LED Bilingual Road-Name Sign (懸臂雙語路名牌)",
+      "category": "traffic_sign",
+      "article": "Art. 103",
+      "targets": [
+        "street_sign_face.obj"
+      ],
+      "width": 640,
+      "height": 360,
+      "spp": 48,
+      "world_xz": [
+        0.6959,
+        9.8578
+      ],
+      "wgs84": [
+        25.038898,
+        121.517652
+      ],
+      "sun": [
+        -0.5776,
+        0.5912,
+        -0.563
+      ],
+      "camera": {
+        "mode": "look_at",
+        "eye": [
+          0.6799,
+          0.1301,
+          9.8191
+        ],
+        "target": [
+          0.7056,
+          0.1316,
+          9.8273
+        ],
+        "fov": 42.0
+      },
+      "candidate_rank": 0,
+      "candidate_count": 197
+    },
+    {
+      "id": "verify_sign_road_name_lamp",
+      "title": "Street-Lamp Clamped Bilingual Road-Name Sign (路燈桿附掛路名牌)",
+      "category": "traffic_sign",
+      "article": "Taipei Policy",
+      "targets": [
+        "street_lamp_sign_face.obj"
+      ],
+      "width": 640,
+      "height": 360,
+      "spp": 48,
+      "world_xz": [
+        -3.8814,
+        4.8458
+      ],
+      "wgs84": [
+        25.043439,
+        121.513135
+      ],
+      "sun": [
+        0.367,
+        0.5912,
+        -0.7182
+      ],
+      "camera": {
+        "mode": "look_at",
+        "eye": [
+          -3.8749,
+          0.1274,
+          4.8289
+        ],
+        "target": [
+          -3.875,
+          0.1279,
+          4.8459
+        ],
+        "fov": 40.0
+      },
+      "candidate_rank": 0,
+      "candidate_count": 158
+    },
+    {
+      "id": "verify_prop_ped_signal",
+      "title": "Dual-Panel Pedestrian Signal Post (行人專用號誌)",
+      "category": "traffic_sign",
+      "article": "Art. 207",
+      "targets": [
+        "pedestrian_signal_post.obj"
+      ],
+      "world_xz": [
+        0.7101,
+        9.4066
+      ],
+      "wgs84": [
+        25.039305,
+        121.517668
+      ],
+      "sun": [
+        -0.5297,
+        0.5912,
+        -0.6082
+      ],
+      "camera": {
+        "mode": "look_at",
+        "eye": [
+          0.6657,
+          0.1005,
+          9.3883
+        ],
+        "target": [
+          0.7101,
+          0.1045,
+          9.4066
+        ],
+        "fov": 44.0
+      },
+      "candidate_rank": 0,
+      "candidate_count": 190
+    },
+    {
+      "id": "verify_overhead_gantry",
+      "title": "Emerald Overhead Arterial Directional Gantry (門架式方向指示標誌)",
+      "category": "traffic_sign",
+      "article": "Art. 103",
+      "targets": [
+        "overhead_gantry_sign.obj"
+      ],
+      "world_xz": [
+        3.5833,
+        0.0952
+      ],
+      "wgs84": [
+        25.047702,
+        121.520551
+      ],
+      "sun": [
+        -0.6687,
+        0.5912,
+        0.451
+      ],
+      "camera": {
+        "mode": "look_at",
+        "eye": [
+          3.4899,
+          0.1029,
+          0.2607
+        ],
+        "target": [
+          3.5833,
+          0.1269,
+          0.0952
+        ],
+        "fov": 52.0
+      },
+      "candidate_rank": 0,
+      "candidate_count": 30
+    },
+    {
+      "id": "verify_mark_major_intersection",
+      "title": "Major Divided Arterial Crossing (Crosswalk, Refuge Island, V-Nose, Hook-Turn, Scooter Box)",
+      "category": "road_marking",
+      "article": "Art. 170/171/174-2/185/191",
+      "targets": [
+        "crosswalk_setback",
+        "refuge_island",
+        "channelizing_chevron_v_nose",
+        "hook_turn_box",
+        "scooter_waiting_box",
+        "stop_line",
+        "tactile_curb_strip",
+        "drain_grate_tex"
+      ],
+      "width": 640,
+      "height": 360,
+      "spp": 48,
+      "bounces": 3,
+      "ground_res": 4096,
+      "world_xz": [
+        -0.4673,
+        14.3592
+      ],
+      "wgs84": [
+        25.034838,
+        121.516483
+      ],
+      "sun": [
+        -0.4206,
+        0.8548,
+        -0.3041
+      ],
+      "camera": {
+        "mode": "look_at",
+        "eye": [
+          -0.6522,
+          0.2284,
+          14.3462
+        ],
+        "target": [
+          -0.4673,
+          0.0771,
+          14.3592
+        ],
+        "fov": 52.0
+      },
+      "candidate_rank": 2,
+      "candidate_count": 120
+    },
+    {
+      "id": "verify_mark_approach_lanes",
+      "title": "Wide Arterial Approach Markings (Arrows, 禁行機車, 慢, Speed-Reduction Bars)",
+      "category": "road_marking",
+      "article": "Art. 159/163/167/178/188",
+      "targets": [
+        "no_lane_change_line",
+        "lane_arrow_left",
+        "lane_arrow_straight_right",
+        "no_moto_stencil",
+        "slow_stencil",
+        "speed_reduction_bars",
+        "double_yellow_centerline",
+        "white_edge_line"
+      ],
+      "width": 640,
+      "height": 360,
+      "spp": 48,
+      "bounces": 3,
+      "ground_res": 4096,
+      "world_xz": [
+        -0.0606,
+        9.4931
+      ],
+      "wgs84": [
+        25.03923,
+        121.516904
+      ],
+      "sun": [
+        -0.314,
+        0.8548,
+        -0.4133
+      ],
+      "camera": {
+        "mode": "look_at",
+        "eye": [
+          -0.2485,
+          0.2282,
+          9.4578
+        ],
+        "target": [
+          -0.0606,
+          0.0802,
+          9.4931
+        ],
+        "fov": 50.0
+      },
+      "candidate_rank": 0,
+      "candidate_count": 120
+    },
+    {
+      "id": "verify_mark_oneway_lanes",
+      "title": "Three-Lane One-Way Approach (All 3 Lane Arrows & Centered 禁行機車)",
+      "category": "road_marking",
+      "article": "Art. 163/167/178/188",
+      "targets": [
+        "lane_arrow_left",
+        "lane_arrow_straight",
+        "lane_arrow_straight_right",
+        "no_moto_stencil_3lane",
+        "slow_stencil",
+        "inner_white_edge_line"
+      ],
+      "width": 640,
+      "height": 360,
+      "spp": 48,
+      "bounces": 3,
+      "ground_res": 4096,
+      "world_xz": [
+        8.6396,
+        10.5471
+      ],
+      "wgs84": [
+        25.038248,
+        121.525522
+      ],
+      "sun": [
+        0.4174,
+        0.8548,
+        0.3085
+      ],
+      "camera": {
+        "mode": "look_at",
+        "eye": [
+          8.8146,
+          0.232,
+          10.55
+        ],
+        "target": [
+          8.6396,
+          0.094,
+          10.5471
+        ],
+        "fov": 50.0
+      },
+      "candidate_rank": 2,
+      "candidate_count": 120
+    },
+    {
+      "id": "verify_mark_yield_triangles",
+      "title": "Inverted White Yield Triangles (讓路線) & Red Corner Curb",
+      "category": "road_marking",
+      "article": "Art. 168/172",
+      "targets": [
+        "yield_triangles_inverted",
+        "stop_line",
+        "scooter_waiting_box",
+        "red_corner_curb"
+      ],
+      "width": 640,
+      "height": 360,
+      "spp": 48,
+      "bounces": 3,
+      "ground_res": 4096,
+      "world_xz": [
+        5.2005,
+        -4.9939
+      ],
+      "wgs84": [
+        25.05229,
+        121.522173
+      ],
+      "sun": [
+        -0.3849,
+        0.8548,
+        -0.3482
+      ],
+      "camera": {
+        "mode": "look_at",
+        "eye": [
+          5.0948,
+          0.1544,
+          -4.9941
+        ],
+        "target": [
+          5.2005,
+          0.0714,
+          -4.9939
+        ],
+        "fov": 48.0
+      },
+      "candidate_rank": 0,
+      "candidate_count": 120
+    },
+    {
+      "id": "verify_mark_minor_junction",
+      "title": "Unsignalized Minor Junction (黃色網狀線, 慢, 視覺化減速標線)",
+      "category": "road_marking",
+      "article": "Art. 159-1/163/173",
+      "targets": [
+        "yellow_crisscross_box",
+        "slow_stencil",
+        "optical_speed_reduction_bars"
+      ],
+      "width": 640,
+      "height": 360,
+      "spp": 48,
+      "bounces": 3,
+      "ground_res": 4096,
+      "world_xz": [
+        -3.6585,
+        6.0803
+      ],
+      "wgs84": [
+        25.042323,
+        121.513351
+      ],
+      "sun": [
+        0.4239,
+        0.8548,
+        0.2996
+      ],
+      "camera": {
+        "mode": "look_at",
+        "eye": [
+          -3.5084,
+          0.2184,
+          6.0875
+        ],
+        "target": [
+          -3.6585,
+          0.0954,
+          6.0803
+        ],
+        "fov": 52.0
+      },
+      "candidate_rank": 0,
+      "candidate_count": 120
+    },
+    {
+      "id": "verify_mark_bus_stop_bay",
+      "title": "Curbside Bus Stop Bay (公車停靠區, 15×3 m) & Storm-Drain / Manhole",
+      "category": "road_marking",
+      "article": "Art. 177",
+      "targets": [
+        "bus_stop_bay_15x3m",
+        "double_yellow_centerline",
+        "white_edge_line",
+        "drain_grate_tex",
+        "manhole_cover_tex"
+      ],
+      "width": 640,
+      "height": 360,
+      "spp": 48,
+      "bounces": 3,
+      "ground_res": 4096,
+      "world_xz": [
+        -44.702,
+        36.3314
+      ],
+      "wgs84": [
+        25.015147,
+        121.472573
+      ],
+      "sun": [
+        -0.5141,
+        0.8548,
+        -0.0714
+      ],
+      "camera": {
+        "mode": "look_at",
+        "eye": [
+          -44.8537,
+          0.2112,
+          36.365
+        ],
+        "target": [
+          -44.702,
+          0.0983,
+          36.3314
+        ],
+        "fov": 52.0
+      },
+      "candidate_rank": 0,
+      "candidate_count": 1
+    },
+    {
+      "id": "verify_mark_parking_bays",
+      "title": "Parallel Car & Scooter Parking Bays (汽車/機車停車格) & Dashed Yellow Centerline",
+      "category": "road_marking",
+      "article": "Art. 165/190",
+      "targets": [
+        "car_parking_bays_2.1x5.5m",
+        "scooter_parking_bays_1x2m",
+        "dashed_yellow_centerline"
+      ],
+      "width": 640,
+      "height": 360,
+      "spp": 48,
+      "bounces": 3,
+      "ground_res": 4096,
+      "world_xz": [
+        -18.5216,
+        -9.6304
+      ],
+      "wgs84": [
+        25.056557,
+        121.49868
+      ],
+      "sun": [
+        0.5181,
+        0.8548,
+        -0.0308
+      ],
+      "camera": {
+        "mode": "look_at",
+        "eye": [
+          -18.4127,
+          0.14,
+          -9.7184
+        ],
+        "target": [
+          -18.5216,
+          0.0239,
+          -9.6304
+        ],
+        "fov": 54.0
+      },
+      "candidate_rank": 0,
+      "candidate_count": 53
+    },
+    {
+      "id": "verify_mark_yellow_curb",
+      "title": "Mid-Block Yellow Loading Curb (黃線), Dashed Yellow Centerline & Drainage",
+      "category": "road_marking",
+      "article": "Art. 165/169",
+      "targets": [
+        "yellow_loading_curb",
+        "dashed_yellow_centerline",
+        "drain_grate_tex",
+        "manhole_cover_tex"
+      ],
+      "width": 640,
+      "height": 360,
+      "spp": 48,
+      "bounces": 3,
+      "ground_res": 4096,
+      "world_xz": [
+        -15.6676,
+        12.7438
+      ],
+      "wgs84": [
+        25.036348,
+        121.501426
+      ],
+      "sun": [
+        0.3538,
+        0.8548,
+        -0.3798
+      ],
+      "camera": {
+        "mode": "look_at",
+        "eye": [
+          -15.6514,
+          0.173,
+          12.6198
+        ],
+        "target": [
+          -15.6676,
+          0.0842,
+          12.7438
+        ],
+        "fov": 50.0
+      },
+      "candidate_rank": 0,
+      "candidate_count": 42
+    },
+    {
+      "id": "verify_mark_green_walkway",
+      "title": "Marked Green Pedestrian Walkway (標線型人行道) & Red Curb",
+      "category": "road_marking",
+      "article": "Taipei Policy / Art. 168",
+      "targets": [
+        "green_marked_walkway",
+        "white_border_10cm",
+        "red_curb_line"
+      ],
+      "width": 640,
+      "height": 360,
+      "spp": 48,
+      "bounces": 3,
+      "ground_res": 4096,
+      "world_xz": [
+        6.5222,
+        4.7332
+      ],
+      "wgs84": [
+        25.043504,
+        121.523446
+      ],
+      "sun": [
+        -0.3187,
+        0.8548,
+        -0.4097
+      ],
+      "camera": {
+        "mode": "look_at",
+        "eye": [
+          6.4182,
+          0.1593,
+          4.697
+        ],
+        "target": [
+          6.5222,
+          0.0812,
+          4.7332
+        ],
+        "fov": 50.0
+      },
+      "candidate_rank": 0,
+      "candidate_count": 80
+    },
+    {
+      "id": "verify_mark_bikeway_urban",
+      "title": "Urban Terracotta Bikeway (市區自行車道)",
+      "category": "road_marking",
+      "article": "Taipei Bikeway",
+      "targets": [
+        "bikeway_terracotta",
+        "white_border_and_dashes"
+      ],
+      "width": 640,
+      "height": 360,
+      "spp": 48,
+      "bounces": 3,
+      "ground_res": 4096,
+      "world_xz": [
+        16.0824,
+        0.6098
+      ],
+      "wgs84": [
+        25.047193,
+        121.532936
+      ],
+      "sun": [
+        0.4186,
+        0.8548,
+        0.3069
+      ],
+      "camera": {
+        "mode": "look_at",
+        "eye": [
+          16.2023,
+          0.1751,
+          0.6163
+        ],
+        "target": [
+          16.0824,
+          0.0971,
+          0.6098
+        ],
+        "fov": 48.0
+      },
+      "candidate_rank": 0,
+      "candidate_count": 80
+    },
+    {
+      "id": "verify_mark_bikeway_riverside",
+      "title": "4.0 m Riverside Asphalt Bikeway (河濱自行車道)",
+      "category": "road_marking",
+      "article": "Taipei Riverside",
+      "targets": [
+        "bikeway_riverside_4m",
+        "yellow_center_dashes"
+      ],
+      "width": 640,
+      "height": 360,
+      "spp": 48,
+      "bounces": 3,
+      "ground_res": 4096,
+      "world_xz": [
+        -17.2023,
+        5.0127
+      ],
+      "wgs84": [
+        25.043333,
+        121.499934
+      ],
+      "sun": [
+        -0.4927,
+        0.8548,
+        0.1632
+      ],
+      "camera": {
+        "mode": "look_at",
+        "eye": [
+          -17.2889,
+          0.1347,
+          5.1228
+        ],
+        "target": [
+          -17.2023,
+          0.0485,
+          5.0127
+        ],
+        "fov": 48.0
+      },
+      "candidate_rank": 0,
+      "candidate_count": 80
+    },
+    {
+      "id": "verify_prop_mrt_canopy",
+      "title": "Taipei MRT Curved Glass Canopy Exit (拱型玻璃捷運出入口)",
+      "category": "transit_prop",
+      "article": "MRT Exit",
+      "targets": [
+        "mrt_entrance_canopy.obj"
+      ],
+      "world_xz": [
+        25.4516,
+        -5.3812
+      ],
+      "wgs84": [
+        25.052568,
+        121.542245
+      ],
+      "sun": [
+        -0.3403,
+        0.5912,
+        -0.7313
+      ],
+      "camera": {
+        "mode": "look_at",
+        "eye": [
+          25.3694,
+          0.1124,
+          -5.4465
+        ],
+        "target": [
+          25.4516,
+          0.1084,
+          -5.3812
+        ],
+        "fov": 48.0
+      },
+      "candidate_rank": 0,
+      "candidate_count": 17
+    },
+    {
+      "id": "verify_prop_mrt_box",
+      "title": "Taipei MRT Cantilevered Box Pavilion Exit (方盒型捷運出入口)",
+      "category": "transit_prop",
+      "article": "MRT Exit",
+      "targets": [
+        "mrt_exit_box_canopy.obj"
+      ],
+      "world_xz": [
+        47.9169,
+        15.8247
+      ],
+      "wgs84": [
+        25.033341,
+        121.564422
+      ],
+      "sun": [
+        0.3236,
+        0.5912,
+        0.7388
+      ],
+      "camera": {
+        "mode": "look_at",
+        "eye": [
+          47.9976,
+          0.1267,
+          15.8919
+        ],
+        "target": [
+          47.9169,
+          0.1237,
+          15.8247
+        ],
+        "fov": 48.0
+      },
+      "candidate_rank": 0,
+      "candidate_count": 8
+    },
+    {
+      "id": "verify_prop_mrt_open_stair",
+      "title": "Taipei MRT Open-Air Sunken Stairwell Exit (露天階梯捷運出入口)",
+      "category": "transit_prop",
+      "article": "MRT Exit",
+      "targets": [
+        "mrt_exit_open_stair.obj"
+      ],
+      "world_xz": [
+        -2.1818,
+        -1.8259
+      ],
+      "wgs84": [
+        25.049456,
+        121.514845
+      ],
+      "sun": [
+        0.1629,
+        0.5912,
+        0.7899
+      ],
+      "camera": {
+        "mode": "look_at",
+        "eye": [
+          -2.123,
+          0.0913,
+          -1.7513
+        ],
+        "target": [
+          -2.1818,
+          0.0843,
+          -1.8259
+        ],
+        "fov": 48.0
+      },
+      "candidate_rank": 0,
+      "candidate_count": 85
+    },
+    {
+      "id": "verify_prop_mrt_elevator",
+      "title": "Taipei MRT Accessible Glass Elevator Kiosk (捷運無障礙電梯)",
+      "category": "transit_prop",
+      "article": "MRT Exit",
+      "targets": [
+        "mrt_exit_elevator.obj"
+      ],
+      "world_xz": [
+        3.4067,
+        -6.0213
+      ],
+      "wgs84": [
+        25.053224,
+        121.520399
+      ],
+      "sun": [
+        0.6935,
+        0.5912,
+        -0.4118
+      ],
+      "camera": {
+        "mode": "look_at",
+        "eye": [
+          3.45,
+          0.0939,
+          -6.0886
+        ],
+        "target": [
+          3.4067,
+          0.0939,
+          -6.0213
+        ],
+        "fov": 46.0
+      },
+      "candidate_rank": 0,
+      "candidate_count": 8
+    },
+    {
+      "id": "verify_prop_bus_island",
+      "title": "Dedicated Bus-Lane Median Island Station (公車專用道候車亭)",
+      "category": "transit_prop",
+      "article": "Transit",
+      "targets": [
+        "bus_island_station.obj"
+      ],
+      "world_xz": [
+        24.7641,
+        70.0241
+      ],
+      "wgs84": [
+        24.984495,
+        121.541265
+      ],
+      "sun": [
+        0.767,
+        0.5912,
+        -0.2494
+      ],
+      "camera": {
+        "mode": "look_at",
+        "eye": [
+          24.8816,
+          0.1991,
+          69.9083
+        ],
+        "target": [
+          24.7641,
+          0.1911,
+          70.0241
+        ],
+        "fov": 52.0
+      },
+      "candidate_rank": 2,
+      "candidate_count": 29
+    },
+    {
+      "id": "verify_prop_bus_shelter",
+      "title": "Cantilevered Steel & Glass Bus Shelter (玻璃公車候車亭)",
+      "category": "transit_prop",
+      "article": "Transit",
+      "targets": [
+        "bus_shelter_unit.obj"
+      ],
+      "world_xz": [
+        -2.4098,
+        4.9553
+      ],
+      "wgs84": [
+        25.043335,
+        121.514593
+      ],
+      "sun": [
+        0.7041,
+        0.5912,
+        -0.3935
+      ],
+      "camera": {
+        "mode": "look_at",
+        "eye": [
+          -2.3693,
+          0.1144,
+          4.8958
+        ],
+        "target": [
+          -2.4098,
+          0.1094,
+          4.9553
+        ],
+        "fov": 46.0
+      },
+      "candidate_rank": 0,
+      "candidate_count": 214
+    },
+    {
+      "id": "verify_prop_bus_pole",
+      "title": "Smart E-Paper Solar Bus Stop Pole (智慧電子紙公車站牌)",
+      "category": "transit_prop",
+      "article": "Transit",
+      "targets": [
+        "bus_stop_pole.obj"
+      ],
+      "world_xz": [
+        -6.6754,
+        -3.944
+      ],
+      "wgs84": [
+        25.051384,
+        121.510399
+      ],
+      "sun": [
+        0.3013,
+        0.5912,
+        0.7482
+      ],
+      "camera": {
+        "mode": "look_at",
+        "eye": [
+          -6.6417,
+          0.1025,
+          -3.9142
+        ],
+        "target": [
+          -6.6754,
+          0.1015,
+          -3.944
+        ],
+        "fov": 42.0
+      },
+      "candidate_rank": 0,
+      "candidate_count": 163
+    },
+    {
+      "id": "verify_prop_overpass_stair",
+      "title": "Pedestrian Overpass Access Staircase (人行天橋階梯)",
+      "category": "transit_prop",
+      "article": "Pedestrian",
+      "targets": [
+        "overpass_stair_tower.obj"
+      ],
+      "world_xz": [
+        -2.7345,
+        9.8759
+      ],
+      "wgs84": [
+        25.038893,
+        121.514253
+      ],
+      "sun": [
+        0.7007,
+        0.5912,
+        0.3995
+      ],
+      "camera": {
+        "mode": "look_at",
+        "eye": [
+          -2.5997,
+          0.0951,
+          9.8833
+        ],
+        "target": [
+          -2.7345,
+          0.0951,
+          9.8759
+        ],
+        "fov": 50.0
+      },
+      "candidate_rank": 0,
+      "candidate_count": 147
+    },
+    {
+      "id": "verify_prop_ped_underpass",
+      "title": "Pedestrian Underpass Portal (人行地下道入口)",
+      "category": "transit_prop",
+      "article": "Pedestrian",
+      "targets": [
+        "ped_underpass_entry.obj"
+      ],
+      "world_xz": [
+        0.9453,
+        0.1311
+      ],
+      "wgs84": [
+        25.047678,
+        121.517936
+      ],
+      "sun": [
+        0.2095,
+        0.5912,
+        0.7789
+      ],
+      "camera": {
+        "mode": "look_at",
+        "eye": [
+          0.9998,
+          0.0878,
+          0.1924
+        ],
+        "target": [
+          0.9453,
+          0.0828,
+          0.1311
+        ],
+        "fov": 48.0
+      },
+      "candidate_rank": 2,
+      "candidate_count": 190
+    },
+    {
+      "id": "verify_prop_city_bus",
+      "title": "Taipei Low-Floor City Bus (低地板市區公車, 11.2 m)",
+      "category": "vehicle_prop",
+      "article": "Vehicle",
+      "targets": [
+        "city_bus_taipei.obj"
+      ],
+      "world_xz": [
+        0.6566,
+        -5.6343
+      ],
+      "wgs84": [
+        25.052884,
+        121.517672
+      ],
+      "sun": [
+        0.8052,
+        0.5912,
+        -0.0475
+      ],
+      "camera": {
+        "mode": "look_at",
+        "eye": [
+          0.7736,
+          0.1031,
+          -5.7017
+        ],
+        "target": [
+          0.6566,
+          0.0951,
+          -5.6343
+        ],
+        "fov": 48.0
+      },
+      "candidate_rank": 0,
+      "candidate_count": 264
+    },
+    {
+      "id": "verify_prop_taxi",
+      "title": "Taipei Yellow Taxi Sedan (計程車小黃)",
+      "category": "vehicle_prop",
+      "article": "Vehicle",
+      "targets": [
+        "sedan_taxi_taipei.obj"
+      ],
+      "world_xz": [
+        5.013,
+        8.5288
+      ],
+      "wgs84": [
+        25.040083,
+        121.521935
+      ],
+      "sun": [
+        -0.7995,
+        0.5912,
+        0.1064
+      ],
+      "camera": {
+        "mode": "look_at",
+        "eye": [
+          4.9567,
+          0.1039,
+          8.567
+        ],
+        "target": [
+          5.013,
+          0.0964,
+          8.5288
+        ],
+        "fov": 44.0
+      },
+      "candidate_rank": 0,
+      "candidate_count": 168
+    },
+    {
+      "id": "verify_prop_sedan",
+      "title": "Silver Passenger Sedan (自小客車)",
+      "category": "vehicle_prop",
+      "article": "Vehicle",
+      "targets": [
+        "sedan_car_taipei.obj"
+      ],
+      "world_xz": [
+        -5.2048,
+        -4.7083
+      ],
+      "wgs84": [
+        25.052068,
+        121.51186
+      ],
+      "sun": [
+        -0.7185,
+        0.5912,
+        -0.3665
+      ],
+      "camera": {
+        "mode": "look_at",
+        "eye": [
+          -5.2728,
+          0.1028,
+          -4.7088
+        ],
+        "target": [
+          -5.2048,
+          0.0953,
+          -4.7083
+        ],
+        "fov": 44.0
+      },
+      "candidate_rank": 0,
+      "candidate_count": 174
+    },
+    {
+      "id": "verify_prop_suv",
+      "title": "Compact SUV / Utility Van (休旅車/廂型車)",
+      "category": "vehicle_prop",
+      "article": "Vehicle",
+      "targets": [
+        "suv_van_taipei.obj"
+      ],
+      "world_xz": [
+        -1.2316,
+        -3.7679
+      ],
+      "wgs84": [
+        25.051206,
+        121.515794
+      ],
+      "sun": [
+        -0.8062,
+        0.5912,
+        0.0224
+      ],
+      "camera": {
+        "mode": "look_at",
+        "eye": [
+          -1.2951,
+          0.1028,
+          -3.7339
+        ],
+        "target": [
+          -1.2316,
+          0.0948,
+          -3.7679
+        ],
+        "fov": 44.0
+      },
+      "candidate_rank": 0,
+      "candidate_count": 164
+    },
+    {
+      "id": "verify_prop_ambulance",
+      "title": "Emergency Ambulance (救護車, 5.2 m)",
+      "category": "vehicle_prop",
+      "article": "Emergency",
+      "targets": [
+        "civic_ambulance_taipei.obj"
+      ],
+      "world_xz": [
+        -7.4109,
+        -2.9532
+      ],
+      "wgs84": [
+        25.050492,
+        121.509667
+      ],
+      "sun": [
+        -0.8,
+        0.5912,
+        0.1024
+      ],
+      "camera": {
+        "mode": "look_at",
+        "eye": [
+          -7.4773,
+          0.0925,
+          -2.9086
+        ],
+        "target": [
+          -7.4109,
+          0.0845,
+          -2.9532
+        ],
+        "fov": 44.0
+      },
+      "candidate_rank": 0,
+      "candidate_count": 62
+    },
+    {
+      "id": "verify_prop_scooter",
+      "title": "Taiwanese Commuter Scooter (機車)",
+      "category": "vehicle_prop",
+      "article": "Vehicle",
+      "targets": [
+        "scooter_taipei.obj"
+      ],
+      "world_xz": [
+        -2.8798,
+        -6.5352
+      ],
+      "wgs84": [
+        25.05371,
+        121.514171
+      ],
+      "sun": [
+        -0.7907,
+        0.5912,
+        0.1591
+      ],
+      "camera": {
+        "mode": "look_at",
+        "eye": [
+          -2.9082,
+          0.1008,
+          -6.5131
+        ],
+        "target": [
+          -2.8798,
+          0.0933,
+          -6.5352
+        ],
+        "fov": 40.0
+      },
+      "candidate_rank": 0,
+      "candidate_count": 159
+    },
+    {
+      "id": "verify_prop_scooter_row",
+      "title": "Curbside Row of 4 Parked Scooters (機車停放列)",
+      "category": "vehicle_prop",
+      "article": "Micromobility",
+      "targets": [
+        "scooter_row_taipei.obj"
+      ],
+      "world_xz": [
+        0.1818,
+        -4.0649
+      ],
+      "wgs84": [
+        25.051469,
+        121.517196
+      ],
+      "sun": [
+        -0.2331,
+        0.5912,
+        -0.7721
+      ],
+      "camera": {
+        "mode": "look_at",
+        "eye": [
+          0.1433,
+          0.0978,
+          -4.1056
+        ],
+        "target": [
+          0.1818,
+          0.0868,
+          -4.0649
+        ],
+        "fov": 46.0
+      },
+      "candidate_rank": 0,
+      "candidate_count": 138
+    },
+    {
+      "id": "verify_prop_youbike",
+      "title": "YouBike 2.0 Bike-Share Dock (微笑單車租賃站)",
+      "category": "vehicle_prop",
+      "article": "Micromobility",
+      "targets": [
+        "youbike_rack_unit.obj"
+      ],
+      "world_xz": [
+        -7.4075,
+        -4.5607
+      ],
+      "wgs84": [
+        25.051943,
+        121.509676
+      ],
+      "sun": [
+        -0.0139,
+        0.5912,
+        0.8064
+      ],
+      "camera": {
+        "mode": "look_at",
+        "eye": [
+          -7.3833,
+          0.0976,
+          -4.5102
+        ],
+        "target": [
+          -7.4075,
+          0.0876,
+          -4.5607
+        ],
+        "fov": 44.0
+      },
+      "candidate_rank": 0,
+      "candidate_count": 174
+    },
+    {
+      "id": "verify_prop_street_lamp",
+      "title": "Gooseneck LED Street Lamp & Clamped Road-Name Sign (路燈+路名牌)",
+      "category": "street_furniture",
+      "article": "Lighting",
+      "targets": [
+        "street_lamp_assembly.obj",
+        "street_lamp_sign_frame.obj",
+        "street_lamp_sign_face.obj"
+      ],
+      "world_xz": [
+        7.323,
+        18.995
+      ],
+      "wgs84": [
+        25.030626,
+        121.524184
+      ],
+      "sun": [
+        -0.8038,
+        0.5912,
+        0.0671
+      ],
+      "camera": {
+        "mode": "look_at",
+        "eye": [
+          7.2248,
+          0.1384,
+          19.0548
+        ],
+        "target": [
+          7.323,
+          0.1544,
+          18.995
+        ],
+        "fov": 50.0
+      },
+      "candidate_rank": 0,
+      "candidate_count": 33
+    },
+    {
+      "id": "verify_prop_median_lamp",
+      "title": "Dual-Arm Median LED Street Lamp (中央分隔島雙臂路燈)",
+      "category": "street_furniture",
+      "article": "Lighting",
+      "targets": [
+        "street_lamp_median_assembly.obj"
+      ],
+      "world_xz": [
+        -2.3019,
+        0.9327
+      ],
+      "wgs84": [
+        25.046966,
+        121.514715
+      ],
+      "sun": [
+        -0.2357,
+        0.5912,
+        0.7714
+      ],
+      "camera": {
+        "mode": "look_at",
+        "eye": [
+          -2.2778,
+          0.1069,
+          1.0757
+        ],
+        "target": [
+          -2.3019,
+          0.1249,
+          0.9327
+        ],
+        "fov": 52.0
+      },
+      "candidate_rank": 0,
+      "candidate_count": 206
+    },
+    {
+      "id": "verify_prop_park_lamp",
+      "title": "Dual-Globe Park Path Lamp (公園雙球型景觀燈)",
+      "category": "street_furniture",
+      "article": "Lighting",
+      "targets": [
+        "park_lamp_globe.obj"
+      ],
+      "world_xz": [
+        -2.4624,
+        0.437
+      ],
+      "wgs84": [
+        25.047414,
+        121.514558
+      ],
+      "sun": [
+        -0.1201,
+        0.5912,
+        0.7976
+      ],
+      "camera": {
+        "mode": "look_at",
+        "eye": [
+          -2.4414,
+          0.0855,
+          0.5017
+        ],
+        "target": [
+          -2.4624,
+          0.0885,
+          0.437
+        ],
+        "fov": 46.0
+      },
+      "candidate_rank": 0,
+      "candidate_count": 24
+    },
+    {
+      "id": "verify_prop_bollard",
+      "title": "Reflective Stainless Sidewalk Bollard (反光不鏽鋼車阻)",
+      "category": "street_furniture",
+      "article": "Furniture",
+      "targets": [
+        "bollard_post.obj"
+      ],
+      "world_xz": [
+        0.2399,
+        -3.3121
+      ],
+      "wgs84": [
+        25.050789,
+        121.51725
+      ],
+      "sun": [
+        0.7652,
+        0.5912,
+        -0.2551
+      ],
+      "camera": {
+        "mode": "look_at",
+        "eye": [
+          0.2583,
+          0.0891,
+          -3.3305
+        ],
+        "target": [
+          0.2399,
+          0.0831,
+          -3.3121
+        ],
+        "fov": 38.0
+      },
+      "candidate_rank": 0,
+      "candidate_count": 193
+    },
+    {
+      "id": "verify_prop_barrier_rail",
+      "title": "Galvanized Sidewalk Guardrail (人行道防護欄杆)",
+      "category": "street_furniture",
+      "article": "Furniture",
+      "targets": [
+        "street_barrier_rail.obj"
+      ],
+      "world_xz": [
+        -7.0084,
+        -0.3676
+      ],
+      "wgs84": [
+        25.048156,
+        121.510056
+      ],
+      "sun": [
+        0.5584,
+        0.5912,
+        0.582
+      ],
+      "camera": {
+        "mode": "look_at",
+        "eye": [
+          -6.9613,
+          0.0678,
+          -0.3508
+        ],
+        "target": [
+          -7.0084,
+          0.0588,
+          -0.3676
+        ],
+        "fov": 44.0
+      },
+      "candidate_rank": 0,
+      "candidate_count": 160
+    },
+    {
+      "id": "verify_prop_hydrant",
+      "title": "Crimson Taipei Fire Hydrant (消防栓)",
+      "category": "street_furniture",
+      "article": "Utility",
+      "targets": [
+        "hydrant_taipei.obj"
+      ],
+      "world_xz": [
+        -3.194,
+        -6.0741
+      ],
+      "wgs84": [
+        25.053295,
+        121.513858
+      ],
+      "sun": [
+        -0.4737,
+        0.5912,
+        0.6528
+      ],
+      "camera": {
+        "mode": "look_at",
+        "eye": [
+          -3.1982,
+          0.098,
+          -6.0484
+        ],
+        "target": [
+          -3.194,
+          0.0918,
+          -6.0741
+        ],
+        "fov": 38.0
+      },
+      "candidate_rank": 0,
+      "candidate_count": 154
+    },
+    {
+      "id": "verify_prop_postbox",
+      "title": "Red & Green Twin Post Mailbox (雙色郵筒)",
+      "category": "street_furniture",
+      "article": "Furniture",
+      "targets": [
+        "postbox_taipei.obj"
+      ],
+      "world_xz": [
+        -9.4391,
+        6.3059
+      ],
+      "wgs84": [
+        25.042139,
+        121.507622
+      ],
+      "sun": [
+        0.7658,
+        0.5912,
+        -0.2532
+      ],
+      "camera": {
+        "mode": "look_at",
+        "eye": [
+          -9.4136,
+          0.0997,
+          6.2805
+        ],
+        "target": [
+          -9.4391,
+          0.0937,
+          6.3059
+        ],
+        "fov": 42.0
+      },
+      "candidate_rank": 0,
+      "candidate_count": 172
+    },
+    {
+      "id": "verify_prop_trash_bin",
+      "title": "Dual-Compartment Sidewalk Trash Bin (雙格分類垃圾桶)",
+      "category": "street_furniture",
+      "article": "Furniture",
+      "targets": [
+        "trash_bin_taipei.obj"
+      ],
+      "world_xz": [
+        16.1094,
+        6.3666
+      ],
+      "wgs84": [
+        25.041996,
+        121.53294
+      ],
+      "sun": [
+        -0.251,
+        0.5912,
+        -0.7665
+      ],
+      "camera": {
+        "mode": "look_at",
+        "eye": [
+          16.0869,
+          0.0993,
+          6.3439
+        ],
+        "target": [
+          16.1094,
+          0.0923,
+          6.3666
+        ],
+        "fov": 42.0
+      },
+      "candidate_rank": 0,
+      "candidate_count": 160
+    },
+    {
+      "id": "verify_prop_utility_box",
+      "title": "Sage-Green Sidewalk Transformer Cabinet (台電變電箱)",
+      "category": "street_furniture",
+      "article": "Utility",
+      "targets": [
+        "utility_box_taipei.obj"
+      ],
+      "world_xz": [
+        -10.2243,
+        -2.7279
+      ],
+      "wgs84": [
+        25.050298,
+        121.506878
+      ],
+      "sun": [
+        -0.0445,
+        0.5912,
+        0.8053
+      ],
+      "camera": {
+        "mode": "look_at",
+        "eye": [
+          -10.2092,
+          0.0552,
+          -2.693
+        ],
+        "target": [
+          -10.2243,
+          0.0487,
+          -2.7279
+        ],
+        "fov": 42.0
+      },
+      "candidate_rank": 0,
+      "candidate_count": 160
+    },
+    {
+      "id": "verify_prop_park_bench",
+      "title": "Wood-Slat & Cast-Iron Park Bench (公園長椅)",
+      "category": "street_furniture",
+      "article": "Furniture",
+      "targets": [
+        "park_bench_taipei.obj"
+      ],
+      "world_xz": [
+        6.4578,
+        14.187
+      ],
+      "wgs84": [
+        25.03497,
+        121.523346
+      ],
+      "sun": [
+        -0.0605,
+        0.5912,
+        0.8043
+      ],
+      "camera": {
+        "mode": "look_at",
+        "eye": [
+          6.4737,
+          0.1065,
+          14.2259
+        ],
+        "target": [
+          6.4578,
+          0.0983,
+          14.187
+        ],
+        "fov": 42.0
+      },
+      "candidate_rank": 0,
+      "candidate_count": 202
+    },
+    {
+      "id": "verify_prop_park_pavilion",
+      "title": "Octagonal Taiwanese Park Gazebo (公園八角涼亭)",
+      "category": "street_furniture",
+      "article": "Park",
+      "targets": [
+        "park_pavilion_unit.obj"
+      ],
+      "world_xz": [
+        -4.1288,
+        0.1256
+      ],
+      "wgs84": [
+        25.047701,
+        121.512908
+      ],
+      "sun": [
+        0.6954,
+        0.5912,
+        -0.4086
+      ],
+      "camera": {
+        "mode": "look_at",
+        "eye": [
+          -4.0553,
+          0.086,
+          0.0124
+        ],
+        "target": [
+          -4.1288,
+          0.088,
+          0.1256
+        ],
+        "fov": 48.0
+      },
+      "candidate_rank": 0,
+      "candidate_count": 207
+    },
+    {
+      "id": "verify_prop_school_gate",
+      "title": "Brick & Granite School Gate (學校校門)",
+      "category": "civic_prop",
+      "article": "Civic",
+      "targets": [
+        "civic_school_gate.obj"
+      ],
+      "world_xz": [
+        3.8437,
+        7.2482
+      ],
+      "wgs84": [
+        25.041243,
+        121.520782
+      ],
+      "sun": [
+        0.7717,
+        0.5912,
+        -0.2345
+      ],
+      "camera": {
+        "mode": "look_at",
+        "eye": [
+          3.9199,
+          0.1058,
+          7.176
+        ],
+        "target": [
+          3.8437,
+          0.1038,
+          7.2482
+        ],
+        "fov": 48.0
+      },
+      "candidate_rank": 0,
+      "candidate_count": 153
+    },
+    {
+      "id": "verify_prop_hospital_sign",
+      "title": "Hospital Cross Totem & Drop-Off Canopy (醫院標誌雨庇)",
+      "category": "civic_prop",
+      "article": "Civic",
+      "targets": [
+        "civic_hospital_sign.obj"
+      ],
+      "world_xz": [
+        -7.3489,
+        -2.9624
+      ],
+      "wgs84": [
+        25.0505,
+        121.509728
+      ],
+      "sun": [
+        -0.7457,
+        0.5912,
+        0.3074
+      ],
+      "camera": {
+        "mode": "look_at",
+        "eye": [
+          -7.4113,
+          0.0971,
+          -2.8907
+        ],
+        "target": [
+          -7.3489,
+          0.0971,
+          -2.9624
+        ],
+        "fov": 48.0
+      },
+      "candidate_rank": 0,
+      "candidate_count": 71
+    },
+    {
+      "id": "verify_prop_police_totem",
+      "title": "Police Station Beacon Totem & Header (警察局標誌燈柱)",
+      "category": "civic_prop",
+      "article": "Civic",
+      "targets": [
+        "civic_police_totem.obj"
+      ],
+      "world_xz": [
+        -6.9028,
+        3.9185
+      ],
+      "wgs84": [
+        25.044286,
+        121.510144
+      ],
+      "sun": [
+        0.225,
+        0.5912,
+        0.7745
+      ],
+      "camera": {
+        "mode": "look_at",
+        "eye": [
+          -6.8485,
+          0.108,
+          3.9772
+        ],
+        "target": [
+          -6.9028,
+          0.108,
+          3.9185
+        ],
+        "fov": 46.0
+      },
+      "candidate_rank": 0,
+      "candidate_count": 47
+    },
+    {
+      "id": "verify_prop_fire_bay",
+      "title": "Crimson Fire Station Bay Portal (消防隊車庫門面)",
+      "category": "civic_prop",
+      "article": "Civic",
+      "targets": [
+        "civic_fire_bay.obj"
+      ],
+      "world_xz": [
+        -3.3779,
+        -15.0924
+      ],
+      "wgs84": [
+        25.061437,
+        121.513709
+      ],
+      "sun": [
+        -0.413,
+        0.5912,
+        -0.6928
+      ],
+      "camera": {
+        "mode": "look_at",
+        "eye": [
+          -3.4579,
+          0.0804,
+          -15.1436
+        ],
+        "target": [
+          -3.3779,
+          0.0794,
+          -15.0924
+        ],
+        "fov": 48.0
+      },
+      "candidate_rank": 0,
+      "candidate_count": 18
+    },
+    {
+      "id": "verify_prop_elder_care",
+      "title": "Accessible Elder-Care Center Canopy (長照日照中心雨庇)",
+      "category": "civic_prop",
+      "article": "Civic",
+      "targets": [
+        "civic_elder_care_canopy.obj"
+      ],
+      "world_xz": [
+        -5.5741,
+        -14.2184
+      ],
+      "wgs84": [
+        25.060655,
+        121.511529
+      ],
+      "sun": [
+        0.6566,
+        0.5912,
+        -0.4684
+      ],
+      "camera": {
+        "mode": "look_at",
+        "eye": [
+          -5.5343,
+          0.0816,
+          -14.2935
+        ],
+        "target": [
+          -5.5741,
+          0.0786,
+          -14.2184
+        ],
+        "fov": 46.0
+      },
+      "candidate_rank": 0,
+      "candidate_count": 27
+    },
+    {
+      "id": "verify_prop_qilou_arcade",
+      "title": "Taipei Qilou Covered Arcade Bay (騎樓店面單元)",
+      "category": "commercial_arch_prop",
+      "article": "Architecture",
+      "targets": [
+        "shopfront_arcade_unit.obj"
+      ],
+      "world_xz": [
+        5.3039,
+        0.7631
+      ],
+      "wgs84": [
+        25.047093,
+        121.522253
+      ],
+      "sun": [
+        -0.221,
+        0.5912,
+        -0.7757
+      ],
+      "camera": {
+        "mode": "look_at",
+        "eye": [
+          5.2195,
+          0.0973,
+          0.6709
+        ],
+        "target": [
+          5.3039,
+          0.0963,
+          0.7631
+        ],
+        "fov": 50.0
+      },
+      "candidate_rank": 0,
+      "candidate_count": 159
+    },
+    {
+      "id": "verify_prop_shop_awning",
+      "title": "Striped Retractable Storefront Awning (條紋遮雨棚)",
+      "category": "commercial_arch_prop",
+      "article": "Commercial",
+      "targets": [
+        "shop_awning_unit.obj"
+      ],
+      "world_xz": [
+        0.8733,
+        -3.1357
+      ],
+      "wgs84": [
+        25.050628,
+        121.517877
+      ],
+      "sun": [
+        0.7737,
+        0.5912,
+        -0.2277
+      ],
+      "camera": {
+        "mode": "look_at",
+        "eye": [
+          0.9377,
+          0.0969,
+          -3.1957
+        ],
+        "target": [
+          0.8733,
+          0.1019,
+          -3.1357
+        ],
+        "fov": 46.0
+      },
+      "candidate_rank": 0,
+      "candidate_count": 133
+    },
+    {
+      "id": "verify_prop_store_conv",
+      "title": "Generic Tri-Stripe Convenience Store Fascia (超商招牌)",
+      "category": "commercial_arch_prop",
+      "article": "Commercial",
+      "targets": [
+        "storefront_convenience.obj"
+      ],
+      "world_xz": [
+        3.9513,
+        -2.3668
+      ],
+      "wgs84": [
+        25.049923,
+        121.520925
+      ],
+      "sun": [
+        0.7713,
+        0.5912,
+        -0.2358
+      ],
+      "camera": {
+        "mode": "look_at",
+        "eye": [
+          4.0201,
+          0.0904,
+          -2.4323
+        ],
+        "target": [
+          3.9513,
+          0.1014,
+          -2.3668
+        ],
+        "fov": 46.0
+      },
+      "candidate_rank": 0,
+      "candidate_count": 159
+    },
+    {
+      "id": "verify_prop_store_pharm",
+      "title": "Generic Pharmacy Fascia with Cross Relief (藥局招牌)",
+      "category": "commercial_arch_prop",
+      "article": "Commercial",
+      "targets": [
+        "storefront_pharmacy.obj"
+      ],
+      "world_xz": [
+        0.2448,
+        3.4064
+      ],
+      "wgs84": [
+        25.044724,
+        121.51723
+      ],
+      "sun": [
+        -0.7981,
+        0.5912,
+        -0.1168
+      ],
+      "camera": {
+        "mode": "look_at",
+        "eye": [
+          0.1574,
+          0.1191,
+          3.4352
+        ],
+        "target": [
+          0.2448,
+          0.1301,
+          3.4064
+        ],
+        "fov": 46.0
+      },
+      "candidate_rank": 0,
+      "candidate_count": 170
+    },
+    {
+      "id": "verify_prop_store_bank",
+      "title": "Architectural Navy & Gold Bank Fascia (銀行招牌)",
+      "category": "commercial_arch_prop",
+      "article": "Commercial",
+      "targets": [
+        "storefront_bank_fascia.obj"
+      ],
+      "world_xz": [
+        2.4816,
+        5.1962
+      ],
+      "wgs84": [
+        25.0431,
+        121.51944
+      ],
+      "sun": [
+        0.7741,
+        0.5912,
+        -0.2264
+      ],
+      "camera": {
+        "mode": "look_at",
+        "eye": [
+          2.5549,
+          0.1098,
+          5.1282
+        ],
+        "target": [
+          2.4816,
+          0.1218,
+          5.1962
+        ],
+        "fov": 46.0
+      },
+      "candidate_rank": 3,
+      "candidate_count": 154
+    },
+    {
+      "id": "verify_prop_sign_horiz",
+      "title": "Horizontal 1F Commercial Fascia Sign (橫式店面招牌)",
+      "category": "commercial_arch_prop",
+      "article": "Commercial",
+      "targets": [
+        "storefront_sign_horiz.obj"
+      ],
+      "world_xz": [
+        2.6598,
+        3.9436
+      ],
+      "wgs84": [
+        25.044231,
+        121.519621
+      ],
+      "sun": [
+        -0.2237,
+        0.5912,
+        -0.7749
+      ],
+      "camera": {
+        "mode": "look_at",
+        "eye": [
+          2.6002,
+          0.109,
+          3.8789
+        ],
+        "target": [
+          2.6598,
+          0.124,
+          3.9436
+        ],
+        "fov": 46.0
+      },
+      "candidate_rank": 0,
+      "candidate_count": 205
+    },
+    {
+      "id": "verify_prop_sign_vert",
+      "title": "Projecting Vertical Backlit Signboard & Frame (直立式燈箱招牌)",
+      "category": "commercial_arch_prop",
+      "article": "Commercial",
+      "targets": [
+        "vertical_sign_unit.obj",
+        "vertical_sign_frame.obj"
+      ],
+      "world_xz": [
+        2.1756,
+        -2.5002
+      ],
+      "wgs84": [
+        25.05005,
+        121.519166
+      ],
+      "sun": [
+        0.8064,
+        0.5912,
+        -0.0182
+      ],
+      "camera": {
+        "mode": "look_at",
+        "eye": [
+          2.2357,
+          0.1356,
+          -2.532
+        ],
+        "target": [
+          2.1756,
+          0.1376,
+          -2.5002
+        ],
+        "fov": 44.0
+      },
+      "candidate_rank": 0,
+      "candidate_count": 145
+    },
+    {
+      "id": "verify_prop_balcony_ac",
+      "title": "Apartment Balcony Bay & Split-AC Condenser (陽台+冷氣室外機)",
+      "category": "commercial_arch_prop",
+      "article": "Architecture",
+      "targets": [
+        "balcony_bay_unit.obj",
+        "ac_unit_taipei.obj"
+      ],
+      "world_xz": [
+        0.8822,
+        -1.9096
+      ],
+      "wgs84": [
+        25.049521,
+        121.517882
+      ],
+      "sun": [
+        0.0627,
+        0.5912,
+        -0.8041
+      ],
+      "camera": {
+        "mode": "look_at",
+        "eye": [
+          0.8566,
+          0.1352,
+          -1.9726
+        ],
+        "target": [
+          0.8822,
+          0.1392,
+          -1.9096
+        ],
+        "fov": 44.0
+      },
+      "candidate_rank": 0,
+      "candidate_count": 150
+    },
+    {
+      "id": "verify_prop_potted_plants",
+      "title": "Doorstep Potted-Plant Cluster (騎樓/門前盆栽組)",
+      "category": "commercial_arch_prop",
+      "article": "Street Prop",
+      "targets": [
+        "potted_plants_tw.obj"
+      ],
+      "world_xz": [
+        0.4939,
+        -3.397
+      ],
+      "wgs84": [
+        25.050865,
+        121.517502
+      ],
+      "sun": [
+        -0.7653,
+        0.5912,
+        0.2546
+      ],
+      "camera": {
+        "mode": "look_at",
+        "eye": [
+          0.4698,
+          0.0934,
+          -3.373
+        ],
+        "target": [
+          0.4939,
+          0.0849,
+          -3.397
+        ],
+        "fov": 42.0
+      },
+      "candidate_rank": 0,
+      "candidate_count": 220
+    },
+    {
+      "id": "verify_prop_water_tank",
+      "title": "Stainless Rooftop Water Tank (不鏽鋼水塔)",
+      "category": "commercial_arch_prop",
+      "article": "Rooftop",
+      "targets": [
+        "rooftop_water_tank.obj"
+      ],
+      "world_xz": [
+        -1.282,
+        -0.2705
+      ],
+      "wgs84": [
+        25.048049,
+        121.515731
+      ],
+      "sun": [
+        -0.7606,
+        0.5912,
+        0.2684
+      ],
+      "camera": {
+        "mode": "look_at",
+        "eye": [
+          -1.3251,
+          0.2055,
+          -0.2259
+        ],
+        "target": [
+          -1.282,
+          0.1895,
+          -0.2705
+        ],
+        "fov": 42.0
+      },
+      "candidate_rank": 0,
+      "candidate_count": 251
+    },
+    {
+      "id": "verify_prop_rooftop_hvac",
+      "title": "Commercial Rooftop Chiller & Cooling Fans (屋頂冰水冷氣主機)",
+      "category": "commercial_arch_prop",
+      "article": "Rooftop",
+      "targets": [
+        "rooftop_hvac_unit.obj"
+      ],
+      "world_xz": [
+        2.4505,
+        -1.8567
+      ],
+      "wgs84": [
+        25.049468,
+        121.519436
+      ],
+      "sun": [
+        0.0624,
+        0.5912,
+        0.8041
+      ],
+      "camera": {
+        "mode": "look_at",
+        "eye": [
+          2.4979,
+          0.5602,
+          -1.7778
+        ],
+        "target": [
+          2.4505,
+          0.5247,
+          -1.8567
+        ],
+        "fov": 46.0
+      },
+      "candidate_rank": 5,
+      "candidate_count": 254
+    },
+    {
+      "id": "verify_prop_tree_banyan",
+      "title": "Composite Taipei Banyan Boulevard Tree (榕樹行道樹)",
+      "category": "greenery_prop",
+      "article": "Greenery",
+      "targets": [
+        "tree_banyan_assembly.obj"
+      ],
+      "world_xz": [
+        -3.3576,
+        -3.2484
+      ],
+      "wgs84": [
+        25.050744,
+        121.513685
+      ],
+      "sun": [
+        0.7158,
+        0.5912,
+        -0.3716
+      ],
+      "camera": {
+        "mode": "look_at",
+        "eye": [
+          -3.2724,
+          0.1071,
+          -3.3657
+        ],
+        "target": [
+          -3.3576,
+          0.1151,
+          -3.2484
+        ],
+        "fov": 48.0
+      },
+      "candidate_rank": 0,
+      "candidate_count": 170
+    },
+    {
+      "id": "verify_prop_tree_camphor",
+      "title": "Tall Boulevard Camphor Tree (樟樹)",
+      "category": "greenery_prop",
+      "article": "Greenery",
+      "targets": [
+        "tree_camphor_tall.obj"
+      ],
+      "world_xz": [
+        -3.3448,
+        0.2788
+      ],
+      "wgs84": [
+        25.04756,
+        121.513684
+      ],
+      "sun": [
+        -0.4086,
+        0.5912,
+        -0.6954
+      ],
+      "camera": {
+        "mode": "look_at",
+        "eye": [
+          -3.479,
+          0.0916,
+          0.1917
+        ],
+        "target": [
+          -3.3448,
+          0.1036,
+          0.2788
+        ],
+        "fov": 48.0
+      },
+      "candidate_rank": 0,
+      "candidate_count": 168
+    },
+    {
+      "id": "verify_prop_tree_palm",
+      "title": "Taipei Royal Palm Boulevard Tree (大王椰子)",
+      "category": "greenery_prop",
+      "article": "Greenery",
+      "targets": [
+        "tree_palm_taipei.obj"
+      ],
+      "world_xz": [
+        -5.4526,
+        -6.6104
+      ],
+      "wgs84": [
+        25.053787,
+        121.511621
+      ],
+      "sun": [
+        0.5759,
+        0.5912,
+        -0.5647
+      ],
+      "camera": {
+        "mode": "look_at",
+        "eye": [
+          -5.4005,
+          0.113,
+          -6.7617
+        ],
+        "target": [
+          -5.4526,
+          0.125,
+          -6.6104
+        ],
+        "fov": 48.0
+      },
+      "candidate_rank": 0,
+      "candidate_count": 163
+    },
+    {
+      "id": "verify_prop_planter_hedge",
+      "title": "Granite Median / Sidewalk Shrub Planter (花台綠籬)",
+      "category": "greenery_prop",
+      "article": "Greenery",
+      "targets": [
+        "planter_hedge_unit.obj"
+      ],
+      "world_xz": [
+        2.5761,
+        3.1129
+      ],
+      "wgs84": [
+        25.044981,
+        121.519541
+      ],
+      "sun": [
+        0.7738,
+        0.5912,
+        0.2276
+      ],
+      "camera": {
+        "mode": "look_at",
+        "eye": [
+          2.6568,
+          0.1068,
+          3.0984
+        ],
+        "target": [
+          2.5761,
+          0.0958,
+          3.1129
+        ],
+        "fov": 46.0
+      },
+      "candidate_rank": 0,
+      "candidate_count": 294
+    }
+  ]
+}

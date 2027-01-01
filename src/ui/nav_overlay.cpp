@@ -1321,7 +1321,7 @@ void draw_sign_tile_gdi(uint8_t* dst, const std::string& zh_utf8, const std::str
         SIZE sz{};
         for (int fh = start_h; fh >= min_h; fh -= 2) {
             fnt = CreateFontW(-fh, 0, 0, 0, weight, FALSE, FALSE, FALSE, DEFAULT_CHARSET,
-                              OUT_DEFAULT_PRECIS, CLIP_DEFAULT_PRECIS, CLEARTYPE_QUALITY,
+                              OUT_DEFAULT_PRECIS, CLIP_DEFAULT_PRECIS, ANTIALIASED_QUALITY,
                               DEFAULT_PITCH | FF_SWISS, face);
             if (!fnt) continue;
             HGDIOBJ of = SelectObject(hdc, fnt);

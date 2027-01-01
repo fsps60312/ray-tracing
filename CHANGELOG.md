@@ -7,6 +7,23 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.37.0] - 2027-01-02
+
+### Added
+- **Deterministic in-city baseline/verification locator & 78-view catalog (`tools/taipei/find_verify_views.py`, `assets/scenes/taipei_verify_views.json`, `docs/GALLERY.md`):**
+  - Added zero-dep `find_verify_views.py` decoding `taipei_ground.rtg`, `build/taipei/street_instances.scene`, `build/taipei/districts/*.scene`, and `build/taipei/elevated_structures.scene` to find unobstructed, sunlit real in-city locations with WGS84 + world coordinates and per-view `--gallery-md` Markdown table output.
+  - Published **78 visually verified PNGs** (`docs/renders/verify_*.png`) across 8 categories covering **71/71 placed prop OBJ types (`67` views, incl. dedicated close-ups of `中山南路` cantilever & `襄陽路` street-lamp bilingual road-name signs)** and **11 MOTC road-marking & ground-detail views** (balanced verification profile: props `480×270`, 32 SPP, 3 bounces, `--ground-res 2048`; markings & road-name signs `640×360`, 48 SPP, 3 bounces), accounting for all 86 `.obj` files in `assets/props/` (`71` placed + `10` composite sub-parts + `5` RTG1 ground details).
+- **Zero-dep CJK vector-stroke pavement stencils (`src/io/cjk_stencils.h`, `src/io/ground_gen.cpp`):** Original geometric sans-serif (`黑體`) stroke tables rendering crisp AA **`慢`**, **`禁行機車`**, and Art. 177 bus-stop bay **`公車停靠區`** (replacing crude rectangles & 5 placeholder squares).
+- **QA documentation updates (`docs/QA_CLOSED.md`, `docs/QA_OPEN.md`, `tools/taipei/README.md`, `assets/scenes/README.md`):** Recorded `C-25` (zero-instance fixes + 78-view baseline) and `C-26` (CJK stencils, `讓` yield sign & `ANTIALIASED_QUALITY` road-name signs), and logged follow-up placement observations `M-11` (`sign_warn_ped_tw.obj` downstream of school gate) and `M-12` (concave-building rooftop centroid).
+
+### Fixed
+- **3D MOTC `讓` yield sign, `停` stop sign & Win32 road-name sign AA (`tools/taipei/prop_library.py`, `src/ui/nav_overlay.cpp`):** Replaced placeholder `≡` bars on `sign_yield_tw.obj` with crisp geometric **`讓`** strokes, sharpened the hollow `口` inside **`停`** on `sign_stop_tw.obj`, and switched Win32 GDI road-name sign rendering from `CLEARTYPE_QUALITY` to `ANTIALIASED_QUALITY` (eliminating RGB sub-pixel fringes on emerald-green 3D sign textures).
+- **Three zero-instance prop self-collision bugs in `tools/taipei/street_detail.py`:**
+  - `signal_controller_box.obj` (`0 → 478`): tested at `0.022` ahead of the signal mast **before** calling `add_solid(px, pz, 0.016)` (previously `0.013 < 0.026` rejected 100% of cabinets).
+  - `sign_no_entry_tw.obj` (`0 → 823`) & `sign_oneway_tw.obj` (`349 → 627`): shifted intersection one-way signs clear of corner signal/ped-signal posts (`s_xw1 + 0.048` outgoing, `0.070` `ONE WAY`, `0.056` `NO ENTRY`).
+  - `civic_ambulance_taipei.obj` (`0 → 164`): offset along facade `±0.060` (`n_off ∈ (0.034, 0.044)`) clear of the entrance solid radius (`0.028 + 0.024 = 0.052`), enabling both real and backfilled hospitals/fire stations.
+  - Rebuilt `assets/taipei/taipei_city.rtb` (`19.68 MB`, `55,132` inst) and `build/taipei/taipei_city.rtp` (synced to `assets/taipei/taipei_city.rtp`, `14.92 MB`, `335,207` inst).
+
 ## [0.36.0] - 2027-01-02
 
 ### Added

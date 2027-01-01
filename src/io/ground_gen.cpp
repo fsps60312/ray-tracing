@@ -1,4 +1,5 @@
 #include "io/ground_gen.h"
+#include "io/cjk_stencils.h"
 #include "io/deflate.h"
 
 #include <algorithm>
@@ -485,7 +486,38 @@ void draw_manhole_cover_aa(uint8_t* rgba, int w, int h,
     }
 }
 
-// MOTC Art. 163: Elongated white block-glyph stencil "慢" facing oncoming traffic (-ux, -uy)
+void draw_pavement_cjk_glyph_aa(uint8_t* rgba, int w, int h,
+                                int clip_y0, int clip_y1,
+                                std::span<const cjk::Stroke> strokes,
+                                float ax, float ay, float fx, float fy,
+                                float char_h_px, float char_w_px, float stroke_hw,
+                                float r, float g, float b, float alpha,
+                                const uint16_t* owner = nullptr,
+                                int owner_row_off = 0,
+                                uint16_t my_id = 0u) noexcept {
+    // World XZ (+X East, +Z South, +Y Up): facing (fx, fy), viewer RIGHT is (-fy, fx).
+    const float rx = -fy;
+    const float ry = fx;
+    for (const auto& st : strokes) {
+        const float s0 = (0.5f - st.y0) * char_h_px;
+        const float t0 = (st.x0 - 0.5f) * char_w_px;
+        const float s1 = (0.5f - st.y1) * char_h_px;
+        const float t1 = (st.x1 - 0.5f) * char_w_px;
+        const float px0 = ax + fx * s0 + rx * t0;
+        const float py0 = ay + fy * s0 + ry * t0;
+        const float px1 = ax + fx * s1 + rx * t1;
+        const float py1 = ay + fy * s1 + ry * t1;
+        if (owner != nullptr) {
+            draw_capsule_aa_masked(rgba, w, h, clip_y0, clip_y1, px0, py0, px1, py1,
+                                   stroke_hw, r, g, b, alpha, owner, owner_row_off, my_id);
+        } else {
+            draw_capsule_aa(rgba, w, h, clip_y0, clip_y1, px0, py0, px1, py1,
+                            stroke_hw, r, g, b, alpha);
+        }
+    }
+}
+
+// MOTC Art. 163: Elongated white vector-stroke stencil "慢" facing oncoming traffic (-ux, -uy)
 void draw_pavement_stencil_slow(uint8_t* rgba, int w, int h,
                                 int clip_y0, int clip_y1,
                                 float cx, float cy, float ux, float uy,
@@ -494,25 +526,12 @@ void draw_pavement_stencil_slow(uint8_t* rgba, int w, int h,
     const float fy = -uy;
     const float ax = cx + ux * s_center + (-uy) * t_center;
     const float ay = cy + uy * s_center + ux * t_center;
-    const float r = 234.0f, g = 234.0f, b = 228.0f, a = 0.88f;
-    // Left heart radical (忄) vertical bar + two short strokes
-    draw_oriented_rect_aa(rgba, w, h, clip_y0, clip_y1, ax, ay, fx, fy, -1.25f * ppm, 1.25f * ppm, -0.78f * ppm, -0.58f * ppm, r, g, b, a);
-    draw_oriented_rect_aa(rgba, w, h, clip_y0, clip_y1, ax, ay, fx, fy, -0.15f * ppm, 0.35f * ppm, -0.96f * ppm, -0.80f * ppm, r, g, b, a);
-    draw_oriented_rect_aa(rgba, w, h, clip_y0, clip_y1, ax, ay, fx, fy,  0.15f * ppm, 0.65f * ppm, -0.55f * ppm, -0.40f * ppm, r, g, b, a);
-    // Right top box (日)
-    draw_oriented_rect_aa(rgba, w, h, clip_y0, clip_y1, ax, ay, fx, fy,  1.02f * ppm, 1.28f * ppm, -0.25f * ppm, 0.78f * ppm, r, g, b, a);
-    draw_oriented_rect_aa(rgba, w, h, clip_y0, clip_y1, ax, ay, fx, fy,  0.42f * ppm, 0.68f * ppm, -0.25f * ppm, 0.78f * ppm, r, g, b, a);
-    draw_oriented_rect_aa(rgba, w, h, clip_y0, clip_y1, ax, ay, fx, fy,  0.42f * ppm, 1.28f * ppm, -0.25f * ppm, -0.05f * ppm, r, g, b, a);
-    draw_oriented_rect_aa(rgba, w, h, clip_y0, clip_y1, ax, ay, fx, fy,  0.42f * ppm, 1.28f * ppm,  0.58f * ppm, 0.78f * ppm, r, g, b, a);
-    // Middle bar (罒)
-    draw_oriented_rect_aa(rgba, w, h, clip_y0, clip_y1, ax, ay, fx, fy, -0.10f * ppm, 0.25f * ppm, -0.32f * ppm, 0.85f * ppm, r, g, b, a);
-    // Bottom strokes (又)
-    draw_oriented_rect_aa(rgba, w, h, clip_y0, clip_y1, ax, ay, fx, fy, -0.55f * ppm, -0.30f * ppm, -0.22f * ppm, 0.76f * ppm, r, g, b, a);
-    draw_oriented_rect_aa(rgba, w, h, clip_y0, clip_y1, ax, ay, fx, fy, -1.25f * ppm, -0.35f * ppm, -0.30f * ppm, 0.12f * ppm, r, g, b, a);
-    draw_oriented_rect_aa(rgba, w, h, clip_y0, clip_y1, ax, ay, fx, fy, -1.25f * ppm, -0.35f * ppm,  0.34f * ppm, 0.78f * ppm, r, g, b, a);
+    draw_pavement_cjk_glyph_aa(rgba, w, h, clip_y0, clip_y1, cjk::kGlyphSlow,
+                               ax, ay, fx, fy, 2.50f * ppm, 1.65f * ppm,
+                               std::max(0.50f, 0.085f * ppm), 234.0f, 234.0f, 228.0f, 0.90f);
 }
 
-// MOTC Art. 178: Elongated yellow 4-character block-stencil "禁行機車" on fast inner lanes
+// MOTC Art. 178: Elongated yellow 4-character vector-stroke stencil "禁行機車" on fast inner lanes
 void draw_pavement_stencil_no_moto(uint8_t* rgba, int w, int h,
                                    int clip_y0, int clip_y1,
                                    float cx, float cy, float ux, float uy,
@@ -521,36 +540,15 @@ void draw_pavement_stencil_no_moto(uint8_t* rgba, int w, int h,
     const float fy = -uy;
     const float ax = cx + ux * s_center + (-uy) * t_center;
     const float ay = cy + uy * s_center + ux * t_center;
-    const float r = 232.0f, g = 186.0f, b = 42.0f, a = 0.88f;
-    // 4 stacked elongated character bands (禁 / 行 / 機 / 車) reading forward along road
-    constexpr float kBands[4] = {2.70f, 0.90f, -0.90f, -2.70f};
+    const float stroke_hw = std::max(0.45f, 0.062f * ppm);
+    // 4 stacked elongated character bands (禁 / 行 / 機 / 車) reading forward along road toward intersection
+    static constexpr float kBands[4] = {2.70f, 0.90f, -0.90f, -2.70f};
     for (int i = 0; i < 4; ++i) {
         const float sc = kBands[i] * ppm;
-        // Distinct geometric strokes per character slot for authentic visual cadence
-        if (i == 0) { // 禁
-            draw_oriented_rect_aa(rgba, w, h, clip_y0, clip_y1, ax, ay, fx, fy, sc + 0.15f * ppm, sc + 0.72f * ppm, -0.58f * ppm, -0.10f * ppm, r, g, b, a);
-            draw_oriented_rect_aa(rgba, w, h, clip_y0, clip_y1, ax, ay, fx, fy, sc + 0.15f * ppm, sc + 0.72f * ppm,  0.10f * ppm,  0.58f * ppm, r, g, b, a);
-            draw_oriented_rect_aa(rgba, w, h, clip_y0, clip_y1, ax, ay, fx, fy, sc - 0.18f * ppm, sc + 0.04f * ppm, -0.48f * ppm,  0.48f * ppm, r, g, b, a);
-            draw_oriented_rect_aa(rgba, w, h, clip_y0, clip_y1, ax, ay, fx, fy, sc - 0.72f * ppm, sc - 0.18f * ppm, -0.16f * ppm,  0.16f * ppm, r, g, b, a);
-        } else if (i == 1) { // 行
-            draw_oriented_rect_aa(rgba, w, h, clip_y0, clip_y1, ax, ay, fx, fy, sc - 0.70f * ppm, sc + 0.70f * ppm, -0.58f * ppm, -0.32f * ppm, r, g, b, a);
-            draw_oriented_rect_aa(rgba, w, h, clip_y0, clip_y1, ax, ay, fx, fy, sc + 0.25f * ppm, sc + 0.58f * ppm, -0.12f * ppm,  0.56f * ppm, r, g, b, a);
-            draw_oriented_rect_aa(rgba, w, h, clip_y0, clip_y1, ax, ay, fx, fy, sc - 0.18f * ppm, sc + 0.14f * ppm, -0.12f * ppm,  0.62f * ppm, r, g, b, a);
-            draw_oriented_rect_aa(rgba, w, h, clip_y0, clip_y1, ax, ay, fx, fy, sc - 0.70f * ppm, sc + 0.14f * ppm,  0.14f * ppm,  0.40f * ppm, r, g, b, a);
-        } else if (i == 2) { // 機
-            draw_oriented_rect_aa(rgba, w, h, clip_y0, clip_y1, ax, ay, fx, fy, sc - 0.70f * ppm, sc + 0.70f * ppm, -0.58f * ppm, -0.34f * ppm, r, g, b, a);
-            draw_oriented_rect_aa(rgba, w, h, clip_y0, clip_y1, ax, ay, fx, fy, sc + 0.20f * ppm, sc + 0.68f * ppm, -0.18f * ppm,  0.58f * ppm, r, g, b, a);
-            draw_oriented_rect_aa(rgba, w, h, clip_y0, clip_y1, ax, ay, fx, fy, sc - 0.18f * ppm, sc + 0.10f * ppm, -0.22f * ppm,  0.62f * ppm, r, g, b, a);
-            draw_oriented_rect_aa(rgba, w, h, clip_y0, clip_y1, ax, ay, fx, fy, sc - 0.70f * ppm, sc - 0.18f * ppm, -0.18f * ppm,  0.14f * ppm, r, g, b, a);
-            draw_oriented_rect_aa(rgba, w, h, clip_y0, clip_y1, ax, ay, fx, fy, sc - 0.70f * ppm, sc - 0.18f * ppm,  0.30f * ppm,  0.58f * ppm, r, g, b, a);
-        } else { // 車
-            draw_oriented_rect_aa(rgba, w, h, clip_y0, clip_y1, ax, ay, fx, fy, sc - 0.72f * ppm, sc + 0.72f * ppm, -0.14f * ppm,  0.14f * ppm, r, g, b, a);
-            draw_oriented_rect_aa(rgba, w, h, clip_y0, clip_y1, ax, ay, fx, fy, sc + 0.44f * ppm, sc + 0.66f * ppm, -0.56f * ppm,  0.56f * ppm, r, g, b, a);
-            draw_oriented_rect_aa(rgba, w, h, clip_y0, clip_y1, ax, ay, fx, fy, sc - 0.18f * ppm, sc + 0.34f * ppm, -0.52f * ppm, -0.32f * ppm, r, g, b, a);
-            draw_oriented_rect_aa(rgba, w, h, clip_y0, clip_y1, ax, ay, fx, fy, sc - 0.18f * ppm, sc + 0.34f * ppm,  0.32f * ppm,  0.52f * ppm, r, g, b, a);
-            draw_oriented_rect_aa(rgba, w, h, clip_y0, clip_y1, ax, ay, fx, fy, sc - 0.24f * ppm, sc - 0.04f * ppm, -0.52f * ppm,  0.52f * ppm, r, g, b, a);
-            draw_oriented_rect_aa(rgba, w, h, clip_y0, clip_y1, ax, ay, fx, fy, sc - 0.56f * ppm, sc - 0.34f * ppm, -0.58f * ppm,  0.58f * ppm, r, g, b, a);
-        }
+        draw_pavement_cjk_glyph_aa(rgba, w, h, clip_y0, clip_y1, cjk::kNoMotoChars[i],
+                                   ax + fx * sc, ay + fy * sc, fx, fy,
+                                   1.45f * ppm, 1.15f * ppm, stroke_hw,
+                                   232.0f, 186.0f, 42.0f, 0.90f);
     }
 }
 
@@ -1622,14 +1620,19 @@ std::optional<ImageRgba8> rasterize_rtg_decoded(const RtgDecoded& decoded,
                         draw_oriented_rect_aa_masked(rgba, sz, sz, y0_strip, y1_strip, mx, my, ux, uy, bs_hs - bfw, bs_hs, t_in, t_out, 234.0f, 234.0f, 228.0f, 0.92f, owner_ptr, y0_strip, rs.my_id);
                         draw_oriented_rect_aa_masked(rgba, sz, sz, y0_strip, y1_strip, mx, my, ux, uy, -bs_hs, bs_hs, t_in, t_in + bfw, 234.0f, 234.0f, 228.0f, 0.92f, owner_ptr, y0_strip, rs.my_id);
                         draw_oriented_rect_aa_masked(rgba, sz, sz, y0_strip, y1_strip, mx, my, ux, uy, -bs_hs, bs_hs, t_out - bfw, t_out, 234.0f, 234.0f, 228.0f, 0.92f, owner_ptr, y0_strip, rs.my_id);
-                        // Bold white inner lettering blocks ("公車停靠區")
+                        // White vector-stroke CJK stencil "公車停靠區" facing traffic lane (reads L->R from road toward curb)
                         const float t_mid = 0.5f * (t_in + t_out);
-                        for (int ci = -2; ci <= 2; ++ci) {
-                            const float sc = static_cast<float>(ci) * 1.9f * px_per_meter;
-                            draw_oriented_rect_aa_masked(rgba, sz, sz, y0_strip, y1_strip, mx, my, ux, uy,
-                                                         sc - 0.55f * px_per_meter, sc + 0.55f * px_per_meter,
-                                                         t_mid - 0.52f * px_per_meter, t_mid + 0.52f * px_per_meter,
-                                                         234.0f, 234.0f, 228.0f, 0.72f, owner_ptr, y0_strip, rs.my_id);
+                        const float bus_sw = std::max(0.45f, 0.068f * px_per_meter);
+                        for (int ci = 0; ci < 5; ++ci) {
+                            const float sc = (2.0f - static_cast<float>(ci)) * 2.15f * px_per_meter;
+                            draw_pavement_cjk_glyph_aa(rgba, sz, sz, y0_strip, y1_strip,
+                                                       cjk::kBusStopChars[ci],
+                                                       mx + ux * sc + nx * t_mid,
+                                                       my + uy * sc + ny * t_mid,
+                                                       nx, ny,
+                                                       1.65f * px_per_meter, 1.45f * px_per_meter, bus_sw,
+                                                       234.0f, 234.0f, 228.0f, 0.90f,
+                                                       owner_ptr, y0_strip, rs.my_id);
                         }
                     }
                     if (fine_street_mode && cls == 2u && rs.half_w_m >= 5.2f && !near_corner_j &&

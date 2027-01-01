@@ -2257,20 +2257,27 @@ def _gen_sign_stop_tw(out_dir: pathlib.Path) -> int:
     _add_disc_z(ob, "prop_white", cy, 0.00385, -0.0005, segs=8, rot_deg=22.5)
     _add_disc_z(ob, "prop_sign_red", cy, 0.00345, -0.00065, segs=8, rot_deg=22.5)
     # Bold geometric '停' glyph (viewer LEFT=+X: 亻 radical; viewer RIGHT=-X: 亭 stack)
-    _add_box_bounds(ob, "prop_white", 0.0011, 0.00155, cy - 0.0017, cy + 0.0011, -0.00086, -0.00065)
-    _add_box_bounds(ob, "prop_white", 0.0013, 0.00205, cy + 0.0007, cy + 0.0016, -0.00086, -0.00065)
-    _add_box_bounds(ob, "prop_white", -0.0005, -0.00005, cy + 0.0014, cy + 0.0019, -0.00086, -0.00065)
-    _add_box_bounds(ob, "prop_white", -0.0019, 0.0006, cy + 0.0010, cy + 0.0014, -0.00086, -0.00065)
-    _add_box_bounds(ob, "prop_white", -0.0016, 0.0003, cy + 0.0002, cy + 0.0007, -0.00086, -0.00065)
-    _add_box_bounds(ob, "prop_white", -0.0020, 0.0007, cy - 0.0004, cy - 0.00005, -0.00086, -0.00065)
-    _add_box_bounds(ob, "prop_white", -0.0005, -0.00005, cy - 0.0017, cy - 0.0003, -0.00086, -0.00065)
-    _add_box_bounds(ob, "prop_white", -0.0011, 0.0001, cy - 0.0017, cy - 0.0013, -0.00086, -0.00065)
+    _add_box_bounds(ob, "prop_white", 0.00125, 0.00160, cy - 0.0017, cy + 0.0009, -0.00086, -0.00065)
+    _add_box_bounds(ob, "prop_white", 0.00135, 0.00205, cy + 0.0007, cy + 0.00165, -0.00086, -0.00065)
+    # 亠 top dot + horizontal
+    _add_box_bounds(ob, "prop_white", -0.00065, -0.00025, cy + 0.00150, cy + 0.00192, -0.00086, -0.00065)
+    _add_box_bounds(ob, "prop_white", -0.00185, 0.00085, cy + 0.00112, cy + 0.00142, -0.00086, -0.00065)
+    # Hollow 口 box
+    _add_box_bounds(ob, "prop_white", -0.00145, 0.00045, cy + 0.00068, cy + 0.00094, -0.00086, -0.00065)
+    _add_box_bounds(ob, "prop_white", -0.00145, 0.00045, cy + 0.00010, cy + 0.00034, -0.00086, -0.00065)
+    _add_box_bounds(ob, "prop_white", 0.00018, 0.00045, cy + 0.00010, cy + 0.00094, -0.00086, -0.00065)
+    _add_box_bounds(ob, "prop_white", -0.00145, -0.00118, cy + 0.00010, cy + 0.00094, -0.00086, -0.00065)
+    # 冖 cover + 丁 stem
+    _add_box_bounds(ob, "prop_white", -0.00185, 0.00085, cy - 0.00036, cy - 0.00008, -0.00086, -0.00065)
+    _add_box_bounds(ob, "prop_white", -0.00140, 0.00040, cy - 0.00078, cy - 0.00052, -0.00086, -0.00065)
+    _add_box_bounds(ob, "prop_white", -0.00068, -0.00032, cy - 0.00170, cy - 0.00052, -0.00086, -0.00065)
+    _add_box_bounds(ob, "prop_white", -0.00068, 0.00005, cy - 0.00170, cy - 0.00140, -0.00086, -0.00065)
     _add_disc_back_z(ob, "prop_galvanized", cy, 0.0040, 0.00015, segs=8, rot_deg=22.5)
     return ob.write(out_dir / "sign_stop_tw.obj", "MOTC red octagon STOP sign (停車再開, 75 cm, -Z)")
 
 
 def _gen_sign_yield_tw(out_dir: pathlib.Path) -> int:
-    """MOTC inverted red-bordered white triangle '讓路' yield sign (90 cm, faces -Z)."""
+    """MOTC inverted red-bordered white triangle '讓路' yield sign (90 cm, faces -Z; +X=viewer LEFT)."""
     ob = _new_ob()
     _add_sign_post(ob, 0.0245)
     cy = 0.0248
@@ -2278,9 +2285,33 @@ def _gen_sign_yield_tw(out_dir: pathlib.Path) -> int:
     inner = ((0.0, cy - 0.0031), (-0.0033, cy + 0.0027), (0.0033, cy + 0.0027))
     _add_tri_z(ob, "prop_sign_red", outer, -0.0005)
     _add_tri_z(ob, "prop_white", inner, -0.00065)
-    _add_box_bounds(ob, "prop_signal_body", -0.0016, 0.0016, cy + 0.0012, cy + 0.00165, -0.00086, -0.00065)
-    _add_box_bounds(ob, "prop_signal_body", -0.0012, 0.0012, cy + 0.0004, cy + 0.00085, -0.00086, -0.00065)
-    _add_box_bounds(ob, "prop_signal_body", -0.0007, 0.0007, cy - 0.0006, cy + 0.0001, -0.00086, -0.00065)
+    # Crisp geometric '讓' glyph centered inside white inner triangle (+X viewer LEFT: 言, -X viewer RIGHT: 襄)
+    z0, z1 = -0.00086, -0.00065
+    # Left 言 radical (x in [+0.00055, +0.00185])
+    _add_box_bounds(ob, "prop_signal_body", 0.00105, 0.00140, cy + 0.00170, cy + 0.00202, z0, z1)
+    _add_box_bounds(ob, "prop_signal_body", 0.00050, 0.00192, cy + 0.00125, cy + 0.00152, z0, z1)
+    _add_box_bounds(ob, "prop_signal_body", 0.00065, 0.00172, cy + 0.00072, cy + 0.00096, z0, z1)
+    _add_box_bounds(ob, "prop_signal_body", 0.00065, 0.00172, cy + 0.00022, cy + 0.00046, z0, z1)
+    # 言 bottom 口
+    _add_box_bounds(ob, "prop_signal_body", 0.00065, 0.00172, cy - 0.00024, cy + 0.00000, z0, z1)
+    _add_box_bounds(ob, "prop_signal_body", 0.00065, 0.00172, cy - 0.00112, cy - 0.00088, z0, z1)
+    _add_box_bounds(ob, "prop_signal_body", 0.00148, 0.00172, cy - 0.00112, cy + 0.00000, z0, z1)
+    _add_box_bounds(ob, "prop_signal_body", 0.00065, 0.00089, cy - 0.00112, cy + 0.00000, z0, z1)
+    # Right 襄 component (x in [-0.00190, +0.00025])
+    # Top 亠 + twin 口
+    _add_box_bounds(ob, "prop_signal_body", -0.00100, -0.00065, cy + 0.00172, cy + 0.00202, z0, z1)
+    _add_box_bounds(ob, "prop_signal_body", -0.00190, 0.00025, cy + 0.00136, cy + 0.00160, z0, z1)
+    _add_box_bounds(ob, "prop_signal_body", -0.00068, 0.00012, cy + 0.00072, cy + 0.00118, z0, z1)
+    _add_box_bounds(ob, "prop_signal_body", -0.00178, -0.00098, cy + 0.00072, cy + 0.00118, z0, z1)
+    # Middle triple horizontals + twin verticals (井)
+    _add_box_bounds(ob, "prop_signal_body", -0.00175, 0.00012, cy + 0.00026, cy + 0.00048, z0, z1)
+    _add_box_bounds(ob, "prop_signal_body", -0.00175, 0.00012, cy - 0.00018, cy + 0.00004, z0, z1)
+    _add_box_bounds(ob, "prop_signal_body", -0.00192, 0.00025, cy - 0.00064, cy - 0.00040, z0, z1)
+    _add_box_bounds(ob, "prop_signal_body", -0.00050, -0.00024, cy - 0.00052, cy + 0.00062, z0, z1)
+    _add_box_bounds(ob, "prop_signal_body", -0.00142, -0.00116, cy - 0.00052, cy + 0.00062, z0, z1)
+    # Lower 𧘇 legs
+    _add_box_bounds(ob, "prop_signal_body", -0.00060, 0.00018, cy - 0.00125, cy - 0.00058, z0, z1)
+    _add_box_bounds(ob, "prop_signal_body", -0.00182, -0.00095, cy - 0.00125, cy - 0.00058, z0, z1)
     _add_tri_back_z(ob, "prop_galvanized", outer, 0.00015)
     return ob.write(out_dir / "sign_yield_tw.obj", "MOTC inverted triangle YIELD sign (讓路, 90 cm, -Z)")
 
