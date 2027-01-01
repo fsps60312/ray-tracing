@@ -32,9 +32,12 @@
       "out vec4 frag_color;\n" +
       "uniform sampler2D u_tex;\n" +
       "uniform float u_exposure;\n" +
+      "uniform float u_scale;\n" +
+      "uniform ivec2 u_src_res;\n" +
       GLSL_ACES_TONEMAP +
       "void main() {\n" +
-      "  vec3 c = texelFetch(u_tex, ivec2(gl_FragCoord.xy), 0).rgb;\n" +
+      "  ivec2 px = clamp(ivec2(gl_FragCoord.xy / max(u_scale, 1.0)), ivec2(0), u_src_res - 1);\n" +
+      "  vec3 c = texelFetch(u_tex, px, 0).rgb;\n" +
       "  frag_color = vec4(tonemap_linear_to_srgb(c, u_exposure), 1.0);\n" +
       "}\n";
 
@@ -82,19 +85,22 @@
 
     return {
       label: canAccum ? "WebGL2 Fallback" : "WebGL2 (8-bit)", isFallback: true,
-      render() {
+      render(navigating) {
         if (state.geoDirty || !sphT) rebuildGeo();
+        const sc = navigating ? 2 : 1;
+        const rw = Math.max(1, Math.ceil(w / sc));
+        const rh = Math.max(1, Math.ceil(h / sc));
         const rT = targets[ping], wT = targets[1 - ping];
-        const cam = computeCamera(w / h);
-        gl.bindVertexArray(vao); gl.viewport(0, 0, w, h);
+        const cam = computeCamera(rw / rh);
+        gl.bindVertexArray(vao); gl.viewport(0, 0, rw, rh);
         gl.bindFramebuffer(gl.FRAMEBUFFER, wT.fbo); gl.useProgram(traceProg);
         const bind = (u, n, t) => { gl.activeTexture(gl.TEXTURE0+n); gl.bindTexture(gl.TEXTURE_2D, t); gl.uniform1i(gl.getUniformLocation(traceProg, u), n); };
         bind("u_prev", 0, rT.tex); bind("u_tex_atlas", 1, atlasT); bind("u_sphere_tex", 2, sphT); bind("u_tri_tex", 3, triT); bind("u_bvh_tex", 4, bvhT); bind("u_mat_tex", 5, matT); bind("u_inst_tex", 6, instT); bind("u_detail_tex", 7, detailT);
         gl.uniform4f(gl.getUniformLocation(traceProg, "u_detail_rect"), 0, 0, 0, 0);
         gl.uniform1i(gl.getUniformLocation(traceProg, "u_detail_mat"), -1);
-        gl.uniform2f(gl.getUniformLocation(traceProg, "u_res"), w, h);
-        gl.uniform1i(gl.getUniformLocation(traceProg, "u_frame"), canAccum ? state.frame : 0);
-        gl.uniform1i(gl.getUniformLocation(traceProg, "u_max_bounces"), state.bounces);
+        gl.uniform2f(gl.getUniformLocation(traceProg, "u_res"), rw, rh);
+        gl.uniform1i(gl.getUniformLocation(traceProg, "u_frame"), (canAccum && !navigating) ? state.frame : 0);
+        gl.uniform1i(gl.getUniformLocation(traceProg, "u_max_bounces"), navigating ? Math.min(state.bounces, 2) : state.bounces);
         gl.uniform1i(gl.getUniformLocation(traceProg, "u_sphere_count"), state.sphereCount);
         gl.uniform1i(gl.getUniformLocation(traceProg, "u_bvh_node_count"), state.bvhCount);
         gl.uniform1i(gl.getUniformLocation(traceProg, "u_material_count"), state.matCount);
@@ -107,12 +113,14 @@
         gl.uniform4fv(gl.getUniformLocation(traceProg, "u_cam_right"), cam.right);
         gl.uniform4fv(gl.getUniformLocation(traceProg, "u_cam_up"), cam.up);
         gl.drawArrays(gl.TRIANGLES, 0, 3);
-        gl.bindFramebuffer(gl.FRAMEBUFFER, null); gl.useProgram(dispProg);
+        gl.bindFramebuffer(gl.FRAMEBUFFER, null); gl.viewport(0, 0, w, h); gl.useProgram(dispProg);
         gl.activeTexture(gl.TEXTURE0); gl.bindTexture(gl.TEXTURE_2D, wT.tex);
         gl.uniform1i(gl.getUniformLocation(dispProg, "u_tex"), 0);
         gl.uniform1f(gl.getUniformLocation(dispProg, "u_exposure"), state.exposure);
+        gl.uniform1f(gl.getUniformLocation(dispProg, "u_scale"), sc);
+        gl.uniform2i(gl.getUniformLocation(dispProg, "u_src_res"), rw, rh);
         gl.drawArrays(gl.TRIANGLES, 0, 3);
-        ping = 1 - ping; state.frame++;
+        ping = 1 - ping; if (!navigating) state.frame++;
       }
     };
   }

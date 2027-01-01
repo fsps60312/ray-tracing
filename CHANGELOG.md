@@ -7,6 +7,20 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.21.0] - 2027-01-01
+
+### Added
+- **Multi-level Ground-Detail LOD & strip-parallel rasterization (`src/io/ground_gen.{h,cpp}`, `src/scene/scene.{h,cpp}`):**
+  - Added cached `RtgDecoded` (`decode_rtg_bytes()` inflates/unpacks `RTG1` once) and lock-free horizontal-strip multi-threaded `rasterize_rtg_decoded()` with per-strip `road_owner` masks and pre-culled primitive/intersection lists — cutting `2048 px` `detail` rasterization **`4.1×` faster** (`1.39 s → 0.34 s` on `taipei_jiantan_shilin`).
+  - Added 4-tier altitude/distance Ground-Detail LOD (`T0` street `280 m`, `T1` mid-flyover `900 m`, `T2` district `2.8 km`, `T3` global basin) with Draft `512 px` → Fine `1024/1536/2048 px` progressive refinement and `px/m`-scaled rasterizer features (`fine_street_mode`, `med_street_mode`, `min_road_cls`).
+  - Centered local ground detail patches on camera `eye.xz` (instead of projecting `85 m` forward) so rotating in place never triggers re-rasterization.
+- **Persistent background worker `AsyncSceneUpdater` (`src/scene/async_updater.{h,cpp}`):** Coalesces latest-request-wins multi-LOD ground-detail rasterization and adaptive blueprint LOD/BVH rebuilds onto a background thread with generation-counter invalidation on scene switch/reset.
+- **Interactive Fast-Nav mode (Native & WebGPU / WebGL 2):** Drops render scale to `0.5×` (**4× fewer rays**) and caps bounces at `2` while moving/rotating, then automatically snaps back to full resolution & bounces after `~160 ms` idle (`Fast Nav (0.5x)` toggle in native UI; live `Gnd: T# ####px (Async)` readout).
+
+### Changed
+- **Multi-threaded acceleration & LOD (`src/scene/scene.cpp`, `src/io/proc_mesh.cpp`):** Parallelized BLAS BVH builds, world `GpuInstance`/AABB transforms, precomputed `BldEval` building evaluation (zero `std::hypot` inside the 8-step binary search), and prop-instance culling (`lod` dropped `0.58 s → 0.34 s` on `taipei_jiantan_shilin`).
+- **Split GPU dirty flags & texture reuse (`src/gfx/gfx.{h,cpp}`, `src/tracer/gpu_tracer.cpp`, `src/io/rtb_loader.cpp`, `src/io/rtp_loader.cpp`):** Separated `atlas_dirty` and `materials_dirty` from `scene.dirty` so LOD rebuilds & slider tweaks never re-upload the 42 MB texture atlas, and reused existing ground-detail textures via `glTexSubImage2D` (`gfx_upload_texture_rgba8`).
+
 ## [0.20.0] - 2027-01-01
 
 ### Added

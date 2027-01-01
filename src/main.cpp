@@ -1,12 +1,15 @@
 #include "gfx/gfx.h"
 #include "io/scene_loader.h"
 #include "platform/platform.h"
+#include "scene/async_updater.h"
 #include "scene/scene.h"
 #include "tracer/tracer.h"
 #include "ui/ui.h"
 #include "version.h"
 
+#include <algorithm>
 #include <array>
+#include <cmath>
 #include <cstdio>
 #include <optional>
 #include <string>
@@ -77,6 +80,10 @@ int main(int argc, char** argv) {
     float display_ms = 0.0f;
     bool prev_vsync = settings.vsync;
     TracerMode prev_mode = settings.mode;
+    AsyncSceneUpdater async_updater;
+    double last_cam_move_time = -1.0;
+    bool was_navigating = false;
+    bool pending_budget_rebuild = false;
 
     enum class DragMode : uint8_t { Look = 0, Orbit = 1, Pan = 2, Zoom = 3, Inspect = 4 };
     DragMode drag_mode = DragMode::Look;
@@ -207,9 +214,12 @@ int main(int argc, char** argv) {
         }
 
         if (input.key_pressed(Key::N)) {
+            async_updater.invalidate();
             custom_scene_path.clear();
             preset_idx = (preset_idx + 1u) % presets.size();
             scene = presets[preset_idx].build();
+            pending_budget_rebuild = false;
+            last_cam_move_time = -1.0;
             cam_changed = true;
         }
 
@@ -223,6 +233,7 @@ int main(int argc, char** argv) {
         }
 
         if (input.key_pressed(Key::R)) {
+            async_updater.invalidate();
             if (!custom_scene_path.empty()) {
                 if (auto reloaded = load_scene_from_file(custom_scene_path)) {
                     scene = std::move(*reloaded);
@@ -230,14 +241,72 @@ int main(int argc, char** argv) {
             } else {
                 scene = presets[preset_idx].build();
             }
+            pending_budget_rebuild = false;
+            last_cam_move_time = -1.0;
             cam_changed = true;
         }
 
         if (cam_changed) {
-            if (scene.update_adaptive_lod()) {
-                scene.dirty = true;
-            }
+            last_cam_move_time = now;
             reset_all_accum();
+        }
+
+        const double idle_s = (last_cam_move_time > 0.0) ? (now - last_cam_move_time) : 10.0;
+        const bool interactive_nav = settings.fast_nav && (last_cam_move_time > 0.0) && (idle_s < 0.16);
+        if (was_navigating && !interactive_nav) {
+            reset_all_accum();
+        }
+        was_navigating = interactive_nav;
+
+        // Poll completed background multi-LOD ground detail & adaptive blueprint LOD results
+        if (auto gd_res = async_updater.poll_ground_detail()) {
+            scene.apply_ground_detail(gd_res->req, std::move(gd_res->img));
+            reset_all_accum();
+        }
+        if (auto lod_res = async_updater.poll_adaptive_lod()) {
+            scene.triangles = std::move(lod_res->triangles);
+            scene.bvh_nodes = std::move(lod_res->bvh_nodes);
+            scene.instances = std::move(lod_res->instances);
+            scene.tlas_root = lod_res->tlas_root;
+            scene.lod_stats = lod_res->lod_stats;
+            scene.lod_center_xz = lod_res->lod_center_xz;
+            scene.dirty = true;
+            reset_all_accum();
+        }
+
+        // Schedule non-blocking multi-LOD ground detail (Draft 512px while moving -> Fine when settled)
+        if (auto decoded = scene.ensure_rtg_decoded()) {
+            if (interactive_nav || scene.detail_mat_index < 0) {
+                if (auto req = scene.plan_ground_detail_update(true, 2048)) {
+                    if (req->tier >= 3) {
+                        scene.apply_ground_detail(*req, ImageRgba8{});
+                        reset_all_accum();
+                    } else if (!async_updater.ground_detail_busy()) {
+                        async_updater.submit_ground_detail(decoded, *req);
+                    }
+                }
+            } else if (idle_s >= 0.18) {
+                if (auto req = scene.plan_ground_detail_update(false, 2048)) {
+                    if (req->tier >= 3) {
+                        scene.apply_ground_detail(*req, ImageRgba8{});
+                        reset_all_accum();
+                    } else if (!async_updater.ground_detail_busy()) {
+                        async_updater.submit_ground_detail(decoded, *req);
+                    }
+                }
+            }
+        }
+
+        // Schedule debounced non-blocking adaptive blueprint LOD rebuild after camera settles
+        if (!interactive_nav && idle_s >= 0.22 && scene.blueprint && !async_updater.adaptive_lod_busy()) {
+            const Vec3 eye = scene.camera.position();
+            const float moved = std::hypot(eye.x - scene.lod_center_xz.x, eye.z - scene.lod_center_xz.y);
+            if (pending_budget_rebuild || moved >= 2.0f) {
+                async_updater.submit_adaptive_lod(scene.blueprint, scene.camera, scene.tri_budget,
+                                                  scene.ground_mat_index, scene.ground_rtg_decoded,
+                                                  scene.ground_rtg_bytes);
+                pending_budget_rebuild = false;
+            }
         }
 
         if (settings.mode != prev_mode) {
@@ -251,10 +320,11 @@ int main(int argc, char** argv) {
         }
 
         if (settings.mode == TracerMode::GPU) {
-            gpu_tracer.render_frame(scene, settings.max_bounces);
+            gpu_tracer.render_frame(scene, settings.max_bounces, interactive_nav, false);
             gfx_blit_tonemapped(*gfx, gpu_tracer.texture(), input.fb_width, input.fb_height, settings.exposure);
         } else {
-            cpu_tracer.trace_step(scene, settings.max_bounces, 24);
+            const int cpu_bounces = interactive_nav ? std::min(settings.max_bounces, 2) : settings.max_bounces;
+            cpu_tracer.trace_step(scene, cpu_bounces, interactive_nav ? 48 : 24);
             gfx_upload_texture_rgba32f(cpu_tex, cpu_tracer.width(), cpu_tracer.height(), cpu_tracer.pixels());
             gfx_blit_tonemapped(*gfx, cpu_tex, input.fb_width, input.fb_height, settings.exposure);
         }
@@ -265,7 +335,7 @@ int main(int argc, char** argv) {
         std::snprintf(panel_title.data(), panel_title.size(),
                       "Ray Tracer v%.*s",
                       static_cast<int>(kVersionString.size()), kVersionString.data());
-        ui_begin_panel(ui, panel_title.data(), 16.0f, 16.0f, 320.0f, 664.0f);
+        ui_begin_panel(ui, panel_title.data(), 16.0f, 16.0f, 320.0f, 704.0f);
 
         ui_labelf(ui, "FPS: %.1f (%.2f ms)", static_cast<double>(display_fps), static_cast<double>(display_ms));
         ui_labelf(ui, "Res: %dx%d",
@@ -283,20 +353,30 @@ int main(int argc, char** argv) {
         ui_labelf(ui, "Geo: %zu sph | %zu tri", scene.spheres.size(), scene.triangles.size());
         if (scene.blueprint) {
             if (ui_slider_int(ui, "Tri Budget", scene.tri_budget, 200000, 2300000)) {
-                scene.rebuild_adaptive_lod(scene.tri_budget);
-                reset_all_accum();
+                pending_budget_rebuild = true;
             }
             ui_labelf(ui, "LOD q=%.2f inst=%zu/%zu",
                       static_cast<double>(scene.lod_stats.quality_scale),
                       scene.lod_stats.inst_active,
                       scene.lod_stats.inst_active + scene.lod_stats.inst_culled);
         }
+        if (scene.ground_mat_index >= 0) {
+            const bool busy = async_updater.ground_detail_busy() || async_updater.adaptive_lod_busy();
+            if (scene.detail_mat_index >= 0 && scene.detail_lod_tier >= 0 && scene.detail_lod_tier < 3) {
+                ui_labelf(ui, "Gnd: T%d %dpx%s", scene.detail_lod_tier, scene.detail_res_current, busy ? " (Async)" : "");
+            } else {
+                ui_labelf(ui, "Gnd: Global%s", busy ? " (Async)" : "");
+            }
+        }
 
         ui_spacer(ui, 6.0f);
         if (ui_button(ui, "Next Scene")) {
+            async_updater.invalidate();
             custom_scene_path.clear();
             preset_idx = (preset_idx + 1u) % presets.size();
             scene = presets[preset_idx].build();
+            pending_budget_rebuild = false;
+            last_cam_move_time = -1.0;
             reset_all_accum();
         }
         if (ui_button(ui, settings.mode == TracerMode::GPU ? "Switch to CPU Debug" : "Switch to GPU Compute")) {
@@ -324,9 +404,11 @@ int main(int argc, char** argv) {
         ui_slider_float(ui, "Move Speed", move_speed, 0.05f, 25.0f);
 
         ui_checkbox(ui, "VSync", settings.vsync);
+        ui_checkbox(ui, "Fast Nav (0.5x)", settings.fast_nav);
 
         ui_spacer(ui, 4.0f);
         if (ui_button(ui, "Reset Camera (R)")) {
+            async_updater.invalidate();
             if (!custom_scene_path.empty()) {
                 if (auto reloaded = load_scene_from_file(custom_scene_path)) {
                     scene = std::move(*reloaded);
@@ -334,6 +416,8 @@ int main(int argc, char** argv) {
             } else {
                 scene = presets[preset_idx].build();
             }
+            pending_budget_rebuild = false;
+            last_cam_move_time = -1.0;
             reset_all_accum();
         }
         if (ui_button(ui, "Reset Accumulation")) {

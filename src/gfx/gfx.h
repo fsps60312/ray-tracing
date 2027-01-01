@@ -90,6 +90,7 @@ inline void gfx_update_ssbo(const GpuBuffer& buf, std::span<const T> items) {
 [[nodiscard]] GpuTexture gfx_create_texture_rgba32f(int width, int height);
 void gfx_upload_texture_rgba32f(const GpuTexture& tex, int width, int height, std::span<const float> rgba);
 [[nodiscard]] GpuTexture gfx_create_texture_rgba8(int width, int height, std::span<const uint8_t> rgba);
+void gfx_upload_texture_rgba8(const GpuTexture& tex, int width, int height, std::span<const uint8_t> rgba);
 
 [[nodiscard]] GpuProgram gfx_create_compute_program(std::string_view glsl_src);
 

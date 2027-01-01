@@ -63,7 +63,7 @@ Expected WSL2 / Intel Iris Xe baselines:
 - `make check`: cold `~38 s`, single-TU `~9–15 s`, no-op `~4 s`
 - `build_city.py`: `showcase` `~15–25 s`, `full` `~90–140 s` (`districts` `~60–95 s`, `street_detail` `~15–25 s`, other stages `< 10 s`)
 - `pack_rtb` + `compress_rtb.py`: `~6–18 s`
-- `render_cli.exe` (`128 SPP`, `800×450`): `load_s` `~2–6 s`, `lod_s` `~1–4 s`, `detail_s` `~0.5–2 s`, `render_s` `~3–25 s` (`25–200 ms/spp`), `io_s` `< 0.3 s`, `ppm_to_png` `< 0.5 s`
+- `render_cli.exe` (`128 SPP`, `800×450`): `load_s` `~0.45–0.8 s`, `lod_s` `~0.3–1.2 s`, `detail_s` `~0.3–0.6 s`, `render_s` `~3–25 s` (`25–200 ms/spp`), `io_s` `< 0.3 s`, `ppm_to_png` `< 0.5 s`
 
 Whenever any stage prints `[timing][SLOW]` or runs `> 2×` baseline:
 1. **Stop immediately** instead of letting long batches run.
@@ -81,4 +81,5 @@ Whenever any stage prints `[timing][SLOW]` or runs `> 2×` baseline:
 - **WSL2 Mesa D3D12 2 s WDDM TDR & teardown hang:** On 180k+ triangle scenes, submitting 64 SPP before flushing in `tools/render_egl.cpp` trips Windows WDDM's 2 s GPU reset and silently yields an all-black buffer. On 1.3M+ tri street-canyon views, even 2 SPP can trigger `D3D12: Removing Device` (`GL error 0x505`), after which `eglTerminate()` hangs indefinitely. Keep adaptive pass batching (`1→16` Compute / `1→8` FBO based on `pass_s < 0.15s / > 0.45s`) + `glFinish()`, and set `device_lost = true` on `glGetError()` to skip `eglTerminate()` before CPU fallback.
 - **Native Windows WGL GL 4.3 Compute (`make render-cli-win`) & Intel VTune:** Cross-compiling `build/render_cli.exe` with Zig Clang 22 + `-g` (`-Wl,--subsystem,console`) unlocks native Intel Iris Xe OpenGL 4.3 Compute (**~6–10× faster** than WSL2 Mesa D3D12 FBO!) and full symbol/line resolution in Intel VTune Profiler (`vtune.exe -collect hotspots`, user-mode works without admin). When invoking Windows `.exe` binaries from WSL2 Python/bash, ALWAYS redirect stdin (`stdin=subprocess.DEVNULL` or `< /dev/null`) or WSL2 interop hangs at 0% CPU.
 - **WSL2 9p `weakly_canonical()` stall:** On scenes with 100k+ `instance` directives, cache `canonical_key()` results in `ObjAssetCache::path_key_cache` so `pack_rtb` never calls `stat()` 116k times over 9p.
+- **Smooth interactive navigation & strip-parallel `RTG1`:** Keep `AsyncSceneUpdater` off the UI thread with `gen_` invalidation, split `atlas_dirty`/`materials_dirty` from `scene.dirty`, reuse `detail_tex` via `gfx_upload_texture_rgba8`, and use per-strip `owner` masks in `rasterize_rtg_decoded()` (`detail_s` dropped `1.39 s → 0.34 s` @ `2048 px`). Always drop resolution to `0.5×` & bounces to `2` during active camera input (`Fast Nav`).
 

@@ -108,6 +108,16 @@ struct OrbitCamera {
 };
 
 struct SceneBlueprint;
+struct RtgDecoded;
+
+struct GroundDetailRequest {
+    int tier = 3;          // 0=street(280m), 1=mid(900m), 2=district(2.8km), 3=disable(global)
+    int resolution = 0;    // 512 draft or 1024/1536/2048 fine
+    float half_win = 1.4f;
+    float focus_x = 0.0f;
+    float focus_z = 0.0f;
+    Vec4 uv_rect{0.0f, 0.0f, 0.0f, 0.0f};
+};
 
 struct LodStats {
     float quality_scale = 1.0f;
@@ -162,6 +172,7 @@ struct Scene {
 
     // Optional vector ground map (RTG1) for on-the-fly ground texture synthesis
     std::vector<uint8_t> ground_rtg_bytes;
+    std::shared_ptr<const RtgDecoded> ground_rtg_decoded;
     int ground_mat_index = -1;
     int ground_tex_res = 2048;
 
@@ -171,6 +182,8 @@ struct Scene {
     std::vector<uint8_t> detail_rgba{255u, 255u, 255u, 0u};
     Vec4 detail_uv_rect{0.0f, 0.0f, 0.0f, 0.0f};
     int detail_mat_index = -1;
+    int detail_lod_tier = -1;     // 0=street, 1=mid-flyover, 2=district, 3=global-only
+    int detail_res_current = 0;   // 512 (draft) .. 2048 (fine)
     Vec2 detail_center_xz{1e9f, 1e9f};
     bool detail_dirty = false;
 
@@ -187,6 +200,8 @@ struct Scene {
     float haze_density = 0.0f;
     float sun_direct = 0.0f;
     bool dirty = true;
+    bool atlas_dirty = true;
+    bool materials_dirty = false;
 
     void sync_material_params() noexcept;
     void pack_texture_atlas();
@@ -194,6 +209,10 @@ struct Scene {
     void finalize();
     bool rebuild_adaptive_lod(int budget = 0);
     bool update_adaptive_lod(float move_threshold = 1.2f);
+    std::shared_ptr<const RtgDecoded> ensure_rtg_decoded();
+    [[nodiscard]] std::optional<GroundDetailRequest> plan_ground_detail_update(bool draft_only = false,
+                                                                               int max_res = 2048) const;
+    void apply_ground_detail(const GroundDetailRequest& req, ImageRgba8&& img);
     bool update_ground_detail(int detail_res = 2048);
 };
 

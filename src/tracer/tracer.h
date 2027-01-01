@@ -30,6 +30,7 @@ struct TraceSettings {
     int max_bounces = 6;
     float exposure = 1.0f;
     bool vsync = true;
+    bool fast_nav = true;
 };
 
 struct PixelInspectResult {
@@ -57,7 +58,7 @@ public:
     [[nodiscard]] bool init(int width, int height);
     void resize(int width, int height);
     void reset_accumulation() noexcept;
-    void render_frame(Scene& scene, int max_bounces);
+    void render_frame(Scene& scene, int max_bounces, bool interactive_nav = false, bool auto_update_detail = true);
 
     [[nodiscard]] const GpuTexture& texture() const noexcept;
     [[nodiscard]] int frame_index() const noexcept;

@@ -37,7 +37,9 @@
     mats: new Float32Array(16), matCount: 0,
     instances: new Float32Array(8), instCount: 0, tlasRoot: -1,
     atlas: { w: 1, h: 1, data: new Uint8Array([255,255,255,255]) },
-    geoDirty: true
+    geoDirty: true,
+    lastMoveAt: 0,
+    fastNav: true
   };
 
   function syncSliders() {

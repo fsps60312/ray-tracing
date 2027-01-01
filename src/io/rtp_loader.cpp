@@ -319,6 +319,7 @@ std::optional<Scene> load_rtp_bytes(std::span<const uint8_t> bytes,
         scene.atlas_height = static_cast<int>(hdr.atlas_height);
         scene.atlas_rgba.assign(atlas_span.begin(), atlas_span.end());
     }
+    scene.atlas_dirty = true;
 
     if (!rtg_span.empty()) {
         scene.ground_rtg_bytes.assign(rtg_span.begin(), rtg_span.end());

@@ -110,6 +110,7 @@ std::optional<Scene> load_rtb_bytes(std::span<const uint8_t> bytes, std::string*
 
     Scene scene;
     scene.dirty = true;
+    scene.atlas_dirty = true;
     scene.camera.target = {hdr.cam_target[0], hdr.cam_target[1], hdr.cam_target[2]};
     scene.camera.yaw = hdr.cam_yaw;
     scene.camera.pitch = hdr.cam_pitch;

@@ -7,9 +7,11 @@
 
 #include <algorithm>
 #include <array>
+#include <atomic>
 #include <cmath>
 #include <cstdio>
 #include <cstring>
+#include <thread>
 #include <utility>
 
 namespace rt {
@@ -102,7 +104,7 @@ void Scene::sync_material_params() noexcept {
             m.params.x = metal_roughness;
         }
     }
-    dirty = true;
+    materials_dirty = true;
 }
 
 void Scene::pack_texture_atlas() {
@@ -192,22 +194,47 @@ void Scene::pack_texture_atlas() {
             materials[m].params.w = static_cast<float>(flags);
         }
     }
+    atlas_dirty = true;
 }
 
 void Scene::rebuild_acceleration(bool consume_staging) {
     // 2. Build static BVH over world-space triangles
     build_bvh(triangles, bvh_nodes);
 
-    // 3. Build local BLAS BVHs for unique instanced meshes & append after static BVH
+    // 3. Build local BLAS BVHs for unique instanced meshes in parallel & append after static BVH
     instances.clear();
     tlas_root = -1;
     if (!pending_instances.empty() && !blas_meshes.empty()) {
-        std::vector<int> blas_roots(blas_meshes.size(), -1);
-        for (size_t bi = 0; bi < blas_meshes.size(); ++bi) {
-            auto& bm = blas_meshes[bi];
-            if (bm.triangles.empty()) continue;
-            std::vector<GpuBvhNode> local_nodes;
-            build_bvh(bm.triangles, local_nodes);
+        const size_t nblas = blas_meshes.size();
+        std::vector<std::vector<GpuBvhNode>> blas_node_lists(nblas);
+        if (nblas > 1u) {
+            unsigned int nth = std::thread::hardware_concurrency();
+            if (nth == 0u) nth = 4u;
+            const size_t workers = std::min<size_t>(nth, nblas);
+            std::atomic<size_t> next_bi{0u};
+            auto build_worker = [&]() {
+                while (true) {
+                    const size_t bi = next_bi.fetch_add(1u, std::memory_order_relaxed);
+                    if (bi >= nblas) break;
+                    if (!blas_meshes[bi].triangles.empty()) {
+                        build_bvh(blas_meshes[bi].triangles, blas_node_lists[bi]);
+                    }
+                }
+            };
+            std::vector<std::thread> ths;
+            ths.reserve(workers - 1u);
+            for (size_t wi = 1u; wi < workers; ++wi) ths.emplace_back(build_worker);
+            build_worker();
+            for (auto& th : ths) th.join();
+        } else if (!blas_meshes[0].triangles.empty()) {
+            build_bvh(blas_meshes[0].triangles, blas_node_lists[0]);
+        }
+
+        std::vector<int> blas_roots(nblas, -1);
+        for (size_t bi = 0u; bi < nblas; ++bi) {
+            const auto& bm = blas_meshes[bi];
+            const auto& local_nodes = blas_node_lists[bi];
+            if (bm.triangles.empty() || local_nodes.empty()) continue;
             const size_t tri_off = triangles.size();
             const size_t node_off = bvh_nodes.size();
             triangles.insert(triangles.end(), bm.triangles.begin(), bm.triangles.end());
@@ -224,49 +251,82 @@ void Scene::rebuild_acceleration(bool consume_staging) {
             blas_roots[bi] = static_cast<int>(node_off);
         }
 
-        // 4. Build TLAS over all GpuInstances (world AABBs transformed by pos + scale * Ry)
+        // 4. Build TLAS over all GpuInstances (parallel world AABB transform for large scenes)
+        const size_t ninst = pending_instances.size();
         std::vector<InstanceBounds> inst_bounds;
-        instances.reserve(pending_instances.size());
-        inst_bounds.reserve(pending_instances.size());
-        for (const auto& pi : pending_instances) {
-            if (pi.blas_index < 0 || static_cast<size_t>(pi.blas_index) >= blas_roots.size()) continue;
-            const int root = blas_roots[static_cast<size_t>(pi.blas_index)];
-            if (root < 0) continue;
-            const float rad = deg_to_rad(pi.rot_y_deg);
-            const float cy = std::cos(rad);
-            const float sy = std::sin(rad);
-            const float sc = pi.scale;
-            instances.push_back(GpuInstance{
-                .pos_scale = Vec4(pi.pos, sc),
-                .rot_blas = Vec4(cy, sy, static_cast<float>(root), static_cast<float>(pi.mat_override)),
-            });
-            const auto& bm = blas_meshes[static_cast<size_t>(pi.blas_index)];
-            Vec3 wmin{1e30f, 1e30f, 1e30f};
-            Vec3 wmax{-1e30f, -1e30f, -1e30f};
-            const float xs[2] = {bm.bmin.x, bm.bmax.x};
-            const float ys[2] = {bm.bmin.y, bm.bmax.y};
-            const float zs[2] = {bm.bmin.z, bm.bmax.z};
-            for (int ix = 0; ix < 2; ++ix) {
-                for (int iy = 0; iy < 2; ++iy) {
-                    for (int iz = 0; iz < 2; ++iz) {
-                        const float lx = xs[ix] * sc;
-                        const float ly = ys[iy] * sc;
-                        const float lz = zs[iz] * sc;
-                        const Vec3 wp{
-                            pi.pos.x + lx * cy + lz * sy,
-                            pi.pos.y + ly,
-                            pi.pos.z - lx * sy + lz * cy,
-                        };
-                        wmin.x = std::min(wmin.x, wp.x);
-                        wmin.y = std::min(wmin.y, wp.y);
-                        wmin.z = std::min(wmin.z, wp.z);
-                        wmax.x = std::max(wmax.x, wp.x);
-                        wmax.y = std::max(wmax.y, wp.y);
-                        wmax.z = std::max(wmax.z, wp.z);
+        instances.reserve(ninst);
+        inst_bounds.reserve(ninst);
+
+        auto build_inst_range = [&](size_t b0, size_t b1,
+                                    std::vector<GpuInstance>& out_i,
+                                    std::vector<InstanceBounds>& out_b) {
+            out_i.reserve(b1 - b0);
+            out_b.reserve(b1 - b0);
+            for (size_t idx = b0; idx < b1; ++idx) {
+                const auto& pi = pending_instances[idx];
+                if (pi.blas_index < 0 || static_cast<size_t>(pi.blas_index) >= blas_roots.size()) continue;
+                const int root = blas_roots[static_cast<size_t>(pi.blas_index)];
+                if (root < 0) continue;
+                const float rad = deg_to_rad(pi.rot_y_deg);
+                const float cy = std::cos(rad);
+                const float sy = std::sin(rad);
+                const float sc = pi.scale;
+                out_i.push_back(GpuInstance{
+                    .pos_scale = Vec4(pi.pos, sc),
+                    .rot_blas = Vec4(cy, sy, static_cast<float>(root), static_cast<float>(pi.mat_override)),
+                });
+                const auto& bm = blas_meshes[static_cast<size_t>(pi.blas_index)];
+                Vec3 wmin{1e30f, 1e30f, 1e30f};
+                Vec3 wmax{-1e30f, -1e30f, -1e30f};
+                const float xs[2] = {bm.bmin.x, bm.bmax.x};
+                const float ys[2] = {bm.bmin.y, bm.bmax.y};
+                const float zs[2] = {bm.bmin.z, bm.bmax.z};
+                for (int ix = 0; ix < 2; ++ix) {
+                    for (int iy = 0; iy < 2; ++iy) {
+                        for (int iz = 0; iz < 2; ++iz) {
+                            const float lx = xs[ix] * sc;
+                            const float ly = ys[iy] * sc;
+                            const float lz = zs[iz] * sc;
+                            const Vec3 wp{
+                                pi.pos.x + lx * cy + lz * sy,
+                                pi.pos.y + ly,
+                                pi.pos.z - lx * sy + lz * cy,
+                            };
+                            wmin.x = std::min(wmin.x, wp.x);
+                            wmin.y = std::min(wmin.y, wp.y);
+                            wmin.z = std::min(wmin.z, wp.z);
+                            wmax.x = std::max(wmax.x, wp.x);
+                            wmax.y = std::max(wmax.y, wp.y);
+                            wmax.z = std::max(wmax.z, wp.z);
+                        }
                     }
                 }
+                out_b.push_back(InstanceBounds{wmin, wmax});
             }
-            inst_bounds.push_back(InstanceBounds{wmin, wmax});
+        };
+
+        if (ninst >= 1024u) {
+            unsigned int nth = std::thread::hardware_concurrency();
+            if (nth == 0u) nth = 4u;
+            const size_t workers = std::min<size_t>(nth, std::max<size_t>(1u, ninst / 512u));
+            std::vector<std::vector<GpuInstance>> ib(workers);
+            std::vector<std::vector<InstanceBounds>> bb(workers);
+            const size_t chunk = (ninst + workers - 1u) / workers;
+            std::vector<std::thread> ths;
+            ths.reserve(workers - 1u);
+            for (size_t wi = 1u; wi < workers; ++wi) {
+                const size_t b0 = wi * chunk;
+                const size_t b1 = std::min(ninst, b0 + chunk);
+                ths.emplace_back([&, wi, b0, b1]() { build_inst_range(b0, b1, ib[wi], bb[wi]); });
+            }
+            build_inst_range(0u, std::min(ninst, chunk), ib[0], bb[0]);
+            for (auto& th : ths) th.join();
+            for (size_t wi = 0u; wi < workers; ++wi) {
+                instances.insert(instances.end(), ib[wi].begin(), ib[wi].end());
+                inst_bounds.insert(inst_bounds.end(), bb[wi].begin(), bb[wi].end());
+            }
+        } else {
+            build_inst_range(0u, ninst, instances, inst_bounds);
         }
 
         if (!instances.empty()) {
@@ -290,7 +350,7 @@ void Scene::rebuild_acceleration(bool consume_staging) {
         pending_instances.clear();
         pending_instances.shrink_to_fit();
     }
-    dirty = true;
+    materials_dirty = true;
 }
 
 void Scene::finalize() {
@@ -322,78 +382,145 @@ bool Scene::update_adaptive_lod(float move_threshold) {
     return rebuild_adaptive_lod(tri_budget);
 }
 
-bool Scene::update_ground_detail(int detail_res) {
-    if (ground_mat_index < 0 || ground_rtg_bytes.size() < sizeof(RtgHeader)) {
+std::shared_ptr<const RtgDecoded> Scene::ensure_rtg_decoded() {
+    if (!ground_rtg_decoded && ground_rtg_bytes.size() >= sizeof(RtgHeader)) {
+        ground_rtg_decoded = decode_rtg_bytes(ground_rtg_bytes);
+    }
+    return ground_rtg_decoded;
+}
+
+std::optional<GroundDetailRequest> Scene::plan_ground_detail_update(bool draft_only, int max_res) const {
+    if (ground_mat_index < 0) {
         if (detail_mat_index != -1) {
-            detail_mat_index = -1;
-            detail_uv_rect = {0.0f, 0.0f, 0.0f, 0.0f};
-            detail_dirty = true;
-            return true;
+            return GroundDetailRequest{.tier = 3};
         }
-        return false;
+        return std::nullopt;
     }
 
     RtgHeader hdr{};
-    std::memcpy(&hdr, ground_rtg_bytes.data(), sizeof(RtgHeader));
+    if (ground_rtg_decoded) {
+        hdr = ground_rtg_decoded->hdr;
+    } else if (ground_rtg_bytes.size() >= sizeof(RtgHeader)) {
+        std::memcpy(&hdr, ground_rtg_bytes.data(), sizeof(RtgHeader));
+    } else {
+        return std::nullopt;
+    }
     if (std::memcmp(hdr.magic, "RTG1", 4) != 0 || hdr.x1 <= hdr.x0 || hdr.z1 <= hdr.z0) {
-        return false;
+        return std::nullopt;
     }
 
     const Vec3 eye = camera.position();
-    if (camera.distance >= 12.0f && eye.y >= 1.5f) {
+    float ground_y = 0.0f;
+    if (ground_rtg_decoded && ground_rtg_decoded->hdr.dem_nx >= 2u && ground_rtg_decoded->hdr.dem_nz >= 2u) {
+        const auto& d = *ground_rtg_decoded;
+        const int dnx = static_cast<int>(d.hdr.dem_nx);
+        const int dnz = static_cast<int>(d.hdr.dem_nz);
+        const float fx = clampf((eye.x - hdr.x0) / (hdr.x1 - hdr.x0), 0.0f, 1.0f) * static_cast<float>(dnx - 1);
+        const float fz = clampf((eye.z - hdr.z0) / (hdr.z1 - hdr.z0), 0.0f, 1.0f) * static_cast<float>(dnz - 1);
+        const int i0 = std::clamp(static_cast<int>(std::floor(fx)), 0, dnx - 2);
+        const int j0 = std::clamp(static_cast<int>(std::floor(fz)), 0, dnz - 2);
+        const float tx = fx - static_cast<float>(i0);
+        const float tz = fz - static_cast<float>(j0);
+        const float h00 = static_cast<float>(d.dem_dm[static_cast<size_t>(j0 * dnx + i0)]) * 0.001f;
+        const float h10 = static_cast<float>(d.dem_dm[static_cast<size_t>(j0 * dnx + i0 + 1)]) * 0.001f;
+        const float h01 = static_cast<float>(d.dem_dm[static_cast<size_t>((j0 + 1) * dnx + i0)]) * 0.001f;
+        const float h11 = static_cast<float>(d.dem_dm[static_cast<size_t>((j0 + 1) * dnx + i0 + 1)]) * 0.001f;
+        ground_y = (h00 * (1.0f - tx) + h10 * tx) * (1.0f - tz) + (h01 * (1.0f - tx) + h11 * tx) * tz;
+    }
+    const float alt = std::max(0.0f, eye.y - ground_y);
+
+    // Multi-level Ground-Detail LOD tiers centered on camera eye XZ (rotating never invalidates!)
+    int tier = 3;
+    float half_win = 1.4f;
+    int draft_res = 512;
+    int fine_res = 2048;
+    float move_thresh = 0.65f;
+    if (alt < 0.65f && camera.distance < 6.0f) {
+        tier = 0; half_win = 1.4f; draft_res = 512; fine_res = std::min(max_res, 2048); move_thresh = 0.65f;
+    } else if (alt < 3.5f && camera.distance < 18.0f) {
+        tier = 1; half_win = 4.5f; draft_res = 512; fine_res = std::min(max_res, 1536); move_thresh = 2.0f;
+    } else if (alt < 12.0f && camera.distance < 32.0f) {
+        tier = 2; half_win = 14.0f; draft_res = 512; fine_res = std::min(max_res, 1024); move_thresh = 6.0f;
+    } else {
         if (detail_mat_index != -1) {
-            detail_mat_index = -1;
-            detail_uv_rect = {0.0f, 0.0f, 0.0f, 0.0f};
-            detail_dirty = true;
-            return true;
+            return GroundDetailRequest{.tier = 3};
         }
-        return false;
+        return std::nullopt;
     }
 
-    const Vec3 fwd = camera.forward();
-    const float fxz_len = std::hypot(fwd.x, fwd.z);
-    const float step_fwd = std::min(0.85f, camera.distance);
-    float focus_x = eye.x + ((fxz_len > 1e-4f) ? (fwd.x / fxz_len) * step_fwd : 0.0f);
-    float focus_z = eye.z + ((fxz_len > 1e-4f) ? (fwd.z / fxz_len) * step_fwd : 0.0f);
-
-    const float half_win = 1.2f; // 240 m x 240 m local detail patch
+    const int target_res = std::clamp(draft_only ? draft_res : fine_res, 512, 2048);
     const float win_span = half_win * 2.0f;
-    focus_x = clampf(focus_x, hdr.x0 + half_win, hdr.x1 - half_win);
-    focus_z = clampf(focus_z, hdr.z0 + half_win, hdr.z1 - half_win);
+    const float focus_x = clampf(eye.x, hdr.x0 + half_win, hdr.x1 - half_win);
+    const float focus_z = clampf(eye.z, hdr.z0 + half_win, hdr.z1 - half_win);
 
-    if (detail_mat_index == ground_mat_index && detail_uv_rect.z > 0.0f) {
-        if (std::hypot(focus_x - detail_center_xz.x, focus_z - detail_center_xz.y) < 0.60f) {
-            return false;
-        }
+    if (detail_mat_index == ground_mat_index &&
+        detail_lod_tier == tier &&
+        detail_res_current >= target_res &&
+        detail_uv_rect.z > 0.0f &&
+        std::hypot(focus_x - detail_center_xz.x, focus_z - detail_center_xz.y) < move_thresh) {
+        return std::nullopt;
     }
 
     const float wx0 = focus_x - half_win;
-    const float wx1 = wx0 + win_span;
     const float wz0 = focus_z - half_win;
-    const float wz1 = wz0 + win_span;
-
-    std::string err;
-    auto img = rasterize_rtg_region(ground_rtg_bytes, std::clamp(detail_res, 512, 2048), wx0, wx1, wz0, wz1, &err);
-    if (!img) {
-        std::fprintf(stderr, "[scene] WARN: detail rasterize failed (%s)\n", err.c_str());
-        return false;
-    }
-
-    // Exact match to terrain.obj non-wrapping UV mapping: u=0.001+0.998*fx, wrapped.y=0.001+0.998*fz
     const float inv_sx = 1.0f / (hdr.x1 - hdr.x0);
     const float inv_sz = 1.0f / (hdr.z1 - hdr.z0);
-    detail_uv_rect = {
+    const Vec4 uv_rect{
         0.001f + 0.998f * ((wx0 - hdr.x0) * inv_sx),
         0.001f + 0.998f * ((wz0 - hdr.z0) * inv_sz),
         0.998f * (win_span * inv_sx),
         0.998f * (win_span * inv_sz),
     };
-    detail_width = img->width;
-    detail_height = img->height;
-    detail_rgba = std::move(img->pixels);
+
+    return GroundDetailRequest{
+        .tier = tier,
+        .resolution = target_res,
+        .half_win = half_win,
+        .focus_x = focus_x,
+        .focus_z = focus_z,
+        .uv_rect = uv_rect,
+    };
+}
+
+void Scene::apply_ground_detail(const GroundDetailRequest& req, ImageRgba8&& img) {
+    if (req.tier >= 3) {
+        detail_mat_index = -1;
+        detail_lod_tier = 3;
+        detail_res_current = 0;
+        detail_uv_rect = {0.0f, 0.0f, 0.0f, 0.0f};
+        detail_dirty = true;
+        return;
+    }
+    detail_uv_rect = req.uv_rect;
+    detail_width = img.width;
+    detail_height = img.height;
+    detail_rgba = std::move(img.pixels);
     detail_mat_index = ground_mat_index;
-    detail_center_xz = {focus_x, focus_z};
+    detail_lod_tier = req.tier;
+    detail_res_current = req.resolution;
+    detail_center_xz = {req.focus_x, req.focus_z};
     detail_dirty = true;
+}
+
+bool Scene::update_ground_detail(int detail_res) {
+    auto decoded = ensure_rtg_decoded();
+    auto req = plan_ground_detail_update(false, detail_res);
+    if (!req) return false;
+    if (req->tier >= 3) {
+        apply_ground_detail(*req, ImageRgba8{});
+        return true;
+    }
+    if (!decoded) return false;
+    std::string err;
+    auto img = rasterize_rtg_decoded(*decoded, req->resolution,
+                                     req->focus_x - req->half_win, req->focus_x + req->half_win,
+                                     req->focus_z - req->half_win, req->focus_z + req->half_win,
+                                     &err);
+    if (!img) {
+        std::fprintf(stderr, "[scene] WARN: detail rasterize failed (%s)\n", err.c_str());
+        return false;
+    }
+    apply_ground_detail(*req, std::move(*img));
     return true;
 }
 

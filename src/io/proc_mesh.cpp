@@ -1351,21 +1351,54 @@ void rebuild_scene_from_blueprint(Scene& scene, int tri_budget) {
     const Vec2 cam_fwd_xz = has_fwd ? Vec2{cam_fwd.x / fwd_len, cam_fwd.z / fwd_len} : Vec2{0.0f, -1.0f};
     const int budget = std::max(2000, tri_budget);
 
-    // Precompute building triangle estimates for fast binary-search quality fitting (view-cone-aware)
-    auto bld_lod_for = [&](const ProcBuildingDesc& b, float q) noexcept -> int {
-        const float dx = b.center_xz.x - cam_xz.x;
-        const float dz = b.center_xz.y - cam_xz.y;
-        const float d = std::hypot(dx, dz);
-        const float h = b.y_top - b.y_base;
-        if (d <= 4.5f * q) return 0;
-        if (has_fwd) {
-            const float dot_fwd = (dx * cam_fwd_xz.x + dz * cam_fwd_xz.y) / std::max(d, 1e-4f);
-            if (dot_fwd < -0.22f) return (d <= 14.0f) ? 2 : -1;
+    // Precompute building distances & view-cone flags once (zero std::hypot inside binary search!)
+    struct BldEval {
+        float d;
+        float h;
+        bool behind_far;
+    };
+    const size_t nb = bp.buildings.size();
+    std::vector<BldEval> bld_evals(nb);
+    if (nb > 0u) {
+        auto eval_chunk = [&](size_t b0, size_t b1) {
+            for (size_t i = b0; i < b1; ++i) {
+                const auto& b = bp.buildings[i];
+                const float dx = b.center_xz.x - cam_xz.x;
+                const float dz = b.center_xz.y - cam_xz.y;
+                const float d = std::hypot(dx, dz);
+                const float dot_fwd = has_fwd
+                    ? ((dx * cam_fwd_xz.x + dz * cam_fwd_xz.y) / std::max(d, 1e-4f))
+                    : 1.0f;
+                bld_evals[i] = BldEval{d, b.y_top - b.y_base, has_fwd && dot_fwd < -0.22f};
+            }
+        };
+        if (nb >= 4096u) {
+            unsigned int nth = std::thread::hardware_concurrency();
+            if (nth == 0u) nth = 4u;
+            const size_t workers = std::min<size_t>(nth, std::max<size_t>(1u, nb / 2048u));
+            const size_t chunk = (nb + workers - 1u) / workers;
+            std::vector<std::thread> ths;
+            ths.reserve(workers - 1u);
+            for (size_t wi = 1u; wi < workers; ++wi) {
+                const size_t b0 = wi * chunk;
+                const size_t b1 = std::min(nb, b0 + chunk);
+                ths.emplace_back([&, b0, b1]() { eval_chunk(b0, b1); });
+            }
+            eval_chunk(0u, std::min(nb, chunk));
+            for (auto& th : ths) th.join();
+        } else {
+            eval_chunk(0u, nb);
         }
-        if (d <= 5.5f * q) return 0;
-        if (d <= 20.0f * q) return 1;
-        if (d <= 125.0f * q) return 2;
-        return (h / std::max(d, 0.01f) >= 0.0008f / q) ? 2 : -1;
+    }
+
+    auto bld_lod_for = [&](size_t idx, float q) noexcept -> int {
+        const BldEval& e = bld_evals[idx];
+        if (e.d <= 4.5f * q) return 0;
+        if (e.behind_far) return (e.d <= 14.0f) ? 2 : -1;
+        if (e.d <= 5.5f * q) return 0;
+        if (e.d <= 20.0f * q) return 1;
+        if (e.d <= 125.0f * q) return 2;
+        return (e.h / std::max(e.d, 0.01f) >= 0.0008f / q) ? 2 : -1;
     };
 
     auto est_bld_tris = [&](const ProcBuildingDesc& b, int lod) noexcept -> size_t {
@@ -1403,8 +1436,8 @@ void rebuild_scene_from_blueprint(Scene& scene, int tri_budget) {
 
     auto estimate_total = [&](float q) noexcept -> size_t {
         size_t tot = base_overhead + blas_est + 6000u; // reserve headroom for procedural pillar/station BLASes
-        for (const auto& b : bp.buildings) {
-            tot += est_bld_tris(b, bld_lod_for(b, q));
+        for (size_t i = 0u; i < nb; ++i) {
+            tot += est_bld_tris(bp.buildings[i], bld_lod_for(i, q));
         }
         for (const auto& s : bp.sweeps) {
             const int l = sweep_lod_for(s, q);
@@ -1442,10 +1475,9 @@ void rebuild_scene_from_blueprint(Scene& scene, int tri_budget) {
     }
 
     // 2. Multi-threaded building extrusion across all 4 distance LODs
-    const size_t nb = bp.buildings.size();
     std::vector<int> bld_lods(nb, -1);
     for (size_t i = 0u; i < nb; ++i) {
-        const int l = bld_lod_for(bp.buildings[i], q);
+        const int l = bld_lod_for(i, q);
         bld_lods[i] = l;
         if (l == 0) ++st.bld_lod0;
         else if (l == 1) ++st.bld_lod1;
@@ -1529,7 +1561,7 @@ void rebuild_scene_from_blueprint(Scene& scene, int tri_budget) {
         ++st.inst_active;
     }
 
-    // 5. Angular-size + view-cone culling on reusable OBJ prop instances
+    // 5. Parallel angular-size + view-cone culling on reusable OBJ prop instances
     std::vector<float> blas_diag(bp.base_blas_meshes.size(), 0.05f);
     for (size_t bi = 0u; bi < bp.base_blas_meshes.size(); ++bi) {
         const auto& bm = bp.base_blas_meshes[bi];
@@ -1537,33 +1569,75 @@ void rebuild_scene_from_blueprint(Scene& scene, int tri_budget) {
     }
     const float q_inst = std::clamp(q, 0.35f, 1.10f);
     const float ang_thresh = 0.0052f / q_inst;
-    for (const auto& pi : bp.prop_instances) {
-        if (pi.blas_index < 0 || static_cast<size_t>(pi.blas_index) >= blas_diag.size()) continue;
-        const float d = std::max(0.01f, length(pi.pos - cam_pos));
-        if (has_fwd && d > 1.8f) {
-            const float dx = pi.pos.x - cam_xz.x;
-            const float dz = pi.pos.z - cam_xz.y;
-            const float dxz = std::hypot(dx, dz);
-            if (dxz > 1e-4f) {
-                const float dot_fwd = (dx * cam_fwd_xz.x + dz * cam_fwd_xz.y) / dxz;
-                if (dot_fwd < -0.15f || (d > 3.8f && dot_fwd < 0.25f)) {
-                    ++st.inst_culled;
-                    continue;
+    const size_t npi = bp.prop_instances.size();
+    auto cull_props_range = [&](size_t b0, size_t b1,
+                                std::vector<Scene::PendingInstance>& out_keep,
+                                size_t& out_act, size_t& out_cull) {
+        out_keep.reserve((b1 - b0) / 8u + 16u);
+        size_t act = 0u, culled = 0u;
+        for (size_t i = b0; i < b1; ++i) {
+            const auto& pi = bp.prop_instances[i];
+            if (pi.blas_index < 0 || static_cast<size_t>(pi.blas_index) >= blas_diag.size()) continue;
+            const float d = std::max(0.01f, length(pi.pos - cam_pos));
+            if (has_fwd && d > 1.8f) {
+                const float dx = pi.pos.x - cam_xz.x;
+                const float dz = pi.pos.z - cam_xz.y;
+                const float dxz = std::hypot(dx, dz);
+                if (dxz > 1e-4f) {
+                    const float dot_fwd = (dx * cam_fwd_xz.x + dz * cam_fwd_xz.y) / dxz;
+                    if (dot_fwd < -0.15f || (d > 3.8f && dot_fwd < 0.25f)) {
+                        ++culled;
+                        continue;
+                    }
                 }
             }
+            const float diag = blas_diag[static_cast<size_t>(pi.blas_index)] * pi.scale;
+            if ((diag < 0.032f && d > 2.2f) || (d > 12.0f && diag < 0.10f)) {
+                ++culled;
+                continue;
+            }
+            const float ang = diag / d;
+            if (ang < ang_thresh) {
+                ++culled;
+                continue;
+            }
+            out_keep.push_back(pi);
+            ++act;
         }
-        const float diag = blas_diag[static_cast<size_t>(pi.blas_index)] * pi.scale;
-        if ((diag < 0.032f && d > 2.2f) || (d > 12.0f && diag < 0.10f)) {
-            ++st.inst_culled;
-            continue;
+        out_act = act;
+        out_cull = culled;
+    };
+    if (npi >= 4096u) {
+        unsigned int nth = std::thread::hardware_concurrency();
+        if (nth == 0u) nth = 4u;
+        const size_t workers = std::min<size_t>(nth, std::max<size_t>(1u, npi / 4096u));
+        std::vector<std::vector<Scene::PendingInstance>> p_buckets(workers);
+        std::vector<size_t> p_act(workers, 0u), p_cull(workers, 0u);
+        const size_t chunk = (npi + workers - 1u) / workers;
+        std::vector<std::thread> ths;
+        ths.reserve(workers - 1u);
+        for (size_t wi = 1u; wi < workers; ++wi) {
+            const size_t b0 = wi * chunk;
+            const size_t b1 = std::min(npi, b0 + chunk);
+            ths.emplace_back([&, wi, b0, b1]() { cull_props_range(b0, b1, p_buckets[wi], p_act[wi], p_cull[wi]); });
         }
-        const float ang = diag / d;
-        if (ang < ang_thresh) {
-            ++st.inst_culled;
-            continue;
+        cull_props_range(0u, std::min(npi, chunk), p_buckets[0], p_act[0], p_cull[0]);
+        for (auto& th : ths) th.join();
+        size_t total_keep = 0u;
+        for (size_t wi = 0u; wi < workers; ++wi) {
+            total_keep += p_buckets[wi].size();
+            st.inst_active += p_act[wi];
+            st.inst_culled += p_cull[wi];
         }
-        scene.pending_instances.push_back(pi);
-        ++st.inst_active;
+        scene.pending_instances.reserve(scene.pending_instances.size() + total_keep);
+        for (size_t wi = 0u; wi < workers; ++wi) {
+            scene.pending_instances.insert(scene.pending_instances.end(), p_buckets[wi].begin(), p_buckets[wi].end());
+        }
+    } else {
+        size_t act = 0u, culled = 0u;
+        cull_props_range(0u, npi, scene.pending_instances, act, culled);
+        st.inst_active += act;
+        st.inst_culled += culled;
     }
 
     // Consume staging vectors only; `scene.blueprint` keeps master copies intact!

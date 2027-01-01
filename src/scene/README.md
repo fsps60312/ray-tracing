@@ -7,6 +7,7 @@ Shared GPU/CPU scene data structures, orbit camera, and preset registry.
 - `preset_scenes.h` — Single Source of Truth `.scene` manifest text for built-in sphere presets (`showcase`, `cornell_orbs`), parsed by C++ via `load_scene_from_text()` and extracted by `tools/build_web.py`.
 - `scene.cpp` — `OrbitCamera`, `Scene::finalize()` (shelf-packed `RGBA8` atlas for albedo + `map_Ke` emissive maps + static BVH + per-mesh local BLAS BVHs + TLAS over `pending_instances`), and preset registry (`showcase`, `cornell_orbs`, `crystal_shrine`, `taipei_city`).
 - `bvh.h` / `bvh.cpp` — 8-bin SAH static BVH (`max_depth=48`) and `build_tlas_bvh()` (`max_depth=36`, lockstep reorder, leaf `<= 4`) for shader `stack[64]` 2-level TLAS/BLAS traversal.
+- `async_updater.h` / `async_updater.cpp` — Persistent race-free background worker coalescing multi-LOD ground-detail rasterization and adaptive blueprint LOD/BVH rebuilds with generation-based invalidation.
 
 ## Invariants
 - `GpuSphere` (48 B), `GpuMaterial` (64 B), `GpuTriangle` (112 B), `GpuBvhNode` (32 B), `GpuInstance` (32 B), and `GpuCamera` (64 B) are locked by `static_assert` (`std::is_trivially_copyable_v`, `std::is_standard_layout_v`, `alignof == 16`) and must match shaders in `src/tracer/`, `tools/render_egl.cpp`, and `web/src/backend_webgpu.js`.

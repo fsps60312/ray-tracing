@@ -1,0 +1,96 @@
+#pragma once
+
+#include "io/ground_gen.h"
+#include "scene/scene.h"
+
+#include <atomic>
+#include <condition_variable>
+#include <cstdint>
+#include <memory>
+#include <mutex>
+#include <optional>
+#include <thread>
+#include <vector>
+
+namespace rt {
+
+struct GroundDetailResult {
+    GroundDetailRequest req{};
+    ImageRgba8 img{};
+    uint64_t generation = 0u;
+};
+
+struct AdaptiveLodResult {
+    std::vector<GpuTriangle> triangles;
+    std::vector<GpuBvhNode> bvh_nodes;
+    std::vector<GpuInstance> instances;
+    int tlas_root = -1;
+    LodStats lod_stats{};
+    Vec2 lod_center_xz{};
+    uint64_t generation = 0u;
+};
+
+// Persistent race-free background worker for multi-LOD ground rasterization
+// and adaptive blueprint LOD/BVH rebuilds. Uses latest-request-wins coalescing
+// and a generation counter for instant non-blocking invalidation on scene switch.
+class AsyncSceneUpdater {
+public:
+    AsyncSceneUpdater();
+    ~AsyncSceneUpdater() noexcept;
+
+    AsyncSceneUpdater(const AsyncSceneUpdater&) = delete;
+    AsyncSceneUpdater& operator=(const AsyncSceneUpdater&) = delete;
+    AsyncSceneUpdater(AsyncSceneUpdater&&) = delete;
+    AsyncSceneUpdater& operator=(AsyncSceneUpdater&&) = delete;
+
+    // Bumps generation counter and discards queued/completed stale results immediately.
+    void invalidate() noexcept;
+
+    void submit_ground_detail(std::shared_ptr<const RtgDecoded> decoded, const GroundDetailRequest& req);
+    [[nodiscard]] std::optional<GroundDetailResult> poll_ground_detail();
+    [[nodiscard]] bool ground_detail_busy() const noexcept { return gd_busy_.load(std::memory_order_acquire); }
+
+    void submit_adaptive_lod(std::shared_ptr<SceneBlueprint> blueprint,
+                             const OrbitCamera& camera,
+                             int tri_budget,
+                             int ground_mat_index,
+                             std::shared_ptr<const RtgDecoded> rtg_decoded,
+                             std::vector<uint8_t> rtg_bytes_copy);
+    [[nodiscard]] std::optional<AdaptiveLodResult> poll_adaptive_lod();
+    [[nodiscard]] bool adaptive_lod_busy() const noexcept { return lod_busy_.load(std::memory_order_acquire); }
+
+private:
+    struct PendingGd {
+        std::shared_ptr<const RtgDecoded> decoded;
+        GroundDetailRequest req{};
+        uint64_t generation = 0u;
+    };
+    struct PendingLod {
+        std::shared_ptr<SceneBlueprint> blueprint;
+        OrbitCamera camera{};
+        int tri_budget = 1850000;
+        int ground_mat_index = -1;
+        std::shared_ptr<const RtgDecoded> rtg_decoded;
+        std::vector<uint8_t> rtg_bytes;
+        uint64_t generation = 0u;
+    };
+
+    void worker_loop();
+
+    mutable std::mutex mutex_;
+    std::condition_variable cv_;
+    bool stop_ = false;
+    uint64_t generation_ = 1u;
+
+    std::optional<PendingGd> pending_gd_;
+    std::optional<GroundDetailResult> done_gd_;
+    std::atomic<bool> gd_busy_{false};
+
+    std::optional<PendingLod> pending_lod_;
+    std::optional<AdaptiveLodResult> done_lod_;
+    std::atomic<bool> lod_busy_{false};
+
+    std::thread worker_;
+};
+
+} // namespace rt

@@ -3,7 +3,7 @@ setlocal
 
 if not exist build mkdir build
 
-set SRCS=src\main.cpp src\platform\platform_win32.cpp src\gfx\gfx_gl.cpp src\ui\ui.cpp src\scene\scene.cpp src\scene\bvh.cpp src\io\deflate.cpp src\io\ground_gen.cpp src\io\png_loader.cpp src\io\obj_loader.cpp src\io\proc_mesh.cpp src\io\rtb_loader.cpp src\io\rtp_loader.cpp src\io\scene_loader.cpp src\tracer\gpu_tracer.cpp src\tracer\cpu_tracer.cpp
+set SRCS=src\main.cpp src\platform\platform_win32.cpp src\gfx\gfx_gl.cpp src\ui\ui.cpp src\scene\scene.cpp src\scene\bvh.cpp src\scene\async_updater.cpp src\io\deflate.cpp src\io\ground_gen.cpp src\io\png_loader.cpp src\io\obj_loader.cpp src\io\proc_mesh.cpp src\io\rtb_loader.cpp src\io\rtp_loader.cpp src\io\scene_loader.cpp src\tracer\gpu_tracer.cpp src\tracer\cpu_tracer.cpp
 set FLAGS=-std=c++23 -O2 -Wall -Wextra -Wshadow -Wconversion -Wsign-conversion -Wnull-dereference -Werror=return-type -Isrc -static
 set LIBS=-lopengl32 -lgdi32 -luser32
 

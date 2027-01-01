@@ -463,7 +463,10 @@ struct DU { w: u32, h: u32, exp: f32, p: f32 };
   return vec4<f32>(pos[vid], 0.0, 1.0);
 }
 @fragment fn fs(@builtin(position) p: vec4<f32>) -> @location(0) vec4<f32> {
-  var c = max(accum[min(u32(p.y), d.h-1u)*d.w + min(u32(p.x), d.w-1u)].rgb, vec3<f32>(0.0)) * d.exp;
+  let inv_s = 1.0 / max(d.p, 1.0);
+  let sx = min(u32(p.x * inv_s), d.w - 1u);
+  let sy = min(u32(p.y * inv_s), d.h - 1u);
+  var c = max(accum[sy * d.w + sx].rgb, vec3<f32>(0.0)) * d.exp;
   c = clamp((c*(2.51*c+0.03))/(c*(2.43*c+0.59)+0.14), vec3<f32>(0.0), vec3<f32>(1.0));
   return vec4<f32>(pow(c, vec3<f32>(1.0/2.2)), 1.0);
 }
@@ -517,23 +520,28 @@ struct DU { w: u32, h: u32, exp: f32, p: f32 };
 
     return {
       label: "WebGPU Compute", isFallback: false,
-      render() {
+      render(navigating) {
         if (state.geoDirty || !compBG) rebuildGeo();
-        const cam = computeCamera(w / h);
+        const sc = navigating ? 2 : 1;
+        const rw = Math.max(1, Math.ceil(w / sc));
+        const rh = Math.max(1, Math.ceil(h / sc));
+        const frameIdx = navigating ? 0 : state.frame;
+        const bounces = navigating ? Math.min(state.bounces, 2) : state.bounces;
+        const cam = computeCamera(rw / rh);
         uF.set(cam.origin_fov, 0); uF.set(cam.forward_aspect, 4); uF.set(cam.right, 8); uF.set(cam.up, 12);
-        uU[16]=w; uU[17]=h; uU[18]=state.sphereCount; uU[19]=state.frame;
+        uU[16]=rw; uU[17]=rh; uU[18]=state.sphereCount; uU[19]=frameIdx;
         uU[20]=state.bvhCount; uU[21]=state.matCount; uU[22]=Math.max(0, state.tlasRoot + 1); uU[23]=0;
-        uF[24]=state.bounces; uF[25]=state.sky; uF[26]=state.sunDirect; uF[27]=0;
+        uF[24]=bounces; uF[25]=state.sky; uF[26]=state.sunDirect; uF[27]=0;
         uF[28]=state.sunDir[0]; uF[29]=state.sunDir[1]; uF[30]=state.sunDir[2]; uF[31]=state.haze;
         device.queue.writeBuffer(uBuf, 0, uF);
-        dU[0]=w; dU[1]=h; dF[2]=state.exposure; dF[3]=0;
+        dU[0]=rw; dU[1]=rh; dF[2]=state.exposure; dF[3]=sc;
         device.queue.writeBuffer(dBuf, 0, dA);
         const enc = device.createCommandEncoder();
-        const cp = enc.beginComputePass(); cp.setPipeline(compPipe); cp.setBindGroup(0, compBG); cp.dispatchWorkgroups(Math.ceil(w/8), Math.ceil(h/8)); cp.end();
+        const cp = enc.beginComputePass(); cp.setPipeline(compPipe); cp.setBindGroup(0, compBG); cp.dispatchWorkgroups(Math.ceil(rw/8), Math.ceil(rh/8)); cp.end();
         const rp = enc.beginRenderPass({ colorAttachments: [{ view: ctx.getCurrentTexture().createView(), loadOp: "clear", storeOp: "store", clearValue: {r:0,g:0,b:0,a:1} }] });
         rp.setPipeline(renPipe); rp.setBindGroup(0, renBG); rp.draw(3); rp.end();
         device.queue.submit([enc.finish()]);
-        state.frame++;
+        if (!navigating) state.frame++;
       }
     };
   }

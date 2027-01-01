@@ -27,6 +27,7 @@ OBJ_WIN_CLI := build/obj/win_cli
 SCENE_IO_SRCS := \
 	src/scene/scene.cpp \
 	src/scene/bvh.cpp \
+	src/scene/async_updater.cpp \
 	src/io/deflate.cpp \
 	src/io/ground_gen.cpp \
 	src/io/png_loader.cpp \

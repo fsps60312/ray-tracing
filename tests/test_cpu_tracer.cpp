@@ -1,3 +1,4 @@
+#include "io/ground_gen.h"
 #include "io/png_loader.h"
 #include "io/proc_mesh.h"
 #include "io/rtb_loader.h"
@@ -5,16 +6,18 @@
 #include "io/scene_loader.h"
 #include "math/math.h"
 #include "platform/platform.h"
+#include "scene/async_updater.h"
 #include "scene/scene.h"
 #include "tracer/tracer.h"
 #include "ui/font8x8.h"
 
 #include <array>
-
+#include <chrono>
 #include <cmath>
 #include <cstdio>
 #include <cstdlib>
 #include <span>
+#include <thread>
 #include <type_traits>
 
 static void require(bool cond, const char* msg) {
@@ -440,6 +443,86 @@ int main() {
         std::printf("[test] blueprint RTP1+LOD (tight=%zu rich=%zu q=%.2f bld_cull=%zu swp_tex=%zu inst_cull=%zu)\n",
                     tris_tight, tris_rich, bsc->lod_stats.quality_scale,
                     bsc->lod_stats.bld_culled, bsc->lod_stats.sweep_tex_only, bsc->lod_stats.inst_culled);
+    }
+
+    // 15. Multi-LOD ground detail, strip-parallel RTG rasterization, & AsyncSceneUpdater worker
+    {
+        std::string rerr;
+        auto rt_sc = load_rtb_file("assets/taipei/taipei_city.rtb", &rerr);
+        require(rt_sc.has_value() && !rt_sc->ground_rtg_bytes.empty(), "taipei_city.rtb has ground_rtg_bytes");
+        auto decoded = rt_sc->ensure_rtg_decoded();
+        require(decoded != nullptr, "decode_rtg_bytes succeeds");
+
+        // Place camera at street level and verify Draft (512) -> Fine (2048) + rotating invariance
+        rt_sc->camera.target = {0.0f, 0.08f, 0.0f};
+        rt_sc->camera.yaw = 0.0f;
+        rt_sc->camera.pitch = 0.1f;
+        rt_sc->camera.distance = 1.2f;
+        const auto req_draft = rt_sc->plan_ground_detail_update(true, 2048);
+        require(req_draft.has_value() && req_draft->tier == 0 && req_draft->resolution == 512,
+                "street camera plans Tier 0 draft 512px ground detail");
+
+        auto draft_img = rasterize_rtg_decoded(*decoded, req_draft->resolution,
+                                               req_draft->focus_x - req_draft->half_win,
+                                               req_draft->focus_x + req_draft->half_win,
+                                               req_draft->focus_z - req_draft->half_win,
+                                               req_draft->focus_z + req_draft->half_win);
+        require(draft_img.has_value() && draft_img->width == 512 && draft_img->height == 512,
+                "strip-parallel draft 512px rasterization succeeds");
+        rt_sc->apply_ground_detail(*req_draft, std::move(*draft_img));
+
+        // Rotating camera in place must NOT invalidate ground detail!
+        rt_sc->camera.look(240.0f, 20.0f);
+        require(!rt_sc->plan_ground_detail_update(true, 2048).has_value(),
+                "rotating camera in place preserves ground detail without re-rasterization");
+
+        // Fine update should upgrade 512 -> 2048 at same tier
+        const auto req_fine = rt_sc->plan_ground_detail_update(false, 2048);
+        require(req_fine.has_value() && req_fine->tier == 0 && req_fine->resolution == 2048,
+                "settled street camera upgrades Tier 0 to fine 2048px");
+
+        // Mid-altitude camera selects Tier 1 (1536px fine), high-altitude selects Tier 2 (1024px fine), basin selects Tier 3
+        rt_sc->camera.yaw = 0.0f;
+        rt_sc->camera.pitch = 0.1f;
+        rt_sc->camera.target = {0.0f, 1.2f, 0.0f};
+        rt_sc->camera.distance = 8.0f;
+        const auto req_t1 = rt_sc->plan_ground_detail_update(false, 2048);
+        require(req_t1.has_value() && req_t1->tier == 1 && req_t1->resolution == 1536,
+                "mid-altitude camera plans Tier 1 1536px");
+        rt_sc->camera.target = {0.0f, 6.0f, 0.0f};
+        rt_sc->camera.distance = 22.0f;
+        const auto req_t2 = rt_sc->plan_ground_detail_update(false, 2048);
+        require(req_t2.has_value() && req_t2->tier == 2 && req_t2->resolution == 1024,
+                "high-altitude camera plans Tier 2 1024px");
+        rt_sc->camera.target = {0.0f, 20.0f, 0.0f};
+        rt_sc->camera.distance = 45.0f;
+        const auto req_t3 = rt_sc->plan_ground_detail_update(false, 2048);
+        require(req_t3.has_value() && req_t3->tier == 3,
+                "global overview camera disables local detail overlay (Tier 3)");
+
+        // Background AsyncSceneUpdater round-trip + invalidation check
+        AsyncSceneUpdater updater;
+        updater.submit_ground_detail(decoded, *req_draft);
+        std::optional<GroundDetailResult> gd_res;
+        for (int tries = 0; tries < 200 && !gd_res; ++tries) {
+            gd_res = updater.poll_ground_detail();
+            if (!gd_res) std::this_thread::sleep_for(std::chrono::milliseconds(5));
+        }
+        require(gd_res.has_value() && gd_res->img.width == 512, "AsyncSceneUpdater delivers ground detail");
+
+        updater.submit_ground_detail(decoded, *req_draft);
+        updater.invalidate();
+        std::this_thread::sleep_for(std::chrono::milliseconds(20));
+        require(!updater.poll_ground_detail().has_value(), "AsyncSceneUpdater invalidate discards stale result");
+
+        // Split dirty flags check
+        rt_sc->dirty = false;
+        rt_sc->atlas_dirty = false;
+        rt_sc->materials_dirty = false;
+        rt_sc->sync_material_params();
+        require(rt_sc->materials_dirty && !rt_sc->dirty && !rt_sc->atlas_dirty,
+                "sync_material_params sets only materials_dirty");
+        std::printf("[test] multi-LOD ground detail + AsyncSceneUpdater OK (T0=512/2048, T1=1536, T2=1024, T3=global)\n");
     }
 
     std::printf("ALL TESTS PASSED\n");

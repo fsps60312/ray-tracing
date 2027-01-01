@@ -50,6 +50,7 @@
     const scale = state.distance * 0.0022;
     for (let i = 0; i < 3; i++) state.target[i] += cam.right[i] * (-dx * scale) + cam.up[i] * (dy * scale);
     state.frame = 0;
+    state.lastMoveAt = performance.now();
   }
   function lookCamera(dx, dy) {
     const eye = computeCamera(canvas.width / canvas.height).origin_fov;
@@ -60,15 +61,18 @@
     state.target[1] = eye[1] - Math.sin(state.pitch) * state.distance;
     state.target[2] = eye[2] - Math.cos(state.yaw) * cp * state.distance;
     state.frame = 0;
+    state.lastMoveAt = performance.now();
   }
   function orbitCamera(dx, dy) {
     state.yaw -= dx * 0.007;
     state.pitch = Math.max(-1.45, Math.min(1.45, state.pitch + dy * 0.007));
     state.frame = 0;
+    state.lastMoveAt = performance.now();
   }
   function zoomCamera(delta) {
     state.distance = Math.max(0.2, Math.min(500.0, state.distance * Math.exp(-delta * 0.12)));
     state.frame = 0;
+    state.lastMoveAt = performance.now();
   }
   function cycleScene() {
     const ids = Array.from(sceneSel.options).map(o => o.value);
@@ -191,6 +195,7 @@
         state.target[i] += (cam.forward_aspect[i] * fwd + cam.right[i] * rgt + cam.up[i] * up) * spd;
       }
       state.frame = 0;
+      state.lastMoveAt = performance.now();
     }
     const zd = ((heldKeys.has("+")||heldKeys.has("="))?1:0) - ((heldKeys.has("-")||heldKeys.has("_"))?1:0);
     if (zd) zoomCamera(zd * 4.0 * dt * mul);

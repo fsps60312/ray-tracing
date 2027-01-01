@@ -4,10 +4,12 @@
 
 #include <cstdint>
 #include <filesystem>
+#include <memory>
 #include <optional>
 #include <span>
 #include <string>
 #include <type_traits>
+#include <vector>
 
 namespace rt {
 
@@ -51,6 +53,26 @@ struct RtgRoad {
     float width_m;
 };
 static_assert(sizeof(RtgRoad) == 12);
+
+struct RtgDecoded {
+    RtgHeader hdr{};
+    std::vector<uint16_t> dem_dm;
+    std::vector<RtgPoly> parks;
+    std::vector<RtgRiver> rivers;
+    std::vector<RtgRoad> roads;
+    std::vector<uint16_t> pts_q;
+};
+
+[[nodiscard]] std::shared_ptr<const RtgDecoded> decode_rtg_bytes(std::span<const uint8_t> bytes,
+                                                                 std::string* out_error = nullptr);
+
+[[nodiscard]] std::optional<ImageRgba8> rasterize_rtg_decoded(const RtgDecoded& decoded,
+                                                              int resolution,
+                                                              float sub_x0,
+                                                              float sub_x1,
+                                                              float sub_z0,
+                                                              float sub_z1,
+                                                              std::string* out_error = nullptr);
 
 [[nodiscard]] std::optional<ImageRgba8> rasterize_rtg_region(std::span<const uint8_t> bytes,
                                                              int resolution,

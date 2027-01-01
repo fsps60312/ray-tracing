@@ -268,6 +268,17 @@ GpuTexture gfx_create_texture_rgba8(int width, int height, std::span<const uint8
     return GpuTexture(gl_util::create_rgba8_texture(width, height, rgba));
 }
 
+void gfx_upload_texture_rgba8(const GpuTexture& tex, int width, int height, std::span<const uint8_t> rgba) {
+    if (!tex || width <= 0 || height <= 0 ||
+        rgba.size() < static_cast<size_t>(width) * static_cast<size_t>(height) * 4u) {
+        return;
+    }
+    glBindTexture(GL_TEXTURE_2D, tex.id());
+    glPixelStorei(GL_UNPACK_ALIGNMENT, 1);
+    glTexSubImage2D(GL_TEXTURE_2D, 0, 0, 0, width, height, GL_RGBA, GL_UNSIGNED_BYTE, rgba.data());
+    glBindTexture(GL_TEXTURE_2D, 0);
+}
+
 GpuProgram gfx_create_compute_program(std::string_view glsl_src) {
     const GLuint cs = compile_shader(GL_COMPUTE_SHADER, glsl_src);
     if (!cs) return GpuProgram{};
