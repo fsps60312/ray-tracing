@@ -1061,7 +1061,7 @@ void generate_proc_building(std::vector<GpuTriangle>& out, const ProcBuildingDes
         }
     }
 
-    // Architectural concrete rooftop parapet coping rim (0.95 m) on all close-up flat-roof buildings
+    // Architectural concrete rooftop parapet coping rim (0.95 m) using pure facade spandrel band (zero green roof paint!)
     if (lod == 0 && b.roof_shape == 0u && h >= 0.08f && n >= 3u) {
         const float par_h = 0.0095f;
         const float y_par = b.y_top + par_h;
@@ -1070,11 +1070,11 @@ void generate_proc_building(std::vector<GpuTriangle>& out, const ProcBuildingDes
             const Vec2& c = pts[(i + 1u) % n];
             const float elen = std::hypot(c.x - a.x, c.y - a.y);
             if (elen < 1e-4f) continue;
-            const float pu = std::max(0.25f, elen * 18.0f);
-            emit_quad(out, b.roof_mat,
+            const float pu = std::max(0.25f, elen / uvs);
+            emit_quad(out, b.wall_mat,
                       {a.x, b.y_top, a.y}, {c.x, b.y_top, c.y},
                       {c.x, y_par, c.y}, {a.x, y_par, a.y},
-                      {0.0f, 0.0f}, {pu, 0.0f}, {pu, 0.35f}, {0.0f, 0.35f});
+                      {0.0f, 0.005f}, {pu, 0.005f}, {pu, 0.035f}, {0.0f, 0.035f});
         }
     }
 
@@ -1535,8 +1535,8 @@ void rebuild_scene_from_blueprint(Scene& scene, int tri_budget) {
         const auto& bm = bp.base_blas_meshes[bi];
         blas_diag[bi] = std::max(0.01f, length(bm.bmax - bm.bmin));
     }
-    const float q_inst = std::clamp(q, 0.35f, 1.25f);
-    const float ang_thresh = 0.0042f / q_inst;
+    const float q_inst = std::clamp(q, 0.35f, 1.10f);
+    const float ang_thresh = 0.0052f / q_inst;
     for (const auto& pi : bp.prop_instances) {
         if (pi.blas_index < 0 || static_cast<size_t>(pi.blas_index) >= blas_diag.size()) continue;
         const float d = std::max(0.01f, length(pi.pos - cam_pos));
@@ -1552,7 +1552,12 @@ void rebuild_scene_from_blueprint(Scene& scene, int tri_budget) {
                 }
             }
         }
-        const float ang = (blas_diag[static_cast<size_t>(pi.blas_index)] * pi.scale) / d;
+        const float diag = blas_diag[static_cast<size_t>(pi.blas_index)] * pi.scale;
+        if ((diag < 0.032f && d > 2.2f) || (d > 12.0f && diag < 0.10f)) {
+            ++st.inst_culled;
+            continue;
+        }
+        const float ang = diag / d;
         if (ang < ang_thresh) {
             ++st.inst_culled;
             continue;

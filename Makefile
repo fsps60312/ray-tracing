@@ -203,7 +203,7 @@ taipei-fetch:
 
 taipei-showcase: pack-rtb
 	$(PYTHON) tools/taipei/build_city.py --profile showcase --out-dir assets/taipei --scene-out assets/scenes/taipei_city.scene
-	./build/pack_rtb assets/scenes/taipei_city.scene assets/taipei/taipei_city.rtb --tri-budget 550000
+	./build/pack_rtb assets/scenes/taipei_city.scene assets/taipei/taipei_city.rtb --tri-budget 620000
 	$(PYTHON) tools/compress_rtb.py assets/taipei/taipei_city.rtb
 
 taipei-full: pack-rtb

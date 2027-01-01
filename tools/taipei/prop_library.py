@@ -784,22 +784,23 @@ def _gen_tree_trunk_unit(out_dir: pathlib.Path) -> int:
 
 def _gen_tree_canopy_unit(out_dir: pathlib.Path) -> int:
     ob = _new_ob()
-    # Organic 10-tuft broken-silhouette subtropical banyan/camphor foliage cluster in 4 natural greens
+    # Single complete sculpted 11-tuft spreading subtropical banyan crown (segs=8, rings=4 -> 528 tris total, zero nested cluster overlap!)
     tufts = (
-        ("prop_leaf_deep",    0.0000, 0.0090,  0.0000, 0.0135, 0.0085, 0.0125),
-        ("prop_leaf_deep",   -0.0110, 0.0080, -0.0075, 0.0102, 0.0068, 0.0095),
-        ("prop_leaf_deep",    0.0110, 0.0082, -0.0068, 0.0098, 0.0065, 0.0092),
-        ("prop_leaf_dark",   -0.0145, 0.0120,  0.0055, 0.0094, 0.0070, 0.0088),
-        ("prop_leaf_dark",    0.0145, 0.0125,  0.0050, 0.0092, 0.0068, 0.0088),
-        ("prop_leaf_dark",    0.0010, 0.0128, -0.0135, 0.0095, 0.0068, 0.0086),
-        ("prop_leaf_bright",  0.0095, 0.0168,  0.0065, 0.0090, 0.0068, 0.0086),
-        ("prop_leaf_bright", -0.0092, 0.0174,  0.0075, 0.0088, 0.0066, 0.0084),
-        ("prop_leaf_sun",    -0.0030, 0.0222,  0.0035, 0.0082, 0.0060, 0.0078),
-        ("prop_leaf_sun",     0.0045, 0.0228, -0.0045, 0.0078, 0.0056, 0.0074),
+        ("prop_leaf_deep",    0.0000, 0.0110,  0.0000, 0.0165, 0.0095, 0.0155),
+        ("prop_leaf_deep",   -0.0155, 0.0095, -0.0095, 0.0125, 0.0076, 0.0118),
+        ("prop_leaf_deep",    0.0158, 0.0098, -0.0090, 0.0122, 0.0074, 0.0115),
+        ("prop_leaf_dark",   -0.0195, 0.0138,  0.0085, 0.0120, 0.0082, 0.0114),
+        ("prop_leaf_dark",    0.0195, 0.0142,  0.0082, 0.0118, 0.0080, 0.0112),
+        ("prop_leaf_dark",    0.0012, 0.0148, -0.0188, 0.0124, 0.0082, 0.0112),
+        ("prop_leaf_bright",  0.0130, 0.0198,  0.0110, 0.0115, 0.0080, 0.0110),
+        ("prop_leaf_bright", -0.0128, 0.0204,  0.0118, 0.0114, 0.0078, 0.0108),
+        ("prop_leaf_bright",  0.0005, 0.0218, -0.0115, 0.0118, 0.0082, 0.0108),
+        ("prop_leaf_sun",    -0.0078, 0.0268,  0.0032, 0.0108, 0.0074, 0.0102),
+        ("prop_leaf_sun",     0.0082, 0.0272, -0.0038, 0.0105, 0.0072, 0.0100),
     )
     for mat, cx, cy, cz, rx, ry, rz in tufts:
-        _add_ellipsoid(ob, mat, cx, cy, cz, rx, ry, rz, segs=7, rings=3)
-    return ob.write(out_dir / "tree_canopy_unit.obj", "Organic 10-tuft subtropical tree foliage cluster (4 natural greens)")
+        _add_ellipsoid(ob, mat, cx, cy, cz, rx, ry, rz, segs=8, rings=4)
+    return ob.write(out_dir / "tree_canopy_unit.obj", "Sculpted smooth 11-tuft spreading subtropical banyan crown (4 natural greens)")
 
 
 def _build_sedan(out_dir: pathlib.Path, fname: str, body_mat: str, is_taxi: bool) -> int:
@@ -1292,12 +1293,9 @@ def generate_prop_library(out_dir: pathlib.Path) -> dict[str, int]:
             ("street_lamp_arm.obj", 0.0, 0.0695, 0.0, 0.0, 1.0, ""),
             ("street_lamp_arm.obj", 0.0, 0.0695, 0.0, 180.0, 1.0, ""),
         ]),
-        ("tree_banyan_assembly.obj", "Composite Taipei banyan street tree (pit + trunk + 4 staggered multi-scale canopies)", [
+        ("tree_banyan_assembly.obj", "Composite Taipei banyan street tree (pit + trunk + sculpted smooth 11-tuft crown)", [
             ("tree_trunk_unit.obj", 0.0, 0.0, 0.0, 0.0, 1.0, ""),
-            ("tree_canopy_unit.obj", 0.000, 0.030, 0.000, 0.0, 1.15, ""),
-            ("tree_canopy_unit.obj", 0.013, 0.033, 0.008, 118.0, 0.90, ""),
-            ("tree_canopy_unit.obj", -0.012, 0.032, -0.008, 232.0, 0.88, "prop_leaf_dark"),
-            ("tree_canopy_unit.obj", 0.001, 0.043, 0.002, 54.0, 0.76, "prop_leaf_sun"),
+            ("tree_canopy_unit.obj", 0.000, 0.029, 0.000, 0.0, 1.12, ""),
         ]),
         ("traffic_signal_assembly.obj", "Composite cantilever traffic mast + 3-aspect housing + glowing red lens + street sign", [
             ("pole_base_plinth.obj", 0.0, 0.0, 0.0, 0.0, 1.0, ""),

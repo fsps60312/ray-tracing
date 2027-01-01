@@ -7,7 +7,28 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
-## [0.17.0] - 2027-01-01
+## [0.18.0] - 2027-01-01
+
+### Added
+- **4 new iconic real-life Taipei viewpoints (`assets/scenes/taipei_views.json`, now 17 official views):**
+  - `taipei_ximending` — Ximending Exit 6 & Hanzhong St Pedestrian Plaza (Afternoon Sun)
+  - `taipei_daan_park` — Daan Forest Park Eco-Pond & Canopy Toward Taipei 101 (Afternoon Sun)
+  - `taipei_dihua_street` — Dihua Street Sec 1 Historic Shophouse Corridor (Afternoon Sun)
+  - `taipei_dahu_park` — Dahu Park Lake & Neihu Foothills (Afternoon Sun)
+- **Universal road-carriageway clearance, mega-park canopy, & urban-retail corridors (`tools/taipei/street_detail.py`):**
+  - Added spatial `carr_grid` (`in_any_carriageway()`) preventing sidewalk trees, lamps, YouBike docks, and utility boxes from landing inside any parallel road's asphalt.
+  - Sorted `park_polys` area-descending with proportional quotas and deterministic hashed cell fill (**14,000** park trees with sunlit lawn clearings and 4-cardinal shoreline clearance — Daan Forest Park jumped `79 → 641` trees).
+  - Added 3-tier urban-morphology street-corridor storefront, vertical sign, and alternating balcony/AC pass (**10,000** facades in `full` profile).
+
+### Changed
+- **Sculpted single-crown banyan BLAS & micro-prop culling (`tools/taipei/prop_library.py`, `src/io/proc_mesh.cpp`):**
+  - Replaced 3–4 nested overlapping canopy clusters with a single sculpted smooth 11-tuft crown (`segs=8, rings=4`, `679` total tree tris; `9,877` total unique prop tris) and tightened distant micro-prop culling (`q_inst <= 1.10`, `ang_thresh = 0.0052/q_inst`, hard sub-pixel distance cull) — cutting 128 SPP street renders to **`9.14 s`** (`taipei_street_view`, **44× faster** than unpruned nested clusters!), **`8.87 s`** (`taipei_ximending`), **`11.61 s`** (`taipei_dihua_street`), **`16.94 s`** (`taipei_daan_park`), and **`3.39 s`** (`taipei_dahu_park`).
+- **Showcase RTB budget sync (`Makefile`):** Bumped `taipei-showcase` `--tri-budget 620000` (`547,834` tris, `14.54 MB` RTB1) so `assets/taipei/taipei_city.rtb` matches `assets/scenes/taipei_city.scene` 1:1.
+
+### Fixed
+- **Inland lakes & park ponds buried underground (`tools/taipei/build_city.py`):** Removed the `min(terrain.sample_y, 0.14)` cap that buried every inland lake above 14 m (e.g., Dahu Lake at `~19.7 m`, Bihu Lake) beneath flat terrain. Conformed inland water bodies smoothly to `mesh_y` (`min(mesh_y, med_y + 0.012) + 0.22–0.45 m`) with a tucked `60 cm` granite shoreline curb collar (eliminating both floating shadow gaps and tall concrete pool walls).
+- **Blocky ground pixels, overlapping red curb seams, & bare residential streets (`src/io/ground_gen.cpp`):** Replaced coarse `50–83 cm` nearest-neighbor ground/park hash noise with bilinear `smooth_noise2()` concrete/turf micro-textures; added a `street_mode` road-interior ownership mask (`road_owner`) so merging/dual-carriageway red curb & white shoulder lines never slice across adjacent travel lanes; extended sidewalk pavers, granite curbs, red curb lines, and intersection clearing to narrow residential/historic streets (`hw_class == 1`).
+- **Bright green rooftop parapet rims (`src/io/proc_mesh.cpp`):** Switched LOD 0 `0.95 m` exterior parapet rims from `b.roof_mat` (bright green PU waterproofing) to `b.wall_mat` pure spandrel UV band (`v = 0.005..0.035`).
 
 ## [0.17.0] - 2027-01-01
 

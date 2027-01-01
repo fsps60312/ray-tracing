@@ -1,4 +1,4 @@
-# DIY C++23 Ray Tracer (`v0.17.0`)
+# DIY C++23 Ray Tracer (`v0.18.0`)
 
 A zero-external-dependency **C++23** GPU/CPU path tracer supporting open/portable **`.obj` / `.mtl` / `.png` / `.scene`** assets with BVH acceleration, an OpenGL 4.3 compute backend, a matching pure-C++ CPU debug tracer (`Shift + LMB` / `Space` pixel inspector), a DIY immediate-mode UI, a multi-scene render gallery, and a self-contained **WebGPU / WebGL 2** browser preview.
 
@@ -13,25 +13,33 @@ A zero-external-dependency **C++23** GPU/CPU path tracer supporting open/portabl
 
 ## Example Renders
 
-| Liberty Square & CKS Hall (`taipei_cks_memorial`) | Beimen & Shin Kong Tower (`taipei_beimen`) | Songren Rd Lane 253 (`taipei_101_lane`) |
+| Daan Forest Park (`taipei_daan_park`) | Dahu Park Lake (`taipei_dahu_park`) | Ximending Exit 6 (`taipei_ximending`) |
 | :---: | :---: | :---: |
-| ![Taipei CKS Memorial](docs/renders/taipei_cks_memorial.png) | ![Taipei Beimen North Gate](docs/renders/taipei_beimen.png) | ![Taipei 101 Lane 253](docs/renders/taipei_101_lane.png) |
+| ![Taipei Daan Forest Park](docs/renders/taipei_daan_park.png) | ![Taipei Dahu Park Lake](docs/renders/taipei_dahu_park.png) | ![Taipei Ximending Plaza](docs/renders/taipei_ximending.png) |
 
-| Dadaocheng Wharf Sunset (`taipei_dadaocheng_sunset`) | Taipei City (`taipei_city` — 12 Districts) | Xiangshan Dusk (`taipei_xiangshan_twilight`) |
+| Dihua Street Sec 1 (`taipei_dihua_street`) | Liberty Square & CKS Hall (`taipei_cks_memorial`) | Beimen & Shin Kong Tower (`taipei_beimen`) |
 | :---: | :---: | :---: |
-| ![Taipei Dadaocheng Sunset](docs/renders/taipei_dadaocheng_sunset.png) | ![Taipei City](docs/renders/taipei_city.png) | ![Taipei Xiangshan Dusk](docs/renders/taipei_xiangshan_twilight.png) |
+| ![Taipei Dihua Street](docs/renders/taipei_dihua_street.png) | ![Taipei CKS Memorial](docs/renders/taipei_cks_memorial.png) | ![Taipei Beimen North Gate](docs/renders/taipei_beimen.png) |
 
-| Xinyi & Keelung (`taipei_street_view`) | Xinyi Blvd Twilight (`taipei_street_twilight`) | Taipei Main Station (`taipei_main_station_street`) |
+| Songren Rd Lane 253 (`taipei_101_lane`) | Dadaocheng Wharf Sunset (`taipei_dadaocheng_sunset`) | Taipei City (`taipei_city` — 12 Districts) |
 | :---: | :---: | :---: |
-| ![Taipei Street View](docs/renders/taipei_street_view.png) | ![Taipei Boulevard Twilight](docs/renders/taipei_street_twilight.png) | ![Taipei Main Station Street](docs/renders/taipei_main_station_street.png) |
+| ![Taipei 101 Lane 253](docs/renders/taipei_101_lane.png) | ![Taipei Dadaocheng Sunset](docs/renders/taipei_dadaocheng_sunset.png) | ![Taipei City](docs/renders/taipei_city.png) |
 
-| Nanjing E & Songjiang (`taipei_zhongshan_street`) | Dazhi Bridge → Grand Hotel (`taipei_dazhi_bridge`) | Wenhu Line MRT Viaduct (`taipei_mrt_viaduct`) |
+| Xiangshan Dusk (`taipei_xiangshan_twilight`) | Xinyi & Keelung (`taipei_street_view`) | Xinyi Blvd Twilight (`taipei_street_twilight`) |
 | :---: | :---: | :---: |
-| ![Taipei Zhongshan Street](docs/renders/taipei_zhongshan_street.png) | ![Taipei Dazhi Bridge](docs/renders/taipei_dazhi_bridge.png) | ![Taipei MRT Viaduct](docs/renders/taipei_mrt_viaduct.png) |
+| ![Taipei Xiangshan Dusk](docs/renders/taipei_xiangshan_twilight.png) | ![Taipei Street View](docs/renders/taipei_street_view.png) | ![Taipei Boulevard Twilight](docs/renders/taipei_street_twilight.png) |
 
-| Nanjing Fuxing MRT Station (`taipei_mrt_station`) | Crystal Shrine (`crystal_shrine` — OBJ/MTL/PNG/BVH) | Studio Spheres (`showcase`) |
+| Taipei Main Station (`taipei_main_station_street`) | Nanjing E & Songjiang (`taipei_zhongshan_street`) | Dazhi Bridge → Grand Hotel (`taipei_dazhi_bridge`) |
 | :---: | :---: | :---: |
-| ![Taipei MRT Station](docs/renders/taipei_mrt_station.png) | ![Crystal Shrine](docs/renders/crystal_shrine.png) | ![Studio Spheres](docs/renders/showcase.png) |
+| ![Taipei Main Station Street](docs/renders/taipei_main_station_street.png) | ![Taipei Zhongshan Street](docs/renders/taipei_zhongshan_street.png) | ![Taipei Dazhi Bridge](docs/renders/taipei_dazhi_bridge.png) |
+
+| Wenhu Line MRT Viaduct (`taipei_mrt_viaduct`) | Nanjing Fuxing MRT Station (`taipei_mrt_station`) | Crystal Shrine (`crystal_shrine` — OBJ/MTL/PNG/BVH) |
+| :---: | :---: | :---: |
+| ![Taipei MRT Viaduct](docs/renders/taipei_mrt_viaduct.png) | ![Taipei MRT Station](docs/renders/taipei_mrt_station.png) | ![Crystal Shrine](docs/renders/crystal_shrine.png) |
+
+| Studio Spheres (`showcase`) | | |
+| :---: | :---: | :---: |
+| ![Studio Spheres](docs/renders/showcase.png) | | |
 
 See [docs/GALLERY.md](docs/GALLERY.md) for render specs, [docs/DATA_LICENSES.md](docs/DATA_LICENSES.md) for open-data attributions (ODbL v1.0 / OGDL v1.0), and [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) for architecture & memory layout details.
 
@@ -46,8 +54,8 @@ See [docs/GALLERY.md](docs/GALLERY.md) for render specs, [docs/DATA_LICENSES.md]
 | `make test` | Run CPU tracer unit & `constexpr` layout tests |
 | `make test-san` | Run CPU tracer tests under ASan + UBSan |
 | `make render-examples` | Headlessly render all registered scenes (GPU-accelerated 512 SPP) to `docs/renders/*.png` |
-| `make taipei-fetch` / `make taipei-showcase` / `make taipei-full` | Fetch open-data Taipei OSM & Mapzen/SRTM DEM in parallel (`data/taipei/`, gitignored, incl. river/park multipolygons, cycleways & New Taipei rim) and build showcase (`assets/taipei/taipei_city.rtb`, **535,242** tris test-loaded) or full parametric blueprint (`build/taipei/taipei_city.rtp`, **191,870** bldgs, **1,584** parks, **2,380** cycleways, **160,588** instances, **14.70 MB** RTP1) reusing **41** `assets/props/` units (**10,221** unique tris) |
-| `make preview-taipei-views` / `make render-taipei-views` | Replay JSON-configured Taipei views (`assets/scenes/taipei_views.json`, **13 views**, defaults to `build/taipei/taipei_city.rtp`) at 64 SPP (`preview`), 128 SPP fast-iteration (`official`), or 512 SPP (`final`) |
+| `make taipei-fetch` / `make taipei-showcase` / `make taipei-full` | Fetch open-data Taipei OSM & Mapzen/SRTM DEM in parallel (`data/taipei/`, gitignored, incl. river/park multipolygons, cycleways & New Taipei rim) and build showcase (`assets/taipei/taipei_city.rtb`, **547,834** tris, **14.54 MB** RTB1) or full parametric blueprint (`build/taipei/taipei_city.rtp`, **191,870** bldgs, **1,584** parks, **2,380** cycleways, **169,194** instances, **15.40 MB** RTP1) reusing **41** `assets/props/` units (**9,877** unique tris) |
+| `make preview-taipei-views` / `make render-taipei-views` | Replay JSON-configured Taipei views (`assets/scenes/taipei_views.json`, **17 views**, defaults to `build/taipei/taipei_city.rtp`) at 64 SPP (`preview`), 128 SPP fast-iteration (`official`), or 512 SPP (`final`) |
 | `./build/raytracer path/to/model.{obj,scene,rtb,rtp}` | Open any standalone `.obj`, `.scene`, prebuilt-BVH `.rtb`, or parametric multi-LOD `.rtp` file directly (also supports `render_cli --file <path> --tri-budget N`) |
 | `make web` | Extract and validate `web/blogspot-embed.html` from `web/index.html` |
 | `make dashboard` | Launch local dev progress dashboard at `http://127.0.0.1:8765` (live halfway render preview + `/live` pop-out, CPU/RAM/GPU telemetry, task progress % & ETA, logs, renders + side-by-side compare, local `/web/` preview) |

@@ -188,7 +188,20 @@ def _build_ribbon_river(ob: ObjBuilder, pts_xz: list[tuple[float, float]], half_
     return tris
 
 
-def _build_rivers(out_dir: pathlib.Path, terrain: TerrainSampler, profile: str) -> int:
+def _point_in_water_poly(px: float, pz: float, poly: list[tuple[float, float]]) -> bool:
+    inside = False
+    n = len(poly)
+    j = n - 1
+    for i in range(n):
+        xi, zi = poly[i]
+        xj, zj = poly[j]
+        if ((zi > pz) != (zj > pz)) and (px < (xj - xi) * (pz - zi) / ((zj - zi) if abs(zj - zi) > 1e-12 else 1e-12) + xi):
+            inside = not inside
+        j = i
+    return inside
+
+
+def _build_rivers(out_dir: pathlib.Path, terrain: TerrainSampler, mesh_y, profile: str) -> int:
     ob = ObjBuilder("taipei_city.mtl")
     count = 0
     kept: list[tuple[float, list[tuple[float, float]]]] = []
@@ -202,8 +215,41 @@ def _build_rivers(out_dir: pathlib.Path, terrain: TerrainSampler, profile: str) 
                 kept.append((area, p))
         kept.sort(key=lambda t: t[0], reverse=True)
         limit = 120 if profile == "showcase" else len(kept)
-        for _, p in kept[:limit]:
-            count += ob.add_flat_polygon(p, lambda x, z: min(terrain.sample_y(x, z), 0.14), "taipei_river", y_offset=0.016, uv_scale=0.06)
+        for area, p in kept[:limit]:
+            ys_edge = sorted(mesh_y(x, z) for x, z in p)
+            min_y = ys_edge[0]
+            med_y = ys_edge[len(ys_edge) // 2]
+            p70_y = ys_edge[min(len(ys_edge) - 1, int(len(ys_edge) * 0.70))]
+            # Case A: low-basin tidal rivers (Tamsui, Keelung, Xindian)
+            if area >= 2.0 and med_y <= 0.125:
+                count += ob.add_flat_polygon(p, lambda x, z: min(mesh_y(x, z), 0.12), "taipei_river", y_offset=0.008, uv_scale=0.06)
+                continue
+            # Case B: inland lakes & park ponds — conform smoothly to terrain with flush offset & low 60 cm curb collar
+            max_cap = med_y + 0.012
+            surf_off = 0.0045 if area >= 2.0 else 0.0022
+            def _y_water(x: float, z: float, mc: float = max_cap, so: float = surf_off) -> float:
+                return min(mesh_y(x, z), mc) + so
+            count += ob.add_flat_polygon(p, _y_water, "taipei_river", y_offset=0.0, uv_scale=0.06)
+            if profile != "showcase" or area >= 0.5:
+                ccw_pos = signed_area_2d(p) > 0.0
+                n = len(p)
+                for i in range(n):
+                    ax, az = p[i]
+                    bx, bz = p[(i + 1) % n]
+                    elen = math.hypot(bx - ax, bz - az)
+                    if elen < 1e-4:
+                        continue
+                    ya = _y_water(ax, az)
+                    yb = _y_water(bx, bz)
+                    ya_top, ya_bot = ya + 0.0002, ya - 0.0065
+                    yb_top, yb_bot = yb + 0.0002, yb - 0.0065
+                    if ccw_pos:
+                        ob.add_quad("taipei_curb", (ax, ya_bot, az), (bx, yb_bot, bz), (bx, yb_top, bz), (ax, ya_top, az),
+                                    uv0=(0.0, 0.0), uv1=(elen * 4.0, 0.0), uv2=(elen * 4.0, 1.0), uv3=(0.0, 1.0))
+                    else:
+                        ob.add_quad("taipei_curb", (bx, yb_bot, bz), (ax, ya_bot, az), (ax, ya_top, az), (bx, yb_top, bz),
+                                    uv0=(0.0, 0.0), uv1=(elen * 4.0, 0.0), uv2=(elen * 4.0, 1.0), uv3=(0.0, 1.0))
+                    count += 2
 
     # Fallback ribbon only when real OSM river multipolygons are absent (never overlap Keelung/Tamsui/Xindian polygons!)
     if len(kept) < 10:
@@ -671,14 +717,14 @@ def main(argv: list[str] | None = None) -> int:
     t_nz = 120 if args.profile == "showcase" else 200
     # Terrain mesh is now generated on the fly in C++ via `terrain_dem` from taipei_ground.rtg!
     t_tris = t_nx * t_nz * 2
-    r_tris = _build_rivers(out_dir, terrain, args.profile)
+    mesh_y = _make_terrain_mesh_sampler(terrain, t_nx, t_nz, TERRAIN_X0, TERRAIN_X1, TERRAIN_Z0, TERRAIN_Z1)
+    r_tris = _build_rivers(out_dir, terrain, mesh_y, args.profile)
     b_tris = build_bridges_obj(out_dir, terrain)
     l_tris = build_landmarks_obj(out_dir, terrain)
     intersections = build_road_graph(roads, min_hw_class=2)
     print(f"[taipei] Road graph: {len(intersections)} merged surface intersections across 12 districts")
     from tools.taipei.street_detail import load_street_config
     scfg = load_street_config(street_cfg)
-    mesh_y = _make_terrain_mesh_sampler(terrain, t_nx, t_nz, TERRAIN_X0, TERRAIN_X1, TERRAIN_Z0, TERRAIN_Z1)
     _, upgraded_aprons, _ = build_city_arterial_roads_obj(out_dir, roads, intersections, mesh_y, args.profile, scfg.get("rules"))
 
     elevated_rails = load_osm_elevated_rail(OSM_DIR)

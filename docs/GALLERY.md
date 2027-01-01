@@ -4,6 +4,40 @@ Example renders generated headlessly from the exact same `ScenePreset` definitio
 
 ---
 
+## v0.18.0 — 2027-01-01
+
+***4 new iconic real-life Taipei viewpoints + 6 generic city-wide realism & performance fixes:** un-buried all inland lakes/ponds above 14 m (conforming smoothly to terrain with tucked 60 cm stone collars), replaced blocky ground/turf hash noise with bilinear `smooth_noise2()`, added a `street_mode` road-overlap ownership mask, extended sidewalk pavers & red curbs to residential streets (`hw_class == 1`), fixed bright green rooftop parapet rims (`b.wall_mat` spandrel band), added universal carriageway clearance (`in_any_carriageway()`) + area-weighted mega-park canopy (**14,000** park trees; Daan Park `79 → 641`) + 3-tier retail/shophouse corridors (**10,000** facades), and sculpted a lean single-crown 11-tuft banyan BLAS (**`9,877` unique prop tris**) — cutting `taipei_street_view` to **`9.14 s`** @ 128 SPP (**44× faster** than unpruned nested clusters!). `build/taipei/taipei_city.rtp` (**`15.40 MB`**, **`191,870` buildings**, **`169,194` instances**); `assets/taipei/taipei_city.rtb` (**`14.54 MB`**, **`547,834` tris**); **17 official Taipei views** at **128 SPP** (`final` preserves 512 SPP).*
+
+### Daan Forest Park — Eco-Pond & Canopy Toward Taipei 101 (`taipei_daan_park`, Afternoon Sun, 128 SPP)
+![Taipei Daan Forest Park](renders/taipei_daan_park.png)
+* **Version:** `v0.18.0` | **Settings:** `800x450`, 128 SPP, 8 bounces, `afternoon_sun`, `--ground-res 4096`, `q=0.940`, `tri=1,840,046/1,850,000`, `inst=4,740/187,422` in **`16.94 s`**.
+* **Showcases:** Flush eco-pond seated naturally in smooth emerald turf (zero floating shadow gap or tall pool wall), **641** smooth rounded banyan canopies across the park, elevated MRT viaduct, twin residential towers, and Taipei 101 framed between them.
+
+### Dahu Park Lake & Neihu Foothills (`taipei_dahu_park`, Afternoon Sun, 128 SPP)
+![Taipei Dahu Park Lake](renders/taipei_dahu_park.png)
+* **Version:** `v0.18.0` | **Settings:** `800x450`, 128 SPP, 8 bounces, `afternoon_sun`, `--ground-res 4096`, `q=2.989`, `tri=442,443/1,850,000`, `inst=2,168/187,422` in **`3.39 s`**.
+* **Showcases:** Previously buried inland lake (`~19.7 m` elevation) restored cleanly across the entire basin reflecting the Wenhu Line MRT viaduct and lush Neihu foothills beside the lakeside path & red curb line.
+
+### Ximending Exit 6 & Hanzhong St Pedestrian Plaza (`taipei_ximending`, Afternoon Sun, 128 SPP)
+![Taipei Ximending Plaza](renders/taipei_ximending.png)
+* **Version:** `v0.18.0` | **Settings:** `800x450`, 128 SPP, 8 bounces, `afternoon_sun`, `--ground-res 4096`, `q=2.989`, `tri=1,216,370/1,850,000`, `inst=9,983/187,422` in **`8.87 s`**.
+* **Showcases:** Overlap-masked red curb & white shoulder lines (zero jagged V-seam across merging roads), carriageway-cleared street trees (zero trees inside asphalt), pure spandrel rooftop parapets (zero green waterproof rim bleed), emerald crosswalk, and smooth single-crown banyan foliage.
+
+### Dihua Street Sec 1 — Historic Shophouse Corridor (`taipei_dihua_street`, Afternoon Sun, 128 SPP)
+![Taipei Dihua Street](renders/taipei_dihua_street.png)
+* **Version:** `v0.18.0` | **Settings:** `800x450`, 128 SPP, 8 bounces, `afternoon_sun`, `--ground-res 4096`, `q=2.989`, `tri=1,525,236/1,850,000`, `inst=9,785/187,422` in **`11.61 s`**.
+* **Showcases:** Smooth bilinear `smooth_noise2()` concrete ground (zero blocky 50 cm grid), narrow residential/historic street (`hw_class == 1`) with crisp red no-parking curb lines and running-bond sidewalk pavers, and clean matching stone rooftop parapets.
+
+### Taipei City — Xinyi & Keelung (`taipei_street_view`, Afternoon Sun, 128 SPP)
+![Taipei Street View](renders/taipei_street_view.png)
+* **Version:** `v0.18.0` | **Settings:** `800x450`, 128 SPP, 8 bounces, `afternoon_sun`, `--ground-res 4096`, `q=2.989`, `tri=1,388,927/1,850,000`, `inst=5,927/187,422` in **`9.14 s`**.
+
+### Taipei City — Basin Panorama (`taipei_city`, Golden Hour, 128 SPP)
+![Taipei City](renders/taipei_city.png)
+* **Version:** `v0.18.0` | **Settings:** `800x450`, 128 SPP, 8 bounces, `golden_hour`, `--ground-res 4096`, `q=0.362`, `tri=1,833,746/1,850,000`, `inst=140/174,952` in **`8.37 s`**.
+
+---
+
 ## v0.17.0 — 2027-01-01
 
 ***4 new iconic Taipei views + heritage landmarks + 5 generic city-wide realism upgrades:** added **Liberty Square Paifang + National Concert Hall + National Theater + upgraded CKS Memorial Hall**, **Beimen (North Gate)**, **rose-granite pyramid Shin Kong Life Tower**, **Dadaocheng Wharf PIER5**, global layered RTG road rendering + intersection clearing, LOD 0 architectural rooftop parapets + OBB-aligned crowns, generic indirect-bounce emission clamping (`5.5`) + streetlight pools, upgraded 8 major river bridges (`2,046 tri`), **7,500** organic trees across all **1,584** real OSM parks, and curb-inset residential alley lamps/scooters. `build/taipei/taipei_city.rtp` (**`14.70 MB`**, **`191,870` buildings**, **`160,588` instances**); **13 official Taipei views** at **128 SPP** (`final` preserves 512 SPP).*

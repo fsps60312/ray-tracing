@@ -222,6 +222,50 @@
         "target": [-15.80, 0.22, -2.80],
         "fov": 54.0
       }
+    },
+    {
+      "id": "taipei_ximending",
+      "title": "Ximending Exit 6 & Hanzhong St Pedestrian Plaza (Afternoon Sun)",
+      "lighting": "afternoon_sun",
+      "camera": {
+        "mode": "look_at",
+        "eye": [-8.98, 0.105, 6.20],
+        "target": [-9.65, 0.24, 5.55],
+        "fov": 62.0
+      }
+    },
+    {
+      "id": "taipei_daan_park",
+      "title": "Daan Forest Park Eco-Pond & Canopy Toward Taipei 101 (Afternoon Sun)",
+      "lighting": "afternoon_sun",
+      "camera": {
+        "mode": "look_at",
+        "eye": [17.42, 0.112, 18.25],
+        "target": [48.0, 2.35, 15.1],
+        "fov": 54.0
+      }
+    },
+    {
+      "id": "taipei_dihua_street",
+      "title": "Dihua Street Sec 1 — Historic Shophouse Corridor (Afternoon Sun)",
+      "lighting": "afternoon_sun",
+      "camera": {
+        "mode": "look_at",
+        "eye": [-7.11, 0.104, -8.72],
+        "target": [-7.255, 0.17, -9.98],
+        "fov": 60.0
+      }
+    },
+    {
+      "id": "taipei_dahu_park",
+      "title": "Dahu Park Lake & Neihu Foothills (Afternoon Sun)",
+      "lighting": "afternoon_sun",
+      "camera": {
+        "mode": "look_at",
+        "eye": [87.38, 0.242, -36.50],
+        "target": [89.80, 0.255, -37.65],
+        "fov": 54.0
+      }
     }
   ]
 }
