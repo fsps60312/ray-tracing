@@ -22,6 +22,8 @@ struct GroundDetailResult {
 
 struct AdaptiveLodResult {
     std::vector<GpuTriangle> triangles;
+    std::vector<GpuTriGeom> tri_geom;
+    std::vector<GpuTriShade> tri_shade;
     std::vector<GpuBvhNode> bvh_nodes;
     std::vector<GpuInstance> instances;
     int tlas_root = -1;

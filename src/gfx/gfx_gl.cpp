@@ -148,6 +148,14 @@ struct GfxContext {
     GLint ui_u_viewport = -1;
     GLint ui_u_font = -1;
     size_t ui_vbo_capacity = 0;
+
+    static constexpr int kGpuTimerSlots = 3;
+    GLuint gpu_timer_q[kGpuTimerSlots]{};
+    bool gpu_timer_pending[kGpuTimerSlots]{};
+    int gpu_timer_write = 0;
+    bool gpu_timer_active = false;
+    float last_gpu_ms = 0.0f;
+    bool has_gpu_ms = false;
 };
 
 GfxPtr gfx_init() {
@@ -224,12 +232,16 @@ GfxPtr gfx_init() {
     rt_gl::glVertexAttribPointer(2, 4, GL_FLOAT, GL_FALSE, static_cast<GLsizei>(sizeof(UiVertex)),
                                  reinterpret_cast<const void*>(offsetof(UiVertex, r)));
     rt_gl::glBindVertexArray(0);
+    rt_gl::glGenQueries(GfxContext::kGpuTimerSlots, ctx->gpu_timer_q);
 
     return ctx;
 }
 
 void gfx_shutdown(GfxContext* ctx) noexcept {
     if (!ctx) return;
+    if (ctx->gpu_timer_q[0] != 0u) {
+        rt_gl::glDeleteQueries(GfxContext::kGpuTimerSlots, ctx->gpu_timer_q);
+    }
     if (ctx->ui_vao) rt_gl::glDeleteVertexArrays(1, &ctx->ui_vao);
     if (ctx->fullscreen_vao) rt_gl::glDeleteVertexArrays(1, &ctx->fullscreen_vao);
     // GpuProgram / GpuBuffer / GpuTexture destructors automatically release GL objects.
@@ -346,6 +358,41 @@ bool gfx_check_gl_errors(std::string_view stage, std::string* out_err) {
 
 void gfx_finish() noexcept {
     glFinish();
+}
+
+void gfx_gpu_timer_begin(GfxContext& ctx) noexcept {
+    // Poll completed timer queries from oldest to newest without stalling the CPU.
+    for (int i = 0; i < GfxContext::kGpuTimerSlots; ++i) {
+        const int slot = (ctx.gpu_timer_write + 1 + i) % GfxContext::kGpuTimerSlots;
+        if (!ctx.gpu_timer_pending[slot] || ctx.gpu_timer_q[slot] == 0u) continue;
+        GLint avail = 0;
+        rt_gl::glGetQueryObjectiv(ctx.gpu_timer_q[slot], GL_QUERY_RESULT_AVAILABLE, &avail);
+        if (avail != 0) {
+            uint64_t ns = 0u;
+            rt_gl::glGetQueryObjectui64v(ctx.gpu_timer_q[slot], GL_QUERY_RESULT, &ns);
+            ctx.last_gpu_ms = static_cast<float>(static_cast<double>(ns) * 1e-6);
+            ctx.has_gpu_ms = true;
+            ctx.gpu_timer_pending[slot] = false;
+        }
+    }
+    if (!ctx.gpu_timer_active && !ctx.gpu_timer_pending[ctx.gpu_timer_write] &&
+        ctx.gpu_timer_q[ctx.gpu_timer_write] != 0u) {
+        rt_gl::glBeginQuery(GL_TIME_ELAPSED, ctx.gpu_timer_q[ctx.gpu_timer_write]);
+        ctx.gpu_timer_active = true;
+    }
+}
+
+void gfx_gpu_timer_end(GfxContext& ctx) noexcept {
+    if (!ctx.gpu_timer_active) return;
+    rt_gl::glEndQuery(GL_TIME_ELAPSED);
+    ctx.gpu_timer_pending[ctx.gpu_timer_write] = true;
+    ctx.gpu_timer_active = false;
+    ctx.gpu_timer_write = (ctx.gpu_timer_write + 1) % GfxContext::kGpuTimerSlots;
+}
+
+std::optional<float> gfx_gpu_timer_last_ms(const GfxContext& ctx) noexcept {
+    if (!ctx.has_gpu_ms) return std::nullopt;
+    return ctx.last_gpu_ms;
 }
 
 void gfx_dispatch_compute(const GpuProgram& prog,

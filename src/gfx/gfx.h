@@ -5,6 +5,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <memory>
+#include <optional>
 #include <span>
 #include <string>
 #include <string_view>
@@ -88,25 +89,6 @@ inline void gfx_update_ssbo(const GpuBuffer& buf, std::span<const T> items) {
     gfx_update_ssbo(buf, std::as_bytes(items));
 }
 
-// Split GPU-only triangle buffers so BVH/TLAS intersection reads only 48 B/tri (hot)
-// and fetches the 64 B normal/material payload (cold) once per winning hit.
-struct alignas(16) GpuTriGeom {
-    Vec4 v0_u0;
-    Vec4 e1_v0;
-    Vec4 e2_u1;
-};
-static_assert(std::is_trivially_copyable_v<GpuTriGeom>);
-static_assert(sizeof(GpuTriGeom) == 48, "GpuTriGeom must be 48 bytes");
-
-struct alignas(16) GpuTriShade {
-    Vec4 n0_v1;
-    Vec4 n1_u2;
-    Vec4 n2_v2;
-    Vec4 mat_pad;
-};
-static_assert(std::is_trivially_copyable_v<GpuTriShade>);
-static_assert(sizeof(GpuTriShade) == 64, "GpuTriShade must be 64 bytes");
-
 [[nodiscard]] GpuTexture gfx_create_texture_rgba32f(int width, int height);
 [[nodiscard]] GpuTexture gfx_create_texture_rgba16f(int width, int height);
 void gfx_upload_texture_rgba32f(const GpuTexture& tex, int width, int height, std::span<const float> rgba);
@@ -118,6 +100,10 @@ void gfx_upload_texture_rgba8(const GpuTexture& tex, int width, int height, std:
                                                     std::string* out_err = nullptr);
 [[nodiscard]] bool gfx_check_gl_errors(std::string_view stage, std::string* out_err = nullptr);
 void gfx_finish() noexcept;
+
+void gfx_gpu_timer_begin(GfxContext& ctx) noexcept;
+void gfx_gpu_timer_end(GfxContext& ctx) noexcept;
+[[nodiscard]] std::optional<float> gfx_gpu_timer_last_ms(const GfxContext& ctx) noexcept;
 
 void gfx_dispatch_compute(const GpuProgram& prog,
                           const GpuTexture& accum_tex,

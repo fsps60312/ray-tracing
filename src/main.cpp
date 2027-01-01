@@ -220,22 +220,27 @@ int main(int argc, char** argv) {
             ui_end(ui, *gfx, kInitWidth, kInitHeight);
         };
 
-        // Pass 1: Un-stalled interactive loop with adaptive 60 FPS ray budget
+        // Pass 1: Un-stalled interactive loop with adaptive 60 FPS ray budget (async GL_TIME_ELAPSED)
         AdaptiveRayBudget p_budget{};
         p_budget.target_fps = settings.target_fps;
         p_budget.reset(kInitWidth, kInitHeight, 32768);
         double sum_submit = 0.0, sum_swap = 0.0, sum_total = 0.0;
         double prev_t = platform_get_time();
         int last_rays = 32768;
+        float last_gpu_ms = 0.0f;
         for (int f = 0; f < profile_frames; ++f) {
             (void)platform_poll_events(*win, p_input);
             const double t0 = platform_get_time();
             const float dt_ms = static_cast<float>((t0 - prev_t) * 1000.0);
             prev_t = t0;
-            last_rays = (f == 0) ? 32768 : p_budget.update(dt_ms);
+            const auto gpu_ms_opt = gfx_gpu_timer_last_ms(*gfx);
+            if (gpu_ms_opt) last_gpu_ms = *gpu_ms_opt;
+            last_rays = (f == 0) ? 32768 : p_budget.update(gpu_ms_opt.value_or(dt_ms));
+            gfx_gpu_timer_begin(*gfx);
             gpu_tracer.render_frame_sparse(scene, settings.max_bounces, last_rays, f == 0, false);
             gfx_blit_tonemapped(*gfx, gpu_tracer.texture(), kInitWidth, kInitHeight, settings.exposure);
             render_profile_ui(last_rays);
+            gfx_gpu_timer_end(*gfx);
             const double t1 = platform_get_time();
             platform_swap_buffers(*win);
             const double t2 = platform_get_time();
@@ -247,9 +252,35 @@ int main(int argc, char** argv) {
         const double inv_n = 1.0 / static_cast<double>(profile_frames);
         const double avg_total = sum_total * inv_n;
         rt::log_fmt(rt::LogLevel::Info, "profile",
-                    "Pass 1 (interactive %d f, vsync=off): submit=%.2f ms | swap=%.2f ms | total=%.2f ms (%.1f FPS) | final_rays=%d",
+                    "Pass 1 (interactive %d f, vsync=off): submit=%.2f ms | swap=%.2f ms | total=%.2f ms (%.1f FPS) | gpu_timer=%.2f ms | final_rays=%d",
                     profile_frames, sum_submit * inv_n, sum_swap * inv_n, avg_total,
-                    avg_total > 1e-4 ? (1000.0 / avg_total) : 0.0, last_rays);
+                    avg_total > 1e-4 ? (1000.0 / avg_total) : 0.0,
+                    static_cast<double>(last_gpu_ms), last_rays);
+
+        // Pass 1b: VSync ON regression check (async GL_TIME_ELAPSED prevents 60Hz clamp from starving rays)
+        platform_set_vsync(*win, true);
+        p_budget.reset(kInitWidth, kInitHeight, 32768);
+        int vsync_rays = 32768;
+        float vsync_gpu_ms = 0.0f;
+        for (int f = 0; f < 20; ++f) {
+            (void)platform_poll_events(*win, p_input);
+            const auto g_opt = gfx_gpu_timer_last_ms(*gfx);
+            if (g_opt) {
+                vsync_gpu_ms = *g_opt;
+                vsync_rays = p_budget.update(*g_opt);
+            }
+            gfx_gpu_timer_begin(*gfx);
+            gpu_tracer.render_frame_sparse(scene, settings.max_bounces, vsync_rays, f == 0, false);
+            gfx_blit_tonemapped(*gfx, gpu_tracer.texture(), kInitWidth, kInitHeight, settings.exposure);
+            render_profile_ui(vsync_rays);
+            gfx_gpu_timer_end(*gfx);
+            platform_swap_buffers(*win);
+        }
+        platform_set_vsync(*win, false);
+        gfx_finish();
+        rt::log_fmt(rt::LogLevel::Info, "profile",
+                    "Pass 1b (vsync=on 20 f, async GL_TIME_ELAPSED): gpu_timer=%.2f ms | final_rays=%d",
+                    static_cast<double>(vsync_gpu_ms), vsync_rays);
 
         // Pass 2: Synchronized per-stage GPU breakdown
         const auto run_stage_prof = [&](int rays, int iters) {
@@ -560,6 +591,8 @@ int main(int argc, char** argv) {
         }
         if (auto lod_res = async_updater.poll_adaptive_lod()) {
             scene.triangles = std::move(lod_res->triangles);
+            scene.tri_geom_cache = std::move(lod_res->tri_geom);
+            scene.tri_shade_cache = std::move(lod_res->tri_shade);
             scene.bvh_nodes = std::move(lod_res->bvh_nodes);
             scene.instances = std::move(lod_res->instances);
             scene.tlas_root = lod_res->tlas_root;
@@ -636,9 +669,15 @@ int main(int argc, char** argv) {
         }
 
         ray_budget.target_fps = settings.target_fps;
-        const int active_rays = ray_budget.update(raw_dt_ms);
+        const auto gpu_ms_opt = (settings.mode == TracerMode::GPU)
+                                    ? gfx_gpu_timer_last_ms(*gfx)
+                                    : std::optional<float>{};
+        const bool has_gpu_ms = gpu_ms_opt.has_value();
+        const float gpu_ms_val = gpu_ms_opt.value_or(0.0f);
+        const int active_rays = ray_budget.update(has_gpu_ms ? gpu_ms_val : raw_dt_ms);
         const bool clear_sparse = cam_changed || sparse_reset;
         if (settings.mode == TracerMode::GPU) {
+            gfx_gpu_timer_begin(*gfx);
             if (settings.adaptive_sparse) {
                 const int sparse_bounces = interactive_nav ? std::min(settings.max_bounces, 3) : settings.max_bounces;
                 gpu_tracer.render_frame_sparse(scene, sparse_bounces, active_rays, clear_sparse, false);
@@ -668,7 +707,13 @@ int main(int argc, char** argv) {
         const float panel_h = camera_script.has_value() ? 928.0f : 784.0f;
         ui_begin_panel(ui, panel_title.data(), 16.0f, 16.0f, 320.0f, panel_h);
 
-        ui_labelf(ui, "FPS: %.1f (%.2f ms)", static_cast<double>(display_fps), static_cast<double>(display_ms));
+        if (has_gpu_ms) {
+            ui_labelf(ui, "FPS: %.1f (GPU %.2f ms)",
+                      static_cast<double>(display_fps), static_cast<double>(gpu_ms_val));
+        } else {
+            ui_labelf(ui, "FPS: %.1f (%.2f ms)",
+                      static_cast<double>(display_fps), static_cast<double>(display_ms));
+        }
         if (settings.adaptive_sparse) {
             const int act_w = settings.mode == TracerMode::GPU ? gpu_tracer.width() : cpu_tracer.width();
             const int act_h = settings.mode == TracerMode::GPU ? gpu_tracer.height() : cpu_tracer.height();
@@ -826,6 +871,9 @@ int main(int argc, char** argv) {
 
         ui_end_panel(ui);
         ui_end(ui, *gfx, input.fb_width, input.fb_height);
+        if (settings.mode == TracerMode::GPU) {
+            gfx_gpu_timer_end(*gfx);
+        }
 
         platform_swap_buffers(*win);
     }

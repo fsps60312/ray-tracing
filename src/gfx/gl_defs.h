@@ -118,6 +118,15 @@ typedef ptrdiff_t GLsizeiptr;
 #ifndef GL_FRAMEBUFFER_COMPLETE
 #define GL_FRAMEBUFFER_COMPLETE 0x8CD5
 #endif
+#ifndef GL_TIME_ELAPSED
+#define GL_TIME_ELAPSED 0x88BF
+#endif
+#ifndef GL_QUERY_RESULT
+#define GL_QUERY_RESULT 0x8866
+#endif
+#ifndef GL_QUERY_RESULT_AVAILABLE
+#define GL_QUERY_RESULT_AVAILABLE 0x8867
+#endif
 
 // Shared X-macro OpenGL function lists (reused by gl_loader.h and tools/render_egl.cpp)
 #define RT_GL_SHADER_FUNCS(X) \
@@ -168,6 +177,14 @@ typedef ptrdiff_t GLsizeiptr;
     X(void,   glBufferSubData,           (GLenum target, GLintptr offset, GLsizeiptr size, const void* data)) \
     X(void,   glEnableVertexAttribArray, (GLuint index)) \
     X(void,   glVertexAttribPointer,     (GLuint index, GLint size, GLenum type, GLboolean normalized, GLsizei stride, const void* pointer))
+
+#define RT_GL_TIMER_FUNCS(X) \
+    X(void,   glGenQueries,          (GLsizei n, GLuint* ids)) \
+    X(void,   glDeleteQueries,       (GLsizei n, const GLuint* ids)) \
+    X(void,   glBeginQuery,          (GLenum target, GLuint id)) \
+    X(void,   glEndQuery,            (GLenum target)) \
+    X(void,   glGetQueryObjectiv,    (GLuint id, GLenum pname, GLint* params)) \
+    X(void,   glGetQueryObjectui64v, (GLuint id, GLenum pname, uint64_t* params))
 
 namespace rt::gl_util {
 

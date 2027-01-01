@@ -27,16 +27,23 @@ struct GpuTracer::Impl {
     GpuProgram pull_prog;
     GpuProgram push_prog;
 
-    GpuBuffer sphere_ssbo;
-    GpuBuffer tri_ssbo;
-    GpuBuffer tri_shade_ssbo;
-    GpuBuffer bvh_ssbo;
-    GpuBuffer mat_ssbo;
-    GpuBuffer inst_ssbo;
+    struct SceneBuffers {
+        GpuBuffer sphere_ssbo;
+        GpuBuffer tri_ssbo;
+        GpuBuffer tri_shade_ssbo;
+        GpuBuffer bvh_ssbo;
+        GpuBuffer mat_ssbo;
+        GpuBuffer inst_ssbo;
+    };
+    SceneBuffers scene_bufs[2];
+    int active_buf = 0;
     GpuBuffer sparse_ssbo;
 
     GpuTexture tex_atlas;
-    GpuTexture detail_tex;
+    GpuTexture detail_tex[2];
+    int detail_tex_w[2]{0, 0};
+    int detail_tex_h[2]{0, 0};
+    int active_detail = 0;
     GpuTexture accum_tex;
     GpuTexture nav_tex;
     GpuTexture known_tex;
@@ -46,8 +53,6 @@ struct GpuTracer::Impl {
     int height = 0;
     int nav_w = 0;
     int nav_h = 0;
-    int detail_tex_w = 0;
-    int detail_tex_h = 0;
     int frame_index = 0;
     int sparse_seed = 1;
     int last_rays = 0;
@@ -104,27 +109,36 @@ struct GpuTracer::Impl {
         static const GpuMaterial kDummyMat{};
         static const GpuInstance kDummyInst{};
 
-        if (!sphere_ssbo || scene.dirty) {
-            upload_or_create(sphere_ssbo, std::span<const GpuSphere>{scene.spheres}, kDummySphere);
+        if (!scene_bufs[active_buf].sphere_ssbo || scene.dirty) {
+            // Upload into the back SSBO slot so the GPU's in-flight frame keeps reading the front slot.
+            const int next = scene_bufs[active_buf].sphere_ssbo ? (active_buf ^ 1) : active_buf;
+            auto& dst = scene_bufs[next];
+            upload_or_create(dst.sphere_ssbo, std::span<const GpuSphere>{scene.spheres}, kDummySphere);
             const size_t nt = scene.triangles.size();
-            std::vector<GpuTriGeom> t_geom(nt);
-            std::vector<GpuTriShade> t_shade(nt);
-            for (size_t i = 0u; i < nt; ++i) {
-                const auto& t = scene.triangles[i];
-                t_geom[i] = GpuTriGeom{t.v0_u0, t.e1_v0, t.e2_u1};
-                t_shade[i] = GpuTriShade{t.n0_v1, t.n1_u2, t.n2_v2, t.mat_pad};
+            if (scene.tri_geom_cache.size() == nt && scene.tri_shade_cache.size() == nt && nt > 0u) {
+                upload_or_create(dst.tri_ssbo, std::span<const GpuTriGeom>{scene.tri_geom_cache}, kDummyTriGeom);
+                upload_or_create(dst.tri_shade_ssbo, std::span<const GpuTriShade>{scene.tri_shade_cache}, kDummyTriShade);
+            } else {
+                std::vector<GpuTriGeom> t_geom(nt);
+                std::vector<GpuTriShade> t_shade(nt);
+                for (size_t i = 0u; i < nt; ++i) {
+                    const auto& t = scene.triangles[i];
+                    t_geom[i] = GpuTriGeom{t.v0_u0, t.e1_v0, t.e2_u1};
+                    t_shade[i] = GpuTriShade{t.n0_v1, t.n1_u2, t.n2_v2, t.mat_pad};
+                }
+                upload_or_create(dst.tri_ssbo, std::span<const GpuTriGeom>{t_geom}, kDummyTriGeom);
+                upload_or_create(dst.tri_shade_ssbo, std::span<const GpuTriShade>{t_shade}, kDummyTriShade);
             }
-            upload_or_create(tri_ssbo, std::span<const GpuTriGeom>{t_geom}, kDummyTriGeom);
-            upload_or_create(tri_shade_ssbo, std::span<const GpuTriShade>{t_shade}, kDummyTriShade);
-            upload_or_create(bvh_ssbo, std::span<const GpuBvhNode>{scene.bvh_nodes}, kDummyNode);
-            upload_or_create(mat_ssbo, std::span<const GpuMaterial>{scene.materials}, kDummyMat);
-            upload_or_create(inst_ssbo, std::span<const GpuInstance>{scene.instances}, kDummyInst);
+            upload_or_create(dst.bvh_ssbo, std::span<const GpuBvhNode>{scene.bvh_nodes}, kDummyNode);
+            upload_or_create(dst.mat_ssbo, std::span<const GpuMaterial>{scene.materials}, kDummyMat);
+            upload_or_create(dst.inst_ssbo, std::span<const GpuInstance>{scene.instances}, kDummyInst);
+            active_buf = next;
             scene.dirty = false;
             scene.materials_dirty = false;
             frame_index = 0;
             sparse_needs_clear = true;
         } else if (scene.materials_dirty) {
-            upload_or_create(mat_ssbo, std::span<const GpuMaterial>{scene.materials}, kDummyMat);
+            upload_or_create(scene_bufs[active_buf].mat_ssbo, std::span<const GpuMaterial>{scene.materials}, kDummyMat);
             scene.materials_dirty = false;
             frame_index = 0;
             sparse_needs_clear = true;
@@ -135,17 +149,20 @@ struct GpuTracer::Impl {
             scene.atlas_dirty = false;
         }
 
-        if (auto_update_detail && (!detail_tex || scene.detail_dirty || frame_index == 0)) {
+        if (auto_update_detail && (!detail_tex[active_detail] || scene.detail_dirty || frame_index == 0)) {
             scene.update_ground_detail(2048);
         }
-        if (!detail_tex || scene.detail_dirty) {
-            if (detail_tex && scene.detail_width == detail_tex_w && scene.detail_height == detail_tex_h) {
-                gfx_upload_texture_rgba8(detail_tex, scene.detail_width, scene.detail_height, scene.detail_rgba);
+        if (!detail_tex[active_detail] || scene.detail_dirty) {
+            const int next_d = detail_tex[active_detail] ? (active_detail ^ 1) : active_detail;
+            if (detail_tex[next_d] && scene.detail_width == detail_tex_w[next_d] &&
+                scene.detail_height == detail_tex_h[next_d]) {
+                gfx_upload_texture_rgba8(detail_tex[next_d], scene.detail_width, scene.detail_height, scene.detail_rgba);
             } else {
-                detail_tex = gfx_create_texture_rgba8(scene.detail_width, scene.detail_height, scene.detail_rgba);
-                detail_tex_w = scene.detail_width;
-                detail_tex_h = scene.detail_height;
+                detail_tex[next_d] = gfx_create_texture_rgba8(scene.detail_width, scene.detail_height, scene.detail_rgba);
+                detail_tex_w[next_d] = scene.detail_width;
+                detail_tex_h[next_d] = scene.detail_height;
             }
+            active_detail = next_d;
             scene.detail_dirty = false;
         }
     }
@@ -223,21 +240,23 @@ void GpuTracer::render_frame(Scene& scene, int max_bounces, bool interactive_nav
     const float aspect = static_cast<float>(dispatch_w) / static_cast<float>(dispatch_h);
     const GpuCamera cam = scene.camera.compute_gpu_camera(aspect);
 
+    const auto& sb = impl_->scene_bufs[impl_->active_buf];
+    const auto& dtex = impl_->detail_tex[impl_->active_detail];
     gfx_dispatch_compute(
         impl_->compute_prog,
         target_tex,
-        impl_->sphere_ssbo,
+        sb.sphere_ssbo,
         static_cast<int>(scene.spheres.size()),
-        impl_->tri_ssbo,
-        impl_->tri_shade_ssbo,
-        impl_->bvh_ssbo,
+        sb.tri_ssbo,
+        sb.tri_shade_ssbo,
+        sb.bvh_ssbo,
         static_cast<int>(scene.bvh_nodes.size()),
-        impl_->mat_ssbo,
+        sb.mat_ssbo,
         static_cast<int>(scene.materials.size()),
-        impl_->inst_ssbo,
+        sb.inst_ssbo,
         scene.tlas_root,
         impl_->tex_atlas,
-        impl_->detail_tex,
+        dtex,
         scene.detail_uv_rect,
         scene.detail_mat_index,
         cam,
@@ -282,21 +301,23 @@ void GpuTracer::render_frame_sparse(Scene& scene,
 
     const float aspect = static_cast<float>(impl_->width) / static_cast<float>(impl_->height);
     const GpuCamera cam = scene.camera.compute_gpu_camera(aspect);
+    const auto& sb = impl_->scene_bufs[impl_->active_buf];
+    const auto& dtex = impl_->detail_tex[impl_->active_detail];
     gfx_dispatch_sparse_scatter(
         impl_->sparse_scatter_prog,
         impl_->sparse_ssbo,
-        impl_->sphere_ssbo,
+        sb.sphere_ssbo,
         static_cast<int>(scene.spheres.size()),
-        impl_->tri_ssbo,
-        impl_->tri_shade_ssbo,
-        impl_->bvh_ssbo,
+        sb.tri_ssbo,
+        sb.tri_shade_ssbo,
+        sb.bvh_ssbo,
         static_cast<int>(scene.bvh_nodes.size()),
-        impl_->mat_ssbo,
+        sb.mat_ssbo,
         static_cast<int>(scene.materials.size()),
-        impl_->inst_ssbo,
+        sb.inst_ssbo,
         scene.tlas_root,
         impl_->tex_atlas,
-        impl_->detail_tex,
+        dtex,
         scene.detail_uv_rect,
         scene.detail_mat_index,
         cam,
@@ -377,21 +398,23 @@ void GpuTracer::render_frame_sparse_profiled(Scene& scene,
     const float aspect = static_cast<float>(impl_->width) / static_cast<float>(impl_->height);
     const GpuCamera cam = scene.camera.compute_gpu_camera(aspect);
     t0 = Clock::now();
+    const auto& sb = impl_->scene_bufs[impl_->active_buf];
+    const auto& dtex = impl_->detail_tex[impl_->active_detail];
     gfx_dispatch_sparse_scatter(
         impl_->sparse_scatter_prog,
         impl_->sparse_ssbo,
-        impl_->sphere_ssbo,
+        sb.sphere_ssbo,
         static_cast<int>(scene.spheres.size()),
-        impl_->tri_ssbo,
-        impl_->tri_shade_ssbo,
-        impl_->bvh_ssbo,
+        sb.tri_ssbo,
+        sb.tri_shade_ssbo,
+        sb.bvh_ssbo,
         static_cast<int>(scene.bvh_nodes.size()),
-        impl_->mat_ssbo,
+        sb.mat_ssbo,
         static_cast<int>(scene.materials.size()),
-        impl_->inst_ssbo,
+        sb.inst_ssbo,
         scene.tlas_root,
         impl_->tex_atlas,
-        impl_->detail_tex,
+        dtex,
         scene.detail_uv_rect,
         scene.detail_mat_index,
         cam,

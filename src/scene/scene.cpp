@@ -352,6 +352,8 @@ void Scene::rebuild_acceleration(bool consume_staging) {
         pending_instances.clear();
         pending_instances.shrink_to_fit();
     }
+    tri_geom_cache.clear();
+    tri_shade_cache.clear();
     materials_dirty = true;
 }
 
