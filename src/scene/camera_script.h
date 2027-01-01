@@ -27,7 +27,48 @@ enum class EaseMode : uint8_t {
 
 enum class SplineMode : uint8_t {
     CatmullRom = 0,
-    Linear = 1
+    Linear = 1,
+    CentripetalCatmullRom = 2
+};
+
+struct CameraCheckpoint {
+    std::string label;
+    Vec3 eye{0.0f, 1.5f, 6.0f};
+    bool has_target = false;
+    Vec3 target{};
+    Vec3 look_offset{0.0f, -0.05f, 0.0f};
+    float look_ahead = 2.5f;
+    float fov = 45.0f;
+    float speed_scale = 1.0f;
+    float hold = 0.0f;
+    bool cut = false;
+
+    bool has_lighting = false;
+    Vec3 sun{-0.460179f, 0.664703f, 0.562441f};
+    float sky = 1.0f;
+    float sun_direct = 0.0f;
+    float haze = 0.0f;
+    float exposure = 1.0f;
+};
+
+struct PathArcSample {
+    float s = 0.0f;    // cumulative geometric arc-length along the run
+    float w_s = 0.0f;  // cumulative speed-weighted length: sum(ds / speed_scale)
+    size_t seg_idx = 0u;
+    float u = 0.0f;
+    Vec3 eye{};
+};
+
+struct ContinuousRun {
+    size_t cp_start = 0u;
+    size_t cp_end = 0u;
+    float t_start = 0.0f;
+    float t_end = 0.0f;
+    float start_ease = 0.0f;
+    float end_ease = 0.0f;
+    float total_s = 0.0f;
+    float total_w_s = 0.0f;
+    std::vector<PathArcSample> samples;
 };
 
 struct CameraKeyframe {
@@ -83,6 +124,17 @@ struct CameraScript {
     SplineMode interpolation = SplineMode::CatmullRom;
 
     std::vector<CameraKeyframe> keyframes;
+
+    // Continuous multi-checkpoint arc-length path ("checkpoints" schema).
+    bool is_checkpoint_path = false;
+    float path_duration = 0.0f;
+    float path_speed = 0.0f;
+    float start_ease = 0.0f;
+    float end_ease = 0.0f;
+    float default_look_ahead = 2.5f;
+    Vec3 default_look_offset{0.0f, -0.05f, 0.0f};
+    std::vector<CameraCheckpoint> checkpoints;
+    std::vector<ContinuousRun> runs;
 
     [[nodiscard]] float duration() const noexcept;
     [[nodiscard]] CameraSample evaluate(float time_sec) const noexcept;

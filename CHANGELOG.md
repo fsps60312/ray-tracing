@@ -7,6 +7,18 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.25.0] - 2027-01-01
+
+### Added
+- **Continuous multi-checkpoint arc-length camera paths (`src/scene/camera_script.{h,cpp}`, `web/src/camera_script.js`):**
+  - Added `"checkpoints"` schema using centripetal Catmull-Rom ($\alpha = 0.5$) Barry–Goldman splines (`SplineMode::CentripetalCatmullRom`) with phantom/periodic endpoint handling, arc-length + `speed_scale`-weighted reparameterization (`32` steps/segment), global cosine-ramped start/end cruise velocity integral (`eval_continuous_progress()`), automatic `look_ahead` + `look_offset` framing (blending smoothly with optional explicit `target`), and run splitting only on explicit `cut` or `hold > 0`.
+  - Mirrored full `"checkpoints"` support in `web/src/camera_script.js` so WebGPU/WebGL 2 plays continuous tours identically to native/CLI.
+  - Added Test 19 (`tests/test_cpu_tracer.cpp`) verifying constant cruise velocity across unequal segments (`v_q1=1.000`, `v_cp=0.990`, `v_q3=1.002`), smooth start/end ease, and unbroken 15-checkpoint Wenhu Line playback under release and ASan+UBSan.
+- **Wenhu Line continuous showcase (`assets/scenes/taipei_wenhu_line.json`):** Single unbroken 15-checkpoint route (`18.0 s`, zero stops/cuts) from Heping E. Rd / BR07 Liuzhangli through BR08–BR12, Songshan Airport & Dazhi Bridge flyover, BR15 Jiannan Rd (Miramar), and BR16 Xihu with afternoon-to-golden-hour lighting transition. Rendered and verified `build/videos/taipei_wenhu_line.mp4` (`432 f @ 24 fps`, `640×360 @ 16 SPP`, `15.64 MB`, `319.54 s` on Intel Iris Xe).
+- **Live video-frame preview on dev dashboard (`tools/dev_dashboard.py`, `tools/live_preview.py`, `tools/render_cli.cpp`, `tools/render_video.py`):**
+  - Auto-detected newest PPM frames under `build/video_frames/*/*.ppm` with mid-write fallback and `frames` unit label on `/` and `/live`.
+  - Wired `--live-ppm` (default `build/live_preview.ppm`) into video renders with atomic frame+metadata updates and added `--sample-count` to `tools/render_video.py`.
+
 ## [0.24.0] - 2027-01-01
 
 ### Added

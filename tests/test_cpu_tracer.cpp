@@ -713,6 +713,91 @@ int main() {
                     known1, mean_l, min_l, max_l);
     }
 
+    // 19. Continuous multi-checkpoint arc-length camera paths (centripetal Catmull-Rom + cruise ease)
+    {
+        std::string err;
+        // Unequal segment lengths (1.0 vs 5.0 units), zero start/end ease -> strictly constant cruise speed.
+        const std::string cp_json = R"({
+            "version": 1,
+            "name": "Unequal Cruise Test",
+            "duration": 6.0,
+            "start_ease": 0.0,
+            "end_ease": 0.0,
+            "loop": false,
+            "checkpoints": [
+                {"eye": [0.0, 1.0, 0.0]},
+                {"eye": [1.0, 1.0, 0.0]},
+                {"eye": [6.0, 1.0, 0.0]}
+            ]
+        })";
+        const auto sc_eq = rt::parse_camera_script_json(cp_json, &err);
+        require(sc_eq.has_value(), "parse unequal continuous checkpoints JSON");
+        require(sc_eq->is_checkpoint_path && sc_eq->runs.size() == 1u, "single unbroken run");
+        require(std::fabs(sc_eq->duration() - 6.0f) < 1e-4f, "checkpoint path duration matches");
+
+        auto speed_at = [&](const rt::CameraScript& sc, float t, float h = 0.01f) {
+            const auto p0 = sc.evaluate(t - h).camera.position();
+            const auto p1 = sc.evaluate(t + h).camera.position();
+            return rt::length(p1 - p0) / (2.0f * h);
+        };
+        const float v_q1 = speed_at(*sc_eq, 1.5f);
+        const float v_cp = speed_at(*sc_eq, 1.0f); // right across intermediate checkpoint!
+        const float v_q3 = speed_at(*sc_eq, 4.5f);
+        require(std::fabs(v_q1 - 1.0f) < 0.05f && std::fabs(v_q3 - 1.0f) < 0.05f,
+                "constant arc-length cruise speed across unequal segments");
+        require(std::fabs(v_q1 - v_q3) / v_q1 < 0.05f && v_cp > 0.85f * v_q1,
+                "no stop/hitch across intermediate checkpoint");
+
+        // Start/end cosine ease ramps smoothly from near-zero to cruise and back.
+        const std::string ease_json = R"({
+            "version": 1,
+            "duration": 8.0,
+            "start_ease": 1.5,
+            "end_ease": 1.5,
+            "loop": false,
+            "checkpoints": [
+                {"eye": [0.0, 0.0, 0.0]},
+                {"eye": [2.0, 0.0, 0.0]},
+                {"eye": [2.0, 0.0, -4.0]}
+            ]
+        })";
+        const auto sc_ease = rt::parse_camera_script_json(ease_json, &err);
+        require(sc_ease.has_value(), "parse eased 90-deg continuous checkpoints JSON");
+        const float v_start = speed_at(*sc_ease, 0.05f, 0.02f);
+        const float v_mid = speed_at(*sc_ease, 4.0f, 0.02f);
+        const float v_end = speed_at(*sc_ease, 7.95f, 0.02f);
+        require(v_start < 0.15f * v_mid && v_end < 0.15f * v_mid && v_mid > 0.5f,
+                "start/end ease accelerates smoothly into constant cruise");
+
+        // Validate official Wenhu Line continuous showcase script.
+        const auto sc_wenhu = rt::load_camera_script_file("assets/scenes/taipei_wenhu_line.json", &err);
+        require(sc_wenhu.has_value(), "load assets/scenes/taipei_wenhu_line.json");
+        require(sc_wenhu->is_checkpoint_path && sc_wenhu->runs.size() == 1u &&
+                sc_wenhu->checkpoints.size() == 15u,
+                "wenhu line is a single unbroken 15-checkpoint run");
+        require(std::fabs(sc_wenhu->duration() - 18.0f) < 1e-4f, "wenhu line duration is 18.0s");
+        bool all_finite = true;
+        float min_cruise_v = 1e9f;
+        for (int k = 0; k <= 100; ++k) {
+            const float t = (sc_wenhu->duration() * static_cast<float>(k)) / 100.0f;
+            const auto smp = sc_wenhu->evaluate(t);
+            const auto pos = smp.camera.position();
+            if (!std::isfinite(pos.x) || !std::isfinite(pos.y) || !std::isfinite(pos.z) ||
+                !std::isfinite(smp.camera.yaw) || !std::isfinite(smp.camera.pitch)) {
+                all_finite = false;
+                break;
+            }
+            if (t >= 1.5f && t <= 16.0f) {
+                min_cruise_v = std::min(min_cruise_v, speed_at(*sc_wenhu, t, 0.02f));
+            }
+        }
+        require(all_finite && min_cruise_v > 1.0f,
+                "wenhu line samples are finite with continuous non-zero cruise velocity");
+        std::printf("[test] Continuous checkpoints OK (v_q1=%.3f v_cp=%.3f v_q3=%.3f wenhu_min_v=%.2f u/s)\n",
+                    static_cast<double>(v_q1), static_cast<double>(v_cp),
+                    static_cast<double>(v_q3), static_cast<double>(min_cruise_v));
+    }
+
     std::printf("ALL TESTS PASSED\n");
     return 0;
 }

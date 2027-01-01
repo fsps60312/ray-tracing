@@ -168,7 +168,10 @@ async function tick() {
     document.getElementById('metaRight').textContent = d.width ? `${d.width}x${d.height} · ${d.backend || '—'}` : '—';
     const pct = Number(d.pct || 0);
     document.getElementById('progFill').style.width = `${Math.max(0, Math.min(100, pct))}%`;
-    document.getElementById('sppTxt').textContent = `${d.done || 0} / ${d.total || 0} SPP (${pct.toFixed(1)}%)`;
+    const unit = d.unit || 'SPP';
+    document.getElementById('sppTxt').textContent = d.total
+      ? `${d.done || 0} / ${d.total} ${unit} (${pct.toFixed(1)}%)`
+      : `${d.done || 0} ${unit}`;
     document.getElementById('timeTxt').textContent = `Elapsed ${fmtSec(Number(d.elapsed_s || 0))} · ETA ${d.active ? fmtSec(Number(d.eta_s || 0)) : '0.0s'}`;
     if (d.available && !loading && (d.mtime_ns || d.mtime) !== lastMtime) {
       const nextKey = d.mtime_ns || d.mtime;

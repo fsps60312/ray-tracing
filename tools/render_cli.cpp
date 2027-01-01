@@ -84,7 +84,8 @@ void write_live_meta_atomic(const std::filesystem::path& ppm_path,
                             int total_spp,
                             double elapsed_s,
                             const std::string& backend,
-                            bool active) {
+                            bool active,
+                            std::string_view unit = "SPP") {
     const std::filesystem::path meta_path = ppm_path.string() + ".json";
     const std::filesystem::path tmp_path = meta_path.string() + ".tmp";
     const double pct = (total_spp > 0) ? (100.0 * static_cast<double>(done_spp) / static_cast<double>(total_spp)) : 0.0;
@@ -95,9 +96,10 @@ void write_live_meta_atomic(const std::filesystem::path& ppm_path,
     if (!fp) return;
     std::fprintf(fp,
                  "{\"scene\":\"%s\",\"width\":%d,\"height\":%d,\"done\":%d,\"total\":%d,"
-                 "\"pct\":%.1f,\"elapsed_s\":%.2f,\"eta_s\":%.2f,\"backend\":\"%s\",\"active\":%s}\n",
+                 "\"pct\":%.1f,\"elapsed_s\":%.2f,\"eta_s\":%.2f,\"backend\":\"%s\",\"unit\":\"%.*s\",\"active\":%s}\n",
                  scene_id.c_str(), width, height, done_spp, total_spp,
-                 pct, elapsed_s, eta_s, backend.c_str(), active ? "true" : "false");
+                 pct, elapsed_s, eta_s, backend.c_str(),
+                 static_cast<int>(unit.size()), unit.data(), active ? "true" : "false");
     std::fclose(fp);
     std::error_code ec;
     std::filesystem::rename(tmp_path, meta_path, ec);
@@ -625,6 +627,14 @@ int main(int argc, char** argv) {
 
             const int done = (f - f0) + 1;
             const double elapsed = std::chrono::duration<double>(std::chrono::steady_clock::now() - t_seq0).count();
+            if (!live_ppm_arg.empty()) {
+                const std::filesystem::path live_path(live_ppm_arg);
+                if (write_ppm_rgb_atomic(live_path, eff_w, eff_h, *pixels, frame_exposure)) {
+                    const std::string live_label = script->name.empty() ? scene_label : script->name;
+                    write_live_meta_atomic(live_path, live_label, eff_w, eff_h, done, frame_count,
+                                           elapsed, use_gpu ? mode_label : "CPU", (f + 1) < f1, "frames");
+                }
+            }
             const double pct = 100.0 * static_cast<double>(done) / static_cast<double>(frame_count);
             const double eta = elapsed * static_cast<double>(frame_count - done) / static_cast<double>(done);
             std::printf("[progress] stage=render_video done=%d total=%d pct=%.1f elapsed_s=%.1f eta_s=%.1f label=Frame %d/%d\n",

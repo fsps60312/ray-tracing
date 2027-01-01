@@ -432,6 +432,160 @@ bool read_string_field(const JsonValue& obj, std::string_view key, std::string& 
         catmull_rom_scalar(p0.z, p1.z, p2.z, p3.z, t));
 }
 
+[[nodiscard]] Vec3 centripetal_catmull_rom_vec3(const Vec3& p0,
+                                                const Vec3& p1,
+                                                const Vec3& p2,
+                                                const Vec3& p3,
+                                                float u) noexcept {
+    const float t0 = 0.0f;
+    const float t1 = t0 + std::max(std::sqrt(length(p1 - p0)), 1e-4f);
+    const float t2 = t1 + std::max(std::sqrt(length(p2 - p1)), 1e-4f);
+    const float t3 = t2 + std::max(std::sqrt(length(p3 - p2)), 1e-4f);
+    const float t = lerpf(t1, t2, clampf(u, 0.0f, 1.0f));
+    const Vec3 a1 = p0 * ((t1 - t) / (t1 - t0)) + p1 * ((t - t0) / (t1 - t0));
+    const Vec3 a2 = p1 * ((t2 - t) / (t2 - t1)) + p2 * ((t - t1) / (t2 - t1));
+    const Vec3 a3 = p2 * ((t3 - t) / (t3 - t2)) + p3 * ((t - t2) / (t3 - t2));
+    const Vec3 b1 = a1 * ((t2 - t) / (t2 - t0)) + a2 * ((t - t0) / (t2 - t0));
+    const Vec3 b2 = a2 * ((t3 - t) / (t3 - t1)) + a3 * ((t - t1) / (t3 - t1));
+    return b1 * ((t2 - t) / (t2 - t1)) + b2 * ((t - t1) / (t2 - t1));
+}
+
+[[nodiscard]] Vec3 eval_spline_vec3(const Vec3& p0,
+                                    const Vec3& p1,
+                                    const Vec3& p2,
+                                    const Vec3& p3,
+                                    float u,
+                                    SplineMode mode) noexcept {
+    if (mode == SplineMode::Linear) return lerp(p1, p2, u);
+    if (mode == SplineMode::CentripetalCatmullRom) return centripetal_catmull_rom_vec3(p0, p1, p2, p3, u);
+    return catmull_rom_vec3(p0, p1, p2, p3, u);
+}
+
+[[nodiscard]] float eval_continuous_progress(float local_t,
+                                             float move_dur,
+                                             float start_ease,
+                                             float end_ease) noexcept {
+    if (move_dur <= 1e-6f) return 1.0f;
+    const float t = clampf(local_t, 0.0f, move_dur);
+    float ta = std::max(0.0f, start_ease);
+    float tb = std::max(0.0f, end_ease);
+    if (ta + tb > move_dur) {
+        const float sc = move_dur / (ta + tb);
+        ta *= sc;
+        tb *= sc;
+    }
+    const float total_int = move_dur - 0.5f * ta - 0.5f * tb;
+    if (total_int <= 1e-6f) return clampf(t / move_dur, 0.0f, 1.0f);
+
+    float dist = 0.0f;
+    if (ta > 1e-6f && t < ta) {
+        dist = 0.5f * t - (ta / (2.0f * kPi)) * std::sin(kPi * t / ta);
+    } else if (t <= move_dur - tb) {
+        dist = 0.5f * ta + (t - ta);
+    } else {
+        const float r = t - (move_dur - tb);
+        dist = 0.5f * ta + (move_dur - ta - tb);
+        if (tb > 1e-6f) {
+            dist += 0.5f * r + (tb / (2.0f * kPi)) * std::sin(kPi * r / tb);
+        }
+    }
+    return clampf(dist / total_int, 0.0f, 1.0f);
+}
+
+[[nodiscard]] Vec3 eval_run_eye(const std::vector<CameraCheckpoint>& cps,
+                                const ContinuousRun& run,
+                                size_t seg_idx,
+                                float u,
+                                SplineMode mode,
+                                bool closed_loop) noexcept {
+    const size_t a = run.cp_start + seg_idx;
+    const size_t b = a + 1u;
+    const Vec3 p1 = cps[a].eye;
+    const Vec3 p2 = cps[b].eye;
+    const Vec3 p0 = (a == run.cp_start)
+                        ? (closed_loop ? cps[run.cp_end - 1u].eye : (p1 * 2.0f - p2))
+                        : cps[a - 1u].eye;
+    const Vec3 p3 = (b == run.cp_end)
+                        ? (closed_loop ? cps[run.cp_start + 1u].eye : (p2 * 2.0f - p1))
+                        : cps[b + 1u].eye;
+    return eval_spline_vec3(p0, p1, p2, p3, u, mode);
+}
+
+[[nodiscard]] Vec3 eval_run_target(const std::vector<CameraCheckpoint>& cps,
+                                   const ContinuousRun& run,
+                                   size_t seg_idx,
+                                   float u,
+                                   SplineMode mode,
+                                   bool closed_loop) noexcept {
+    const size_t a = run.cp_start + seg_idx;
+    const size_t b = a + 1u;
+    const Vec3 p1 = cps[a].target;
+    const Vec3 p2 = cps[b].target;
+    Vec3 p0 = p1 * 2.0f - p2;
+    if (a > run.cp_start && cps[a - 1u].has_target) {
+        p0 = cps[a - 1u].target;
+    } else if (a == run.cp_start && closed_loop && cps[run.cp_end - 1u].has_target) {
+        p0 = cps[run.cp_end - 1u].target;
+    }
+    Vec3 p3 = p2 * 2.0f - p1;
+    if (b < run.cp_end && cps[b + 1u].has_target) {
+        p3 = cps[b + 1u].target;
+    } else if (b == run.cp_end && closed_loop && cps[run.cp_start + 1u].has_target) {
+        p3 = cps[run.cp_start + 1u].target;
+    }
+    return eval_spline_vec3(p0, p1, p2, p3, u, mode);
+}
+
+[[nodiscard]] OrbitCamera orbit_from_look_at(const Vec3& eye, const Vec3& target, float fov) noexcept;
+
+[[nodiscard]] CameraSample sample_from_checkpoint(const CameraCheckpoint& cp,
+                                                  const Vec3& target,
+                                                  bool is_cut) noexcept {
+    CameraSample s{};
+    s.camera = orbit_from_look_at(cp.eye, target, cp.fov);
+    s.has_lighting = cp.has_lighting;
+    s.sun = cp.sun;
+    s.sky = cp.sky;
+    s.sun_direct = cp.sun_direct;
+    s.haze = cp.haze;
+    s.exposure = cp.exposure;
+    s.is_cut = is_cut;
+    return s;
+}
+
+[[nodiscard]] Vec3 sample_run_eye_at_arc_s(const ContinuousRun& run, float target_s) noexcept {
+    const auto& smp = run.samples;
+    if (smp.empty()) return Vec3{};
+    if (smp.size() == 1u) return smp.front().eye;
+    if (target_s <= 0.0f) return smp.front().eye;
+    if (target_s > run.total_s) {
+        Vec3 dir{0.0f, 0.0f, -1.0f};
+        for (size_t i = smp.size() - 1u; i >= 1u; --i) {
+            const Vec3 d = smp[i].eye - smp[i - 1u].eye;
+            if (length_sq(d) > 1e-8f) {
+                dir = normalize(d);
+                break;
+            }
+        }
+        return smp.back().eye + dir * (target_s - run.total_s);
+    }
+    size_t lo = 0u;
+    size_t hi = smp.size() - 1u;
+    while (lo + 1u < hi) {
+        const size_t mid = lo + (hi - lo) / 2u;
+        if (smp[mid].s < target_s) lo = mid;
+        else hi = mid;
+    }
+    const float span = smp[hi].s - smp[lo].s;
+    const float alpha = (span > 1e-6f) ? clampf((target_s - smp[lo].s) / span, 0.0f, 1.0f) : 0.0f;
+    return lerp(smp[lo].eye, smp[hi].eye, alpha);
+}
+
+[[nodiscard]] bool is_run_closed_loop(const CameraScript& sc, const ContinuousRun& run) noexcept {
+    if (!sc.loop || sc.runs.size() != 1u || (run.cp_end - run.cp_start) < 2u) return false;
+    return length(sc.checkpoints[run.cp_start].eye - sc.checkpoints[run.cp_end].eye) < 1e-3f;
+}
+
 [[nodiscard]] OrbitCamera orbit_from_look_at(const Vec3& eye, const Vec3& target, float fov) noexcept {
     OrbitCamera cam{};
     cam.target = target;
@@ -484,11 +638,124 @@ void parse_lighting_fields(const JsonValue& obj, LightingPreset& lp) noexcept {
 } // namespace
 
 float CameraScript::duration() const noexcept {
+    if (is_checkpoint_path) {
+        if (checkpoints.empty()) return 0.0f;
+        if (runs.empty()) return checkpoints.front().hold;
+        return runs.back().t_end + checkpoints[runs.back().cp_end].hold;
+    }
     if (keyframes.empty()) return 0.0f;
     return keyframes.back().t_depart;
 }
 
 CameraSample CameraScript::evaluate(float time_sec) const noexcept {
+    if (is_checkpoint_path) {
+        if (checkpoints.empty()) return CameraSample{};
+        if (runs.empty() || checkpoints.size() == 1u) {
+            const auto& cp = checkpoints.front();
+            const Vec3 tgt = cp.has_target ? cp.target : (cp.eye + Vec3(0.0f, 0.0f, -1.0f) * cp.look_ahead + cp.look_offset);
+            return sample_from_checkpoint(cp, tgt, false);
+        }
+
+        const float total_dur = duration();
+        float t = time_sec;
+        if (total_dur <= 1e-6f) {
+            const auto& last_run = runs.back();
+            const auto& last_cp = checkpoints[last_run.cp_end];
+            const Vec3 tgt = last_cp.has_target
+                                 ? last_cp.target
+                                 : (sample_run_eye_at_arc_s(last_run, last_run.total_s + last_cp.look_ahead) + last_cp.look_offset);
+            return sample_from_checkpoint(last_cp, tgt, false);
+        }
+        if (loop) {
+            t = std::fmod(t, total_dur);
+            if (t < 0.0f) t += total_dur;
+        } else {
+            t = clampf(t, 0.0f, total_dur);
+        }
+
+        const auto eval_run_at = [&](const ContinuousRun& run, float local_t, bool arrived_cut) -> CameraSample {
+            const float move_dur = run.t_end - run.t_start;
+            const float progress = eval_continuous_progress(local_t, move_dur, run.start_ease, run.end_ease);
+            const float target_w_s = progress * run.total_w_s;
+            const auto& smp = run.samples;
+
+            size_t seg_idx = 0u;
+            float u = 0.0f;
+            float cur_s = 0.0f;
+            if (smp.size() >= 2u) {
+                size_t lo = 0u;
+                size_t hi = smp.size() - 1u;
+                while (lo + 1u < hi) {
+                    const size_t mid = lo + (hi - lo) / 2u;
+                    if (smp[mid].w_s < target_w_s) lo = mid;
+                    else hi = mid;
+                }
+                const float span = smp[hi].w_s - smp[lo].w_s;
+                const float alpha = (span > 1e-6f) ? clampf((target_w_s - smp[lo].w_s) / span, 0.0f, 1.0f) : 0.0f;
+                cur_s = lerpf(smp[lo].s, smp[hi].s, alpha);
+                if (smp[lo].seg_idx == smp[hi].seg_idx) {
+                    seg_idx = smp[lo].seg_idx;
+                    u = lerpf(smp[lo].u, smp[hi].u, alpha);
+                } else {
+                    seg_idx = smp[hi].seg_idx;
+                    u = lerpf(0.0f, smp[hi].u, alpha);
+                }
+            }
+
+            const bool closed = is_run_closed_loop(*this, run);
+            const Vec3 eye = eval_run_eye(checkpoints, run, seg_idx, u, interpolation, closed);
+            const auto& cpa = checkpoints[run.cp_start + seg_idx];
+            const auto& cpb = checkpoints[run.cp_start + seg_idx + 1u];
+            const float fov = clampf(lerpf(cpa.fov, cpb.fov, u), 10.0f, 120.0f);
+            const float look_ahead = std::max(0.1f, lerpf(cpa.look_ahead, cpb.look_ahead, u));
+            const Vec3 look_off = lerp(cpa.look_offset, cpb.look_offset, u);
+            const Vec3 auto_target = sample_run_eye_at_arc_s(run, cur_s + look_ahead) + look_off;
+
+            Vec3 target = auto_target;
+            if (cpa.has_target && cpb.has_target) {
+                target = eval_run_target(checkpoints, run, seg_idx, u, interpolation, closed);
+            } else if (cpa.has_target || cpb.has_target) {
+                const float sm = u * u * (3.0f - 2.0f * u);
+                target = cpa.has_target ? lerp(cpa.target, auto_target, sm)
+                                        : lerp(auto_target, cpb.target, sm);
+            }
+
+            CameraSample out{};
+            out.camera = orbit_from_look_at(eye, target, fov);
+            if (cpa.has_lighting || cpb.has_lighting) {
+                const auto& la = cpa.has_lighting ? cpa : cpb;
+                const auto& lb = cpb.has_lighting ? cpb : cpa;
+                out.has_lighting = true;
+                const Vec3 blended_sun = lerp(la.sun, lb.sun, u);
+                out.sun = (length_sq(blended_sun) > 1e-8f) ? normalize(blended_sun) : la.sun;
+                out.sky = std::max(0.0f, lerpf(la.sky, lb.sky, u));
+                out.sun_direct = std::max(0.0f, lerpf(la.sun_direct, lb.sun_direct, u));
+                out.haze = std::max(0.0f, lerpf(la.haze, lb.haze, u));
+                out.exposure = std::max(0.05f, lerpf(la.exposure, lb.exposure, u));
+            }
+            out.is_cut = arrived_cut;
+            return out;
+        };
+
+        for (size_t ri = 0u; ri < runs.size(); ++ri) {
+            const auto& run = runs[ri];
+            if (t < run.t_start) {
+                const bool is_cut_here = (ri > 0u && checkpoints[run.cp_start].cut && t >= run.t_start - checkpoints[run.cp_start].hold - 1e-5f);
+                return eval_run_at(run, 0.0f, is_cut_here);
+            }
+            if (t <= run.t_end) {
+                const bool is_cut_start = (ri > 0u && checkpoints[run.cp_start].cut && t <= run.t_start + 1e-4f);
+                return eval_run_at(run, t - run.t_start, is_cut_start);
+            }
+            const float end_hold = checkpoints[run.cp_end].hold;
+            if (t <= run.t_end + end_hold) {
+                return eval_run_at(run, run.t_end - run.t_start, false);
+            }
+        }
+        const auto& last_run = runs.back();
+        return eval_run_at(last_run, last_run.t_end - last_run.t_start, false);
+    }
+
     if (keyframes.empty()) return CameraSample{};
     if (keyframes.size() == 1u) return sample_from_keyframe(keyframes.front(), false);
 
@@ -533,7 +800,7 @@ CameraSample CameraScript::evaluate(float time_sec) const noexcept {
             const float raw_u = clampf((t - a.t_depart) / seg_len, 0.0f, 1.0f);
             const float u = apply_ease(raw_u, b.ease);
 
-            const bool use_spline = (interpolation == SplineMode::CatmullRom);
+            const bool use_spline = (interpolation != SplineMode::Linear);
             const bool a_has_hold = (a.t_depart - a.t_arrive) > 1e-4f;
             const bool b_has_hold = (b.t_depart - b.t_arrive) > 1e-4f;
             const bool isolate_prev = !use_spline || i == 0u || a.ease == EaseMode::Cut || a_has_hold;
@@ -552,7 +819,7 @@ CameraSample CameraScript::evaluate(float time_sec) const noexcept {
                 const float y3 = isolate_next ? y2 : (y2 + wrap_pi(p3.yaw - y2));
 
                 if (use_spline) {
-                    out.camera.target = catmull_rom_vec3(p0.target, a.target, b.target, p3.target, u);
+                    out.camera.target = eval_spline_vec3(p0.target, a.target, b.target, p3.target, u, interpolation);
                     out.camera.yaw = catmull_rom_scalar(y0, y1, y2, y3, u);
                     out.camera.pitch = clampf(catmull_rom_scalar(p0.pitch, a.pitch, b.pitch, p3.pitch, u), -1.45f, 1.45f);
                     out.camera.distance = std::max(0.05f, catmull_rom_scalar(p0.distance, a.distance, b.distance, p3.distance, u));
@@ -565,12 +832,8 @@ CameraSample CameraScript::evaluate(float time_sec) const noexcept {
                     out.camera.fov_deg = clampf(lerpf(a.fov, b.fov, u), 10.0f, 120.0f);
                 }
             } else {
-                const Vec3 eye = use_spline
-                                     ? catmull_rom_vec3(p0.eye, a.eye, b.eye, p3.eye, u)
-                                     : lerp(a.eye, b.eye, u);
-                const Vec3 tgt = use_spline
-                                     ? catmull_rom_vec3(p0.target, a.target, b.target, p3.target, u)
-                                     : lerp(a.target, b.target, u);
+                const Vec3 eye = eval_spline_vec3(p0.eye, a.eye, b.eye, p3.eye, u, interpolation);
+                const Vec3 tgt = eval_spline_vec3(p0.target, a.target, b.target, p3.target, u, interpolation);
                 const float fov = use_spline
                                       ? catmull_rom_scalar(p0.fov, a.fov, b.fov, p3.fov, u)
                                       : lerpf(a.fov, b.fov, u);
@@ -643,8 +906,10 @@ std::optional<CameraScript> parse_camera_script_json(std::string_view json_text,
     read_bool_field(root, "loop", script.loop);
 
     std::string interp_str;
-    if (read_string_field(root, "interpolation", interp_str)) {
+    const bool has_interp = read_string_field(root, "interpolation", interp_str);
+    if (has_interp) {
         if (interp_str == "linear") script.interpolation = SplineMode::Linear;
+        else if (interp_str == "centripetal_catmull_rom") script.interpolation = SplineMode::CentripetalCatmullRom;
         else script.interpolation = SplineMode::CatmullRom;
     }
 
@@ -656,6 +921,219 @@ std::optional<CameraScript> parse_camera_script_json(std::string_view json_text,
             parse_lighting_fields(kv.second, lp);
             presets.emplace(kv.first, lp);
         }
+    }
+
+    // Continuous multi-checkpoint arc-length path schema ("checkpoints").
+    if (const JsonValue* cps_val = root.find("checkpoints"); cps_val != nullptr) {
+        if (!cps_val->is_array() || cps_val->arr_val.empty()) {
+            if (out_error) *out_error = "Camera script 'checkpoints' must be a non-empty array";
+            return std::nullopt;
+        }
+        script.is_checkpoint_path = true;
+        if (!has_interp) {
+            script.interpolation = SplineMode::CentripetalCatmullRom;
+        }
+        read_float_field(root, "duration", script.path_duration);
+        read_float_field(root, "speed", script.path_speed);
+        read_float_field(root, "start_ease", script.start_ease);
+        read_float_field(root, "end_ease", script.end_ease);
+        read_float_field(root, "look_ahead", script.default_look_ahead);
+        script.default_look_ahead = std::max(0.1f, script.default_look_ahead);
+        float default_fov = 45.0f;
+        read_float_field(root, "fov", default_fov);
+        default_fov = clampf(default_fov, 10.0f, 120.0f);
+        float y_off = -0.05f;
+        if (read_float_field(root, "target_y_offset", y_off)) {
+            script.default_look_offset = Vec3(0.0f, y_off, 0.0f);
+        }
+        if (const JsonValue* lo_v = root.find("look_offset"); lo_v) {
+            (void)read_vec3(*lo_v, script.default_look_offset);
+        }
+
+        bool any_lighting = false;
+        Vec3 prev_sun{-0.460179f, 0.664703f, 0.562441f};
+        float prev_sky = 1.0f;
+        float prev_sun_direct = 0.0f;
+        float prev_haze = 0.0f;
+        float prev_exposure = 1.0f;
+
+        script.checkpoints.reserve(cps_val->arr_val.size());
+        for (size_t idx = 0u; idx < cps_val->arr_val.size(); ++idx) {
+            const JsonValue& cv = cps_val->arr_val[idx];
+            if (!cv.is_object()) {
+                if (out_error) *out_error = "Checkpoint " + std::to_string(idx) + " must be an object";
+                return std::nullopt;
+            }
+            CameraCheckpoint cp{};
+            read_string_field(cv, "label", cp.label);
+            const JsonValue* eye_v = cv.find("eye");
+            if (!eye_v) eye_v = cv.find("pos");
+            if (!eye_v || !read_vec3(*eye_v, cp.eye)) {
+                if (out_error) *out_error = "Checkpoint " + std::to_string(idx) + " requires eye (or pos) [x,y,z]";
+                return std::nullopt;
+            }
+            if (const JsonValue* tgt_v = cv.find("target"); tgt_v && read_vec3(*tgt_v, cp.target)) {
+                cp.has_target = true;
+            }
+            cp.look_offset = script.default_look_offset;
+            if (const JsonValue* lo_v = cv.find("look_offset"); lo_v) {
+                (void)read_vec3(*lo_v, cp.look_offset);
+            }
+            cp.look_ahead = script.default_look_ahead;
+            read_float_field(cv, "look_ahead", cp.look_ahead);
+            cp.look_ahead = std::max(0.1f, cp.look_ahead);
+            cp.fov = default_fov;
+            read_float_field(cv, "fov", cp.fov);
+            cp.fov = clampf(cp.fov, 10.0f, 120.0f);
+            read_float_field(cv, "speed_scale", cp.speed_scale);
+            cp.speed_scale = std::max(0.05f, cp.speed_scale);
+            read_float_field(cv, "hold", cp.hold);
+            cp.hold = std::max(0.0f, cp.hold);
+            read_bool_field(cv, "cut", cp.cut);
+
+            bool cp_lit = false;
+            LightingPreset combined{};
+            std::string lighting_name;
+            if (read_string_field(cv, "lighting", lighting_name)) {
+                auto it = presets.find(lighting_name);
+                if (it == presets.end()) {
+                    if (out_error) *out_error = "Checkpoint " + std::to_string(idx) + " references unknown lighting preset '" + lighting_name + "'";
+                    return std::nullopt;
+                }
+                combined = it->second;
+                cp_lit = true;
+            }
+            LightingPreset overrides{};
+            parse_lighting_fields(cv, overrides);
+            if (overrides.has_sun) { combined.has_sun = true; combined.sun = overrides.sun; cp_lit = true; }
+            if (overrides.has_sky) { combined.has_sky = true; combined.sky = overrides.sky; cp_lit = true; }
+            if (overrides.has_sun_direct) { combined.has_sun_direct = true; combined.sun_direct = overrides.sun_direct; cp_lit = true; }
+            if (overrides.has_haze) { combined.has_haze = true; combined.haze = overrides.haze; cp_lit = true; }
+            if (overrides.has_exposure) { combined.has_exposure = true; combined.exposure = overrides.exposure; cp_lit = true; }
+
+            if (cp_lit || any_lighting) {
+                any_lighting = true;
+                cp.has_lighting = true;
+                cp.sun = combined.has_sun ? combined.sun : prev_sun;
+                cp.sky = combined.has_sky ? combined.sky : prev_sky;
+                cp.sun_direct = combined.has_sun_direct ? combined.sun_direct : prev_sun_direct;
+                cp.haze = combined.has_haze ? combined.haze : prev_haze;
+                cp.exposure = combined.has_exposure ? combined.exposure : prev_exposure;
+                prev_sun = cp.sun;
+                prev_sky = cp.sky;
+                prev_sun_direct = cp.sun_direct;
+                prev_haze = cp.haze;
+                prev_exposure = cp.exposure;
+            }
+
+            script.checkpoints.push_back(std::move(cp));
+        }
+
+        if (any_lighting) {
+            size_t first_lit = 0u;
+            while (first_lit < script.checkpoints.size() && !script.checkpoints[first_lit].has_lighting) {
+                ++first_lit;
+            }
+            if (first_lit < script.checkpoints.size()) {
+                const CameraCheckpoint& ref = script.checkpoints[first_lit];
+                for (size_t i = 0u; i < first_lit; ++i) {
+                    script.checkpoints[i].has_lighting = true;
+                    script.checkpoints[i].sun = ref.sun;
+                    script.checkpoints[i].sky = ref.sky;
+                    script.checkpoints[i].sun_direct = ref.sun_direct;
+                    script.checkpoints[i].haze = ref.haze;
+                    script.checkpoints[i].exposure = ref.exposure;
+                }
+            }
+        }
+
+        // Partition into continuous runs, splitting only on explicit cut or non-zero hold.
+        const size_t ncp = script.checkpoints.size();
+        auto push_run = [&](size_t s_idx, size_t e_idx) {
+            ContinuousRun run{};
+            run.cp_start = s_idx;
+            run.cp_end = e_idx;
+            script.runs.push_back(std::move(run));
+        };
+        if (ncp >= 2u) {
+            size_t r_start = 0u;
+            for (size_t i = 1u; i < ncp; ++i) {
+                if (script.checkpoints[i].cut) {
+                    if (i - 1u > r_start) {
+                        push_run(r_start, i - 1u);
+                    }
+                    r_start = i;
+                } else if (script.checkpoints[i].hold > 0.0f && i + 1u < ncp) {
+                    push_run(r_start, i);
+                    r_start = i;
+                }
+            }
+            if (ncp - 1u > r_start) {
+                push_run(r_start, ncp - 1u);
+            }
+        }
+
+        // Build arc-length & speed-weighted tables (32 subdivisions per segment).
+        constexpr int kStepsPerSeg = 32;
+        float sum_w_s = 0.0f;
+        for (auto& run : script.runs) {
+            const bool closed = is_run_closed_loop(script, run);
+            const size_t nseg = run.cp_end - run.cp_start;
+            run.samples.reserve(nseg * static_cast<size_t>(kStepsPerSeg) + 1u);
+            float acc_s = 0.0f;
+            float acc_ws = 0.0f;
+            Vec3 prev_eye = script.checkpoints[run.cp_start].eye;
+            run.samples.push_back(PathArcSample{0.0f, 0.0f, 0u, 0.0f, prev_eye});
+            for (size_t seg = 0u; seg < nseg; ++seg) {
+                const float sa = script.checkpoints[run.cp_start + seg].speed_scale;
+                const float sb = script.checkpoints[run.cp_start + seg + 1u].speed_scale;
+                for (int k = 1; k <= kStepsPerSeg; ++k) {
+                    const float u = static_cast<float>(k) / static_cast<float>(kStepsPerSeg);
+                    const float u_mid = (static_cast<float>(k) - 0.5f) / static_cast<float>(kStepsPerSeg);
+                    const Vec3 cur_eye = eval_run_eye(script.checkpoints, run, seg, u, script.interpolation, closed);
+                    const float ds = length(cur_eye - prev_eye);
+                    const float v_loc = std::max(0.05f, lerpf(sa, sb, u_mid));
+                    acc_s += ds;
+                    acc_ws += ds / v_loc;
+                    run.samples.push_back(PathArcSample{acc_s, acc_ws, seg, u, cur_eye});
+                    prev_eye = cur_eye;
+                }
+            }
+            run.total_s = std::max(acc_s, 1e-5f);
+            run.total_w_s = std::max(acc_ws, 1e-5f);
+            run.start_ease = std::max(0.0f, script.start_ease);
+            run.end_ease = std::max(0.0f, script.end_ease);
+            sum_w_s += run.total_w_s;
+        }
+
+        // Solve timing for each continuous run.
+        float total_holds = 0.0f;
+        for (const auto& cp : script.checkpoints) total_holds += cp.hold;
+        const float move_budget = (script.path_duration > 0.0f)
+                                      ? std::max(0.01f, script.path_duration - total_holds)
+                                      : 0.0f;
+        const float cruise_spd = (script.path_speed > 0.0f) ? script.path_speed : 1.0f;
+        float t_cursor = script.checkpoints.front().hold;
+        for (size_t ri = 0u; ri < script.runs.size(); ++ri) {
+            auto& run = script.runs[ri];
+            if (ri > 0u && script.checkpoints[run.cp_start].cut) {
+                t_cursor += script.checkpoints[run.cp_start].hold;
+            }
+            const float run_dur = (move_budget > 0.0f && sum_w_s > 1e-6f)
+                                      ? (move_budget * (run.total_w_s / sum_w_s))
+                                      : (run.total_w_s / cruise_spd + 0.5f * (run.start_ease + run.end_ease));
+            run.t_start = t_cursor;
+            run.t_end = t_cursor + std::max(0.01f, run_dur);
+            t_cursor = run.t_end + script.checkpoints[run.cp_end].hold;
+        }
+
+        if (script.width <= 0) script.width = 800;
+        if (script.height <= 0) script.height = 450;
+        if (script.spp <= 0) script.spp = 32;
+        if (script.bounces <= 0) script.bounces = 6;
+        if (script.ground_res <= 0) script.ground_res = 2048;
+        if (script.tri_budget < 2000) script.tri_budget = 1850000;
+        return script;
     }
 
     const JsonValue* kfs_val = root.find("keyframes");

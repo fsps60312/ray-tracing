@@ -31,6 +31,7 @@ import urllib.parse
 ROOT = pathlib.Path(__file__).resolve().parent.parent
 BUILD_LOG_DIR = ROOT / "build" / "logs"
 LIVE_PREVIEW_PPM = ROOT / "build" / "live_preview.ppm"
+VIDEO_FRAMES_DIR = ROOT / "build" / "video_frames"
 
 if str(ROOT / "tools") not in sys.path:
     sys.path.insert(0, str(ROOT / "tools"))
@@ -40,6 +41,8 @@ from png_util import encode_png_rgb  # noqa: E402
 
 DEV_PROC_KEYWORDS = (
     "render_cli",
+    "render_video.py",
+    "ffmpeg",
     "pack_rtb",
     "build_city.py",
     "fetch_open_data.py",
@@ -861,6 +864,60 @@ class SystemMonitor:
             }
 
 
+_FRAME_NUM_RE = re.compile(r"(\d+)$")
+
+
+def _find_latest_video_frames(limit: int = 2) -> list[tuple[int, float, pathlib.Path]]:
+    """Return up to `limit` newest PPM frames under build/video_frames/*/*.ppm."""
+    if not VIDEO_FRAMES_DIR.exists():
+        return []
+    found: list[tuple[int, float, pathlib.Path]] = []
+    try:
+        for p in VIDEO_FRAMES_DIR.glob("*/*.ppm"):
+            try:
+                st = p.stat()
+            except OSError:
+                continue
+            if st.st_size > 16:
+                found.append((st.st_mtime_ns, st.st_mtime, p))
+    except OSError:
+        return []
+    found.sort(key=lambda item: item[0], reverse=True)
+    return found[:limit]
+
+
+def _read_ppm_dims(path: pathlib.Path) -> tuple[int, int]:
+    """Read (width, height) from binary P6 PPM header without decoding pixels."""
+    try:
+        with path.open("rb") as f:
+            head = f.read(128)
+    except OSError:
+        return (0, 0)
+    if not head.startswith(b"P6"):
+        return (0, 0)
+    i = 2
+    n = len(head)
+    tokens: list[bytes] = []
+    while len(tokens) < 3 and i < n:
+        while i < n and head[i] in b" \t\r\n":
+            i += 1
+        if i < n and head[i] == ord("#"):
+            while i < n and head[i] != ord("\n"):
+                i += 1
+            continue
+        start = i
+        while i < n and head[i] not in b" \t\r\n#":
+            i += 1
+        if i > start:
+            tokens.append(head[start:i])
+    if len(tokens) < 3:
+        return (0, 0)
+    try:
+        return (int(tokens[0]), int(tokens[1]))
+    except ValueError:
+        return (0, 0)
+
+
 class DashboardState:
     def __init__(self, extra_log_dirs: list[pathlib.Path]) -> None:
         self.extra_log_dirs = [d for d in extra_log_dirs if d.exists()]
@@ -870,29 +927,97 @@ class DashboardState:
         self.repo_cache: dict = {}
         self.repo_cache_at = 0.0
         self._live_png_lock = threading.Lock()
-        self._live_png_mtime_ns = -1
+        self._live_png_key: tuple[str, int] = ("", -1)
         self._live_png_bytes = b""
+        self._live_png_dims: tuple[int, int] = (0, 0)
+        self._last_active_progress: dict | None = None
         BUILD_LOG_DIR.mkdir(parents=True, exist_ok=True)
         self.monitor = SystemMonitor()
 
-    def get_live_preview_png(self) -> bytes | None:
+    def _resolve_live_candidates(self) -> list[tuple[str, int, float, pathlib.Path]]:
+        """Return candidate (kind, mtime_ns, mtime, path) ordered newest-first."""
+        cands: list[tuple[str, int, float, pathlib.Path]] = []
         try:
             st = LIVE_PREVIEW_PPM.stat()
+            if st.st_size > 16:
+                cands.append(("live", st.st_mtime_ns, st.st_mtime, LIVE_PREVIEW_PPM))
         except OSError:
+            pass
+        for mtime_ns, mtime, p in _find_latest_video_frames(2):
+            cands.append(("video", mtime_ns, mtime, p))
+        cands.sort(key=lambda item: item[1], reverse=True)
+        return cands
+
+    def resolve_live_preview(self, active_progress: dict | None = None) -> dict:
+        prog = active_progress if active_progress is not None else self._last_active_progress
+        cands = self._resolve_live_candidates()
+        if not cands:
+            meta = read_live_meta(LIVE_PREVIEW_PPM)
+            meta.setdefault("unit", "SPP")
+            return meta
+        kind, mtime_ns, mtime, path = cands[0]
+        if kind == "live":
+            meta = read_live_meta(LIVE_PREVIEW_PPM)
+            meta.setdefault("unit", "SPP")
+            return meta
+        # Video frame fallback when render_cli is writing build/video_frames/*/*.ppm directly
+        with self._live_png_lock:
+            cached_dims = self._live_png_dims if self._live_png_key[0] == str(path) else (0, 0)
+        w, h = cached_dims if cached_dims[0] > 0 else _read_ppm_dims(path)
+        active = (time.time() - mtime) < 15.0
+        done = 0
+        total = 0
+        pct = 0.0
+        elapsed_s = 0.0
+        eta_s = 0.0
+        if isinstance(prog, dict) and prog.get("stage") == "render_video":
+            done = int(prog.get("done") or 0)
+            total = int(prog.get("total") or 0)
+            pct = float(prog.get("pct") or 0.0)
+            elapsed_s = float(prog.get("elapsed_s") or 0.0)
+            eta_s = float(prog.get("eta_s") or 0.0)
+        else:
+            m = _FRAME_NUM_RE.search(path.stem)
+            if m:
+                done = int(m.group(1)) + 1
+        return {
+            "available": True,
+            "scene": f"{path.parent.name} · {path.stem}",
+            "width": w,
+            "height": h,
+            "done": done,
+            "total": total,
+            "pct": pct,
+            "elapsed_s": elapsed_s,
+            "eta_s": eta_s,
+            "backend": "Video Render",
+            "unit": "frames",
+            "active": active,
+            "mtime": mtime,
+            "mtime_ns": mtime_ns,
+        }
+
+    def get_live_preview_png(self) -> bytes | None:
+        cands = self._resolve_live_candidates()
+        if not cands:
             return None
-        with self._live_png_lock:
-            if self._live_png_mtime_ns == st.st_mtime_ns and self._live_png_bytes:
-                return self._live_png_bytes
-        parsed = read_ppm_rgb(LIVE_PREVIEW_PPM)
-        if parsed is None:
+        for _kind, mtime_ns, _mtime, path in cands:
+            key = (str(path), mtime_ns)
             with self._live_png_lock:
-                return self._live_png_bytes or None
-        w, h, rgb = parsed
-        png = encode_png_rgb(w, h, rgb)
+                if self._live_png_key == key and self._live_png_bytes:
+                    return self._live_png_bytes
+            parsed = read_ppm_rgb(path)
+            if parsed is None:
+                continue  # file may be mid-write; fall back to previous completed frame
+            w, h, rgb = parsed
+            png = encode_png_rgb(w, h, rgb)
+            with self._live_png_lock:
+                self._live_png_key = key
+                self._live_png_bytes = png
+                self._live_png_dims = (w, h)
+            return png
         with self._live_png_lock:
-            self._live_png_mtime_ns = st.st_mtime_ns
-            self._live_png_bytes = png
-        return png
+            return self._live_png_bytes or None
 
     def shutdown(self) -> None:
         self.monitor.stop()
@@ -1072,12 +1197,13 @@ class DashboardState:
                 "indeterminate": True,
                 "source": "proc",
             }
+        self._last_active_progress = active_progress
         return {
             "ts": time.time(),
             "repo": self.get_repo_info(),
             "system": self.monitor.snapshot(procs),
             "active_progress": active_progress,
-            "live_preview": read_live_meta(LIVE_PREVIEW_PPM),
+            "live_preview": self.resolve_live_preview(active_progress),
             "processes": procs,
             "jobs": jobs_list[:20],
             "external_logs": ext_logs,
@@ -1388,7 +1514,10 @@ function updateLivePreview(lv) {
   document.getElementById('liveMetaTxt').textContent = lv.width ? `${lv.width}x${lv.height} · ${lv.backend || '—'}` : '—';
   const pct = Number(lv.pct || 0);
   document.getElementById('liveFill').style.width = `${Math.max(0, Math.min(100, pct))}%`;
-  document.getElementById('liveSppTxt').textContent = `${lv.done || 0} / ${lv.total || 0} SPP (${pct.toFixed(1)}%)`;
+  const unit = lv.unit || 'SPP';
+  document.getElementById('liveSppTxt').textContent = lv.total
+    ? `${lv.done || 0} / ${lv.total} ${unit} (${pct.toFixed(1)}%)`
+    : `${lv.done || 0} ${unit}`;
   document.getElementById('liveTimeTxt').textContent = `Elapsed ${fmtSecShort(Number(lv.elapsed_s || 0))} · ETA ${lv.active ? fmtSecShort(Number(lv.eta_s || 0)) : '0.0s'}`;
   const key = lv.mtime_ns || lv.mtime || 0;
   if (lv.available && !liveLoading && key !== lastLiveKey) {
@@ -1835,7 +1964,7 @@ def make_handler(state: DashboardState):
             elif path == "/live":
                 self._send_bytes(200, LIVE_HTML.encode("utf-8"), "text/html; charset=utf-8")
             elif path == "/api/live-preview":
-                self._send_json(200, read_live_meta(LIVE_PREVIEW_PPM))
+                self._send_json(200, state.resolve_live_preview())
             elif path == "/live-preview.png":
                 png = state.get_live_preview_png()
                 if not png:

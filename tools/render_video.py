@@ -102,7 +102,9 @@ def main() -> int:
     ap.add_argument("--frames-dir", default=None, help="Directory for intermediate PPM frames.")
     ap.add_argument("--frame-prefix", default="frame_")
     ap.add_argument("--keep-frames", action="store_true", help="Retain intermediate PPM frames after muxing.")
-    ap.add_argument("--sample-png-dir", default=None, help="Export start/mid/end frames as PNG for inspection.")
+    ap.add_argument("--live-ppm", default="build/live_preview.ppm", help="Path for dashboard live preview (empty to disable).")
+    ap.add_argument("--sample-png-dir", default=None, help="Export evenly spaced frames as PNG for inspection.")
+    ap.add_argument("--sample-count", type=int, default=5, help="Number of sample PNG frames to export.")
     args = ap.parse_args()
 
     script_path = pathlib.Path(args.script)
@@ -149,6 +151,8 @@ def main() -> int:
         cmd += ["--ground-res", str(args.ground_res)]
     if args.tri_budget is not None:
         cmd += ["--tri-budget", str(args.tri_budget)]
+    if args.live_ppm:
+        cmd += ["--live-ppm", to_cli_path(cli, pathlib.Path(args.live_ppm))]
 
     print(f"[render_video] running: {' '.join(cmd)}", flush=True)
     t_ren0 = time.monotonic()
@@ -167,8 +171,14 @@ def main() -> int:
     if args.sample_png_dir:
         first_idx = int(rendered[0].stem[len(args.frame_prefix):])
         last_idx = int(rendered[-1].stem[len(args.frame_prefix):])
-        mid_idx = first_idx + (last_idx - first_idx) // 2
-        sample_ids = sorted(set([first_idx, mid_idx, last_idx]))
+        cnt = max(1, min(args.sample_count, last_idx - first_idx + 1))
+        if cnt == 1:
+            sample_ids = [first_idx]
+        else:
+            sample_ids = sorted(set(
+                first_idx + round((last_idx - first_idx) * i / (cnt - 1))
+                for i in range(cnt)
+            ))
         convert_samples_to_png(frames_dir, args.frame_prefix, sample_ids, pathlib.Path(args.sample_png_dir))
 
     start_num = int(rendered[0].stem[len(args.frame_prefix):])
