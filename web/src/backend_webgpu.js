@@ -1241,7 +1241,34 @@ struct DU {
 
     let sphBuf = null, triGeomBuf = null, triShadeBuf = null, bvhBuf = null, matBuf = null, instBuf = null, atlasTex = null;
     let dynTriBase = 0, dynBvhBase = 0, dynMatBase = 0, totalBvhCap = 0, totalMatCap = 0, hasDyn = false;
+    let lastDyn = null;
     const MAX_DYN_TRIS = 1024, MAX_DYN_BVH = 1024, MAX_DYN_MATS = 16;
+
+    const uploadDynamicMesh = (d) => {
+      if (!d || !triGeomBuf || !triShadeBuf || !bvhBuf || !matBuf || !d.triCount || !d.bvhCount) {
+        hasDyn = false;
+        return;
+      }
+      const nT = Math.min(d.triCount, MAX_DYN_TRIS);
+      const nB = Math.min(d.bvhCount, MAX_DYN_BVH);
+      const nM = Math.min(d.matCount || 0, MAX_DYN_MATS);
+      device.queue.writeBuffer(triGeomBuf, dynTriBase * 48, d.geom.subarray(0, nT * 12));
+      const sCopy = new Float32Array(nT * 16);
+      sCopy.set(d.shade.subarray(0, nT * 16));
+      for (let i = 0; i < nT; i++) sCopy[i * 16 + 12] += dynMatBase;
+      device.queue.writeBuffer(triShadeBuf, dynTriBase * 64, sCopy);
+      const bCopy = new Float32Array(nB * 8);
+      bCopy.set(d.bvh.subarray(0, nB * 8));
+      for (let i = 0; i < nB; i++) {
+        const isLeaf = bCopy[i * 8 + 7] > 0.5;
+        bCopy[i * 8 + 3] += isLeaf ? dynTriBase : dynBvhBase;
+      }
+      device.queue.writeBuffer(bvhBuf, dynBvhBase * 32, bCopy);
+      if (nM > 0 && d.mats) {
+        device.queue.writeBuffer(matBuf, dynMatBase * 64, d.mats.subarray(0, nM * 16));
+      }
+      hasDyn = true;
+    };
     let compBG = [null, null];
     const detailTex = [null, null, null];
     const detailW = [0, 0, 0], detailH = [0, 0, 0];
@@ -1361,6 +1388,7 @@ struct DU {
       uploadRgbaTex(atlasTex, state.atlas.w, state.atlas.h, state.atlas.data);
       syncDetailRings(true);
       rebuildBindGroups();
+      if (lastDyn) uploadDynamicMesh(lastDyn);
       state.geoDirty = false;
     };
 
@@ -1414,31 +1442,16 @@ struct DU {
       supportsAdaptive: true,
       canRender: () => inFlight < 2,
       updateDynamicMesh(geom, shade, bvh, mats, triCount, bvhCount, matCount) {
-        if (!triGeomBuf || !triShadeBuf || !bvhBuf || !matBuf || !triCount || !bvhCount) {
+        if (!triCount || !bvhCount) {
+          lastDyn = null;
           hasDyn = false;
           return;
         }
-        const nT = Math.min(triCount, MAX_DYN_TRIS);
-        const nB = Math.min(bvhCount, MAX_DYN_BVH);
-        const nM = Math.min(matCount || 0, MAX_DYN_MATS);
-        device.queue.writeBuffer(triGeomBuf, dynTriBase * 48, geom.subarray(0, nT * 12));
-        const sCopy = new Float32Array(nT * 16);
-        sCopy.set(shade.subarray(0, nT * 16));
-        for (let i = 0; i < nT; i++) sCopy[i * 16 + 12] += dynMatBase;
-        device.queue.writeBuffer(triShadeBuf, dynTriBase * 64, sCopy);
-        const bCopy = new Float32Array(nB * 8);
-        bCopy.set(bvh.subarray(0, nB * 8));
-        for (let i = 0; i < nB; i++) {
-          const isLeaf = bCopy[i * 8 + 7] > 0.5;
-          bCopy[i * 8 + 3] += isLeaf ? dynTriBase : dynBvhBase;
-        }
-        device.queue.writeBuffer(bvhBuf, dynBvhBase * 32, bCopy);
-        if (nM > 0 && mats) {
-          device.queue.writeBuffer(matBuf, dynMatBase * 64, mats.subarray(0, nM * 16));
-        }
-        hasDyn = true;
+        lastDyn = { geom, shade, bvh, mats, triCount, bvhCount, matCount };
+        uploadDynamicMesh(lastDyn);
       },
       clearDynamicMesh() {
+        lastDyn = null;
         hasDyn = false;
       },
       getStats: () => ({
@@ -1478,9 +1491,14 @@ struct DU {
             hasPrev = false;
             accumRays = 0;
           } else if (camMoved) {
-            curIdx = 1 - curIdx;
-            doClear = true;
-            doReproject = true;
+            if (state.temporalReproject !== false) {
+              curIdx = 1 - curIdx;
+              doClear = true;
+              doReproject = true;
+            } else {
+              doClear = true;
+              doReproject = false;
+            }
             accumRays = 0;
           }
         } else {

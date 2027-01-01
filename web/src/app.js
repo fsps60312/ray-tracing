@@ -17,6 +17,8 @@
   const btnTour = root.querySelector('[data-role="toggle-tour"]');
   const adaptiveWrap = root.querySelector('[data-role="adaptive-60-wrap"]');
   const adaptiveChk = root.querySelector('[data-role="adaptive-60"]');
+  const reprojectWrap = root.querySelector('[data-role="reproject-wrap"]');
+  const reprojectChk = root.querySelector('[data-role="temporal-reproject"]');
   const btnLoad = root.querySelector('[data-role="load-files"]');
   const fileInput = root.querySelector('[data-role="file-input"]');
   const btnResetCam = root.querySelector('[data-role="reset-cam"]');
@@ -36,6 +38,7 @@
   const drvRpmEl = root.querySelector('[data-role="drv-rpm"]');
   const drvGEl = root.querySelector('[data-role="drv-g"]');
   const drvCamBtn = root.querySelector('[data-role="drv-cam"]');
+  const drvFlipBtn = root.querySelector('[data-role="drv-flip"]');
   const drvResetBtn = root.querySelector('[data-role="drv-reset"]');
   const drvGasEl = root.querySelector('[data-role="drv-gas"]');
   const drvBrkEl = root.querySelector('[data-role="drv-brk"]');
@@ -76,6 +79,7 @@
     detailMatIndex: -1,
     detailLodTier: 3,
     detailResCurrent: 0,
+    lodRebuildCount: 0,
     detailRings: createEmptyDetailRings(),
     decalRings: createEmptyDecalRings(),
     decalsEnabled: false,
@@ -90,6 +94,7 @@
     lastMoveAt: 0,
     fastNav: true,
     adaptive60: true,
+    temporalReproject: true,
     overlayEnabled: false,
     sceneResetSeq: 1,
     cameraScript: null,
@@ -108,6 +113,38 @@
   const DRV_CAM_NAMES = ["Chase", "Hood", "FPV", "Orbit"];
   let rtActiveBackend = null;
 
+  function syncDriveDebugStats() {
+    if (typeof window === "undefined") return;
+    if (!state.driveMode) {
+      window.__rtDriveStats = { active: false };
+      return;
+    }
+    const t = state.driveTelemetry;
+    const pos = t ? [Number(t[21].toFixed(3)), Number(t[22].toFixed(3)), Number(t[23].toFixed(3))] : [0, 0, 0];
+    const r0 = state.detailRings && state.detailRings[0];
+    const r0CoversCar = !!(r0 && r0.uvRect && r0.uvRect[2] > 0 && r0.worldRect &&
+      pos[0] >= r0.worldRect[0] && pos[0] <= r0.worldRect[2] &&
+      pos[2] >= r0.worldRect[1] && pos[2] <= r0.worldRect[3]);
+    const lodReady = !isWasmLodBusy() && !isWasmGroundBusy() && (!state.hasBlueprint || !!state._drvLodCenter);
+    window.__rtDriveStats = {
+      active: true,
+      speedKmh: t ? Number(t[0].toFixed(2)) : 0,
+      gear: t ? Math.round(t[3]) : 1,
+      rpm: t ? Math.round(t[2]) : 800,
+      grounded: t ? Math.round(t[12]) : 0,
+      triCount: state.driveTriCount || 0,
+      bvhCount: state.driveBvhCount || 0,
+      pos,
+      lodReady,
+      lodRebuilds: state.lodRebuildCount || 0,
+      detailLodTier: state.detailLodTier,
+      detailResCurrent: state.detailResCurrent,
+      r0CoversCar,
+      bounces: state.bounces,
+      temporalReproject: !!state.temporalReproject
+    };
+  }
+
   function applyDriveResult(res) {
     if (!res || !res.telemetry) return;
     const t = res.telemetry;
@@ -122,12 +159,22 @@
     const ex = t[25], ey = t[26], ez = t[27];
     const dx = ex - tx, dy = ey - ty, dz = ez - tz;
     const dist = Math.max(0.05, Math.hypot(dx, dy, dz));
+    const yaw = Math.atan2(dx, dz);
+    const pitch = Math.asin(Math.max(-0.98, Math.min(0.98, dy / dist)));
+    const fov = t[31] || 56.0;
+    const camMoved =
+      Math.hypot(tx - state.target[0], ty - state.target[1], tz - state.target[2]) > 1e-4 ||
+      Math.abs(dist - state.distance) > 1e-4 ||
+      Math.abs(yaw - state.yaw) > 1e-4 ||
+      Math.abs(pitch - state.pitch) > 1e-4 ||
+      Math.abs(fov - state.fov) > 1e-3 ||
+      Math.abs(t[0]) > 0.2;
     state.target[0] = tx; state.target[1] = ty; state.target[2] = tz;
     state.distance = dist;
-    state.yaw = Math.atan2(dx, dz);
-    state.pitch = Math.asin(Math.max(-0.98, Math.min(0.98, dy / dist)));
-    state.fov = t[31] || 56.0;
-    state.lastMoveAt = performance.now();
+    state.yaw = yaw;
+    state.pitch = pitch;
+    state.fov = fov;
+    if (camMoved) state.lastMoveAt = performance.now();
 
     if (drvSpdEl) drvSpdEl.textContent = String(Math.round(Math.abs(t[0])));
     if (drvGearEl) {
@@ -151,18 +198,7 @@
       el.style.background = `rgb(${Math.round(52 + 196 * slip)},${Math.round(211 - 125 * slip)},${Math.round(153 - 90 * slip)})`;
     }
     if (drvCamBtn) drvCamBtn.textContent = DRV_CAM_NAMES[state.driveCamMode] || "Chase";
-    if (typeof window !== "undefined") {
-      window.__rtDriveStats = {
-        active: state.driveMode,
-        speedKmh: Number(t[0].toFixed(2)),
-        gear: Math.round(t[3]),
-        rpm: Math.round(t[2]),
-        grounded: Math.round(t[12]),
-        triCount: res.triCount,
-        bvhCount: res.bvhCount,
-        pos: [Number(t[21].toFixed(3)), Number(t[22].toFixed(3)), Number(t[23].toFixed(3))]
-      };
-    }
+    syncDriveDebugStats();
   }
 
   function getDriveSpawn() {
@@ -187,10 +223,22 @@
     }
     stopTourIfPlaying();
     const sp = getDriveSpawn();
+    if (!state.driveMode) {
+      state._savedDriveRenderOpts = {
+        bounces: state.bounces,
+        temporalReproject: state.temporalReproject
+      };
+      state.bounces = 1;
+      state.temporalReproject = false;
+      syncSliders();
+    }
     state.driveWorldScale = sp.worldScale;
     state.driveMode = true;
     state.driveCamMode = 0;
-    state._drvLodPos = [sp.x, sp.z];
+    state._drvLodCenter = null;
+    state._drvLodCheckAt = 0;
+    state._drvGndNoopXZ = null;
+    state._drvStillSince = 0;
     syncDriveUi();
     state.driveInFlight = true;
     try {
@@ -212,6 +260,12 @@
     state.driveMode = false;
     state.driveTriCount = 0;
     state.driveBvhCount = 0;
+    if (state._savedDriveRenderOpts) {
+      state.bounces = state._savedDriveRenderOpts.bounces;
+      state.temporalReproject = state._savedDriveRenderOpts.temporalReproject;
+      state._savedDriveRenderOpts = null;
+      syncSliders();
+    }
     if (rtActiveBackend && rtActiveBackend.clearDynamicMesh) rtActiveBackend.clearDynamicMesh();
     if (typeof window !== "undefined") window.__rtDriveStats = { active: false };
     syncDriveUi();
@@ -225,9 +279,23 @@
     return true;
   }
 
+  function flipDriveCar() {
+    if (!state.driveMode || !state.wasmHandle) return;
+    wasmDriveFlip(state, state.driveCamMode, 0, 0.24).then((res) => {
+      if (state.driveMode && res) {
+        applyDriveResult(res);
+        showToast("Car flipped upright");
+      }
+    }).catch(() => {});
+  }
+
   function resetDriveCar() {
     if (!state.driveMode || !state.wasmHandle) return;
     const sp = getDriveSpawn();
+    state._drvLodCenter = null;
+    state._drvLodCheckAt = 0;
+    state._drvGndNoopXZ = null;
+    state._drvStillSince = 0;
     wasmDriveReset(state, sp.x, sp.z, sp.yaw).then((res) => {
       if (state.driveMode && res) applyDriveResult(res);
     }).catch(() => {});
@@ -264,6 +332,7 @@
     if (speedPresetBtn) speedPresetBtn.textContent = `${state.moveSpeed.toFixed(2)}\u00d7`;
     set("roughness", state.roughness, v => Number(v).toFixed(2));
     set("sky", state.sky, v => Number(v).toFixed(2));
+    if (reprojectChk) reprojectChk.checked = !!state.temporalReproject;
   }
 
   function packRoughness() {
@@ -323,6 +392,7 @@
     state.detailMatIndex = (typeof sc.detailMatIndex === "number") ? sc.detailMatIndex : -1;
     state.detailLodTier = (typeof sc.detailLodTier === "number") ? sc.detailLodTier : DETAIL_RING_COUNT;
     state.detailResCurrent = sc.detailResCurrent || 0;
+    state.lodRebuildCount = 0;
     if (state.wasmHandle > 0 && state.groundMatIndex >= 0) {
       wasmStepGroundDetail(state, false, 1000, true);
     }

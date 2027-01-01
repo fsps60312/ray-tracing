@@ -32,6 +32,13 @@
       state.sceneResetSeq++;
     });
   }
+  if (reprojectChk) {
+    reprojectChk.addEventListener("change", () => {
+      state.temporalReproject = !!reprojectChk.checked;
+      state.frame = 0;
+      state.sceneResetSeq++;
+    });
+  }
   btnLoad.addEventListener("click", () => fileInput.click());
   function toggleTour() {
     if (!state.scriptPlaying) {
@@ -47,6 +54,7 @@
   if (driveBtn) driveBtn.addEventListener("click", toggleDriveMode);
   if (toggleDriveBtn) toggleDriveBtn.addEventListener("click", toggleDriveMode);
   if (drvCamBtn) drvCamBtn.addEventListener("click", cycleDriveCam);
+  if (drvFlipBtn) drvFlipBtn.addEventListener("click", flipDriveCar);
   if (drvResetBtn) drvResetBtn.addEventListener("click", resetDriveCar);
   if (driveHudEl) {
     for (const ev of ["pointerdown", "pointermove", "pointerup", "pointercancel", "dblclick"]) {
@@ -383,10 +391,11 @@
       syncFullscreenUi();
       return;
     }
-    const ok = ["arrowup","arrowdown","arrowleft","arrowright","w","a","s","d","q","e","v","tab"," ","+","=","-","_","[","]","r","n","p","c","o","f","1","2","3","4","0"].includes(k);
+    const ok = ["arrowup","arrowdown","arrowleft","arrowright","w","a","s","d","q","e","v","u","tab"," ","+","=","-","_","[","]","r","n","p","c","o","f","1","2","3","4","0"].includes(k);
     if (!ok) return;
     if (k.startsWith("arrow") || k === "+" || k === "=" || k === "-" || k === "[" || k === "]" || (state.driveMode && (k === " " || k === "tab"))) e.preventDefault();
     if (k === "v") { toggleDriveMode(); return; }
+    if (k === "u" && state.driveMode) { flipDriveCar(); return; }
     if (k === "tab" && state.driveMode) { cycleDriveCam(); return; }
     if (k === "o") { toggleOverlay(); return; }
     if (k === "f") { toggleFullscreen(); return; }

@@ -456,8 +456,46 @@ int main(int argc, char** argv) {
         scene.camera.pitch = std::asin(clampf(d.y / dist, -0.98f, 0.98f));
         scene.camera.fov_deg = cp.fov_deg;
     };
+    int saved_drive_bounces = settings.max_bounces;
+    bool saved_drive_reproject = settings.sparse_reproject;
+    bool drive_saved_render_opts = false;
+    const auto enter_drive = [&]() {
+        script_playing = false;
+        if (!drive_mode) {
+            saved_drive_bounces = settings.max_bounces;
+            saved_drive_reproject = settings.sparse_reproject;
+            drive_saved_render_opts = true;
+            settings.max_bounces = 1;
+            settings.sparse_reproject = false;
+        }
+        drive_mode = true;
+        start_or_reset_drive();
+    };
+    const auto flip_drive_car = [&]() {
+        const SceneCollider3D col(&scene, drive_world_scale, nullptr);
+        vehicle.flip_upright(col);
+        build_dynamic_vehicle_mesh(vehicle, drive_world_scale,
+                                   scene.dyn_tri_geom, scene.dyn_tri_shade,
+                                   scene.dyn_bvh_nodes, scene.dyn_materials);
+        scene.dyn_dirty = true;
+        const VehicleCameraPose cp = vehicle.compute_camera(drive_cam_mode, col, drive_world_scale, 1.0 / 60.0);
+        drive_tel = vehicle.telemetry(drive_world_scale, cp, drive_cam_mode);
+        scene.camera.target = {static_cast<float>(cp.target_world.x), static_cast<float>(cp.target_world.y), static_cast<float>(cp.target_world.z)};
+        const Vec3 eye_w{static_cast<float>(cp.eye_world.x), static_cast<float>(cp.eye_world.y), static_cast<float>(cp.eye_world.z)};
+        const Vec3 d = eye_w - scene.camera.target;
+        const float dist = std::max(0.05f, length(d));
+        scene.camera.distance = dist;
+        scene.camera.yaw = std::atan2(d.x, d.z);
+        scene.camera.pitch = std::asin(clampf(d.y / dist, -0.98f, 0.98f));
+        scene.camera.fov_deg = cp.fov_deg;
+    };
     const auto exit_drive = [&]() {
         drive_mode = false;
+        if (drive_saved_render_opts) {
+            settings.max_bounces = saved_drive_bounces;
+            settings.sparse_reproject = saved_drive_reproject;
+            drive_saved_render_opts = false;
+        }
         scene.dyn_tri_geom.clear();
         scene.dyn_tri_shade.clear();
         scene.dyn_bvh_nodes.clear();
@@ -660,12 +698,15 @@ int main(int argc, char** argv) {
 
         if (input.key_pressed(Key::V)) {
             if (!drive_mode) {
-                script_playing = false;
-                drive_mode = true;
-                start_or_reset_drive();
+                enter_drive();
             } else {
                 exit_drive();
             }
+            cam_changed = true;
+        }
+
+        if (drive_mode && input.key_pressed(Key::U)) {
+            flip_drive_car();
             cam_changed = true;
         }
 
@@ -674,6 +715,11 @@ int main(int argc, char** argv) {
                 drive_cam_mode = static_cast<VehicleCameraMode>(
                     (static_cast<int>(drive_cam_mode) + 1) % static_cast<int>(VehicleCameraMode::Count));
             }
+            const Vec3 prev_target = scene.camera.target;
+            const float prev_yaw = scene.camera.yaw;
+            const float prev_pitch = scene.camera.pitch;
+            const float prev_dist = scene.camera.distance;
+            const float prev_fov = scene.camera.fov_deg;
             VehicleInput vi{};
             vi.throttle = (input.key_down(Key::W) || input.key_down(Key::Up)) ? 1.0 : 0.0;
             vi.brake = (input.key_down(Key::S) || input.key_down(Key::Down)) ? 1.0 : 0.0;
@@ -696,7 +742,18 @@ int main(int argc, char** argv) {
             scene.camera.yaw = std::atan2(d.x, d.z);
             scene.camera.pitch = std::asin(clampf(d.y / dist, -0.98f, 0.98f));
             scene.camera.fov_deg = cp.fov_deg;
-            cam_changed = true;
+            const bool pose_moved =
+                length_sq(scene.camera.target - prev_target) > 1e-8f ||
+                std::fabs(scene.camera.yaw - prev_yaw) > 1e-4f ||
+                std::fabs(scene.camera.pitch - prev_pitch) > 1e-4f ||
+                std::fabs(scene.camera.distance - prev_dist) > 1e-4f ||
+                std::fabs(scene.camera.fov_deg - prev_fov) > 1e-3f;
+            const bool car_moving =
+                std::fabs(vehicle.speed_ms()) > 0.02 ||
+                length_sq(vehicle.body().angular_velocity) > 1e-6;
+            if (pose_moved || car_moving) {
+                cam_changed = true;
+            }
         }
 
         if (input.key_pressed(Key::P) && camera_script) {
@@ -812,24 +869,33 @@ int main(int argc, char** argv) {
             reset_all_accum();
         }
 
-        // Schedule non-blocking 3-ring nested Ground-Detail clipmap (Draft 512px while moving -> Fine when settled)
+        // Schedule non-blocking 3-ring nested Ground-Detail clipmap (Draft 512px while moving -> Fine when settled; always upgrades in Drive Mode on background thread)
         if (auto decoded = scene.ensure_rtg_decoded()) {
-            const bool want_draft = (cam_moving || scene.detail_mat_index < 0);
-            if (want_draft || idle_s >= 0.18) {
-                if (auto req = scene.plan_ground_detail_update(want_draft, 2048)) {
-                    if (req->tier >= Scene::kDetailRingCount || req->resolution <= 0) {
-                        scene.apply_ground_detail(*req, ImageRgba8{});
-                        rt::log_fmt(rt::LogLevel::Info, "ground", "Deactivated ground detail ring=%d", req->tier);
-                        reset_all_accum();
-                    } else if (!async_updater.ground_detail_busy()) {
-                        async_updater.submit_ground_detail(decoded, *req);
-                    }
+            std::optional<GroundDetailRequest> req;
+            if (drive_mode) {
+                req = scene.plan_ground_detail_update(true, 2048);
+                if (!req) {
+                    req = scene.plan_ground_detail_update(false, 2048);
+                }
+            } else {
+                const bool want_draft = (cam_moving || scene.detail_mat_index < 0);
+                if (want_draft || idle_s >= 0.18) {
+                    req = scene.plan_ground_detail_update(want_draft, 2048);
+                }
+            }
+            if (req) {
+                if (req->tier >= Scene::kDetailRingCount || req->resolution <= 0) {
+                    scene.apply_ground_detail(*req, ImageRgba8{});
+                    rt::log_fmt(rt::LogLevel::Info, "ground", "Deactivated ground detail ring=%d", req->tier);
+                    reset_all_accum();
+                } else if (!async_updater.ground_detail_busy()) {
+                    async_updater.submit_ground_detail(decoded, *req);
                 }
             }
         }
 
-        // Schedule debounced non-blocking adaptive blueprint LOD rebuild after camera settles
-        if (!cam_moving && idle_s >= 0.22 && scene.blueprint && !async_updater.adaptive_lod_busy()) {
+        // Schedule debounced non-blocking adaptive blueprint LOD rebuild (stays active while driving)
+        if (((!cam_moving && idle_s >= 0.22) || drive_mode) && scene.blueprint && !async_updater.adaptive_lod_busy()) {
             const Vec3 eye = scene.camera.position();
             const float moved_xz = std::hypot(eye.x - scene.lod_eye_pos.x, eye.z - scene.lod_eye_pos.z);
             const float moved_y = std::fabs(eye.y - scene.lod_eye_pos.y);
@@ -837,8 +903,9 @@ int main(int argc, char** argv) {
             const float fl = std::hypot(cam_fwd.x, cam_fwd.z);
             const Vec2 fwd_xz = (fl > 1e-4f) ? Vec2{cam_fwd.x / fl, cam_fwd.z / fl} : scene.lod_fwd_xz;
             const float fwd_dot = fwd_xz.x * scene.lod_fwd_xz.x + fwd_xz.y * scene.lod_fwd_xz.y;
-            const float xz_thresh = (eye.y < 1.5f) ? 0.6f : 2.0f;
-            if (pending_budget_rebuild || moved_xz >= xz_thresh || moved_y >= 0.45f || fwd_dot < 0.75f) {
+            const float xz_thresh = (drive_mode && cam_moving) ? 1.2f : ((eye.y < 1.5f) ? 0.6f : 2.0f);
+            const float dot_thresh = (drive_mode && cam_moving) ? 0.65f : 0.75f;
+            if (pending_budget_rebuild || moved_xz >= xz_thresh || moved_y >= 0.45f || fwd_dot < dot_thresh) {
                 async_updater.submit_adaptive_lod(scene.blueprint, scene.camera, scene.tri_budget,
                                                   scene.ground_mat_index, scene.ground_rtg_decoded,
                                                   scene.ground_rtg_bytes);
@@ -899,7 +966,9 @@ int main(int argc, char** argv) {
                       "Ray Tracer v%.*s",
                       static_cast<int>(kVersionString.size()), kVersionString.data());
         const bool show_export_msg = !last_export_msg.empty() && (now - last_export_time) < 4.0;
-        const float panel_h = (camera_script.has_value() ? 1010.0f : 866.0f) + (show_export_msg ? 20.0f : 0.0f);
+        const float panel_h = (camera_script.has_value() ? 1010.0f : 866.0f)
+                            + (show_export_msg ? 20.0f : 0.0f)
+                            + (drive_mode ? 28.0f : 0.0f);
         ui_begin_panel(ui, panel_title.data(), 16.0f, 16.0f, 320.0f, panel_h);
 
         if (has_gpu_ms) {
@@ -1052,12 +1121,14 @@ int main(int argc, char** argv) {
         }
         if (ui_button(ui, drive_mode ? "Exit Drive Mode (V)" : "Drive Car (V)")) {
             if (!drive_mode) {
-                script_playing = false;
-                drive_mode = true;
-                start_or_reset_drive();
+                enter_drive();
             } else {
                 exit_drive();
             }
+            reset_all_accum();
+        }
+        if (drive_mode && ui_button(ui, "Flip Car (U)")) {
+            flip_drive_car();
             reset_all_accum();
         }
         if (show_export_msg) {
@@ -1144,7 +1215,7 @@ int main(int argc, char** argv) {
             ui_draw_text(ui, g_buf, hx + 318.0f, hy + 16.0f, 1.15f, 0.82f, 0.88f, 0.96f);
             const char* cm_names[4] = {"CHASE", "HOOD", "FPV", "ORBIT"};
             ui_draw_text(ui, cm_names[clampi(drive_tel.cam_mode, 0, 3)], hx + 318.0f, hy + 38.0f, 1.2f, 0.55f, 0.82f, 1.0f);
-            ui_draw_text(ui, "WASD/Arrows Drive  Space Drift  Tab Cam  R Reset  V Exit",
+            ui_draw_text(ui, "WASD/Arrows Drive  Space Drift  Tab Cam  U Flip  R Reset  V Exit",
                          hx + 16.0f, hy + 72.0f, 1.08f, 0.72f, 0.80f, 0.90f);
         }
         {

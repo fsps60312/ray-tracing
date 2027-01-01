@@ -16,6 +16,7 @@
     backendEl.textContent = backend.label;
     state.triBudget = 1050000;
     if (adaptiveWrap && backend.supportsAdaptive) adaptiveWrap.style.display = "";
+    if (reprojectWrap && backend.supportsAdaptive) reprojectWrap.style.display = "";
 
     let lastFrameTime = performance.now(), lastFpsTime = lastFrameTime, fpsFrames = 0, fps = 0, wasNav = false;
     const tick = (now) => {
@@ -59,14 +60,70 @@
       if (!state.driveMode) {
         wasmStepLod(state, nav, idleMs, false);
         wasmStepGroundDetail(state, nav, idleMs, false);
-      } else if (!state.driveInFlight && state.driveTelemetry) {
-        const cx = state.driveTelemetry[21], cz = state.driveTelemetry[23];
-        if (!state._drvLodPos) state._drvLodPos = [cx, cz];
-        if (Math.hypot(cx - state._drvLodPos[0], cz - state._drvLodPos[1]) > 2.5) {
-          state._drvLodPos[0] = cx; state._drvLodPos[1] = cz;
-          wasmStepLod(state, true, 1000, false);
-          wasmStepGroundDetail(state, true, 1000, false);
+      } else if (state.driveTelemetry) {
+        const te = state.driveTelemetry;
+        const ex = te[25], ey = te[26], ez = te[27];
+        const speedKmh = Math.abs(te[0]);
+        if (speedKmh < 3.0) {
+          if (!state._drvStillSince) state._drvStillSince = now;
+        } else {
+          state._drvStillSince = 0;
         }
+        const stillMs = state._drvStillSince ? (now - state._drvStillSince) : 0;
+
+        if (state.groundMatIndex >= 0 && !isWasmGroundBusy() && !isWasmLodBusy()) {
+          const ringSpecs = [
+            { move: 0.60, fine: 2048 },
+            { move: 2.20, fine: 1536 },
+            { move: 7.50, fine: 1024 }
+          ];
+          const noopXZ = state._drvGndNoopXZ;
+          const skipNoop = noopXZ && Math.hypot(ex - noopXZ[0], ez - noopXZ[1]) < 0.25;
+          let needDraft = false, needFine = false;
+          for (let r = 0; r < DETAIL_RING_COUNT; r++) {
+            const ring = state.detailRings[r];
+            const sp = ringSpecs[r];
+            if (!ring || !ring.uvRect || ring.uvRect[2] <= 0) {
+              needDraft = true; break;
+            }
+            const wr = ring.worldRect;
+            if (wr && wr[2] > wr[0]) {
+              const cx = 0.5 * (wr[0] + wr[2]);
+              const cz = 0.5 * (wr[1] + wr[3]);
+              if (Math.hypot(ex - cx, ez - cz) >= sp.move) {
+                needDraft = true; break;
+              }
+            }
+            if (ring.resCurrent < sp.fine) needFine = true;
+          }
+          if (needDraft && !skipNoop) {
+            const p = wasmStepGroundDetail(state, true, 0, false);
+            if (p) {
+              p.then((changed) => { state._drvGndNoopXZ = changed ? null : [ex, ez]; });
+            }
+          } else if (!needDraft && needFine && speedKmh < 3.0 && stillMs >= 200) {
+            wasmStepGroundDetail(state, false, 1000, false);
+          }
+        }
+
+        if (!isWasmLodBusy() && !isWasmGroundBusy() && (now - (state._drvLodCheckAt || 0)) >= 400) {
+          if (state.hasBlueprint) {
+            const lc = state._drvLodCenter;
+            const dXZ = lc ? Math.hypot(ex - lc[0], ez - lc[2]) : 999;
+            const dY = lc ? Math.abs(ey - lc[1]) : 999;
+            const shouldRebuild = !lc || dY >= 0.45 || dXZ >= 1.6 || (speedKmh < 3.0 && stillMs >= 350 && dXZ >= 0.75);
+            if (shouldRebuild) {
+              state._drvLodCheckAt = now;
+              const p = wasmStepLod(state, false, 1000, false);
+              if (p) {
+                p.finally(() => { state._drvLodCenter = [ex, ey, ez]; });
+              }
+            }
+          } else {
+            state._drvLodCenter = [ex, ey, ez];
+          }
+        }
+        syncDriveDebugStats();
       }
       if (state.overlayEnabled) updateNavOverlay(false);
       if (!backend.canRender || backend.canRender()) {

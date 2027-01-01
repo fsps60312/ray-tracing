@@ -128,6 +128,7 @@ public:
 
     void reset(const Vec3d& pos_m, double yaw_rad = 0.0);
     void spawn_on_ground(const IWorldCollider3D& collider, double x_m, double z_m, double yaw_rad = 0.0);
+    void flip_upright(const IWorldCollider3D& collider);
 
     // 4-phase synchronized adaptive substep loop:
     //   ResetForces -> ComputeForces -> GetMaxSafeDt -> UpdateVelocity -> UpdatePosition -> ResolveHullCollisions

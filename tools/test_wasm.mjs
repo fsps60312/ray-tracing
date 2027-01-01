@@ -258,6 +258,21 @@ async function main() {
     assert(dh > 0, "Expected valid scene handle for drive test");
     const okInit = ex.rt_drive_init(dh, 0.01, 44.20, 11.20, -1.5707963);
     assert(okInit === 1, "rt_drive_init failed");
+    // Verify street-level adaptive LOD & 3-ring ground detail work from Drive Mode camera
+    const initTel = new Float32Array(ex.memory.buffer, ex.rt_drive_telemetry_ptr() >>> 0, 32);
+    const dtx = initTel[28], dty = initTel[29], dtz = initTel[30];
+    const dex = initTel[25], dey = initTel[26], dez = initTel[27];
+    const ddx = dex - dtx, ddy = dey - dty, ddz = dez - dtz;
+    const dDist = Math.max(0.05, Math.hypot(ddx, ddy, ddz));
+    ex.rt_scene_set_camera(dh, dtx, dty, dtz, Math.atan2(ddx, ddz), Math.asin(Math.max(-0.98, Math.min(0.98, ddy / dDist))), dDist, initTel[31] || 56.0);
+    const lodChanged = ex.rt_scene_step_lod(dh, 1050000, 0);
+    assert(lodChanged === 1, `Expected rt_scene_step_lod to rebuild street LOD in Drive Mode, got ${lodChanged}`);
+    const gndChanged = ex.rt_scene_step_ground_detail(dh, 0, 2048, 1);
+    assert(gndChanged === 1, `Expected rt_scene_step_ground_detail to update rings in Drive Mode, got ${gndChanged}`);
+    const dTier = ex.rt_scene_detail_lod_tier(dh);
+    const dRes = ex.rt_scene_detail_res_current(dh);
+    assert(dTier === 0 && dRes === 2048, `Expected Drive Mode ground detail T0 2048px, got T${dTier} ${dRes}px`);
+
     for (let i = 0; i < 60; i++) {
       const okStep = ex.rt_drive_step(dh, 1 / 60, 1.0, 0.0, 0.15, 0, 0, 0.0, 0.24);
       assert(okStep === 1, `rt_drive_step failed at step ${i}`);
@@ -274,6 +289,15 @@ async function main() {
     const fwdSpeed = Number(tel[0].toFixed(1));
     const fwdGear = Math.round(tel[3]);
     const grounded = Math.round(tel[12]);
+
+    // Flip upright check: preserves horizontal position in place
+    const posBeforeFlip = [tel[21], tel[23]];
+    const okFlip = ex.rt_drive_flip(dh, 0, 0.0, 0.24);
+    assert(okFlip === 1, "rt_drive_flip failed");
+    const fTel = new Float32Array(ex.memory.buffer, ex.rt_drive_telemetry_ptr() >>> 0, 32);
+    assert(Number.isFinite(fTel[0]), "Non-finite telemetry after rt_drive_flip");
+    const flipDist = Math.hypot(fTel[21] - posBeforeFlip[0], fTel[23] - posBeforeFlip[1]);
+    assert(flipDist < 0.05, `Expected flip_upright to stay in place (<0.05), moved ${flipDist}`);
 
     // Reverse regression check: reset car, hold brake/reverse for 1.5s
     const okReset = ex.rt_drive_init(dh, 0.01, 44.20, 11.20, -1.5707963);

@@ -1202,6 +1202,21 @@ int main() {
         require(car.gear() == -1 && car.speed_ms() * 3.6 < -10.0,
                 "continuous brake from gear 2+ stops and transitions directly into reverse");
 
+        // 23h. Flip car upright in place from upside-down orientation
+        car.body().position = {12.0, 1.0, -25.0};
+        car.body().orientation = rt::Quatd::FromAxisAngle({0.0, 0.0, 1.0}, 3.141592653589793);
+        car.flip_upright(collider);
+        require(std::fabs(car.body().position.x - 12.0) < 0.01 &&
+                std::fabs(car.body().position.z + 25.0) < 0.01,
+                "flip_upright preserves horizontal X/Z position");
+        require(car.body().orientation.Up().y > 0.99 &&
+                std::fabs(car.roll_deg()) < 1.0 &&
+                std::fabs(car.pitch_deg()) < 1.0,
+                "flip_upright restores level upright orientation");
+        rt::VehicleInput hb_idle{0.0, 0.0, 0.0, true};
+        for (int i = 0; i < 30; ++i) car.step(1.0 / 60.0, hb_idle, collider);
+        require(car.grounded_count() == 4, "flipped car lands cleanly on all 4 wheels");
+
         std::printf("[test] Vehicle 3D physics OK (front=%.1f%% 0-100=%.2fs 100-0=%.1fm dive=%.2fdeg roll=%.2fdeg rev2s=%.1fkm/h revMax=%.1fkm/h tris=%zu bvh=%zu)\n",
                     front_pct, t_0_100, dist_100_0, min_pitch, max_roll, rev_2s_kmh, rev_max_kmh,
                     phys_sc.dyn_tri_geom.size(), phys_sc.dyn_bvh_nodes.size());

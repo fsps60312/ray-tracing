@@ -310,6 +310,13 @@
           self.postMessage({ id, ok: true, result: pk.result }, pk.xfer);
           return;
         }
+        if (cmd === "driveFlip") {
+          const ok = ex.rt_drive_flip(msg.handle | 0, msg.camMode | 0, msg.orbitYaw || 0, msg.orbitPitch || 0.24);
+          if (!ok) { self.postMessage({ id, ok: true, result: null }); return; }
+          const pk = packDriveResult();
+          self.postMessage({ id, ok: true, result: pk.result }, pk.xfer);
+          return;
+        }
         if (cmd === "driveStep") {
           const ok = ex.rt_drive_step(
             msg.handle | 0, msg.dt, msg.throttle, msg.brake, msg.steer,
@@ -543,6 +550,22 @@
       ex.rt_free(p);
       return res;
     }
+    if (cmd === "driveFlip") {
+      const ok = ex.rt_drive_flip(msg.handle | 0, msg.camMode | 0, msg.orbitYaw || 0, msg.orbitPitch || 0.24);
+      if (!ok) return null;
+      const triCount = ex.rt_drive_dyn_tri_count() >>> 0;
+      const bvhCount = ex.rt_drive_dyn_bvh_count() >>> 0;
+      const matCount = ex.rt_drive_dyn_mat_count() >>> 0;
+      const telPtr = ex.rt_drive_telemetry_ptr() >>> 0;
+      return {
+        triCount, bvhCount, matCount,
+        telemetry: new Float32Array(ex.memory.buffer.slice(telPtr, telPtr + 32 * 4)),
+        geom: new Float32Array(ex.memory.buffer.slice(ex.rt_drive_dyn_geom_ptr() >>> 0, (ex.rt_drive_dyn_geom_ptr() >>> 0) + triCount * 48)),
+        shade: new Float32Array(ex.memory.buffer.slice(ex.rt_drive_dyn_shade_ptr() >>> 0, (ex.rt_drive_dyn_shade_ptr() >>> 0) + triCount * 64)),
+        bvh: new Float32Array(ex.memory.buffer.slice(ex.rt_drive_dyn_bvh_ptr() >>> 0, (ex.rt_drive_dyn_bvh_ptr() >>> 0) + bvhCount * 32)),
+        mats: new Float32Array(ex.memory.buffer.slice(ex.rt_drive_dyn_mats_ptr() >>> 0, (ex.rt_drive_dyn_mats_ptr() >>> 0) + matCount * 64))
+      };
+    }
     if (cmd === "setRoughness") { ex.rt_scene_set_roughness(msg.handle | 0, msg.roughness); return true; }
     if (cmd === "destroy") { ex.rt_scene_destroy(msg.handle | 0); return true; }
     return null;
@@ -687,6 +710,7 @@
       st.geoDirty = true;
       st.frame = 0;
       st.sceneResetSeq++;
+      st.lodRebuildCount = (st.lodRebuildCount || 0) + 1;
       return true;
     }).catch((err) => {
       console.warn("[wasm] stepLod failed:", err);
@@ -695,6 +719,9 @@
       rtLodInFlight = false;
     });
   }
+
+  function isWasmLodBusy() { return rtLodInFlight; }
+  function isWasmGroundBusy() { return rtGroundInFlight; }
 
   function wasmStepGroundDetail(st, navigating, idleMs, allRings = false) {
     if (!st.wasmHandle || st.groundMatIndex < 0 || rtGroundInFlight) return null;
@@ -756,6 +783,16 @@
   function wasmDriveReset(st, x, z, yaw) {
     if (!st.wasmHandle) return Promise.resolve(null);
     return wasmDispatchScene("driveReset", { handle: st.wasmHandle, x, z, yaw });
+  }
+
+  function wasmDriveFlip(st, camMode, orbitYaw, orbitPitch) {
+    if (!st.wasmHandle) return Promise.resolve(null);
+    return wasmDispatchScene("driveFlip", {
+      handle: st.wasmHandle,
+      camMode: camMode | 0,
+      orbitYaw: orbitYaw || 0,
+      orbitPitch: orbitPitch || 0.24
+    });
   }
 
   function wasmDriveStep(st, dt, inp, camMode, orbitYaw, orbitPitch) {

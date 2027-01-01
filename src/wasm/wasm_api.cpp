@@ -290,7 +290,9 @@ int32_t rt_scene_step_lod(int32_t handle, int32_t tri_budget, int32_t force_rebu
         const rt::Vec3 eye = sc.camera.position();
         const float dx = eye.x - sc.lod_center_xz.x;
         const float dz = eye.z - sc.lod_center_xz.y;
-        const bool moved = std::hypot(dx, dz) >= 1.5f;
+        const float dy = std::fabs(eye.y - sc.lod_eye_pos.y);
+        const float xz_thresh = (eye.y < 1.5f) ? 0.75f : 1.5f;
+        const bool moved = std::hypot(dx, dz) >= xz_thresh || dy >= 0.45f;
         const rt::Vec3 fwd = sc.camera.forward();
         const float fhz = std::hypot(fwd.x, fwd.z);
         bool turned = false;
@@ -1034,6 +1036,26 @@ int32_t rt_drive_init(int32_t scene_handle, float world_scale,
 RT_EXPORT(rt_drive_reset)
 int32_t rt_drive_reset(int32_t scene_handle, float spawn_x, float spawn_z, float yaw_rad) {
     return rt_drive_init(scene_handle, static_cast<float>(g_vehicle_world_scale), spawn_x, spawn_z, yaw_rad);
+}
+
+RT_EXPORT(rt_drive_flip)
+int32_t rt_drive_flip(int32_t scene_handle, int32_t cam_mode,
+                      float orbit_yaw_offset, float orbit_pitch) {
+    if (!g_vehicle_active) return 0;
+    WasmSceneSlot* slot = get_scene_slot(scene_handle);
+    if (!slot) return 0;
+    const rt::SceneCollider3D collider(&slot->scene, g_vehicle_world_scale,
+                                       g_nav_dem.heights_m.empty() ? nullptr : &g_nav_dem);
+    g_vehicle.flip_upright(collider);
+    const int cm = std::clamp(cam_mode, 0, static_cast<int>(rt::VehicleCameraMode::Count) - 1);
+    const auto mode = static_cast<rt::VehicleCameraMode>(cm);
+    const rt::VehicleCameraPose cam = g_vehicle.compute_camera(
+        mode, collider, g_vehicle_world_scale, 1.0 / 60.0,
+        static_cast<double>(orbit_yaw_offset), static_cast<double>(orbit_pitch));
+    rt::build_dynamic_vehicle_mesh(g_vehicle, g_vehicle_world_scale,
+                                   g_drive_geom, g_drive_shade, g_drive_bvh, g_drive_mats);
+    fill_drive_telemetry(g_vehicle.telemetry(g_vehicle_world_scale, cam, mode));
+    return 1;
 }
 
 RT_EXPORT(rt_drive_step)

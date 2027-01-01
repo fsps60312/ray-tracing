@@ -96,6 +96,7 @@ void platform_show_error(std::string_view title, std::string_view message) {
         case 'C': return Key::C;
         case 'O': return Key::O;
         case 'V': return Key::V;
+        case 'U': return Key::U;
         case VK_TAB: return Key::Tab;
         case VK_UP: return Key::Up;
         case VK_DOWN: return Key::Down;

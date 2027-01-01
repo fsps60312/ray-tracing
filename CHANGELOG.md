@@ -7,6 +7,25 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.33.0] - 2027-01-02
+
+### Added
+- **Flip Car upright recovery button & `U` hotkey (`src/physics/vehicle_3d.{h,cpp}`, `src/wasm/wasm_api.cpp`, `src/platform/`, `src/main.cpp`, `web/src/`):**
+  - Added `Vehicle3D::flip_upright()` (SSOT across desktop C++ & Wasm `rt_drive_flip`): preserves horizontal position & heading, probes directly beneath the car (safe under viaducts/overpasses), drops gently onto all 4 wheels, and zeroes velocities/steering/wheel spin.
+  - Added `Flip Car (U)` button in desktop UI panel + `U` hotkey (`Key::U` on Linux/Win32) and `Flip` chip button + `U` hotkey inside the WebGPU Drive Mode HUD.
+- **Automatic low-latency Drive Mode render defaults (`src/main.cpp`, `web/src/{markup.html,backend_webgpu.js,app.js,boot.js,controls.js}`):**
+  - Entering Drive Mode automatically saves the current settings and switches to **`Max Bounces = 1`** and **`Temporal Reproject = Off`** (no ghosting/trails while driving), restoring the previous settings cleanly when exiting Drive Mode.
+  - Added a `Reproject` toggle checkbox next to `60 FPS` in the WebGPU toolbar for full parity with desktop `Temporal Reproject`.
+
+### Fixed
+- **Adaptive blueprint LOD & 3-ring Ground-Detail clipmap updates in Drive Mode (`src/main.cpp`, `src/wasm/wasm_api.cpp`, `web/src/{app.js,boot.js,wasm_bridge.js,backend_webgpu.js}`):**
+  - Desktop (`src/main.cpp`): stop forcing `cam_changed = true` every frame when parked in Drive Mode, keep background Ground-Detail draft/fine upgrades running while driving, and allow background Adaptive Blueprint LOD rebuilds during Drive Mode (`1.2 u` moving / `0.6 u` street-settled threshold).
+  - Web (`web/src/boot.js`, `app.js`, `wasm_bridge.js`): fixed three compounding bugs that kept LOD and Ground-Detail frozen in Drive Mode — removed the `!state.driveInFlight` gate that blocked every tick, stopped passing `navigating = true` to `wasmStepLod()`, and cleared `_drvLodCenter` on Drive entry/reset instead of initializing `_drvLodPos` to the spawn point. Added draft-first/fine-when-slow 3-ring scheduling, map-edge no-op guard (`_drvGndNoopXZ`), and `syncDriveDebugStats()`.
+  - Wasm SSOT (`src/wasm/wasm_api.cpp`): added street-altitude XZ threshold (`0.75 u` when `eye.y < 1.5`) and vertical delta check (`dy >= 0.45`) to `rt_scene_step_lod`.
+  - WebGPU (`web/src/backend_webgpu.js`): cached `lastDyn` and re-uploaded the dynamic vehicle mini-BVH inside `rebuildGeo()` so the car mesh never flickers or disappears during city LOD rebuilds.
+- **Regression tests (`tests/test_cpu_tracer.cpp`, `tools/test_wasm.mjs`, `tools/bench_web.mjs`):**
+  - Added Test 23h (`flip_upright` from upside-down orientation), Wasm Test 5 (`rt_scene_step_lod`, `rt_scene_step_ground_detail`, `rt_drive_flip`), and Chrome WebGPU E2E checks for Drive Mode LOD (`lodReady && detailLodTier === 0 && r0CoversCar && lodRebuilds >= 1`), Flip Car in-place check, and auto `bounces=1`/`reproject=false` + restore on exit.
+
 ## [0.32.1] - 2027-01-01
 
 ### Fixed

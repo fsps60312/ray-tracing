@@ -128,6 +128,59 @@ void Vehicle3D::spawn_on_ground(const IWorldCollider3D& collider, double x_m, do
     cam_initialized_ = false;
 }
 
+void Vehicle3D::flip_upright(const IWorldCollider3D& collider) {
+    // Preserve horizontal heading even when rolled completely upside down or vertical.
+    const Vec3d fwd = body_.orientation.Forward();
+    double yaw = 0.0;
+    if (std::hypot(fwd.x, fwd.z) >= 0.1) {
+        yaw = std::atan2(-fwd.x, -fwd.z);
+    } else {
+        const Vec3d up = body_.orientation.Up();
+        if (std::hypot(up.x, up.z) >= 0.1) {
+            yaw = std::atan2(-up.x, -up.z);
+        }
+    }
+
+    // Probe directly beneath the car first so flipping under a viaduct won't snap onto the roof above.
+    RayHit3D hit = collider.raycast({body_.position.x, body_.position.y + 4.0, body_.position.z},
+                                    {0.0, -1.0, 0.0}, 12.0);
+    if (!hit.hit) {
+        hit = collider.raycast({body_.position.x, 600.0, body_.position.z},
+                               {0.0, -1.0, 0.0}, 1000.0);
+    }
+    const double ground_y = hit.hit ? hit.point.y : 0.0;
+    const double static_sag = (spec_.mass * kGravity * 0.25) / spec_.susp_k_front;
+    const double rest_y = ground_y + spec_.wheel_radius + spec_.susp_rest_length - static_sag;
+
+    body_.position.y = std::max(body_.position.y, rest_y) + 0.35;
+    body_.orientation = Quatd::FromAxisAngle({0.0, 1.0, 0.0}, yaw);
+    body_.velocity = Vec3d{0.0};
+    body_.angular_velocity = Vec3d{0.0};
+    body_.ResetForces();
+    body_.Wake();
+    body_.SaveSnapshot();
+
+    prev_vel_world_ = Vec3d{0.0};
+    last_accel_local_ = Vec3d{0.0};
+    steer_input_smooth_ = 0.0;
+    speed_ms_ = 0.0;
+    last_throttle_ = 0.0;
+    last_brake_ = 0.0;
+    last_handbrake_ = false;
+    gear_ = 1;
+    shift_cooldown_ = 0.0;
+    rpm_ = kIdleRpm;
+    for (auto& w : wheels_) {
+        w.omega = 0.0;
+        w.suspension_len = spec_.susp_rest_length * 0.90;
+        w.prev_length = w.suspension_len;
+        w.compression = 0.20;
+        w.slip_ratio = 0.0;
+        w.slip_angle = 0.0;
+        w.combined_slip = 0.0;
+    }
+}
+
 double Vehicle3D::engine_torque(double rpm) const noexcept {
     // 2.0L Turbocharged I4 curve: 256 hp (191 kW) @ 4800 RPM, flat 380 N*m plateau 1800..4800 RPM.
     const double r = clampd(rpm, kIdleRpm, kRedlineRpm);

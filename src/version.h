@@ -5,8 +5,8 @@
 namespace rt {
 
 inline constexpr int kVersionMajor = 0;
-inline constexpr int kVersionMinor = 32;
-inline constexpr int kVersionPatch = 1;
-inline constexpr std::string_view kVersionString = "0.32.1";
+inline constexpr int kVersionMinor = 33;
+inline constexpr int kVersionPatch = 0;
+inline constexpr std::string_view kVersionString = "0.33.0";
 
 } // namespace rt

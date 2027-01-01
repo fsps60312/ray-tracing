@@ -514,14 +514,26 @@ function buildBodyHarness(mode, cfg) {
       const appRoot = document.querySelector(".rt-app");
       if (!driveBtn || !driveHud || !appRoot) throw new Error("Missing drive UI elements");
       driveBtn.click();
-      const drvDl = Date.now() + 8000;
+      const drvDl = Date.now() + 15000;
       while (Date.now() < drvDl) {
-        if (window.__rtDriveStats && window.__rtDriveStats.active && window.__rtDriveStats.triCount > 300) break;
-        await sleep(100);
+        const ds = window.__rtDriveStats;
+        if (ds && ds.active && ds.triCount > 300 && ds.lodReady && ds.detailLodTier === 0 && ds.r0CoversCar && ds.lodRebuilds >= 1) break;
+        await sleep(120);
       }
-      if (!(window.__rtDriveStats && window.__rtDriveStats.active && window.__rtDriveStats.triCount > 300)) {
-        throw new Error("Drive Mode failed to initialize: " + JSON.stringify(window.__rtDriveStats));
+      const dsInit = window.__rtDriveStats;
+      if (!(dsInit && dsInit.active && dsInit.triCount > 300)) {
+        throw new Error("Drive Mode failed to initialize: " + JSON.stringify(dsInit));
       }
+      if (!(dsInit.lodReady && dsInit.detailLodTier === 0 && dsInit.r0CoversCar && dsInit.lodRebuilds >= 1)) {
+        throw new Error("Drive Mode LOD / Ground Detail did not update around car: " + JSON.stringify(dsInit));
+      }
+      const bounceInp = document.querySelector('input[data-role="bounces"]');
+      const reprojChk = document.querySelector('input[data-role="temporal-reproject"]');
+      if (!(dsInit.bounces === 1 && dsInit.temporalReproject === false &&
+            Number(bounceInp.value) === 1 && reprojChk.checked === false)) {
+        throw new Error("Drive Mode did not switch to Max Bounces=1 & Temporal Reproject=Off: " + JSON.stringify({ dsInit, bounceVal: bounceInp.value, reprojVal: reprojChk.checked }));
+      }
+      await log("Drive Mode LOD + Defaults OK: " + JSON.stringify(dsInit));
       if (getComputedStyle(driveHud).display === "none") {
         throw new Error("Drive HUD did not become visible");
       }
@@ -540,6 +552,19 @@ function buildBodyHarness(mode, cfg) {
       if (!(out.drive.speedKmh > 5.0 && out.drive.grounded >= 3)) {
         throw new Error("Drive Mode physics check failed: " + JSON.stringify(out.drive));
       }
+      // Flip upright button check: keeps car in place (does not teleport to spawn)
+      const flipBtn = document.querySelector('[data-role="drv-flip"]');
+      if (!flipBtn) throw new Error("Missing drv-flip button");
+      const posBeforeFlip = window.__rtDriveStats.pos.slice();
+      flipBtn.click();
+      await sleep(250);
+      const dsFlip = Object.assign({}, window.__rtDriveStats);
+      const flipDrift = Math.hypot(dsFlip.pos[0] - posBeforeFlip[0], dsFlip.pos[2] - posBeforeFlip[2]);
+      if (!(flipDrift < 0.05)) {
+        throw new Error("Flip button did not keep car in place: " + JSON.stringify({ posBeforeFlip, dsFlip, flipDrift }));
+      }
+      out.driveFlip = { posBeforeFlip, posAfterFlip: dsFlip.pos, drift: Number(flipDrift.toFixed(4)) };
+      await log("Drive Flip OK: " + JSON.stringify(out.driveFlip));
       // Reset car ("r") and hold reverse ("s") to verify automatic reverse engagement on WebGPU
       appRoot.dispatchEvent(new KeyboardEvent("keydown", { key: "r", bubbles: true }));
       appRoot.dispatchEvent(new KeyboardEvent("keyup", { key: "r", bubbles: true }));
@@ -555,6 +580,11 @@ function buildBodyHarness(mode, cfg) {
       }
       driveBtn.click();
       await sleep(200);
+      if (!(Number(bounceInp.value) === 6 && reprojChk.checked === true)) {
+        throw new Error("Exiting Drive Mode did not restore Max Bounces=6 & Temporal Reproject=On: " + JSON.stringify({ bounceVal: bounceInp.value, reprojVal: reprojChk.checked }));
+      }
+      out.driveRestore = { bounces: Number(bounceInp.value), temporalReproject: reprojChk.checked };
+      await log("Drive Restore OK: " + JSON.stringify(out.driveRestore));
     }
   } catch (err) {
     out.fatalError = (err && err.message) ? err.message : String(err);

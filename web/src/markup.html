@@ -60,6 +60,7 @@
         <div class="rt-drive-meta">
           <span data-role="drv-g">G 0.0 / 0.0</span>
           <button type="button" class="rt-drive-chip" data-role="drv-cam" title="Cycle Camera (Tab)">Chase</button>
+          <button type="button" class="rt-drive-chip" data-role="drv-flip" title="Flip Car Upright (U)">Flip</button>
           <button type="button" class="rt-drive-chip" data-role="drv-reset" title="Reset Car (R)">Reset</button>
         </div>
       </div>
@@ -150,6 +151,9 @@
       <button type="button" class="rt-btn" data-role="toggle-drive" title="Drive 3D Car (V)">Drive Car (V)</button>
       <label class="rt-toggle" data-role="adaptive-60-wrap" style="display:none" title="Adaptive 60 FPS Sparse Pull-Push path tracing with temporal reprojection">
         <input type="checkbox" data-role="adaptive-60" checked> 60 FPS
+      </label>
+      <label class="rt-toggle" data-role="reproject-wrap" style="display:none" title="Temporal Reprojection between frames while moving">
+        <input type="checkbox" data-role="temporal-reproject" checked> Reproject
       </label>
       <label class="rt-toggle" title="Toggle Road Name / Position / Direction Overlay (O)">
         <input type="checkbox" data-role="overlay-toggle"> Overlay
