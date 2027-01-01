@@ -7,6 +7,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.25.1] - 2027-01-01
+
+### Changed
+- **Exact end-to-end Wenhu Line (BR01–BR24) continuous showcase (`tools/taipei/gen_wenhu_script.py`, `assets/scenes/taipei_wenhu_line.json`):**
+  - Added zero-dep generator chaining all 26 real OSM `u_guideway` sweeps (`BR01 Taipei Zoo → BR24 Nangang Exhibition Center`, `24.62 km`) plus surface tunnel alignments (Fuzhou Mountain & Songshan Airport / Dazhi Bridge) into 109 continuous checkpoints with all 24 stations labeled and single `afternoon_sun → golden_hour` lighting transition.
+  - Added automated 3D clearance audit across 61 stations, `terrain.obj`, and 69,991 district buildings (`29` midpoint bumps, `0` final collisions).
+  - Rendered and visually verified full end-to-end `build/videos/taipei_wenhu_line.mp4` (`36.0 s`, `720 f @ 20 fps`, `640×360 @ 16 SPP`, `24.05 MB`, `611.81 s` on Intel Iris Xe).
+  - Updated Test 19 in `tests/test_cpu_tracer.cpp` (`wenhu_cps=109`, `wenhu_min_v=5.09 u/s`) and `tools/taipei/README.md`.
+
 ## [0.25.0] - 2027-01-01
 
 ### Added

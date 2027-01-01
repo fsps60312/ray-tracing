@@ -28,6 +28,7 @@ See [docs/DATA_LICENSES.md](../../docs/DATA_LICENSES.md) for ODbL v1.0 / OGDL v1
 | `street_detail.py` | 100% generic city-wide TLAS/BLAS `instance` populator using `O(1)` spatial hashes grounded directly on the DEM across all 12 districts |
 | `fetch_open_data.py` | Parallel mirror-locked Overpass API (`--elevated-only`, `--roads-only`, `--mode full`) + 8-thread Mapzen Terrarium `z=12` DEM downloader into `data/taipei/` (gitignored) |
 | `build_city.py` | Parallel modular builder (`--profile showcase\|full`) generating `taipei_ground.rtg`, `elevated_structures.scene`, `street_instances.scene`, parametric `terrain_dem` directive & 12 compact `districts/*.scene` building blueprints |
+| `gen_wenhu_script.py` | Chains all 26 real OSM Wenhu Line `u_guideway` sweeps (`BR01 Taipei Zoo → BR24 Nangang Exhibition Center`, `24.62 km`) with tunnel surface alignment, 3D station/terrain/building clearance audit (`0` collisions), and curvature `speed_scale` into `assets/scenes/taipei_wenhu_line.json` |
 
 ## Usage
 ```bash

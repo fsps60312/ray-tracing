@@ -769,17 +769,17 @@ int main() {
         require(v_start < 0.15f * v_mid && v_end < 0.15f * v_mid && v_mid > 0.5f,
                 "start/end ease accelerates smoothly into constant cruise");
 
-        // Validate official Wenhu Line continuous showcase script.
+        // Validate official full end-to-end Wenhu Line (BR01..BR24) continuous showcase script.
         const auto sc_wenhu = rt::load_camera_script_file("assets/scenes/taipei_wenhu_line.json", &err);
         require(sc_wenhu.has_value(), "load assets/scenes/taipei_wenhu_line.json");
         require(sc_wenhu->is_checkpoint_path && sc_wenhu->runs.size() == 1u &&
-                sc_wenhu->checkpoints.size() == 15u,
-                "wenhu line is a single unbroken 15-checkpoint run");
-        require(std::fabs(sc_wenhu->duration() - 18.0f) < 1e-4f, "wenhu line duration is 18.0s");
+                sc_wenhu->checkpoints.size() >= 40u,
+                "wenhu line is a single unbroken 40+-checkpoint run");
+        require(std::fabs(sc_wenhu->duration() - 36.0f) < 1e-4f, "wenhu line duration is 36.0s");
         bool all_finite = true;
         float min_cruise_v = 1e9f;
-        for (int k = 0; k <= 100; ++k) {
-            const float t = (sc_wenhu->duration() * static_cast<float>(k)) / 100.0f;
+        for (int k = 0; k <= 200; ++k) {
+            const float t = (sc_wenhu->duration() * static_cast<float>(k)) / 200.0f;
             const auto smp = sc_wenhu->evaluate(t);
             const auto pos = smp.camera.position();
             if (!std::isfinite(pos.x) || !std::isfinite(pos.y) || !std::isfinite(pos.z) ||
@@ -787,15 +787,16 @@ int main() {
                 all_finite = false;
                 break;
             }
-            if (t >= 1.5f && t <= 16.0f) {
+            if (t >= 1.5f && t <= 34.0f) {
                 min_cruise_v = std::min(min_cruise_v, speed_at(*sc_wenhu, t, 0.02f));
             }
         }
         require(all_finite && min_cruise_v > 1.0f,
                 "wenhu line samples are finite with continuous non-zero cruise velocity");
-        std::printf("[test] Continuous checkpoints OK (v_q1=%.3f v_cp=%.3f v_q3=%.3f wenhu_min_v=%.2f u/s)\n",
+        std::printf("[test] Continuous checkpoints OK (v_q1=%.3f v_cp=%.3f v_q3=%.3f wenhu_cps=%zu wenhu_min_v=%.2f u/s)\n",
                     static_cast<double>(v_q1), static_cast<double>(v_cp),
-                    static_cast<double>(v_q3), static_cast<double>(min_cruise_v));
+                    static_cast<double>(v_q3), sc_wenhu->checkpoints.size(),
+                    static_cast<double>(min_cruise_v));
     }
 
     std::printf("ALL TESTS PASSED\n");

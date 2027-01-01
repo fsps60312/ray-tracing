@@ -1,6 +1,6 @@
 {
   "version": 1,
-  "name": "Taipei MRT Wenhu Line Continuous Showcase",
+  "name": "Taipei MRT Wenhu Line Full End-to-End (BR01\u2013BR24)",
   "scene_file": "build/taipei/taipei_city.rtp",
   "fallback_scene_file": "assets/taipei/taipei_city.rtb",
   "fps": 24,
@@ -12,22 +12,30 @@
   "tri_budget": 1850000,
   "loop": false,
   "interpolation": "centripetal_catmull_rom",
-  "duration": 18.0,
+  "duration": 36.0,
   "start_ease": 1.0,
-  "end_ease": 1.2,
-  "look_ahead": 3.0,
+  "end_ease": 1.4,
+  "look_ahead": 2.8,
   "target_y_offset": -0.09,
   "fov": 58.0,
   "lighting_presets": {
     "afternoon_sun": {
-      "sun": [-0.68, 0.52, -0.51],
+      "sun": [
+        -0.68,
+        0.52,
+        -0.51
+      ],
       "sky": 0.72,
       "sun_direct": 3.4,
-      "haze": 0.0010,
+      "haze": 0.001,
       "exposure": 1.0
     },
     "golden_hour": {
-      "sun": [-0.85, 0.28, -0.44],
+      "sun": [
+        -0.85,
+        0.28,
+        -0.44
+      ],
       "sky": 0.65,
       "sun_direct": 3.2,
       "haze": 0.0014,
@@ -36,96 +44,1058 @@
   },
   "checkpoints": [
     {
-      "label": "BR07 Liuzhangli",
-      "eye": [35.20, 0.375, 25.75],
+      "eye": [
+        63.622,
+        0.57,
+        54.285
+      ],
       "speed_scale": 1.0,
       "lighting": "afternoon_sun"
     },
     {
-      "label": "Heping E. Rd Viaduct",
-      "eye": [31.80, 0.380, 25.56],
+      "label": "BR01 Taipei Zoo",
+      "eye": [
+        62.979,
+        0.571,
+        54.711
+      ],
       "speed_scale": 1.0,
       "lighting": "afternoon_sun"
     },
     {
-      "label": "Tech Bldg Curve Entry",
-      "eye": [27.80, 0.370, 25.33],
-      "speed_scale": 0.75,
-      "lighting": "afternoon_sun"
-    },
-    {
-      "label": "Tech Bldg 90-deg Apex",
-      "eye": [26.86, 0.375, 24.80],
-      "speed_scale": 0.70,
-      "lighting": "afternoon_sun"
-    },
-    {
-      "label": "BR08 Technology Building",
-      "eye": [26.82, 0.385, 23.20],
+      "eye": [
+        61.766,
+        0.575,
+        55.415
+      ],
       "speed_scale": 0.85,
       "lighting": "afternoon_sun"
     },
     {
-      "label": "BR09 Daan Station",
-      "eye": [26.89, 0.385, 15.92],
+      "eye": [
+        60.832,
+        0.589,
+        55.457
+      ],
+      "speed_scale": 0.85,
+      "lighting": "afternoon_sun"
+    },
+    {
+      "label": "BR02 Muzha",
+      "eye": [
+        56.953,
+        0.615,
+        54.64
+      ],
+      "speed_scale": 1.0,
+      "lighting": "afternoon_sun"
+    },
+    {
+      "eye": [
+        54.356,
+        0.654,
+        54.168
+      ],
+      "speed_scale": 0.85,
+      "lighting": "afternoon_sun"
+    },
+    {
+      "label": "BR03 Wanfang Comm",
+      "eye": [
+        51.725,
+        0.7,
+        54.31
+      ],
+      "speed_scale": 1.0,
+      "lighting": "afternoon_sun"
+    },
+    {
+      "eye": [
+        47.655,
+        0.669,
+        55.053
+      ],
+      "speed_scale": 0.85,
+      "lighting": "afternoon_sun"
+    },
+    {
+      "eye": [
+        45.535,
+        0.633,
+        55.962
+      ],
+      "speed_scale": 0.85,
+      "lighting": "afternoon_sun"
+    },
+    {
+      "eye": [
+        43.888,
+        0.598,
+        55.854
+      ],
+      "speed_scale": 0.85,
+      "lighting": "afternoon_sun"
+    },
+    {
+      "eye": [
+        43.175,
+        0.569,
+        55.454
+      ],
+      "speed_scale": 0.68,
+      "lighting": "afternoon_sun"
+    },
+    {
+      "eye": [
+        42.648,
+        0.551,
+        54.43
+      ],
+      "speed_scale": 1.0,
+      "lighting": "afternoon_sun"
+    },
+    {
+      "eye": [
+        42.171,
+        0.543,
+        53.706
+      ],
+      "speed_scale": 0.85,
+      "lighting": "afternoon_sun"
+    },
+    {
+      "label": "BR04 Wanfang Hosp",
+      "eye": [
+        41.579,
+        0.539,
+        53.317
+      ],
+      "speed_scale": 1.0,
+      "lighting": "afternoon_sun"
+    },
+    {
+      "eye": [
+        40.819,
+        0.527,
+        52.694
+      ],
+      "speed_scale": 0.68,
+      "lighting": "afternoon_sun"
+    },
+    {
+      "eye": [
+        40.298,
+        0.524,
+        50.761
+      ],
+      "speed_scale": 0.68,
+      "lighting": "afternoon_sun"
+    },
+    {
+      "eye": [
+        40.806,
+        0.535,
+        49.663
+      ],
+      "speed_scale": 0.68,
+      "lighting": "afternoon_sun"
+    },
+    {
+      "eye": [
+        40.311,
+        0.559,
+        47.491
+      ],
+      "speed_scale": 0.68,
+      "lighting": "afternoon_sun"
+    },
+    {
+      "label": "BR05 Xinhai",
+      "eye": [
+        40.623,
+        0.578,
+        46.685
+      ],
+      "speed_scale": 1.0,
+      "lighting": "afternoon_sun"
+    },
+    {
+      "eye": [
+        41.084,
+        0.591,
+        45.939
+      ],
+      "speed_scale": 0.85,
+      "lighting": "afternoon_sun"
+    },
+    {
+      "eye": [
+        41.79,
+        0.615,
+        45.326
+      ],
+      "speed_scale": 0.85,
+      "lighting": "afternoon_sun"
+    },
+    {
+      "eye": [
+        42.581,
+        0.652,
+        44.211
+      ],
+      "speed_scale": 0.85,
+      "lighting": "afternoon_sun"
+    },
+    {
+      "eye": [
+        42.911,
+        0.697,
+        41.929
+      ],
+      "speed_scale": 1.25,
+      "look_offset": [
+        0.0,
+        -0.14,
+        0.0
+      ],
+      "lighting": "afternoon_sun"
+    },
+    {
+      "eye": [
+        43.24,
+        0.715,
+        39.647
+      ],
+      "speed_scale": 1.25,
+      "look_offset": [
+        0.0,
+        -0.14,
+        0.0
+      ],
+      "lighting": "afternoon_sun"
+    },
+    {
+      "eye": [
+        43.57,
+        0.657,
+        37.364
+      ],
+      "speed_scale": 1.25,
+      "look_offset": [
+        0.0,
+        -0.14,
+        0.0
+      ],
+      "lighting": "afternoon_sun"
+    },
+    {
+      "eye": [
+        43.9,
+        0.612,
+        35.082
+      ],
+      "speed_scale": 1.0,
+      "lighting": "afternoon_sun"
+    },
+    {
+      "eye": [
+        43.874,
+        0.591,
+        34.28
+      ],
+      "speed_scale": 0.85,
+      "lighting": "afternoon_sun"
+    },
+    {
+      "eye": [
+        43.524,
+        0.6,
+        33.517
+      ],
+      "speed_scale": 0.85,
+      "lighting": "afternoon_sun"
+    },
+    {
+      "label": "BR06 Linguang",
+      "eye": [
+        42.434,
+        0.64,
+        32.419
+      ],
+      "speed_scale": 1.0,
+      "lighting": "afternoon_sun"
+    },
+    {
+      "eye": [
+        39.483,
+        0.7,
+        29.44
+      ],
+      "speed_scale": 1.0,
+      "lighting": "afternoon_sun"
+    },
+    {
+      "eye": [
+        36.761,
+        0.608,
+        26.653
+      ],
+      "speed_scale": 1.0,
+      "lighting": "afternoon_sun"
+    },
+    {
+      "label": "BR07 Liuzhangli",
+      "eye": [
+        36.518,
+        0.56,
+        26.348
+      ],
+      "speed_scale": 0.85,
+      "lighting": "afternoon_sun"
+    },
+    {
+      "eye": [
+        35.811,
+        0.579,
+        25.792
+      ],
+      "speed_scale": 0.68,
+      "lighting": "afternoon_sun"
+    },
+    {
+      "eye": [
+        31.09,
+        0.649,
+        25.52
+      ],
+      "speed_scale": 1.0,
+      "lighting": "afternoon_sun"
+    },
+    {
+      "eye": [
+        27.068,
+        0.652,
+        25.317
+      ],
+      "speed_scale": 0.68,
+      "lighting": "afternoon_sun"
+    },
+    {
+      "eye": [
+        26.772,
+        0.657,
+        24.422
+      ],
+      "speed_scale": 0.85,
+      "lighting": "afternoon_sun"
+    },
+    {
+      "label": "BR08 Tech Bldg",
+      "eye": [
+        26.819,
+        0.541,
+        23.771
+      ],
+      "speed_scale": 1.0,
+      "lighting": "afternoon_sun"
+    },
+    {
+      "eye": [
+        26.847,
+        0.482,
+        19.227
+      ],
+      "speed_scale": 1.0,
+      "lighting": "afternoon_sun"
+    },
+    {
+      "label": "BR09 Daan",
+      "eye": [
+        26.89,
+        0.477,
+        16.243
+      ],
+      "speed_scale": 1.0,
+      "lighting": "afternoon_sun"
+    },
+    {
+      "eye": [
+        26.947,
+        0.456,
+        12.264
+      ],
+      "speed_scale": 1.0,
+      "lighting": "afternoon_sun"
+    },
+    {
+      "eye": [
+        27.005,
+        0.44,
+        8.285
+      ],
       "speed_scale": 1.0,
       "lighting": "afternoon_sun"
     },
     {
       "label": "BR10 Zhongxiao Fuxing",
-      "eye": [27.03, 0.415, 6.83],
+      "eye": [
+        27.036,
+        0.43,
+        6.451
+      ],
       "speed_scale": 1.0,
       "lighting": "afternoon_sun"
     },
     {
-      "label": "Civic Blvd Overpass",
-      "eye": [27.18, 0.375, 0.50],
+      "eye": [
+        27.161,
+        0.426,
+        1.73
+      ],
+      "speed_scale": 1.0,
+      "lighting": "afternoon_sun"
+    },
+    {
+      "eye": [
+        27.246,
+        0.435,
+        -2.992
+      ],
       "speed_scale": 1.0,
       "lighting": "afternoon_sun"
     },
     {
       "label": "BR11 Nanjing Fuxing",
-      "eye": [27.29, 0.355, -4.58],
-      "speed_scale": 0.95,
-      "lighting": "afternoon_sun"
-    },
-    {
-      "label": "BR12 Zhongshan Junior High",
-      "eye": [27.41, 0.375, -14.38],
+      "eye": [
+        27.281,
+        0.472,
+        -4.881
+      ],
       "speed_scale": 1.0,
       "lighting": "afternoon_sun"
     },
     {
-      "label": "Songshan Portal Climb",
-      "eye": [28.20, 0.440, -20.50],
-      "speed_scale": 1.15,
+      "eye": [
+        27.313,
+        0.549,
+        -9.422
+      ],
+      "speed_scale": 1.0,
       "lighting": "afternoon_sun"
     },
     {
-      "label": "Songshan Airport & Dazhi Bridge Flyover",
-      "eye": [31.20, 0.620, -30.50],
-      "speed_scale": 1.35,
-      "look_offset": [-0.4, -0.14, 0.0],
+      "eye": [
+        27.368,
+        0.662,
+        -13.927
+      ],
+      "speed_scale": 1.0,
+      "lighting": "afternoon_sun"
+    },
+    {
+      "label": "BR12 Zhongshan JH",
+      "eye": [
+        27.42,
+        0.783,
+        -14.924
+      ],
+      "speed_scale": 1.0,
+      "lighting": "afternoon_sun"
+    },
+    {
+      "eye": [
+        27.453,
+        0.622,
+        -19.241
+      ],
+      "speed_scale": 1.0,
       "lighting": "golden_hour"
     },
     {
-      "label": "Dazhi to Miramar Descent",
-      "eye": [35.80, 0.440, -41.40],
-      "speed_scale": 1.10,
-      "look_offset": [0.0, -0.10, 0.0],
+      "eye": [
+        27.463,
+        0.514,
+        -20.37
+      ],
+      "speed_scale": 0.68,
       "lighting": "golden_hour"
     },
     {
-      "label": "BR15 Jiannan Rd (Miramar Ferris Wheel)",
-      "eye": [40.20, 0.365, -40.80],
-      "speed_scale": 0.80,
-      "look_offset": [0.0, -0.05, 0.25],
+      "eye": [
+        27.991,
+        0.479,
+        -20.816
+      ],
+      "speed_scale": 0.68,
       "lighting": "golden_hour"
     },
     {
-      "label": "BR16 Xihu Viaduct",
-      "eye": [48.50, 0.360, -38.60],
-      "speed_scale": 0.90,
+      "eye": [
+        29.774,
+        0.503,
+        -19.357
+      ],
+      "speed_scale": 0.85,
+      "lighting": "golden_hour"
+    },
+    {
+      "eye": [
+        32.4,
+        0.56,
+        -18.25
+      ],
+      "speed_scale": 1.25,
+      "look_offset": [
+        0.0,
+        -0.14,
+        0.0
+      ],
+      "lighting": "golden_hour"
+    },
+    {
+      "label": "BR13 Songshan Airport",
+      "eye": [
+        35.25,
+        0.561,
+        -16.98
+      ],
+      "speed_scale": 1.25,
+      "look_offset": [
+        0.0,
+        -0.14,
+        0.0
+      ],
+      "lighting": "golden_hour"
+    },
+    {
+      "eye": [
+        36.15,
+        0.561,
+        -19.3
+      ],
+      "speed_scale": 1.25,
+      "look_offset": [
+        0.0,
+        -0.14,
+        0.0
+      ],
+      "lighting": "golden_hour"
+    },
+    {
+      "eye": [
+        34.1,
+        0.563,
+        -24.6
+      ],
+      "speed_scale": 1.25,
+      "look_offset": [
+        0.0,
+        -0.14,
+        0.0
+      ],
+      "lighting": "golden_hour"
+    },
+    {
+      "eye": [
+        31.3,
+        0.565,
+        -30.5
+      ],
+      "speed_scale": 1.25,
+      "look_offset": [
+        0.0,
+        -0.14,
+        0.0
+      ],
+      "lighting": "golden_hour"
+    },
+    {
+      "label": "BR14 Dazhi",
+      "eye": [
+        30.03,
+        0.567,
+        -35.23
+      ],
+      "speed_scale": 1.25,
+      "look_offset": [
+        0.0,
+        -0.14,
+        0.0
+      ],
+      "lighting": "golden_hour"
+    },
+    {
+      "eye": [
+        31.9,
+        0.56,
+        -40.7
+      ],
+      "speed_scale": 1.25,
+      "look_offset": [
+        0.0,
+        -0.14,
+        0.0
+      ],
+      "lighting": "golden_hour"
+    },
+    {
+      "eye": [
+        35.034,
+        0.498,
+        -42.171
+      ],
+      "speed_scale": 0.85,
+      "lighting": "golden_hour"
+    },
+    {
+      "eye": [
+        36.075,
+        0.443,
+        -42.088
+      ],
+      "speed_scale": 0.85,
+      "lighting": "golden_hour"
+    },
+    {
+      "label": "BR15 Jiannan Rd",
+      "eye": [
+        38.89,
+        0.4,
+        -41.192
+      ],
+      "speed_scale": 1.0,
+      "lighting": "golden_hour"
+    },
+    {
+      "eye": [
+        40.644,
+        0.373,
+        -40.754
+      ],
+      "speed_scale": 0.68,
+      "lighting": "golden_hour"
+    },
+    {
+      "eye": [
+        42.012,
+        0.363,
+        -41.325
+      ],
+      "speed_scale": 0.85,
+      "lighting": "golden_hour"
+    },
+    {
+      "eye": [
+        43.151,
+        0.373,
+        -41.2
+      ],
+      "speed_scale": 0.85,
+      "lighting": "golden_hour"
+    },
+    {
+      "eye": [
+        44.554,
+        0.404,
+        -40.725
+      ],
+      "speed_scale": 1.0,
+      "lighting": "golden_hour"
+    },
+    {
+      "eye": [
+        48.26,
+        0.454,
+        -38.709
+      ],
+      "speed_scale": 0.85,
+      "lighting": "golden_hour"
+    },
+    {
+      "eye": [
+        49.621,
+        0.516,
+        -38.354
+      ],
+      "speed_scale": 0.85,
+      "lighting": "golden_hour"
+    },
+    {
+      "label": "BR16 Xihu",
+      "eye": [
+        50.41,
+        0.472,
+        -38.334
+      ],
+      "speed_scale": 1.0,
+      "lighting": "golden_hour"
+    },
+    {
+      "eye": [
+        52.307,
+        0.439,
+        -38.257
+      ],
+      "speed_scale": 0.85,
+      "lighting": "golden_hour"
+    },
+    {
+      "eye": [
+        56.527,
+        0.422,
+        -36.799
+      ],
+      "speed_scale": 1.0,
+      "lighting": "golden_hour"
+    },
+    {
+      "label": "BR17 Gangqian",
+      "eye": [
+        58.649,
+        0.421,
+        -35.972
+      ],
+      "speed_scale": 1.0,
+      "lighting": "golden_hour"
+    },
+    {
+      "eye": [
+        62.323,
+        0.432,
+        -34.418
+      ],
+      "speed_scale": 0.85,
+      "lighting": "golden_hour"
+    },
+    {
+      "eye": [
+        66.598,
+        0.453,
+        -34.328
+      ],
+      "speed_scale": 1.0,
+      "lighting": "golden_hour"
+    },
+    {
+      "label": "BR18 Wende",
+      "eye": [
+        68.211,
+        0.49,
+        -34.357
+      ],
+      "speed_scale": 1.0,
+      "lighting": "golden_hour"
+    },
+    {
+      "eye": [
+        71.484,
+        0.602,
+        -34.68
+      ],
+      "speed_scale": 0.85,
+      "lighting": "golden_hour"
+    },
+    {
+      "eye": [
+        72.632,
+        0.892,
+        -35.078
+      ],
+      "speed_scale": 0.85,
+      "lighting": "golden_hour"
+    },
+    {
+      "eye": [
+        75.341,
+        1.36,
+        -37.835
+      ],
+      "speed_scale": 1.0,
+      "lighting": "golden_hour"
+    },
+    {
+      "label": "BR19 Neihu",
+      "eye": [
+        77.66,
+        1.367,
+        -39.842
+      ],
+      "speed_scale": 1.0,
+      "lighting": "golden_hour"
+    },
+    {
+      "eye": [
+        78.716,
+        0.886,
+        -40.64
+      ],
+      "speed_scale": 0.85,
+      "lighting": "golden_hour"
+    },
+    {
+      "eye": [
+        82.438,
+        0.596,
+        -41.233
+      ],
+      "speed_scale": 0.85,
+      "lighting": "golden_hour"
+    },
+    {
+      "eye": [
+        84.14,
+        0.502,
+        -41.14
+      ],
+      "speed_scale": 0.85,
+      "lighting": "golden_hour"
+    },
+    {
+      "eye": [
+        84.855,
+        0.5,
+        -40.897
+      ],
+      "speed_scale": 0.85,
+      "lighting": "golden_hour"
+    },
+    {
+      "label": "BR20 Dahu Park",
+      "eye": [
+        85.79,
+        0.518,
+        -40.31
+      ],
+      "speed_scale": 1.0,
+      "lighting": "golden_hour"
+    },
+    {
+      "eye": [
+        86.811,
+        0.502,
+        -39.689
+      ],
+      "speed_scale": 0.85,
+      "lighting": "golden_hour"
+    },
+    {
+      "eye": [
+        89.136,
+        0.497,
+        -39.184
+      ],
+      "speed_scale": 0.85,
+      "lighting": "golden_hour"
+    },
+    {
+      "eye": [
+        89.946,
+        0.51,
+        -38.558
+      ],
+      "speed_scale": 0.85,
+      "lighting": "golden_hour"
+    },
+    {
+      "eye": [
+        90.836,
+        0.54,
+        -36.882
+      ],
+      "speed_scale": 0.85,
+      "lighting": "golden_hour"
+    },
+    {
+      "eye": [
+        90.806,
+        0.561,
+        -32.875
+      ],
+      "speed_scale": 1.0,
+      "lighting": "golden_hour"
+    },
+    {
+      "eye": [
+        90.914,
+        0.582,
+        -31.203
+      ],
+      "speed_scale": 0.85,
+      "lighting": "golden_hour"
+    },
+    {
+      "eye": [
+        90.658,
+        0.624,
+        -30.416
+      ],
+      "speed_scale": 0.85,
+      "lighting": "golden_hour"
+    },
+    {
+      "eye": [
+        89.826,
+        0.694,
+        -29.17
+      ],
+      "speed_scale": 0.68,
+      "lighting": "golden_hour"
+    },
+    {
+      "eye": [
+        90.053,
+        0.779,
+        -28.409
+      ],
+      "speed_scale": 0.68,
+      "lighting": "golden_hour"
+    },
+    {
+      "label": "BR21 Huzhou",
+      "eye": [
+        90.968,
+        0.704,
+        -27.95
+      ],
+      "speed_scale": 1.0,
+      "lighting": "golden_hour"
+    },
+    {
+      "eye": [
+        94.407,
+        0.63,
+        -25.985
+      ],
+      "speed_scale": 1.0,
+      "lighting": "golden_hour"
+    },
+    {
+      "eye": [
+        95.382,
+        0.574,
+        -25.16
+      ],
+      "speed_scale": 0.85,
+      "lighting": "golden_hour"
+    },
+    {
+      "eye": [
+        95.8,
+        0.535,
+        -24.406
+      ],
+      "speed_scale": 0.85,
+      "lighting": "golden_hour"
+    },
+    {
+      "eye": [
+        95.858,
+        0.489,
+        -23.098
+      ],
+      "speed_scale": 0.85,
+      "lighting": "golden_hour"
+    },
+    {
+      "label": "BR22 Donghu",
+      "eye": [
+        95.389,
+        0.451,
+        -22.12
+      ],
+      "speed_scale": 1.0,
+      "lighting": "golden_hour"
+    },
+    {
+      "eye": [
+        94.898,
+        0.424,
+        -21.156
+      ],
+      "speed_scale": 0.85,
+      "lighting": "golden_hour"
+    },
+    {
+      "eye": [
+        94.874,
+        0.41,
+        -19.9
+      ],
+      "speed_scale": 0.85,
+      "lighting": "golden_hour"
+    },
+    {
+      "eye": [
+        95.955,
+        0.406,
+        -17.559
+      ],
+      "speed_scale": 0.85,
+      "lighting": "golden_hour"
+    },
+    {
+      "eye": [
+        98.491,
+        0.413,
+        -14.637
+      ],
+      "speed_scale": 0.85,
+      "lighting": "golden_hour"
+    },
+    {
+      "label": "BR23 Nangang Soft Park",
+      "eye": [
+        99.617,
+        0.428,
+        -13.906
+      ],
+      "speed_scale": 1.0,
+      "lighting": "golden_hour"
+    },
+    {
+      "eye": [
+        100.649,
+        0.462,
+        -13.228
+      ],
+      "speed_scale": 0.68,
+      "lighting": "golden_hour"
+    },
+    {
+      "eye": [
+        100.939,
+        0.518,
+        -12.452
+      ],
+      "speed_scale": 0.85,
+      "lighting": "golden_hour"
+    },
+    {
+      "eye": [
+        100.745,
+        0.517,
+        -9.176
+      ],
+      "speed_scale": 0.68,
+      "lighting": "golden_hour"
+    },
+    {
+      "label": "BR24 Nangang Exhib",
+      "eye": [
+        101.094,
+        0.517,
+        -8.778
+      ],
+      "speed_scale": 0.68,
+      "lighting": "golden_hour"
+    },
+    {
+      "eye": [
+        101.737,
+        0.369,
+        -8.686
+      ],
+      "speed_scale": 1.0,
       "lighting": "golden_hour"
     }
   ]

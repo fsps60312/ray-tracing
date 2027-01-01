@@ -1,4 +1,4 @@
-# DIY C++23 Ray Tracer (`v0.25.0`)
+# DIY C++23 Ray Tracer (`v0.25.1`)
 
 A zero-external-dependency **C++23** GPU/CPU path tracer supporting open/portable **`.obj` / `.mtl` / `.png` / `.scene`** assets with BVH acceleration, an OpenGL 4.3 compute backend, a matching pure-C++ CPU debug tracer (`Shift + LMB` / `Space` pixel inspector), a DIY immediate-mode UI, a multi-scene render gallery, and a self-contained **WebGPU / WebGL 2** browser preview.
 
@@ -77,7 +77,7 @@ On native Windows (CMD/PowerShell) with **w64devkit**, **MSYS2**, or **Zig**, ru
 All three frontends — native `./build/raytracer --script <file.json>`, headless `tools/render_video.py`, and the Web preview (`Play Tour` button or drag-drop `.json`) — share one `version: 1` JSON camera script schema (`src/scene/camera_script.cpp`, `web/src/camera_script.js`):
 
 * Supports both discrete `keyframes` (`look_at` / `orbit`) and continuous arc-length `checkpoints` (`centripetal_catmull_rom` $\alpha = 0.5$ with global cosine-ramped cruise velocity, per-checkpoint `speed_scale`, automatic `look_ahead`, and run splits only on explicit `cut` or `hold > 0`).
-* Sample scripts: [`assets/scenes/showcase_tour.json`](assets/scenes/showcase_tour.json) (6 s Studio Spheres loop), [`assets/scenes/taipei_tour.json`](assets/scenes/taipei_tour.json) (Taipei skyline → Xiangshan dusk → hard cut to Dazhi Bridge), [`assets/scenes/taipei_elevated_route.json`](assets/scenes/taipei_elevated_route.json) (4-act elevated Wenhu & Red Line MRT + Freeway 1 & Civic Blvd Elevated), and [`assets/scenes/taipei_wenhu_line.json`](assets/scenes/taipei_wenhu_line.json) (unbroken 15-checkpoint continuous Wenhu Line showcase).
+* Sample scripts: [`assets/scenes/showcase_tour.json`](assets/scenes/showcase_tour.json) (6 s Studio Spheres loop), [`assets/scenes/taipei_tour.json`](assets/scenes/taipei_tour.json) (Taipei skyline → Xiangshan dusk → hard cut to Dazhi Bridge), [`assets/scenes/taipei_elevated_route.json`](assets/scenes/taipei_elevated_route.json) (4-act elevated Wenhu & Red Line MRT + Freeway 1 & Civic Blvd Elevated), and [`assets/scenes/taipei_wenhu_line.json`](assets/scenes/taipei_wenhu_line.json) (unbroken 109-checkpoint, 24-station end-to-end BR01–BR24 Wenhu Line showcase, `24.62 km`).
 * Record MP4 video (persistent single-load GPU session, live frame preview at `http://127.0.0.1:8765/live`, optional `ffmpeg` H.264 `yuv420p` muxing):
   ```bash
   python3 tools/render_video.py --script assets/scenes/showcase_tour.json --out build/videos/showcase_tour.mp4
