@@ -275,3 +275,19 @@ illum 2
 newmtl taipei_lamp_glow
 Kd 0.95 0.92 0.84
 illum 2
+
+newmtl taipei_sound_barrier
+Kd 1.0 1.0 1.0
+Ks 0.25 0.28 0.30
+Pm 0.0
+Pr 0.42
+Ni 1.48
+map_Kd textures/sound_barrier.png
+illum 2
+
+newmtl taipei_canopy_panel
+Kd 0.86 0.88 0.90
+Ks 0.35 0.35 0.38
+Pm 0.2
+Pr 0.38
+illum 2

@@ -281,6 +281,7 @@ def write_rtg_ground_map(
     roads: list[RoadWay],
     river_channels: list[tuple[list[tuple[float, float]], float]],
     dem_size: int = 256,
+    cycleways: list[RoadWay] | None = None,
 ) -> int:
     """Pack DEM + parks + river strips + detailed OSM vector roads into compact RTG1 binary."""
     inv_span_x = 65535.0 / (x1 - x0)
@@ -331,11 +332,13 @@ def write_rtg_ground_map(
             river_rec.extend(struct.pack("<IIf", off, cnt, float(hw)))
             river_n += 1
 
-    # 4. Detailed OSM roads + Songshan Airport RWY 10/28 (hw_class=7)
+    # 4. Detailed OSM roads + Songshan Airport RWY 10/28 (hw_class=7) + OSM cycleways (hw_class=8)
     all_roads = list(roads)
     rwy_a = wgs84_to_world_xz(25.0708, 121.5390)
     rwy_b = wgs84_to_world_xz(25.0684, 121.5648)
     all_roads.append(RoadWay(hw_class=7, flags=0, width_m=60.0, pts_xz=[rwy_a, rwy_b]))
+    if cycleways:
+        all_roads.extend(cycleways)
 
     road_rec = bytearray()
     road_n = 0

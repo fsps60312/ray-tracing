@@ -412,12 +412,16 @@ int main() {
             bp_text += "building y0 0.0 y1 0.35 roof flat wall taipei_commercial roof_mat taipei_roof_concrete crown pts "
                        "-0.2," + std::to_string(z) + ";0.2," + std::to_string(z) + ";0.2," + std::to_string(z + 0.3) + ";0.0," + std::to_string(z + 0.4) + ";-0.2," + std::to_string(z + 0.3) + "\n";
         }
+        // View-cone LOD check: camera looks toward -Z from (0, *, +1.6); z=+30 behind must cull, z=-30 in front stays.
+        bp_text += "building y0 0.0 y1 0.35 roof flat wall taipei_commercial roof_mat taipei_roof_concrete pts -0.2,30.0;0.2,30.0;0.2,30.4;-0.2,30.4\n";
+        bp_text += "building y0 0.0 y1 0.35 roof flat wall taipei_commercial roof_mat taipei_roof_concrete pts -0.2,-30.0;0.2,-30.0;0.2,-29.6;-0.2,-29.6\n";
         std::string rerr;
         auto bsc = load_scene_from_text(bp_text, ".", &rerr);
         require(bsc.has_value() && bsc->blueprint != nullptr, "load procedural blueprint .scene");
         require(bsc->lod_stats.sweep_lod0 >= 1u && bsc->lod_stats.sweep_tex_only >= 1u,
                 "z-fight rule renders near sidewalk in 3D and far sidewalk via texture only");
         require(bsc->lod_stats.inst_culled >= 1u, "angular-size culling drops distant tiny bollard");
+        require(bsc->lod_stats.bld_culled >= 1u, "view-cone LOD culls far behind-camera buildings");
 
         bsc->rebuild_adaptive_lod(2000);
         const size_t tris_tight = bsc->triangles.size();
@@ -430,12 +434,12 @@ int main() {
         auto reloaded = load_rtp_file(tmp_rtp, &rerr, 1024, 60000);
         std::filesystem::remove(tmp_rtp);
         require(reloaded.has_value() && reloaded->blueprint != nullptr, "reload RTP1");
-        require(reloaded->blueprint->buildings.size() == 40u, "RTP1 preserves buildings");
+        require(reloaded->blueprint->buildings.size() == 42u, "RTP1 preserves buildings");
         require(reloaded->blueprint->sweeps.size() == 2u, "RTP1 preserves sweeps");
         require(reloaded->blueprint->stations.size() == 1u, "RTP1 preserves stations");
-        std::printf("[test] blueprint RTP1+LOD (tight=%zu rich=%zu q=%.2f swp_tex=%zu inst_cull=%zu)\n",
+        std::printf("[test] blueprint RTP1+LOD (tight=%zu rich=%zu q=%.2f bld_cull=%zu swp_tex=%zu inst_cull=%zu)\n",
                     tris_tight, tris_rich, bsc->lod_stats.quality_scale,
-                    bsc->lod_stats.sweep_tex_only, bsc->lod_stats.inst_culled);
+                    bsc->lod_stats.bld_culled, bsc->lod_stats.sweep_tex_only, bsc->lod_stats.inst_culled);
     }
 
     std::printf("ALL TESTS PASSED\n");

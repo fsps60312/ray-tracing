@@ -267,8 +267,14 @@ void emit_double_panel(std::vector<GpuTriangle>& out,
         b[i] = {pts[i].x + miter[i].x * off, pts[i].y + y_bot, pts[i].z + miter[i].y * off};
         t[i] = {pts[i].x + miter[i].x * off, pts[i].y + y_top, pts[i].z + miter[i].y * off};
     }
-    emit_ribbon(out, mat_panel, b, t, s_cum, 0.0f, 1.0f, v_scale, false);
-    emit_ribbon(out, mat_panel, t, b, s_cum, 0.0f, 1.0f, v_scale, false);
+    for (size_t i = 0u; i + 1u < n; ++i) {
+        const float u0 = s_cum[i] * v_scale;
+        const float u1 = s_cum[i + 1u] * v_scale;
+        emit_quad(out, mat_panel, b[i], b[i + 1u], t[i + 1u], t[i],
+                  {u0, kUvMin}, {u1, kUvMin}, {u1, kUvMax}, {u0, kUvMax});
+        emit_quad(out, mat_panel, b[i + 1u], b[i], t[i], t[i + 1u],
+                  {u1, kUvMin}, {u0, kUvMin}, {u0, kUvMax}, {u1, kUvMax});
+    }
 }
 
 // Lightweight flat ribbon strip (2 tris/seg for thin running rails / handrail caps).
@@ -388,8 +394,8 @@ void generate_proc_sweep(Scene& scene, const ProcSweepDesc& desc) {
         emit_dual_wall_panels(tris, desc.mat_parapet, pts, miter, s_cum, hw + pw * 0.25f, pw, -0.002f, ph);
 
         if (desc.barrier_h > 0.001f) {
-            emit_double_panel(tris, desc.mat_glass, pts, miter, s_cum, -(hw + pw * 0.25f), ph, ph + desc.barrier_h, 6.0f);
-            emit_double_panel(tris, desc.mat_glass, pts, miter, s_cum, hw + pw * 0.25f, ph, ph + desc.barrier_h, 6.0f);
+            emit_double_panel(tris, desc.mat_glass, pts, miter, s_cum, -(hw + pw * 0.25f), ph, ph + desc.barrier_h, 22.0f);
+            emit_double_panel(tris, desc.mat_glass, pts, miter, s_cum, hw + pw * 0.25f, ph, ph + desc.barrier_h, 22.0f);
         }
     } else if (desc.profile == ProcSweepDesc::Profile::UGuideway) {
         std::vector<Vec3> lp(n), rp(n);
@@ -1300,16 +1306,27 @@ void rebuild_scene_from_blueprint(Scene& scene, int tri_budget) {
     const SceneBlueprint& bp = *scene.blueprint;
     const Vec3 cam_pos = scene.camera.position();
     const Vec2 cam_xz{cam_pos.x, cam_pos.z};
+    const Vec3 cam_fwd = scene.camera.forward();
+    const float fwd_len = std::hypot(cam_fwd.x, cam_fwd.z);
+    const bool has_fwd = (fwd_len > 0.08f);
+    const Vec2 cam_fwd_xz = has_fwd ? Vec2{cam_fwd.x / fwd_len, cam_fwd.z / fwd_len} : Vec2{0.0f, -1.0f};
     const int budget = std::max(2000, tri_budget);
 
-    // Precompute building triangle estimates for fast binary-search quality fitting
+    // Precompute building triangle estimates for fast binary-search quality fitting (view-cone-aware)
     auto bld_lod_for = [&](const ProcBuildingDesc& b, float q) noexcept -> int {
-        const float d = std::hypot(b.center_xz.x - cam_xz.x, b.center_xz.y - cam_xz.y);
+        const float dx = b.center_xz.x - cam_xz.x;
+        const float dz = b.center_xz.y - cam_xz.y;
+        const float d = std::hypot(dx, dz);
         const float h = b.y_top - b.y_base;
         if (d <= 4.5f * q) return 0;
-        if (d <= 16.0f * q) return 1;
-        if (d <= 55.0f * q) return (h >= 0.08f) ? 2 : 3;
-        return (h / std::max(d, 0.01f) >= 0.0020f / q) ? 2 : -1;
+        if (has_fwd) {
+            const float dot_fwd = (dx * cam_fwd_xz.x + dz * cam_fwd_xz.y) / std::max(d, 1e-4f);
+            if (dot_fwd < -0.22f) return (d <= 14.0f) ? 2 : -1;
+        }
+        if (d <= 5.5f * q) return 0;
+        if (d <= 20.0f * q) return 1;
+        if (d <= 125.0f * q) return 2;
+        return (h / std::max(d, 0.01f) >= 0.0008f / q) ? 2 : -1;
     };
 
     auto est_bld_tris = [&](const ProcBuildingDesc& b, int lod) noexcept -> size_t {
@@ -1446,7 +1463,13 @@ void rebuild_scene_from_blueprint(Scene& scene, int tri_budget) {
     // 4. Variable-height piers & elevated station halls (degraded box BLASes at distance)
     ProcBlasCache proc_cache;
     for (const auto& p : bp.pillars) {
-        const float d = std::hypot(p.top_pos.x - cam_xz.x, p.top_pos.z - cam_xz.y);
+        const float dx = p.top_pos.x - cam_xz.x;
+        const float dz = p.top_pos.z - cam_xz.y;
+        const float d = std::hypot(dx, dz);
+        if (has_fwd && d > 10.0f && (dx * cam_fwd_xz.x + dz * cam_fwd_xz.y) / d < -0.25f) {
+            ++st.inst_culled;
+            continue;
+        }
         if (p.style == ProcPillarDesc::Style::Column && d > 14.0f * q) {
             ++st.inst_culled;
             continue;
@@ -1476,6 +1499,15 @@ void rebuild_scene_from_blueprint(Scene& scene, int tri_budget) {
     for (const auto& pi : bp.prop_instances) {
         if (pi.blas_index < 0 || static_cast<size_t>(pi.blas_index) >= blas_diag.size()) continue;
         const float d = std::max(0.01f, length(pi.pos - cam_pos));
+        if (has_fwd && d > 10.0f) {
+            const float dx = pi.pos.x - cam_xz.x;
+            const float dz = pi.pos.z - cam_xz.y;
+            const float dxz = std::hypot(dx, dz);
+            if (dxz > 1e-4f && (dx * cam_fwd_xz.x + dz * cam_fwd_xz.y) / dxz < -0.25f) {
+                ++st.inst_culled;
+                continue;
+            }
+        }
         const float ang = (blas_diag[static_cast<size_t>(pi.blas_index)] * pi.scale) / d;
         if (ang < ang_thresh) {
             ++st.inst_culled;

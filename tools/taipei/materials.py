@@ -371,6 +371,52 @@ def _gen_curb_granite_tex(path: pathlib.Path, size: int = 128) -> None:
     write_png_rgb(path, size, size, bytes(buf))
 
 
+def _gen_sound_barrier_tex(path: pathlib.Path, size: int = 256) -> None:
+    """Highway acoustic sound barrier: galvanized H-beam posts, louvered aluminum base, clear polycarbonate upper screen."""
+    buf = bytearray(size * size * 3)
+    for y in range(size):
+        # Engine computes wv = 1.0 - fract(v), so v_norm=0 is bottom (y=size-1), v_norm=1 is top (y=0).
+        v_norm = 1.0 - (y + 0.5) / size
+        for x in range(size):
+            u = (x + 0.5) / size
+            grit = (_hash2(x, y) - 0.5) * 0.025
+            in_post = (u <= 0.045) or (0.478 <= u <= 0.522) or (u >= 0.955)
+            if in_post:
+                # Galvanized steel H-beam post with center web highlight
+                flange = (0.015 <= u <= 0.030) or (0.493 <= u <= 0.507) or (0.970 <= u <= 0.985)
+                base = 0.34 if flange else 0.26
+                r, g, b = base + grit, base + 0.03 + grit, base + 0.06 + grit
+            elif v_norm >= 0.94:
+                # Top galvanized steel cap channel
+                r, g, b = 0.29 + grit, 0.32 + grit, 0.35 + grit
+            elif v_norm >= 0.56:
+                # Upper polycarbonate clear-view acoustic screen (subtle sky tint + bird-deterrent line)
+                if 0.74 <= v_norm <= 0.76:
+                    r, g, b = 0.88 + grit, 0.90 + grit, 0.92 + grit
+                else:
+                    grad = (v_norm - 0.56) / 0.38
+                    r = 0.48 + 0.08 * grad + grit * 0.6
+                    g = 0.58 + 0.09 * grad + grit * 0.6
+                    b = 0.64 + 0.10 * grad + grit * 0.6
+            elif v_norm >= 0.545:
+                # Dark horizontal transom bar separating louvered base & upper screen
+                r, g, b = 0.24 + grit, 0.27 + grit, 0.30 + grit
+            else:
+                # Lower acoustic louvered aluminum panel (7 crisp horizontal louvers)
+                lv = (v_norm / 0.545) * 7.0
+                flv = lv - math.floor(lv)
+                shade = -0.10 if flv < 0.16 else (0.03 if flv > 0.82 else (flv - 0.5) * 0.06)
+                perf = (_hash2(x // 2, y) - 0.5) * 0.025
+                r = 0.68 + shade + perf + grit * 0.5
+                g = 0.72 + shade + perf + grit * 0.5
+                b = 0.74 + shade + perf + grit * 0.5
+            idx = (y * size + x) * 3
+            buf[idx + 0] = _clamp_b(r)
+            buf[idx + 1] = _clamp_b(g)
+            buf[idx + 2] = _clamp_b(b)
+    write_png_rgb(path, size, size, bytes(buf))
+
+
 def generate_taipei_materials(out_dir: pathlib.Path, tex_size: int = 256) -> None:
     tex_dir = out_dir / "textures"
     tex_dir.mkdir(parents=True, exist_ok=True)
@@ -469,6 +515,7 @@ def generate_taipei_materials(out_dir: pathlib.Path, tex_size: int = 256) -> Non
     _gen_road_crosswalk_tex(tex_dir / "road_crosswalk_oneway.png", 256, oneway=True)
     _gen_sidewalk_pavers_tex(tex_dir / "sidewalk_pavers.png", 256)
     _gen_curb_granite_tex(tex_dir / "curb_granite.png", 128)
+    _gen_sound_barrier_tex(tex_dir / "sound_barrier.png", 256)
 
     mtl = """# Procedural zero-trademark materials for Taipei City 3D model
 newmtl taipei_ground
@@ -746,6 +793,22 @@ illum 2
 
 newmtl taipei_lamp_glow
 Kd 0.95 0.92 0.84
+illum 2
+
+newmtl taipei_sound_barrier
+Kd 1.0 1.0 1.0
+Ks 0.25 0.28 0.30
+Pm 0.0
+Pr 0.42
+Ni 1.48
+map_Kd textures/sound_barrier.png
+illum 2
+
+newmtl taipei_canopy_panel
+Kd 0.86 0.88 0.90
+Ks 0.35 0.35 0.38
+Pm 0.2
+Pr 0.38
 illum 2
 """
     (out_dir / "taipei_city.mtl").write_text(mtl, encoding="utf-8")

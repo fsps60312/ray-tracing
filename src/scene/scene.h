@@ -111,7 +111,7 @@ struct SceneBlueprint;
 
 struct LodStats {
     float quality_scale = 1.0f;
-    int tri_budget = 1500000;
+    int tri_budget = 1850000;
     size_t total_tris = 0;
     size_t bld_lod0 = 0;
     size_t bld_lod1 = 0;
@@ -178,7 +178,7 @@ struct Scene {
     std::shared_ptr<SceneBlueprint> blueprint;
     LodStats lod_stats{};
     Vec2 lod_center_xz{1e9f, 1e9f};
-    int tri_budget = 1500000;
+    int tri_budget = 1850000;
 
     OrbitCamera camera;
     float sky_intensity = 1.0f;

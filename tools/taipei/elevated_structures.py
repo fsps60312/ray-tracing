@@ -311,7 +311,7 @@ def build_elevated_structures_scene(
             lines.append(
                 f"sweep profile box_deck width {w:.3f} depth {depth:.3f} wall_h 0.010 barrier_h {barrier_h:.3f} uv_v 8.333 "
                 f"mat_top {mat_top} mat_side taipei_bridge_deck mat_parapet taipei_curb "
-                f"mat_glass taipei_modern_white mat_rail taipei_pole_metal pts {_fmt_pts(pts3)}"
+                f"mat_glass taipei_sound_barrier mat_rail taipei_pole_metal pts {_fmt_pts(pts3)}"
             )
             stats["expressway_sweeps"] += 1
             stats["pillars"] += _emit_pillar_line(
@@ -357,7 +357,7 @@ def build_elevated_structures_scene(
                 f"station pos {qx:.3f} {gy:.4f} {qz:.3f} deck_h {deck_h:.3f} "
                 f"length {st_len:.2f} width {st_wid:.2f} rot {rot_y:.1f} "
                 f"mat_side taipei_bridge_deck mat_trim taipei_curb mat_glass taipei_glass_blue "
-                f"mat_roof taipei_modern_white mat_rail taipei_pole_metal mat_accent taipei_landmark_roof_blue"
+                f"mat_roof taipei_canopy_panel mat_rail taipei_pole_metal mat_accent taipei_landmark_roof_blue"
             )
             station_excl.append((qx, qz, st_len * 0.52))
             stats["mrt_stations"] += 1
@@ -413,7 +413,7 @@ def build_elevated_structures_scene(
             lines.append(
                 f"sweep profile skybridge width {w:.3f} depth {depth:.3f} wall_h 0.012 roof_h {roof_h:.3f} "
                 f"mat_top taipei_sidewalk mat_side taipei_pole_metal mat_glass taipei_glass_blue "
-                f"mat_roof taipei_modern_white mat_rail taipei_spire pts {_fmt_pts(pts3)}"
+                f"mat_roof taipei_canopy_panel mat_rail taipei_spire pts {_fmt_pts(pts3)}"
             )
             stats["skybridge_sweeps"] += 1
             # End support columns (and mid-span piers every ~22 m on long spans only)

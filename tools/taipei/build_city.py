@@ -42,6 +42,7 @@ from tools.taipei.loaders import (
     load_detailed_osm_roads,
     load_geojson_buildings,
     load_osm_buildings,
+    load_osm_cycleways,
     load_osm_elevated_rail,
     load_osm_floodwalls,
     load_osm_polygons,
@@ -51,7 +52,7 @@ from tools.taipei.loaders import (
 from tools.taipei.materials import generate_taipei_materials
 from tools.taipei.prop_library import generate_prop_library
 from tools.taipei.road_network import build_city_arterial_roads_obj, build_road_graph
-from tools.taipei.street_detail import _make_terrain_mesh_sampler, build_street_detail_obj
+from tools.taipei.street_detail import _make_terrain_mesh_sampler, _point_in_poly_2d, build_street_detail_obj
 
 OSM_DIR = _ROOT / "data" / "taipei" / "osm"
 GOV_DIR = _ROOT / "data" / "taipei" / "gov"
@@ -200,12 +201,13 @@ def _build_rivers(out_dir: pathlib.Path, terrain: TerrainSampler, profile: str) 
             if area >= min_area:
                 kept.append((area, p))
         kept.sort(key=lambda t: t[0], reverse=True)
-        limit = 85 if profile == "showcase" else len(kept)
+        limit = 120 if profile == "showcase" else len(kept)
         for _, p in kept[:limit]:
-            count += ob.add_flat_polygon(p, lambda x, z: min(terrain.sample_y(x, z), 0.14), "taipei_river", y_offset=0.050, uv_scale=0.06)
+            count += ob.add_flat_polygon(p, lambda x, z: min(terrain.sample_y(x, z), 0.14), "taipei_river", y_offset=0.056, uv_scale=0.06)
 
+    # Narrow fallback ribbon only where real OSM river multipolygons are absent (never floods Dajia Riverside Park!)
     for pts, hw in MAJOR_RIVER_CHANNELS:
-        count += _build_ribbon_river(ob, pts, hw, terrain, profile)
+        count += _build_ribbon_river(ob, pts, hw * 0.72, terrain, profile)
     return ob.write(out_dir / "rivers.obj", "Taipei rivers (Tamsui, Keelung, Xindian) — © OpenStreetMap contributors")
 
 
@@ -314,35 +316,42 @@ def _synthesize_urban_infill(
     existing: list[BuildingFootprint],
     bbox_xz: tuple[float, float, float, float],
     terrain: TerrainSampler,
-    park_boxes: list[tuple[float, float, float, float]],
+    park_polys: list[tuple[tuple[float, float, float, float], list[tuple[float, float]]]],
+    water_polys: list[tuple[tuple[float, float, float, float], list[tuple[float, float]]]],
     max_infill: int,
     slug: str,
     blocked_cells: set[tuple[int, int]] | None = None,
 ) -> list[BuildingFootprint]:
-    """Deterministically fill empty flat Taipei Basin gaps near real OSM buildings (excluding parks/rivers/airports/roads)."""
+    """Deterministically fill empty basin gaps near real OSM buildings using exact polygon exclusion."""
     if not existing or max_infill <= 0:
         return []
     bx0, bz0, bx1, bz1 = bbox_xz
-    cell = 0.55  # 55 m cell
+    occ_cell = 0.12  # 12 m spatial hash marking every real OSM building bbox (+3 m margin)
+    occ_inv = 1.0 / occ_cell
+    occ_grid: set[tuple[int, int]] = set()
+    cell = 0.24  # 24 m tight infill grid matching Taipei urban walkup blocks
     nx = max(1, int(math.ceil((bx1 - bx0) / cell)))
     nz = max(1, int(math.ceil((bz1 - bz0) / cell)))
-    occupied: set[tuple[int, int]] = set()
-    real_cells: list[tuple[int, int]] = []
+    real_cells: set[tuple[int, int]] = set()
     for b in existing:
-        cx, cz = b.center_xz
-        ix = int(math.floor((cx - bx0) / cell))
-        iz = int(math.floor((cz - bz0) / cell))
+        pxs = [p[0] for p in b.poly_xz]
+        pzs = [p[1] for p in b.poly_xz]
+        mx0, mx1 = min(pxs) - 0.03, max(pxs) + 0.03
+        mz0, mz1 = min(pzs) - 0.03, max(pzs) + 0.03
+        for gz in range(int(math.floor(mz0 * occ_inv)), int(math.floor(mz1 * occ_inv)) + 1):
+            for gx in range(int(math.floor(mx0 * occ_inv)), int(math.floor(mx1 * occ_inv)) + 1):
+                occ_grid.add((gx, gz))
+        ix = int(math.floor((b.center_xz[0] - bx0) / cell))
+        iz = int(math.floor((b.center_xz[1] - bz0) / cell))
         if 0 <= ix < nx and 0 <= iz < nz:
-            if (ix, iz) not in occupied:
-                occupied.add((ix, iz))
-                real_cells.append((ix, iz))
+            real_cells.add((ix, iz))
 
-    # Mark cells near real OSM buildings (<= 3.2 units = 320 m -> radius 6 cells)
+    # Mark cells near real OSM buildings (<= ~240 m)
     near_real: set[tuple[int, int]] = set()
     for rx, rz in real_cells:
-        for dz in range(-5, 6):
-            for dx in range(-5, 6):
-                if dx * dx + dz * dz <= 32:
+        for dz in range(-6, 7):
+            for dx in range(-6, 7):
+                if dx * dx + dz * dz <= 40:
                     ix, iz = rx + dx, rz + dz
                     if 0 <= ix < nx and 0 <= iz < nz:
                         near_real.add((ix, iz))
@@ -353,8 +362,7 @@ def _synthesize_urban_infill(
 
     slug_seed = sum(ord(ch) * (i + 17) for i, ch in enumerate(slug))
     out: list[BuildingFootprint] = []
-    candidates = sorted(near_real - occupied)
-    # Deterministic spatial spread so capped showcase infill fills the whole basin evenly
+    candidates = sorted(near_real - real_cells)
     candidates.sort(key=lambda c: ((c[0] * 73856093) ^ (c[1] * 19349663) ^ slug_seed) & 0xFFFFF)
     for ix, iz in candidates:
         if len(out) >= max_infill:
@@ -365,30 +373,39 @@ def _synthesize_urban_infill(
             continue
         if is_excluded_by_landmark(cx, cz) or is_excluded_by_bridge(cx, cz, extra_pad=0.35):
             continue
-        if _point_near_river(cx, cz, pad=0.65):
+        if _point_near_river(cx, cz, pad=1.55):
             continue
-        if any(px0 <= cx <= px1 and pz0 <= cz <= pz1 for px0, pz0, px1, pz1 in park_boxes):
+        if any(pb[0] <= cx <= pb[2] and pb[1] <= cz <= pb[3] and _point_in_poly_2d(cx, cz, poly) for pb, poly in park_polys):
             continue
-        if terrain.sample_y(cx, cz) >= 0.28:
+        if any(wb[0] <= cx <= wb[2] and wb[1] <= cz <= wb[3] and _point_in_poly_2d(cx, cz, poly) for wb, poly in water_polys):
+            continue
+        yc = terrain.sample_y(cx, cz)
+        if yc >= 0.36:
+            continue
+        sx = abs(terrain.sample_y(cx + 0.12, cz) - terrain.sample_y(cx - 0.12, cz)) / 0.24
+        sz = abs(terrain.sample_y(cx, cz + 0.12) - terrain.sample_y(cx, cz - 0.12)) / 0.24
+        if math.hypot(sx, sz) >= 0.16:
             continue
         h = ((ix * 374761393) ^ (iz * 668265263) ^ slug_seed) & 0xFFFF
-        hw = 0.14 + 0.08 * ((h & 0xFF) / 255.0)
-        hd = 0.14 + 0.08 * (((h >> 8) & 0xFF) / 255.0)
-        height_m = 14.0 + 12.0 * (((h * 31) & 0xFF) / 255.0)
-        ox = cx + (((h >> 3) & 15) / 15.0 - 0.5) * 0.12
-        oz = cz + (((h >> 7) & 15) / 15.0 - 0.5) * 0.12
-        if blocked_cells:
-            if any(
-                (int(math.floor(qx / _INFILL_CELL)), int(math.floor(qz / _INFILL_CELL))) in blocked_cells
-                for qx, qz in (
-                    (ox, oz),
-                    (ox - hw, oz - hd),
-                    (ox + hw, oz - hd),
-                    (ox + hw, oz + hd),
-                    (ox - hw, oz + hd),
-                )
-            ):
-                continue
+        hw = 0.065 + 0.030 * ((h & 0xFF) / 255.0)
+        hd = 0.065 + 0.030 * (((h >> 8) & 0xFF) / 255.0)
+        height_m = 11.0 + 13.0 * (((h * 31) & 0xFF) / 255.0)
+        ox = cx + (((h >> 3) & 15) / 15.0 - 0.5) * 0.06
+        oz = cz + (((h >> 7) & 15) / 15.0 - 0.5) * 0.06
+        sample_pts = (
+            (ox, oz),
+            (ox - hw, oz - hd),
+            (ox + hw, oz - hd),
+            (ox + hw, oz + hd),
+            (ox - hw, oz + hd),
+        )
+        if any((int(math.floor(qx * occ_inv)), int(math.floor(qz * occ_inv))) in occ_grid for qx, qz in sample_pts):
+            continue
+        if blocked_cells and any(
+            (int(math.floor(qx / _INFILL_CELL)), int(math.floor(qz / _INFILL_CELL))) in blocked_cells
+            for qx, qz in sample_pts
+        ):
+            continue
         poly = [(ox - hw, oz - hd), (ox + hw, oz - hd), (ox + hw, oz + hd), (ox - hw, oz + hd)]
         out.append(
             BuildingFootprint(
@@ -396,7 +413,7 @@ def _synthesize_urban_infill(
                 height_m=height_m,
                 min_height_m=0.0,
                 roof_shape="flat",
-                kind="residential" if height_m < 22.0 else "commercial",
+                kind="residential" if height_m < 21.0 else "commercial",
                 source="infill",
                 center_xz=(ox, oz),
             )
@@ -432,13 +449,13 @@ def _build_district_worker(args: tuple[str, str, str]) -> tuple[str, int, int]:
             continue
         if is_excluded_by_landmark(cx, cz) or is_excluded_by_bridge(cx, cz):
             continue
-        # Drop tiny sheds/kiosks (< 25 m^2) under 8 m so full-city budget goes to real buildings
-        if b.height_m < 8.0 and abs(signed_area_2d(b.poly_xz)) < 0.0025:
+        # Drop tiny sheds/kiosks (< 14 m^2) under 8 m so real small shops/walkups are preserved
+        if b.height_m < 8.0 and abs(signed_area_2d(b.poly_xz)) < 0.0014:
             continue
         filtered.append(b)
 
-    # Park bounding boxes for clean urban infill exclusion
-    park_boxes: list[tuple[float, float, float, float]] = []
+    # Exact park & water polygon exclusion (bbox-accelerated) so infill never wipes out neighboring blocks
+    park_polys: list[tuple[tuple[float, float, float, float], list[tuple[float, float]]]] = []
     park_path = OSM_DIR / "taipei_parks.json"
     if park_path.exists():
         for p in load_osm_polygons(park_path, lambda t: t.get("leisure") == "park"):
@@ -446,11 +463,20 @@ def _build_district_worker(args: tuple[str, str, str]) -> tuple[str, int, int]:
             pzs = [pt[1] for pt in p]
             px0, px1, pz0, pz1 = min(pxs), max(pxs), min(pzs), max(pzs)
             if px1 >= bx0 and px0 <= bx1 and pz1 >= bz0 and pz0 <= bz1:
-                park_boxes.append((px0, pz0, px1, pz1))
+                park_polys.append(((px0, pz0, px1, pz1), p))
+    water_polys: list[tuple[tuple[float, float, float, float], list[tuple[float, float]]]] = []
+    water_path = OSM_DIR / "taipei_water.json"
+    if water_path.exists():
+        for p in load_osm_polygons(water_path, lambda t: t.get("natural") == "water" or t.get("water") == "river" or t.get("waterway") == "riverbank"):
+            pxs = [pt[0] for pt in p]
+            pzs = [pt[1] for pt in p]
+            px0, px1, pz0, pz1 = min(pxs), max(pxs), min(pzs), max(pzs)
+            if px1 >= bx0 and px0 <= bx1 and pz1 >= bz0 and pz0 <= bz1:
+                water_polys.append(((px0, pz0, px1, pz1), p))
 
-    infill_cap = 90 if profile == "showcase" else 450
+    infill_cap = 320 if profile == "showcase" else 3000
     infill = _synthesize_urban_infill(
-        filtered, (bx0, bz0, bx1, bz1), terrain, park_boxes, infill_cap, slug, _INFILL_BLOCKED_CELLS
+        filtered, (bx0, bz0, bx1, bz1), terrain, park_polys, water_polys, infill_cap, slug, _INFILL_BLOCKED_CELLS
     )
 
     tier_items: list[tuple[BuildingFootprint, bool]] = []
@@ -500,7 +526,58 @@ def _build_district_worker(args: tuple[str, str, str]) -> tuple[str, int, int]:
     return slug, len(tier_items), b_tris_est
 
 
-def _write_scene_manifest(scene_out: pathlib.Path, out_dir: pathlib.Path, profile: str) -> None:
+def _build_new_taipei_rim(out_dir: pathlib.Path, terrain: TerrainSampler, profile: str) -> tuple[int, int]:
+    """Emit opposite-riverbank real OSM buildings (Sanchong/Luzhou + Yonghe/Zhonghe) outside Taipei bboxes."""
+    rim_path = OSM_DIR / "new_taipei_rim_full.json"
+    if not rim_path.exists():
+        return 0, 0
+    taipei_boxes = []
+    for d in DISTRICTS:
+        s, w, n, e = d.bbox_wgs84
+        bx0, bz1 = wgs84_to_world_xz(s, w)
+        bx1, bz0 = wgs84_to_world_xz(n, e)
+        taipei_boxes.append((bx0, bz0, bx1, bz1))
+
+    raw_blds = load_osm_buildings(rim_path, 18.0)
+    filtered: list[BuildingFootprint] = []
+    for b in raw_blds:
+        cx, cz = b.center_xz
+        if not (TERRAIN_X0 + 0.5 <= cx <= TERRAIN_X1 - 0.5 and TERRAIN_Z0 + 0.5 <= cz <= TERRAIN_Z1 - 0.5):
+            continue
+        if any(x0 <= cx <= x1 and z0 <= cz <= z1 for x0, z0, x1, z1 in taipei_boxes):
+            continue
+        if _point_near_river(cx, cz, pad=0.10):
+            continue
+        if b.height_m < 8.0 and abs(signed_area_2d(b.poly_xz)) < 0.0014:
+            continue
+        filtered.append(b)
+
+    if profile == "showcase" and len(filtered) > 1200:
+        filtered.sort(key=lambda b: (b.height_m >= 24.0, abs(int(round(b.center_xz[0] * 7919.0 + b.center_xz[1] * 104729.0))) % 999983), reverse=True)
+        filtered = filtered[:1200]
+
+    lines: list[str] = [
+        f"# New Taipei City opposite-riverbank rim (Sanchong/Luzhou & Yonghe/Zhonghe) | {len(filtered)} buildings | © OpenStreetMap contributors",
+    ]
+    b_tris_est = 0
+    for b in filtered:
+        gy = terrain.sample_y(b.center_xz[0], b.center_xz[1])
+        y0 = gy - 0.16
+        y1 = gy + meters_to_world(b.height_m)
+        if y1 <= y0 + 0.005:
+            continue
+        pts_s = ";".join(f"{px:.3f},{pz:.3f}" for px, pz in b.poly_xz)
+        lines.append(
+            f"building y0 {y0:.4f} y1 {y1:.4f} roof flat wall {_pick_facade_mat(b)} "
+            f"roof_mat {_pick_roof_mat(b)} uv_u 0.45 uv_v 0.48 pts {pts_s}"
+        )
+        b_tris_est += max(10, len(b.poly_xz) * 3)
+    out_sc = out_dir / "districts" / "new_taipei_rim.scene"
+    out_sc.write_text("\n".join(lines) + "\n", encoding="utf-8")
+    return len(filtered), b_tris_est
+
+
+def _write_scene_manifest(scene_out: pathlib.Path, out_dir: pathlib.Path, profile: str, has_rim: bool = False) -> None:
     rel = os.path.relpath(out_dir, scene_out.parent).replace("\\", "/")
     lines = [
         f"# Taipei City 3D ({profile}) — open-data modular 12-district scene",
@@ -524,6 +601,8 @@ def _write_scene_manifest(scene_out: pathlib.Path, out_dir: pathlib.Path, profil
     ]
     for d in DISTRICTS:
         lines.append(f"include {rel}/districts/{d.slug}.scene")
+    if has_rim:
+        lines.append(f"include {rel}/districts/new_taipei_rim.scene")
     scene_out.parent.mkdir(parents=True, exist_ok=True)
     scene_out.write_text("\n".join(lines) + "\n", encoding="utf-8")
 
@@ -552,7 +631,8 @@ def main(argv: list[str] | None = None) -> int:
     if park_path.exists():
         park_polys = load_osm_polygons(park_path, lambda t: t.get("leisure") == "park")
     roads = load_detailed_osm_roads(OSM_DIR)
-    print(f"[taipei] Packing RTG1 vector ground map: {len(park_polys)} parks, {len(roads)} detailed roads...")
+    cycleways = load_osm_cycleways(OSM_DIR)
+    print(f"[taipei] Packing RTG1 vector ground map: {len(park_polys)} parks, {len(roads)} detailed roads, {len(cycleways)} cycleways...")
     write_rtg_ground_map(
         out_dir / "taipei_ground.rtg",
         terrain,
@@ -561,6 +641,7 @@ def main(argv: list[str] | None = None) -> int:
         roads=roads,
         river_channels=MAJOR_RIVER_CHANNELS,
         dem_size=256,
+        cycleways=cycleways,
     )
 
     t_nx = 96 if args.profile == "showcase" else 160
@@ -670,7 +751,13 @@ def main(argv: list[str] | None = None) -> int:
         total_d_tris += nt
         print(f"  - {slug:11s}: {nb:4d} buildings, {nt:5d} tri")
 
-    _write_scene_manifest(scene_out, out_dir, args.profile)
+    rim_nb, rim_nt = _build_new_taipei_rim(out_dir, terrain, args.profile)
+    if rim_nb > 0:
+        total_blds += rim_nb
+        total_d_tris += rim_nt
+        print(f"  - {'new_taipei':11s}: {rim_nb:4d} buildings, {rim_nt:5d} tri")
+
+    _write_scene_manifest(scene_out, out_dir, args.profile, has_rim=(rim_nb > 0))
     total_tris = t_tris + r_tris + b_tris + l_tris + rd_tris + s_tris + total_d_tris
     print(f"[taipei] Wrote {scene_out.relative_to(_ROOT)} | {total_blds} buildings | {total_tris} total triangles")
     return 0

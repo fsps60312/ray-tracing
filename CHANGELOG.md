@@ -7,7 +7,28 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
-## [0.14.0] - 2027-01-01
+## [0.15.0] - 2027-01-01
+
+### Added
+- **Real-life Dazhi Bridge (`大直橋`, `tools/taipei/bridges.py`) & real OSM river/park multipolygons (`tools/taipei/fetch_open_data.py`, `loaders.py`, `build_city.py`):**
+  - Rebuilt Dazhi Bridge at exact OSM coordinates (`25.0794, 121.5443 → 25.0729, 121.5442`, `~720 m` long × `38 m` wide) matching its iconic **fishing-rod cable-stayed (`釣竿式斜張橋`)** silhouette: streamlined **white** cantilevered single pylon (`69.4 m` tall with free tapered tip), dark asphalt roadway, white box-girder fascias & guardrails, and **25 crimson-red single-plane fan stay cables** (`18` front + `7` back-stay).
+  - Updated `fetch_rivers_and_parks()` (`--water-parks-only`) to include OSM `relation` multipolygons (`taipei_water.json`: `1,066` elements; `taipei_parks.json`: `1,510` elements → `1,584` stitched rings including Dajia & Meiti Riverside Parks), added `_assemble_relation_rings()`, corrected Keelung River centerline (`hw=0.95`), and removed stray `roads_3d.obj` output from `tools/taipei/road_network.py`.
+- **Real OSM Taipei cycleways & refined riverside park lawns (`tools/taipei/fetch_open_data.py`, `loaders.py`, `ground_map.py`, `src/io/ground_gen.cpp`, `web/src/obj_loader.js`):**
+  - Added `--cycleways-only` fetching **`2,800`** real OSM cycleway/bike-path elements (`2,380` surface ways packed into `RTG1` as `hw_class = 8`).
+  - Removed fake 14 m wide un-mitered offset terracotta strips and offset wall blobs along rivers; added organic world-locked mown-turf grass stripes across riverside parks and park polygons.
+  - Renders **riverside/park asphalt bikeways** (`flags = 0`, dark charcoal asphalt + light concrete edge + white solid edges + golden-yellow dashed centerline) and **urban street bike lanes** (`flags = 8`, matte brick-terracotta + white markings), mirrored in `web/src/obj_loader.js`.
+- **Fuller building coverage & opposite-riverbank New Taipei rim (`tools/taipei/fetch_open_data.py`, `build_city.py`, `src/io/proc_mesh.cpp`):**
+  - Added `--rim-only` fetching **`15,586`** real OSM building elements across Sanchong/Luzhou and Yonghe/Zhonghe (`new_taipei_rim.scene`: `7,684` in `full`, `1,200` OBB sample in `showcase`).
+  - Upgraded `_synthesize_urban_infill()` with exact `_point_in_poly_2d()` park & water polygon exclusion, `12 m` real-building collision hash, tighter `24 m` walkup grid, river-park guard (`pad=1.55`), and lowered tiny-building drop (`25 m² → 14 m²`) — **`full` grew `159,303 → 193,051` buildings (`14.07 MB` `.rtp`), `showcase` `25,040 → 29,000` (`13.71 MB` `.rtb`)**.
+  - Added **view-cone-aware adaptive LOD** in `rebuild_scene_from_blueprint()` (retains full visible 12.5 km basin while culling unseen far behind-camera geometry/props) and raised default `tri_budget` to **`1,850,000`**. Extended `test #14` (`tests/test_cpu_tracer.cpp`) with view-cone culling checks.
+- **Dedicated highway sound barrier & clean canopy materials (`tools/taipei/materials.py`, `elevated_structures.py`):**
+  - Added `_gen_sound_barrier_tex()` (`taipei_sound_barrier`: galvanized steel H-beam posts, lower louvered aluminum panels, upper sky-tinted polycarbonate screen with bird-deterrent line, zero `map_Ke`) and `taipei_canopy_panel` (clean non-windowed steel roof fascia for Dazhi Bridge, MRT stations, and skybridges).
+  - Replaced `taipei_modern_white` across all `1,645` elevated expressways (`taipei_sound_barrier`) and stations/skybridges (`taipei_canopy_panel`).
+- **Fast-iteration render profile (`assets/scenes/taipei_views.json`):**
+  - Switched `profiles.official` to **128 SPP** (`82.1 s` for 5 views!) and preserved **512 SPP** under `profiles.final`.
+
+### Fixed
+- **Vertical double-panel UV rotation (`src/io/proc_mesh.cpp`):** Fixed `emit_double_panel()` to emit explicit horizontal `u = s_cum * v_scale` and upright vertical `v = [kUvMin, kUvMax]` on both front and back faces (instead of calling `emit_ribbon()`, which rotated UVs 90° and inverted back faces).
 
 ## [0.14.0] - 2027-01-01
 

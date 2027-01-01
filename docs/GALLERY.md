@@ -4,6 +4,33 @@ Example renders generated headlessly from the exact same `ScenePreset` definitio
 
 ---
 
+## v0.15.0 — 2027-01-01
+
+***Real-life Dazhi Bridge (`釣竿式斜張橋`) + real OSM river/park multipolygons & cycleways + highway sound barrier texture + view-cone adaptive LOD & New Taipei rim:** `build/taipei/taipei_city.rtp` (**`14.07 MB`**, **`193,051` buildings** incl. **`7,684` New Taipei rim**, **`1,584` parks**, **`2,380` cycleways**, **`1,645` expressways w/ `taipei_sound_barrier`**, `tri_budget = 1,850,000`); `assets/taipei/taipei_city.rtb` (**`13.71 MB`**, `29,000` buildings). Fast-iteration `official` profile renders at **128 SPP** (`final` preserves 512 SPP).*
+
+### Taipei City — Keelung River & Dazhi Bridge (`taipei_dazhi_bridge`, Midday Sun, 128 SPP)
+![Taipei Dazhi Bridge](renders/taipei_dazhi_bridge.png)
+* **Version:** `v0.15.0` | **Settings:** `800x450`, 128 SPP, 8 bounces, `midday_crisp`, `--ground-res 4096`, `q=2.989`, `tri=1,817,044/1,850,000`, `inst=53,485/150,298` in **`4.72 s`** on native Windows Intel Iris Xe GL 4.3 Compute.
+* **Showcases:** Real-life **white cantilevered fishing-rod pylon (`69.4 m`)** + **25 crimson-red single-plane fan stay cables**, Grand Hotel aligned behind, mown-turf Dajia Riverside Park lawn (zero buildings on grass!), and real OSM asphalt riverside bikeway beside the expressway.
+
+### Taipei City — Basin Panorama (`taipei_city`, Golden Hour, 128 SPP)
+![Taipei City](renders/taipei_city.png)
+* **Version:** `v0.15.0` | **Settings:** `800x450`, 128 SPP, 8 bounces, `golden_hour`, `--ground-res 4096`, `q=0.384`, `tri=1,841,804/1,850,000`, `bld_active=174,359` in **`8.34 s`**.
+
+### Taipei City — Xiangshan (Elephant Mountain) Dusk (`taipei_xiangshan_twilight`, Dusk Skyline, 128 SPP)
+![Taipei Xiangshan Dusk](renders/taipei_xiangshan_twilight.png)
+* **Version:** `v0.15.0` | **Settings:** `800x450`, 128 SPP, 8 bounces, `xiangshan_dusk` (`exposure 1.48`), `--ground-res 4096`, `q=0.384`, `tri=1,840,191/1,850,000`, `bld_active=173,770` in **`3.54 s`**.
+
+### Taipei City — Nanjing Fuxing Elevated MRT Station (`taipei_mrt_station`, Afternoon Sun, 128 SPP)
+![Taipei MRT Station](renders/taipei_mrt_station.png)
+* **Version:** `v0.15.0` | **Settings:** `800x450`, 128 SPP, 8 bounces, `afternoon_sun`, `--ground-res 4096`, `q=2.989`, `tri=1,778,183/1,850,000`, `inst=45,090/150,298` in **`18.27 s`**.
+
+### Taipei City — Xinyi & Keelung (`taipei_street_view`, Afternoon Sun, 128 SPP)
+![Taipei Street View](renders/taipei_street_view.png)
+* **Version:** `v0.15.0` | **Settings:** `800x450`, 128 SPP, 8 bounces, `afternoon_sun`, `--ground-res 4096`, `q=2.989`, `tri=1,177,293/1,850,000`, `inst=27,532/150,298` in **`10.40 s`**.
+
+---
+
 ## v0.14.0 — 2027-01-01
 
 ***Generic `SceneBlueprint` + `"RTP1"` parametric binary + multi-LOD adaptive triangle budget:** all **159,303** buildings, **8,906** sweeps, **18,167** piers, **61** elevated MRT stations, and the camera-adaptive warped DEM terrain are generated on the fly in C++23 with distance-based LODs, z-fighting 3D-vs-texture cutoff (`d <= 340 m` for low sidewalks/walls), angular-size prop culling, and binary-search `tri_budget = 1,500,000`. **`build/taipei/taipei_city.rtp` shrank `49.53 MB → 12.81 MB` (`3.87×` smaller!)**; showcase **`assets/taipei/taipei_city.rtb` is `12.22 MB` (`452,101` tris, `23,078` inst)**.*

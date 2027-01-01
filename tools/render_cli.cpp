@@ -243,7 +243,7 @@ int main(int argc, char** argv) {
     int spp = 512;
     int max_bounces = 8;
     int ground_res = 2048;
-    int tri_budget = 1500000;
+    int tri_budget = 1850000;
     float exposure = 1.0f;
     std::string sun_arg;
     std::optional<float> sky_override;

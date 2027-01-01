@@ -55,12 +55,12 @@ static_assert(sizeof(RtpHeader) == 144, "RtpHeader must be 144 bytes");
 [[nodiscard]] std::optional<Scene> load_rtp_bytes(std::span<const uint8_t> bytes,
                                                   std::string* out_error = nullptr,
                                                   int ground_res = 2048,
-                                                  int tri_budget = 1500000);
+                                                  int tri_budget = 1850000);
 
 [[nodiscard]] std::optional<Scene> load_rtp_file(const std::filesystem::path& path,
                                                  std::string* out_error = nullptr,
                                                  int ground_res = 2048,
-                                                 int tri_budget = 1500000);
+                                                 int tri_budget = 1850000);
 
 [[nodiscard]] bool write_rtp_raw(const std::filesystem::path& path,
                                  const Scene& scene,

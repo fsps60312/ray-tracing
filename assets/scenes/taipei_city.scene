@@ -28,3 +28,4 @@ include ../taipei/districts/beitou.scene
 include ../taipei/districts/neihu.scene
 include ../taipei/districts/nangang.scene
 include ../taipei/districts/wenshan.scene
+include ../taipei/districts/new_taipei_rim.scene

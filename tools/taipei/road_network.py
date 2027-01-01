@@ -732,8 +732,6 @@ def build_city_arterial_roads_obj(
                         viaduct_piers.append((px, mesh_y(px, pz) + doff - 0.015, pz, rot_y))
                     next_p += pier_spacing
 
-    tris = ob.write(
-        out_dir / "roads_3d.obj",
-        f"Taipei City 3D elevated viaducts & bridges ({profile}, {len(viaduct_piers)} piers; surface roads baked into RTG1 terrain texture) — © OpenStreetMap contributors",
-    )
-    return tris, aprons, viaduct_piers
+    # Elevated viaducts are synthesized on the fly via elevated_structures.scene + proc_mesh.cpp.
+    del ob, out_dir, profile
+    return 0, aprons, viaduct_piers

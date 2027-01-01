@@ -107,21 +107,29 @@ def fetch_rivers_and_parks(force: bool) -> None:
     water_path = OSM_DIR / "taipei_water.json"
     if not water_path.exists() or force:
         ql = (
-            f"[out:json][timeout:60];("
+            f"[out:json][timeout:90];("
             f'way["natural"="water"]({s},{w},{n},{e});'
+            f'relation["natural"="water"]({s},{w},{n},{e});'
             f'way["water"="river"]({s},{w},{n},{e});'
+            f'relation["water"="river"]({s},{w},{n},{e});'
             f'way["waterway"="riverbank"]({s},{w},{n},{e});'
+            f'relation["waterway"="riverbank"]({s},{w},{n},{e});'
             f");out geom;"
         )
-        print("[fetch] Downloading Taipei rivers & water polygons...", flush=True)
+        print("[fetch] Downloading Taipei rivers & water multipolygons...", flush=True)
         data = overpass_query(ql, mirror_offset=0)
         water_path.write_text(json.dumps(data, separators=(",", ":")), encoding="utf-8")
         print(f"[fetch] Saved {water_path.relative_to(_ROOT)} ({len(data.get('elements', []))} elements)", flush=True)
 
     park_path = OSM_DIR / "taipei_parks.json"
     if not park_path.exists() or force:
-        ql = f'[out:json][timeout:60];(way["leisure"="park"]({s},{w},{n},{e}););out geom;'
-        print("[fetch] Downloading Taipei parks...", flush=True)
+        ql = (
+            f"[out:json][timeout:90];("
+            f'way["leisure"="park"]({s},{w},{n},{e});'
+            f'relation["leisure"="park"]({s},{w},{n},{e});'
+            f");out geom;"
+        )
+        print("[fetch] Downloading Taipei parks & riverside park multipolygons...", flush=True)
         data = overpass_query(ql, mirror_offset=1)
         park_path.write_text(json.dumps(data, separators=(",", ":")), encoding="utf-8")
         print(f"[fetch] Saved {park_path.relative_to(_ROOT)} ({len(data.get('elements', []))} elements)", flush=True)
@@ -246,6 +254,49 @@ def fetch_transit_nodes(force: bool, workers: int = 3) -> None:
     print(f"[fetch] Saved {out_path.relative_to(_ROOT)} ({count} elements, {out_path.stat().st_size} bytes)", flush=True)
 
 
+def fetch_cycleways(force: bool) -> None:
+    """Download real OSM Taipei riverside & urban cycleways."""
+    out_path = OSM_DIR / "taipei_cycleways.json"
+    if out_path.exists() and not force:
+        print(f"[fetch] Cached: {out_path.relative_to(_ROOT)}", flush=True)
+        return
+    s, w, n, e = TAIPEI_CITY_BBOX
+    ql = (
+        f"[out:json][timeout:90];("
+        f'way["highway"="cycleway"]({s},{w},{n},{e});'
+        f'way["bicycle"="designated"]["highway"~"^(path|footway|track)$"]({s},{w},{n},{e});'
+        f");out geom;"
+    )
+    print("[fetch] Downloading Taipei cycleways & riverside bike paths...", flush=True)
+    data = overpass_query(ql, mirror_offset=0)
+    count = len(data.get("elements", []))
+    out_path.write_text(json.dumps(data, separators=(",", ":")), encoding="utf-8")
+    print(f"[fetch] Saved {out_path.relative_to(_ROOT)} ({count} elements, {out_path.stat().st_size} bytes)", flush=True)
+
+
+def fetch_new_taipei_rim(force: bool) -> None:
+    """Download real OSM buildings across visible opposite-riverbank urban strips (Sanchong/Luzhou & Yonghe/Zhonghe)."""
+    out_path = OSM_DIR / "new_taipei_rim_full.json"
+    if out_path.exists() and not force:
+        print(f"[fetch] Cached: {out_path.relative_to(_ROOT)}", flush=True)
+        return
+    # Sanchong/Luzhou (west of Tamsui River) + Yonghe/Zhonghe (south of Xindian River)
+    boxes = (
+        (25.015, 121.462, 25.092, 121.506),
+        (24.988, 121.498, 25.022, 121.536),
+    )
+    body = "".join(
+        f'way["building"]({s},{w},{n},{e});relation["building"]({s},{w},{n},{e});'
+        for s, w, n, e in boxes
+    )
+    ql = f"[out:json][timeout:120];({body});out geom;"
+    print("[fetch] Downloading New Taipei opposite-riverbank building rim (Sanchong/Luzhou + Yonghe/Zhonghe)...", flush=True)
+    data = overpass_query(ql, mirror_offset=2)
+    count = len(data.get("elements", []))
+    out_path.write_text(json.dumps(data, separators=(",", ":")), encoding="utf-8")
+    print(f"[fetch] Saved {out_path.relative_to(_ROOT)} ({count} elements, {out_path.stat().st_size} bytes)", flush=True)
+
+
 def _latlon_to_tile(lat: float, lon: float, z: int) -> tuple[int, int]:
     n = 1 << z
     tx = int((lon + 180.0) / 360.0 * n)
@@ -290,6 +341,9 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument("--roads-only", action="store_true", help="Download detailed roads only.")
     ap.add_argument("--elevated-only", action="store_true", help="Download elevated rail, skybridges, and floodwalls only.")
     ap.add_argument("--transit-only", action="store_true", help="Download MRT stations, entrances, and bus stops/stations only.")
+    ap.add_argument("--cycleways-only", action="store_true", help="Download Taipei cycleways and riverside bike paths only.")
+    ap.add_argument("--rim-only", action="store_true", help="Download opposite-riverbank New Taipei building rim only.")
+    ap.add_argument("--water-parks-only", action="store_true", help="Download river and park multipolygons only.")
     ap.add_argument("--workers", type=int, default=3, help="Concurrent Overpass mirror workers (capped to mirror count).")
     args = ap.parse_args(argv)
 
@@ -315,11 +369,25 @@ def main(argv: list[str] | None = None) -> int:
         fetch_transit_nodes(args.force, workers=args.workers)
         return 0
 
+    if args.cycleways_only:
+        fetch_cycleways(args.force)
+        return 0
+
+    if args.rim_only:
+        fetch_new_taipei_rim(args.force)
+        return 0
+
+    if args.water_parks_only:
+        fetch_rivers_and_parks(args.force)
+        return 0
+
     if not args.skip_context:
         fetch_rivers_and_parks(args.force)
         fetch_roads(args.force, targets, workers=args.workers)
         fetch_elevated_structures(args.force, workers=args.workers)
         fetch_transit_nodes(args.force, workers=args.workers)
+        fetch_cycleways(args.force)
+        fetch_new_taipei_rim(args.force)
         fetch_dem_tiles(args.force)
 
     max_w = max(1, min(args.workers, len(MIRRORS), len(targets)))

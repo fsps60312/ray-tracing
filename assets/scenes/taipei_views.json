@@ -17,6 +17,11 @@
       "out_dir": "build/taipei/previews"
     },
     "official": {
+      "spp": 128,
+      "bounces": 8,
+      "out_dir": "docs/renders"
+    },
+    "final": {
       "spp": 512,
       "bounces": 8,
       "out_dir": "docs/renders"
@@ -103,9 +108,9 @@
       "lighting": "midday_crisp",
       "camera": {
         "mode": "look_at",
-        "eye": [33.8, 0.62, -29.4],
-        "target": [28.6, 0.42, -30.5],
-        "fov": 48.0
+        "eye": [32.8, 0.42, -29.1],
+        "target": [27.5, 0.46, -31.2],
+        "fov": 50.0
       }
     },
     {

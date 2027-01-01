@@ -10,7 +10,7 @@
 int main(int argc, char** argv) {
     bool write_rtp = false;
     int ground_res = 1024;
-    int tri_budget = 1500000;
+    int tri_budget = 1850000;
     std::string in_path;
     std::string out_path;
 

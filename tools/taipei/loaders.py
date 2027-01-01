@@ -24,9 +24,9 @@ from .coords import (
 
 # Major river centerlines (world XZ) used to keep channels cleanly recessed below SRTM surface noise.
 MAJOR_RIVER_CHANNELS: tuple[tuple[list[tuple[float, float]], float], ...] = (
-    ([wgs84_to_world_xz(*ll) for ll in [(25.108, 121.469), (25.090, 121.486), (25.072, 121.500), (25.048, 121.500), (25.025, 121.487)]], 2.2),
-    ([wgs84_to_world_xz(*ll) for ll in [(25.098, 121.498), (25.084, 121.515), (25.076, 121.535), (25.072, 121.564), (25.058, 121.584), (25.056, 121.622)]], 1.3),
-    ([wgs84_to_world_xz(*ll) for ll in [(25.025, 121.487), (25.012, 121.512), (24.996, 121.532), (24.976, 121.535)]], 1.3),
+    ([wgs84_to_world_xz(*ll) for ll in [(25.108, 121.469), (25.090, 121.486), (25.072, 121.500), (25.048, 121.500), (25.025, 121.487)]], 2.0),
+    ([wgs84_to_world_xz(*ll) for ll in [(25.098, 121.498), (25.084, 121.515), (25.0755, 121.5442), (25.0728, 121.564), (25.058, 121.584), (25.056, 121.622)]], 0.95),
+    ([wgs84_to_world_xz(*ll) for ll in [(25.025, 121.487), (25.012, 121.512), (24.996, 121.532), (24.976, 121.535)]], 1.15),
 )
 
 
@@ -131,7 +131,8 @@ def estimate_default_height_m(tags: dict, poly_xz: list[tuple[float, float]], di
     return base + frac * 8.5
 
 
-def _assemble_relation_ring(members: list[dict], way_nodes: dict[int, list[int]], nodes: dict[int, tuple[float, float]]) -> list[tuple[float, float]]:
+def _assemble_relation_rings(members: list[dict], way_nodes: dict[int, list[int]], nodes: dict[int, tuple[float, float]]) -> list[list[tuple[float, float]]]:
+    """Stitch all outer rings from an OSM multipolygon relation."""
     outer_segs: list[list[tuple[float, float]]] = []
     for mem in members:
         if mem.get("type") != "way" or mem.get("role", "outer") not in ("outer", ""):
@@ -147,26 +148,37 @@ def _assemble_relation_ring(members: list[dict], way_nodes: dict[int, list[int]]
                 outer_segs.append(seg_pts)
     if not outer_segs:
         return []
-    ring = outer_segs.pop(0)
+
     def _close(a: tuple[float, float], b: tuple[float, float]) -> bool:
         return abs(a[0] - b[0]) < 1e-4 and abs(a[1] - b[1]) < 1e-4
-    while outer_segs and not _close(ring[0], ring[-1]):
-        tail = ring[-1]
-        matched = False
-        for i, seg in enumerate(outer_segs):
-            if _close(seg[0], tail):
-                ring.extend(seg[1:])
-                outer_segs.pop(i)
-                matched = True
+
+    rings: list[list[tuple[float, float]]] = []
+    while outer_segs:
+        ring = outer_segs.pop(0)
+        while outer_segs and not _close(ring[0], ring[-1]):
+            tail = ring[-1]
+            matched = False
+            for i, seg in enumerate(outer_segs):
+                if _close(seg[0], tail):
+                    ring.extend(seg[1:])
+                    outer_segs.pop(i)
+                    matched = True
+                    break
+                if _close(seg[-1], tail):
+                    ring.extend(reversed(seg[:-1]))
+                    outer_segs.pop(i)
+                    matched = True
+                    break
+            if not matched:
                 break
-            if _close(seg[-1], tail):
-                ring.extend(reversed(seg[:-1]))
-                outer_segs.pop(i)
-                matched = True
-                break
-        if not matched:
-            break
-    return ring
+        if len(ring) >= 3:
+            rings.append(ring)
+    return rings
+
+
+def _assemble_relation_ring(members: list[dict], way_nodes: dict[int, list[int]], nodes: dict[int, tuple[float, float]]) -> list[tuple[float, float]]:
+    rings = _assemble_relation_rings(members, way_nodes, nodes)
+    return rings[0] if rings else []
 
 
 def _is_underground_building(tags: dict) -> bool:
@@ -274,9 +286,9 @@ def load_osm_polygons(path: pathlib.Path, filter_fn) -> list[list[tuple[float, f
             if len(pts) >= 3:
                 polys.append(pts)
         elif el.get("type") == "relation":
-            pts = _assemble_relation_ring(el.get("members", []), way_nodes, nodes)
-            if len(pts) >= 3:
-                polys.append(pts)
+            for pts in _assemble_relation_rings(el.get("members", []), way_nodes, nodes):
+                if len(pts) >= 3:
+                    polys.append(pts)
     return polys
 
 
@@ -1008,3 +1020,72 @@ def load_osm_transit(osm_dir: pathlib.Path) -> tuple[list[TransitNode], list[Tra
             grid.setdefault((gx, gz), []).append((px, pz))
 
     return mrt_stations, mrt_entrances, bus_stops, bus_stations
+
+
+def load_osm_cycleways(osm_dir: pathlib.Path) -> list[RoadWay]:
+    """Load surface OSM cycleways & designated riverside bike paths as RoadWay(hw_class=8)."""
+    fp = osm_dir / "taipei_cycleways.json"
+    if not fp.exists():
+        return []
+    data = json.loads(fp.read_text(encoding="utf-8"))
+    seen_ids: set[int] = set()
+    out: list[RoadWay] = []
+    for el in data.get("elements", []):
+        if el.get("type") != "way":
+            continue
+        wid = int(el.get("id", -1))
+        if wid >= 0:
+            if wid in seen_ids:
+                continue
+            seen_ids.add(wid)
+        tags = el.get("tags") or {}
+        geom = el.get("geometry")
+        if not geom or len(geom) < 2:
+            continue
+        tn = str(tags.get("tunnel", "")).lower()
+        if tn in ("yes", "building_passage", "avalanche_protector", "1", "true"):
+            continue
+        br = str(tags.get("bridge", "")).lower()
+        layer = 0
+        raw_layer = tags.get("layer")
+        if raw_layer is not None:
+            ml = _NUM_RE.search(str(raw_layer))
+            if ml:
+                layer = int(round(float(ml.group(1))))
+        if br in ("yes", "viaduct", "true", "1") or layer > 0 or layer < 0:
+            continue
+        width_m = 3.8
+        raw_w = tags.get("width")
+        if raw_w is not None:
+            m = _NUM_RE.search(str(raw_w))
+            if m:
+                width_m = max(3.2, min(4.6, float(m.group(1))))
+        pts = [wgs84_to_world_xz(g["lat"], g["lon"]) for g in geom]
+        # Distinguish riverside/park asphalt bikeways (flags=0) vs urban brick-red bike lanes (flags=8)
+        name_s = str(tags.get("name", ""))
+        surf_s = str(tags.get("surface", "")).lower()
+        near_rv = False
+        for rpts, rhw in MAJOR_RIVER_CHANNELS:
+            lim = rhw + 1.8
+            for px, pz in pts[:: max(1, len(pts) // 4)]:
+                for i in range(len(rpts) - 1):
+                    ax, az = rpts[i]
+                    bx, bz = rpts[i + 1]
+                    dx, dz = bx - ax, bz - az
+                    l2 = dx * dx + dz * dz
+                    t = 0.0 if l2 < 1e-8 else max(0.0, min(1.0, ((px - ax) * dx + (pz - az) * dz) / l2))
+                    if math.hypot(px - (ax + t * dx), pz - (az + t * dz)) <= lim:
+                        near_rv = True
+                        break
+                if near_rv:
+                    break
+            if near_rv:
+                break
+        is_riverside_path = (
+            near_rv
+            or surf_s in ("asphalt", "concrete", "paved")
+            or any(k in name_s for k in ("河濱", "基隆河", "淡水河", "新店溪", "自行車道"))
+        )
+        cw_flags = 0 if is_riverside_path else 8
+        out.append(RoadWay(hw_class=8, flags=cw_flags, width_m=width_m, pts_xz=pts, layer=0, is_tunnel=False))
+    return out

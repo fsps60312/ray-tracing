@@ -256,44 +256,41 @@
       if (close) ctx.closePath();
     };
 
-    // Pass 2: Riverside parks, terracotta bike paths, concrete floodwalls & OSM parks
+    // Pass 2: Riverside parks (organic lawns) & OSM parks; fallback continuous bikeway only if no hw_class=8 ways
+    let hasOsmBikeways = false;
+    for (let i = 0; i < roadCount; i++) {
+      if (pdv.getUint8(roadsOff + i * 12 + 6) === 8) { hasOsmBikeways = true; break; }
+    }
     const wToPx = sz / spanX;
     ctx.lineCap = "round"; ctx.lineJoin = "round";
-    ctx.strokeStyle = "rgba(72, 108, 62, 0.90)";
     for (let i = 0; i < riverCount; i++) {
       const o = riversOff + i * 12;
       const pOff = pdv.getUint32(o, true), pCnt = pdv.getUint32(o + 4, true), hw = pdv.getFloat32(o + 8, true);
       if (pCnt < 2) continue;
-      ctx.lineWidth = (hw + 1.45) * 2 * wToPx;
+      ctx.strokeStyle = "rgba(70, 108, 60, 0.88)";
+      ctx.lineWidth = (hw + 0.55) * 2 * wToPx;
       tracePath(pOff, pCnt, false);
       ctx.stroke();
 
-      const bikeOffPx = (hw + 0.48) * wToPx;
-      const wallOffPx = (hw + 1.32) * wToPx;
-      const bikeLw = Math.max(1.7, 0.14 * wToPx);
-      const wallLw = Math.max(2.2, 0.22 * wToPx);
-      for (let k = 0; k + 1 < pCnt; k++) {
-        const x0 = ptsQ[(pOff + k) * 2] * qToPx, y0 = ptsQ[(pOff + k) * 2 + 1] * qToPx;
-        const x1 = ptsQ[(pOff + k + 1) * 2] * qToPx, y1 = ptsQ[(pOff + k + 1) * 2 + 1] * qToPx;
-        const dx = x1 - x0, dy = y1 - y0, len = Math.hypot(dx, dy);
-        if (len < 1e-3) continue;
-        const nx = -dy / len, ny = dx / len;
+      if (!hasOsmBikeways) {
+        const bikeOffPx = (hw + 0.48) * wToPx;
+        const bikeLw = Math.max(1.5, 0.038 * wToPx);
         for (const side of [-1, 1]) {
-          ctx.strokeStyle = "rgba(164, 78, 68, 0.88)";
+          ctx.beginPath();
+          for (let k = 0; k < pCnt; k++) {
+            const k0 = Math.max(0, k - 1), k1 = Math.min(pCnt - 1, k + 1);
+            const dx = (ptsQ[(pOff + k1) * 2] - ptsQ[(pOff + k0) * 2]) * qToPx;
+            const dy = (ptsQ[(pOff + k1) * 2 + 1] - ptsQ[(pOff + k0) * 2 + 1]) * qToPx;
+            const len = Math.hypot(dx, dy) || 1;
+            const px = ptsQ[(pOff + k) * 2] * qToPx + (-dy / len) * bikeOffPx * side;
+            const py = ptsQ[(pOff + k) * 2 + 1] * qToPx + (dx / len) * bikeOffPx * side;
+            if (k === 0) ctx.moveTo(px, py); else ctx.lineTo(px, py);
+          }
+          ctx.strokeStyle = "rgba(138, 66, 56, 0.92)";
           ctx.lineWidth = bikeLw;
-          ctx.beginPath();
-          ctx.moveTo(x0 + nx * bikeOffPx * side, y0 + ny * bikeOffPx * side);
-          ctx.lineTo(x1 + nx * bikeOffPx * side, y1 + ny * bikeOffPx * side);
-          ctx.stroke();
-          ctx.strokeStyle = "rgba(172, 170, 164, 0.92)";
-          ctx.lineWidth = wallLw;
-          ctx.beginPath();
-          ctx.moveTo(x0 + nx * wallOffPx * side, y0 + ny * wallOffPx * side);
-          ctx.lineTo(x1 + nx * wallOffPx * side, y1 + ny * wallOffPx * side);
           ctx.stroke();
         }
       }
-      ctx.strokeStyle = "rgba(72, 108, 62, 0.90)";
     }
     ctx.fillStyle = "rgba(68, 118, 60, 0.84)";
     for (let i = 0; i < parkCount; i++) {
@@ -304,9 +301,40 @@
       ctx.fill();
     }
 
-    // Pass 3: Detailed layered OSM roads (curbs/guardrails -> asphalt -> medians/markings)
-    const roadCols = ["#82807c", "#787774", "#6c6c6c", "#606164", "#56585c", "#505256", "#585652", "#4e5054"];
-    for (let cls = 0; cls <= 7; cls++) {
+    // Pass 3: Detailed layered OSM roads (curbs/guardrails -> asphalt -> medians/markings -> bikeways)
+    const roadCols = ["#82807c", "#787774", "#6c6c6c", "#606164", "#56585c", "#505256", "#585652", "#4e5054", "#8a4238"];
+    for (let cls = 0; cls <= 8; cls++) {
+      if (cls === 8) {
+        for (let pass = 0; pass < 2; pass++) {
+          for (let i = 0; i < roadCount; i++) {
+            const o = roadsOff + i * 12;
+            if (pdv.getUint8(o + 6) !== 8) continue;
+            const pOff = pdv.getUint32(o, true), pCnt = pdv.getUint16(o + 4, true);
+            const fl = pdv.getUint8(o + 7);
+            const isUrbanRed = (fl & 8) !== 0;
+            const wM = Math.max(3.0, Math.min(4.8, pdv.getFloat32(o + 8, true)));
+            if (pCnt < 2) continue;
+            const lw = Math.max(0.9, wM * pxPerM);
+            if (pass === 0) {
+              ctx.strokeStyle = "rgba(162,162,156,0.86)";
+              ctx.lineWidth = lw + Math.max(0.7, 0.70 * pxPerM);
+            } else {
+              ctx.strokeStyle = isUrbanRed ? "rgba(138,66,56,0.94)" : "rgba(78,82,86,0.94)";
+              ctx.lineWidth = lw;
+            }
+            tracePath(pOff, pCnt, false);
+            ctx.stroke();
+            if (pass === 1 && lw >= 3.0) {
+              ctx.setLineDash([Math.max(1.5, 2.0 * pxPerM), Math.max(2.0, 3.0 * pxPerM)]);
+              ctx.strokeStyle = isUrbanRed ? "rgba(232,232,226,0.92)" : "rgba(228,184,52,0.92)";
+              ctx.lineWidth = Math.max(0.5, 0.11 * pxPerM);
+              tracePath(pOff, pCnt, false); ctx.stroke();
+              ctx.setLineDash([]);
+            }
+          }
+        }
+        continue;
+      }
       if (cls >= 2 && cls <= 6) {
         for (let i = 0; i < roadCount; i++) {
           const o = roadsOff + i * 12;
