@@ -583,8 +583,11 @@ int main() {
         require(sh.has_value() && sh->keyframes.size() >= 2u, "showcase_tour.json parses cleanly");
         auto tp = load_camera_script_file("assets/scenes/taipei_tour.json", &f_err);
         require(tp.has_value() && tp->keyframes.size() >= 2u, "taipei_tour.json parses cleanly");
-        std::printf("[test] CameraScript JSON + spline/yaw/cut/lighting OK (showcase=%.1fs, taipei=%.1fs)\n",
-                    static_cast<double>(sh->duration()), static_cast<double>(tp->duration()));
+        auto el = load_camera_script_file("assets/scenes/taipei_elevated_route.json", &f_err);
+        require(el.has_value() && el->keyframes.size() >= 8u, "taipei_elevated_route.json parses cleanly");
+        std::printf("[test] CameraScript JSON + spline/yaw/cut/lighting OK (showcase=%.1fs, taipei=%.1fs, elevated=%.1fs)\n",
+                    static_cast<double>(sh->duration()), static_cast<double>(tp->duration()),
+                    static_cast<double>(el->duration()));
     }
 
     std::printf("ALL TESTS PASSED\n");

@@ -1,0 +1,180 @@
+{
+  "version": 1,
+  "name": "Taipei Elevated MRT & Expressways Tour",
+  "scene_file": "build/taipei/taipei_city.rtp",
+  "fallback_scene_file": "assets/taipei/taipei_city.rtb",
+  "fps": 24,
+  "width": 800,
+  "height": 450,
+  "spp": 32,
+  "bounces": 6,
+  "ground_res": 2048,
+  "tri_budget": 1850000,
+  "loop": false,
+  "interpolation": "catmull_rom",
+  "lighting_presets": {
+    "afternoon_sun": {
+      "sun": [-0.68, 0.52, -0.51],
+      "sky": 0.72,
+      "sun_direct": 3.4,
+      "haze": 0.0010,
+      "exposure": 1.0
+    },
+    "golden_hour": {
+      "sun": [-0.85, 0.28, -0.44],
+      "sky": 0.65,
+      "sun_direct": 3.2,
+      "haze": 0.0014,
+      "exposure": 1.0
+    }
+  },
+  "keyframes": [
+    {
+      "t": 0.0,
+      "hold": 0.2,
+      "lighting": "afternoon_sun",
+      "camera": {
+        "mode": "look_at",
+        "eye": [27.03, 0.390, 11.20],
+        "target": [27.08, 0.275, 5.20],
+        "fov": 58.0
+      }
+    },
+    {
+      "duration": 1.0,
+      "ease": "linear",
+      "lighting": "afternoon_sun",
+      "camera": {
+        "mode": "look_at",
+        "eye": [27.11, 0.375, 5.20],
+        "target": [27.20, 0.240, -1.50],
+        "fov": 58.0
+      }
+    },
+    {
+      "duration": 1.0,
+      "ease": "linear",
+      "lighting": "afternoon_sun",
+      "camera": {
+        "mode": "look_at",
+        "eye": [27.24, 0.320, 0.50],
+        "target": [27.30, 0.215, -5.20],
+        "fov": 58.0
+      }
+    },
+    {
+      "duration": 1.6,
+      "ease": "smootherstep",
+      "lighting": "afternoon_sun",
+      "camera": {
+        "mode": "look_at",
+        "eye": [27.39, 0.310, -10.80],
+        "target": [27.42, 0.220, -15.50],
+        "fov": 56.0
+      }
+    },
+    {
+      "duration": 0.0,
+      "cut": true,
+      "hold": 0.15,
+      "lighting": "afternoon_sun",
+      "camera": {
+        "mode": "look_at",
+        "eye": [2.72, 0.315, -24.20],
+        "target": [4.35, 0.220, -30.50],
+        "fov": 56.0
+      }
+    },
+    {
+      "duration": 1.6,
+      "ease": "linear",
+      "lighting": "afternoon_sun",
+      "camera": {
+        "mode": "look_at",
+        "eye": [5.25, 0.285, -32.20],
+        "target": [7.20, 0.230, -37.80],
+        "fov": 56.0
+      }
+    },
+    {
+      "duration": 1.65,
+      "ease": "smootherstep",
+      "lighting": "afternoon_sun",
+      "camera": {
+        "mode": "look_at",
+        "eye": [7.45, 0.315, -38.10],
+        "target": [7.80, 0.265, -41.50],
+        "fov": 54.0
+      }
+    },
+    {
+      "duration": 0.0,
+      "cut": true,
+      "hold": 0.15,
+      "lighting": "afternoon_sun",
+      "camera": {
+        "mode": "look_at",
+        "eye": [33.80, 0.295, -28.22],
+        "target": [42.00, 0.235, -27.40],
+        "fov": 56.0
+      }
+    },
+    {
+      "duration": 1.55,
+      "ease": "linear",
+      "lighting": "afternoon_sun",
+      "camera": {
+        "mode": "look_at",
+        "eye": [40.20, 0.295, -27.78],
+        "target": [47.20, 0.265, -25.60],
+        "fov": 56.0
+      }
+    },
+    {
+      "duration": 1.60,
+      "ease": "smootherstep",
+      "lighting": "golden_hour",
+      "camera": {
+        "mode": "look_at",
+        "eye": [46.50, 0.295, -26.25],
+        "target": [51.80, 0.380, -21.00],
+        "fov": 54.0
+      }
+    },
+    {
+      "duration": 0.0,
+      "cut": true,
+      "hold": 0.15,
+      "lighting": "golden_hour",
+      "camera": {
+        "mode": "look_at",
+        "eye": [29.80, 0.275, 2.96],
+        "target": [36.80, 0.245, 3.56],
+        "fov": 58.0
+      }
+    },
+    {
+      "duration": 1.75,
+      "ease": "linear",
+      "lighting": "golden_hour",
+      "camera": {
+        "mode": "look_at",
+        "eye": [36.00, 0.285, 3.56],
+        "target": [43.20, 0.255, 2.82],
+        "fov": 58.0
+      }
+    },
+    {
+      "duration": 1.80,
+      "hold": 0.25,
+      "ease": "smootherstep",
+      "lighting": "golden_hour",
+      "camera": {
+        "mode": "look_at",
+        "eye": [41.80, 0.380, 2.74],
+        "target": [48.20, 0.420, 3.05],
+        "fov": 54.0
+      }
+    }
+  ]
+}

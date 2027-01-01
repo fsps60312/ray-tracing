@@ -77,11 +77,11 @@ On native Windows (CMD/PowerShell) with **w64devkit**, **MSYS2**, or **Zig**, ru
 All three frontends — native `./build/raytracer --script <file.json>`, headless `tools/render_video.py`, and the Web preview (`Play Tour` button or drag-drop `.json`) — share one `version: 1` JSON camera script schema (`src/scene/camera_script.cpp`, `web/src/camera_script.js`):
 
 * Supports `look_at` and `orbit` modes (mixed freely), Catmull-Rom or linear interpolation, shortest-angle yaw unwrapping across `±π`, keyframe `hold` pauses, hard `cut` transitions, and optional animated `lighting_presets` (`sun`, `sky`, `sun_direct`, `haze`, `exposure`).
-* Sample scripts: [`assets/scenes/showcase_tour.json`](assets/scenes/showcase_tour.json) (6 s Studio Spheres loop) and [`assets/scenes/taipei_tour.json`](assets/scenes/taipei_tour.json) (Taipei skyline → Xiangshan dusk → hard cut to Dazhi Bridge).
+* Sample scripts: [`assets/scenes/showcase_tour.json`](assets/scenes/showcase_tour.json) (6 s Studio Spheres loop), [`assets/scenes/taipei_tour.json`](assets/scenes/taipei_tour.json) (Taipei skyline → Xiangshan dusk → hard cut to Dazhi Bridge), and [`assets/scenes/taipei_elevated_route.json`](assets/scenes/taipei_elevated_route.json) (4-act elevated Wenhu & Red Line MRT + Freeway 1 & Civic Blvd Elevated).
 * Record MP4 video (persistent single-load GPU session, optional `ffmpeg` H.264 `yuv420p` muxing):
   ```bash
   python3 tools/render_video.py --script assets/scenes/showcase_tour.json --out build/videos/showcase_tour.mp4
-  python3 tools/render_video.py --script assets/scenes/taipei_tour.json --out build/videos/taipei_tour.mp4 --fps 12 --width 640 --height 360 --spp 16
+  python3 tools/render_video.py --script assets/scenes/taipei_elevated_route.json --out build/videos/taipei_elevated_route.mp4 --fps 12 --width 640 --height 360 --spp 16
   ```
 
 ## Web Preview (GitHub Pages & Blogspot)
