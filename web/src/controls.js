@@ -265,7 +265,11 @@
       prev3MidY = sy / arr.length;
     }
   };
-  canvas.addEventListener("contextmenu", e => e.preventDefault());
+  stage.addEventListener("contextmenu", e => { e.preventDefault(); e.stopPropagation(); }, { capture: true });
+  stage.addEventListener("selectstart", e => e.preventDefault());
+  stage.addEventListener("dragstart", e => e.preventDefault());
+  canvas.addEventListener("touchstart", e => e.preventDefault(), { passive: false });
+  if (roadLabelsEl) roadLabelsEl.addEventListener("touchstart", e => e.preventDefault(), { passive: false });
   canvas.addEventListener("dblclick", () => loadScene(state.sceneId));
   const onCanvasPointerDown = e => {
     canvas.focus({ preventScroll: true });

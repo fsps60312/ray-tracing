@@ -7,6 +7,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.29.1] - 2027-01-01
+
+### Fixed
+- **Prevent long-touch browser context menus & text selection on Web preview (`web/src/styles.css`, `web/src/controls.js`, `tools/bench_web.mjs`):**
+  - Added `-webkit-touch-callout: none`, `-webkit-user-select: none`, `user-select: none`, and `-webkit-tap-highlight-color: transparent` (scoped under `.rt-app`) on `.rt-stage`, `.rt-canvas`, `.rt-speed-hud`, and `.rt-road-pin`, plus `touch-action: none` on `.rt-canvas`.
+  - Suppressed `contextmenu` (capture phase), `selectstart`, and `dragstart` across `.rt-stage`, and called `preventDefault()` on non-passive `touchstart` on `canvas` and `roadLabelsEl` (leaving `.rt-speed-hud` buttons clickable on mobile).
+  - Added automated `contextmenu` prevention & `userSelect: "none"` assertions in `tools/bench_web.mjs`.
+
 ## [0.29.0] - 2027-01-01
 
 ### Added

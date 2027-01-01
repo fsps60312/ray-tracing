@@ -298,6 +298,22 @@ function buildBodyHarness(mode, cfg) {
       }
       await log("Touch invert OK: " + JSON.stringify(out.touchInvert));
 
+      // Verify long-touch context menu & selection suppression on canvas and stage
+      const ctxCanvasEv = new MouseEvent("contextmenu", { bubbles: true, cancelable: true });
+      const ctxStageEv = new MouseEvent("contextmenu", { bubbles: true, cancelable: true });
+      canvasEl.dispatchEvent(ctxCanvasEv);
+      stageEl.dispatchEvent(ctxStageEv);
+      const stageStyle = getComputedStyle(stageEl);
+      out.contextMenuBlocked = {
+        canvasPrevented: ctxCanvasEv.defaultPrevented,
+        stagePrevented: ctxStageEv.defaultPrevented,
+        userSelect: stageStyle.userSelect || stageStyle.webkitUserSelect || "",
+      };
+      if (!out.contextMenuBlocked.canvasPrevented || !out.contextMenuBlocked.stagePrevented) {
+        throw new Error("Long-touch contextmenu not prevented: " + JSON.stringify(out.contextMenuBlocked));
+      }
+      await log("ContextMenu blocked OK: " + JSON.stringify(out.contextMenuBlocked));
+
       // Replay Taipei Street camera JSON via file-input DataTransfer (tests Wasm CameraScript + Worker LOD + 3-ring ground + street overlay)
       const streetJson = JSON.stringify({
         version: 1,
