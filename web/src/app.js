@@ -144,7 +144,11 @@
     state.groundMatIndex = (typeof sc.groundMatIndex === "number") ? sc.groundMatIndex : -1;
     state.detailRings = sc.detailRings ? sc.detailRings.map(r => ({
       w: r.w, h: r.h, data: r.data, uvRect: r.uvRect.slice(),
-      resCurrent: r.resCurrent, centerXZ: r.centerXZ.slice(), dirty: true
+      worldRect: r.worldRect ? r.worldRect.slice() : [0, 0, 0, 0],
+      resCurrent: r.resCurrent, centerXZ: r.centerXZ.slice(),
+      baseVersion: r.baseVersion || 0,
+      canvasSource: r.canvasSource || null,
+      dirty: true
     })) : createEmptyDetailRings();
     state.detailMatIndex = (typeof sc.detailMatIndex === "number") ? sc.detailMatIndex : -1;
     state.detailLodTier = (typeof sc.detailLodTier === "number") ? sc.detailLodTier : DETAIL_RING_COUNT;

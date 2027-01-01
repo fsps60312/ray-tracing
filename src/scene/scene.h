@@ -202,9 +202,14 @@ struct Scene {
         int width = 1;
         int height = 1;
         std::vector<uint8_t> rgba{255u, 255u, 255u, 0u};
-        Vec4 uv_rect{0.0f, 0.0f, 0.0f, 0.0f}; // z > 0 => ring active
-        int res_current = 0;                  // 0 (inactive/empty) | 512 (draft) .. 2048 (fine)
+#ifndef __wasm__
+        std::vector<uint8_t> base_rgba; // un-stamped clean road pixels for fast desktop re-stamping
+#endif
+        Vec4 uv_rect{0.0f, 0.0f, 0.0f, 0.0f};    // z > 0 => ring active
+        Vec4 world_rect{0.0f, 0.0f, 0.0f, 0.0f}; // x0, z0, x1, z1 in world units
+        int res_current = 0;                     // 0 (inactive/empty) | 512 (draft) .. 2048 (fine)
         Vec2 center_xz{1e9f, 1e9f};
+        uint32_t content_gen = 0u;
         bool dirty = false;
     };
     std::array<GroundDetailRing, kDetailRingCount> detail_rings{};

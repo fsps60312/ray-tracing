@@ -123,17 +123,19 @@
   function setOverlayEnabled(enabled, announce = false) {
     state.overlayEnabled = !!enabled;
     if (navOverlayEl) navOverlayEl.style.display = state.overlayEnabled ? "flex" : "none";
-    if (roadLabelsEl) roadLabelsEl.style.display = state.overlayEnabled ? "block" : "none";
-    if (roadHlCanvas) roadHlCanvas.style.display = state.overlayEnabled ? "block" : "none";
+    if (roadLabelsEl) roadLabelsEl.style.display = "none";
+    if (roadHlCanvas) roadHlCanvas.style.display = "none";
     if (overlayBtn) overlayBtn.setAttribute("aria-pressed", state.overlayEnabled ? "true" : "false");
     if (overlayChk) overlayChk.checked = state.overlayEnabled;
     if (state.overlayEnabled) {
       if (rtIsTaipeiScene()) ensureRoadLabelsLoaded();
+      if (typeof rtSyncRoadTextureOverlay === "function") rtSyncRoadTextureOverlay(true);
       updateNavOverlay(true);
-    } else if (typeof rtClearHoveredRoad === "function") {
-      rtClearHoveredRoad();
+    } else {
+      if (typeof rtClearHoveredRoad === "function") rtClearHoveredRoad();
+      if (typeof rtSyncRoadTextureOverlay === "function") rtSyncRoadTextureOverlay(true);
     }
-    if (announce) showToast(state.overlayEnabled ? "Overlay: On" : "Overlay: Off");
+    if (announce) showToast(state.overlayEnabled ? "Road Texture Overlay: On" : "Road Texture Overlay: Off");
   }
   function toggleOverlay() {
     setOverlayEnabled(!state.overlayEnabled, true);
@@ -265,7 +267,11 @@
       prev3MidY = sy / arr.length;
     }
   };
-  canvas.addEventListener("contextmenu", e => e.preventDefault());
+  stage.addEventListener("contextmenu", e => { e.preventDefault(); e.stopPropagation(); }, { capture: true });
+  stage.addEventListener("selectstart", e => e.preventDefault());
+  stage.addEventListener("dragstart", e => e.preventDefault());
+  canvas.addEventListener("touchstart", e => e.preventDefault(), { passive: false });
+  if (roadLabelsEl) roadLabelsEl.addEventListener("touchstart", e => e.preventDefault(), { passive: false });
   canvas.addEventListener("dblclick", () => loadScene(state.sceneId));
   const onCanvasPointerDown = e => {
     canvas.focus({ preventScroll: true });
@@ -283,7 +289,13 @@
   canvas.addEventListener("pointerdown", onCanvasPointerDown);
   if (roadLabelsEl) roadLabelsEl.addEventListener("pointerdown", onCanvasPointerDown);
   canvas.addEventListener("pointermove", e => {
-    const prev = pointers.get(e.pointerId); if (!prev) return;
+    const prev = pointers.get(e.pointerId);
+    if (!prev) {
+      if (pointers.size === 0 && state.overlayEnabled && typeof rtPickRoadAtClientPos === "function") {
+        rtPickRoadAtClientPos(e.clientX, e.clientY);
+      }
+      return;
+    }
     const dx = e.clientX - prev.x, dy = e.clientY - prev.y;
     prev.x = e.clientX; prev.y = e.clientY;
     if (Math.hypot(e.clientX - downX, e.clientY - downY) > 6) downMoved = true;
@@ -327,6 +339,9 @@
   };
   canvas.addEventListener("pointerup", endPointer);
   canvas.addEventListener("pointercancel", endPointer);
+  canvas.addEventListener("pointerleave", () => {
+    if (typeof rtClearHoveredRoad === "function") rtClearHoveredRoad();
+  });
   const onCanvasWheel = e => {
     e.preventDefault();
     const sc = e.deltaMode === 1 ? 16 : (e.deltaMode === 2 ? 320 : 1);

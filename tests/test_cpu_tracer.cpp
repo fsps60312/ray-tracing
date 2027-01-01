@@ -919,9 +919,24 @@ int main() {
             }
         }
         require(segs_finite, "projected road highlight segments non-empty and finite");
-        std::printf("[test] Nav overlay OK (names=%zu anchors=%zu lines=%zu labels=%zu hl_segs=%zu near='%.*s' %.0fm)\n",
+
+        // Test road-texture tile queries & screen-space terrain raymarch picking
+        std::vector<rt::TileRoadLabel> tlabels;
+        rli.query_tile_road_labels(14.6f, 9.9f, 17.6f, 12.9f, 2048, 1.0f, 0.0f, 24u, tlabels);
+        require(!tlabels.empty(), "tile road labels populated for Ring 0");
+        std::vector<rt::ScreenSegment> thl;
+        float half_w_px = 0.0f;
+        rli.query_tile_road_highlight(tlabels[0].name_idx, 14.6f, 9.9f, 17.6f, 12.9f, 2048, thl, half_w_px);
+        require(!thl.empty() && half_w_px >= 2.5f, "tile road highlight populated");
+        rt::OrbitCamera pick_cam{};
+        pick_cam.target = {16.1f, 0.05f, 11.4f};
+        pick_cam.yaw = 0.0f; pick_cam.pitch = 0.65f; pick_cam.distance = 0.8f; pick_cam.fov_deg = 45.0f;
+        const uint32_t picked = rli.pick_road_at_screen_pos(640.0f, 360.0f, pick_cam, vp, ground);
+        require(picked != UINT32_MAX, "screen-space raymarch picks road near target");
+
+        std::printf("[test] Nav overlay OK (names=%zu anchors=%zu lines=%zu labels=%zu hl_segs=%zu tile_lbl=%zu picked=%u near='%.*s' %.0fm)\n",
                     rli.name_count(), rli.anchor_count(), rli.line_count(),
-                    labels.size(), segs.size(),
+                    labels.size(), segs.size(), tlabels.size(), picked,
                     static_cast<int>(nr.primary.size()), nr.primary.data(),
                     static_cast<double>(nr.primary_dist_m));
     }

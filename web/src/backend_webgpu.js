@@ -1094,15 +1094,26 @@ struct DU { w: u32, h: u32, exp: f32, use_coarse: u32 };
         const ring = state.detailRings[r];
         if (!detailTex[r] || forceAll || ring.dirty) {
           anyUpdated = true;
+          const uploadRing = () => {
+            if (ring.canvasSource) {
+              device.queue.copyExternalImageToTexture(
+                { source: ring.canvasSource },
+                { texture: detailTex[r] },
+                [ring.w, ring.h]
+              );
+            } else {
+              uploadRgbaTex(detailTex[r], ring.w, ring.h, ring.data);
+            }
+          };
           if (detailTex[r] && ring.w === detailW[r] && ring.h === detailH[r]) {
-            uploadRgbaTex(detailTex[r], ring.w, ring.h, ring.data);
+            uploadRing();
           } else {
             if (detailTex[r]) detailTex[r].destroy();
             detailTex[r] = device.createTexture({
               size: [ring.w, ring.h], format: "rgba8unorm",
-              usage: GPUTextureUsage.TEXTURE_BINDING | GPUTextureUsage.COPY_DST
+              usage: GPUTextureUsage.TEXTURE_BINDING | GPUTextureUsage.COPY_DST | GPUTextureUsage.RENDER_ATTACHMENT
             });
-            uploadRgbaTex(detailTex[r], ring.w, ring.h, ring.data);
+            uploadRing();
             detailW[r] = ring.w; detailH[r] = ring.h;
             needBG = true;
           }

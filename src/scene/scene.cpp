@@ -551,22 +551,42 @@ void Scene::apply_ground_detail(const GroundDetailRequest& req, ImageRgba8&& img
     if (req.tier >= kDetailRingCount) {
         for (auto& ring : detail_rings) {
             ring.uv_rect = {0.0f, 0.0f, 0.0f, 0.0f};
+            ring.world_rect = {0.0f, 0.0f, 0.0f, 0.0f};
             ring.res_current = 0;
+#ifndef __wasm__
+            ring.base_rgba.clear();
+#endif
+            ++ring.content_gen;
             ring.dirty = true;
         }
     } else if (req.tier >= 0 && req.resolution <= 0) {
         auto& ring = detail_rings[static_cast<size_t>(req.tier)];
         ring.uv_rect = {0.0f, 0.0f, 0.0f, 0.0f};
+        ring.world_rect = {0.0f, 0.0f, 0.0f, 0.0f};
         ring.res_current = 0;
+#ifndef __wasm__
+        ring.base_rgba.clear();
+#endif
+        ++ring.content_gen;
         ring.dirty = true;
     } else if (req.tier >= 0) {
         auto& ring = detail_rings[static_cast<size_t>(req.tier)];
         ring.uv_rect = req.uv_rect;
+        ring.world_rect = {
+            req.focus_x - req.half_win,
+            req.focus_z - req.half_win,
+            req.focus_x + req.half_win,
+            req.focus_z + req.half_win,
+        };
         ring.width = img.width;
         ring.height = img.height;
         ring.rgba = std::move(img.pixels);
+#ifndef __wasm__
+        ring.base_rgba = ring.rgba;
+#endif
         ring.res_current = req.resolution;
         ring.center_xz = {req.focus_x, req.focus_z};
+        ++ring.content_gen;
         ring.dirty = true;
     }
 

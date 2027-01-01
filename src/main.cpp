@@ -963,19 +963,36 @@ int main(int argc, char** argv) {
         }
 
         ui_end_panel(ui);
-        if (show_nav_overlay) {
+        {
             const bool is_taipei = (custom_scene_path.empty() && presets[preset_idx].id == "taipei_city") ||
                                    (scene.ground_mat_index >= 0);
-            if (is_taipei && !road_labels_tried) {
+            if (show_nav_overlay && is_taipei && !road_labels_tried) {
                 road_labels_tried = true;
                 (void)road_labels.load_default_taipei();
             }
-            const std::string_view disp_name = custom_scene_path.empty()
-                                                   ? presets[preset_idx].name
-                                                   : std::string_view("Custom Scene");
-            draw_nav_overlay(ui, scene, disp_name, is_taipei,
-                             is_taipei ? &road_labels : nullptr,
-                             input.fb_width, input.fb_height, 344.0f);
+            uint32_t hovered_nid = UINT32_MAX;
+            if (is_taipei && road_labels.loaded()) {
+                if (show_nav_overlay && !ui_wants_mouse(ui)) {
+                    NavViewport vp{};
+                    vp.width = static_cast<float>(input.fb_width);
+                    vp.height = static_cast<float>(input.fb_height);
+                    const NavGroundSampler ground{scene.ground_rtg_decoded.get(), nullptr};
+                    hovered_nid = road_labels.pick_road_at_screen_pos(
+                        ui.mouse_x, ui.mouse_y, scene.camera, vp, ground);
+                }
+                if (update_road_texture_overlay(scene, road_labels, show_nav_overlay, hovered_nid)) {
+                    gpu_tracer.reset_accumulation();
+                    cpu_tracer.reset_accumulation();
+                }
+            }
+            if (show_nav_overlay) {
+                const std::string_view disp_name = custom_scene_path.empty()
+                                                       ? presets[preset_idx].name
+                                                       : std::string_view("Custom Scene");
+                draw_nav_overlay(ui, scene, disp_name, is_taipei,
+                                 is_taipei ? &road_labels : nullptr,
+                                 input.fb_width, input.fb_height, 344.0f, hovered_nid);
+            }
         }
         ui_end(ui, *gfx, input.fb_width, input.fb_height);
         if (settings.mode == TracerMode::GPU) {

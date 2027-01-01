@@ -8,8 +8,11 @@
         w: 1, h: 1,
         data: new Uint8Array([255, 255, 255, 255]),
         uvRect: [0, 0, 0, 0],
+        worldRect: [0, 0, 0, 0],
         resCurrent: 0,
         centerXZ: [1e9, 1e9],
+        baseVersion: 0,
+        canvasSource: null,
         dirty: true
       });
     }
@@ -83,20 +86,22 @@
     };
 
     const readDetailRings = (h, forceAll) => {
-      const tmp = ex.rt_alloc(16);
+      const tmp = ex.rt_alloc(32);
       const rings = [];
       const xfer = [];
       for (let r = 0; r < 3; r++) {
         const dirty = ex.rt_scene_detail_dirty(h, r) !== 0;
         if (!forceAll && !dirty) continue;
         ex.rt_scene_detail_uv_rect(h, r, tmp);
+        ex.rt_scene_detail_world_rect(h, r, tmp + 16);
         const uv = Array.from(new Float32Array(ex.memory.buffer, tmp, 4));
+        const wr = Array.from(new Float32Array(ex.memory.buffer, tmp + 16, 4));
         const w = Math.max(1, ex.rt_scene_detail_w(h, r));
         const hh = Math.max(1, ex.rt_scene_detail_h(h, r));
         const dp = ex.rt_scene_detail_ptr(h, r);
         const data = (dp && uv[2] > 0) ? copyU8(dp, w * hh * 4) : new Uint8Array([255, 255, 255, 255]);
         ex.rt_scene_clear_detail_dirty(h, r);
-        rings.push({ idx: r, w: uv[2] > 0 ? w : 1, h: uv[2] > 0 ? hh : 1, data, uvRect: uv });
+        rings.push({ idx: r, w: uv[2] > 0 ? w : 1, h: uv[2] > 0 ? hh : 1, data, uvRect: uv, worldRect: wr });
         xfer.push(data.buffer);
       }
       ex.rt_free(tmp);
@@ -330,7 +335,10 @@
       ring.h = u.h;
       ring.data = u.data;
       ring.uvRect = u.uvRect.slice();
+      ring.worldRect = u.worldRect ? u.worldRect.slice() : [0, 0, 0, 0];
       ring.resCurrent = u.uvRect[2] > 0 ? u.w : 0;
+      ring.baseVersion = (ring.baseVersion || 0) + 1;
+      ring.canvasSource = null;
       ring.dirty = true;
     }
   }
@@ -349,18 +357,20 @@
     };
     const copyU8 = (ptr, n) => (!ptr || n <= 0) ? new Uint8Array([255, 255, 255, 255]) : new Uint8Array(ex.memory.buffer, ptr, n).slice();
     const readDet = (h, forceAll) => {
-      const tmp = ex.rt_alloc(16);
+      const tmp = ex.rt_alloc(32);
       const rings = [];
       for (let r = 0; r < DETAIL_RING_COUNT; r++) {
         if (!forceAll && ex.rt_scene_detail_dirty(h, r) === 0) continue;
         ex.rt_scene_detail_uv_rect(h, r, tmp);
+        ex.rt_scene_detail_world_rect(h, r, tmp + 16);
         const uv = Array.from(new Float32Array(ex.memory.buffer, tmp, 4));
+        const wr = Array.from(new Float32Array(ex.memory.buffer, tmp + 16, 4));
         const w = Math.max(1, ex.rt_scene_detail_w(h, r));
         const hh = Math.max(1, ex.rt_scene_detail_h(h, r));
         const dp = ex.rt_scene_detail_ptr(h, r);
         const data = (dp && uv[2] > 0) ? copyU8(dp, w * hh * 4) : new Uint8Array([255, 255, 255, 255]);
         ex.rt_scene_clear_detail_dirty(h, r);
-        rings.push({ idx: r, w: uv[2] > 0 ? w : 1, h: uv[2] > 0 ? hh : 1, data, uvRect: uv });
+        rings.push({ idx: r, w: uv[2] > 0 ? w : 1, h: uv[2] > 0 ? hh : 1, data, uvRect: uv, worldRect: wr });
       }
       ex.rt_free(tmp);
       return {
@@ -605,6 +615,7 @@
       st.detailMatIndex = res.detailMatIndex;
       st.detailLodTier = res.detailLodTier;
       st.detailResCurrent = res.detailResCurrent;
+      if (typeof rtSyncRoadTextureOverlay === "function") rtSyncRoadTextureOverlay(false);
       st.frame = 0;
       return true;
     }).catch((err) => {

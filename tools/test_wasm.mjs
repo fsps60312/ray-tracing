@@ -221,12 +221,28 @@ async function main() {
     for (let i = 0; i < segArr.length; i++) {
       assert(Number.isFinite(segArr[i]), `Non-finite highlight coordinate at ${i}`);
     }
+
+    // Tile-space road labels, highlight segments, and screen-space road picking
+    const nTileLbl = ex.rt_nav_tile_labels(14.6, 9.9, 17.6, 12.9, 2048, 1.0, 0.0, 24);
+    assert(nTileLbl > 0, `Expected tile road labels > 0, got ${nTileLbl}`);
+    const tlArr = new Float32Array(ex.memory.buffer, ex.rt_nav_tile_labels_ptr(), nTileLbl * 6);
+    const hwPtr = ex.rt_alloc(4);
+    const nTileHl = ex.rt_nav_tile_highlight(tlArr[0] >>> 0, 14.6, 9.9, 17.6, 12.9, 2048, hwPtr);
+    const hwPx = new Float32Array(ex.memory.buffer, hwPtr, 1)[0];
+    ex.rt_free(hwPtr);
+    assert(nTileHl > 0 && hwPx >= 2.5, `Expected tile highlight segs > 0 & hwPx >= 2.5, got ${nTileHl} / ${hwPx}`);
+    const pickedNid = ex.rt_nav_pick_road(640, 360, 16.1, 0.05, 11.4, 0.0, 0.65, 0.8, 45.0, 0, 0, 1280, 720);
+    assert(pickedNid >= 0, `Expected rt_nav_pick_road to hit road near Daan, got ${pickedNid}`);
+
     report.nav = {
       loadMs: Number(navLoadMs.toFixed(1)),
       anchors: anchorCount,
       lines: lineCount,
       projectedLabels: nLbl,
       highlightSegs: nSegs,
+      tileLabels: nTileLbl,
+      tileHlSegs: nTileHl,
+      pickedNid,
       near: pName,
     };
   }

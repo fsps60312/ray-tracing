@@ -34,6 +34,10 @@ static std::vector<rt::ProjectedRoadLabel> g_nav_labels_tmp;
 static std::vector<float> g_nav_labels_buf;
 static std::vector<rt::ScreenSegment> g_nav_hl_tmp;
 static std::vector<float> g_nav_hl_buf;
+static std::vector<rt::TileRoadLabel> g_nav_tile_labels_tmp;
+static std::vector<float> g_nav_tile_labels_buf;
+static std::vector<rt::ScreenSegment> g_nav_tile_hl_tmp;
+static std::vector<float> g_nav_tile_hl_buf;
 
 void set_error(std::string msg) {
     g_last_error = std::move(msg);
@@ -422,6 +426,15 @@ void rt_scene_detail_uv_rect(int32_t handle, int32_t ring_idx, float* out4) {
     const auto& u = s->scene.detail_rings[static_cast<size_t>(ring_idx)].uv_rect;
     out4[0] = u.x; out4[1] = u.y; out4[2] = u.z; out4[3] = u.w;
 }
+RT_EXPORT(rt_scene_detail_world_rect)
+void rt_scene_detail_world_rect(int32_t handle, int32_t ring_idx, float* out4) {
+    if (!out4) return;
+    std::memset(out4, 0, sizeof(float) * 4u);
+    auto* s = get_scene_slot(handle);
+    if (!s || ring_idx < 0 || ring_idx >= rt::Scene::kDetailRingCount) return;
+    const auto& w = s->scene.detail_rings[static_cast<size_t>(ring_idx)].world_rect;
+    out4[0] = w.x; out4[1] = w.y; out4[2] = w.z; out4[3] = w.w;
+}
 RT_EXPORT(rt_scene_detail_mat_index)
 int32_t rt_scene_detail_mat_index(int32_t handle) {
     auto* s = get_scene_slot(handle);
@@ -749,4 +762,81 @@ int32_t rt_nav_project_highlight(uint32_t nid,
 RT_EXPORT(rt_nav_hl_ptr)
 const float* rt_nav_hl_ptr() {
     return g_nav_hl_buf.empty() ? nullptr : g_nav_hl_buf.data();
+}
+
+RT_EXPORT(rt_nav_pick_road)
+int32_t rt_nav_pick_road(float sx, float sy,
+                         float tx, float ty, float tz,
+                         float yaw, float pitch, float dist, float fov,
+                         float vp_left, float vp_top, float vp_w, float vp_h) {
+    if (!g_nav_roads.loaded()) return -1;
+    rt::OrbitCamera cam{};
+    cam.target = {tx, ty, tz};
+    cam.yaw = yaw;
+    cam.pitch = pitch;
+    cam.distance = dist;
+    cam.fov_deg = fov;
+    rt::NavViewport vp{};
+    vp.left = vp_left;
+    vp.top = vp_top;
+    vp.width = vp_w;
+    vp.height = vp_h;
+    const rt::NavGroundSampler ground{nullptr, &g_nav_dem};
+    const uint32_t nid = g_nav_roads.pick_road_at_screen_pos(sx, sy, cam, vp, ground);
+    return (nid == UINT32_MAX) ? -1 : static_cast<int32_t>(nid);
+}
+
+RT_EXPORT(rt_nav_tile_labels)
+int32_t rt_nav_tile_labels(float wx0, float wz0, float wx1, float wz1,
+                           int32_t tex_res, float cam_rx, float cam_rz, int32_t max_labels) {
+    if (!g_nav_roads.loaded() || max_labels <= 0) {
+        g_nav_tile_labels_buf.clear();
+        return 0;
+    }
+    g_nav_roads.query_tile_road_labels(wx0, wz0, wx1, wz1, tex_res, cam_rx, cam_rz,
+                                       static_cast<size_t>(max_labels), g_nav_tile_labels_tmp);
+    g_nav_tile_labels_buf.resize(g_nav_tile_labels_tmp.size() * 6u);
+    for (size_t i = 0u; i < g_nav_tile_labels_tmp.size(); ++i) {
+        const auto& l = g_nav_tile_labels_tmp[i];
+        g_nav_tile_labels_buf[i * 6u + 0u] = static_cast<float>(l.name_idx);
+        g_nav_tile_labels_buf[i * 6u + 1u] = static_cast<float>(l.hw_class);
+        g_nav_tile_labels_buf[i * 6u + 2u] = l.px;
+        g_nav_tile_labels_buf[i * 6u + 3u] = l.py;
+        g_nav_tile_labels_buf[i * 6u + 4u] = l.angle_rad;
+        g_nav_tile_labels_buf[i * 6u + 5u] = l.font_px;
+    }
+    return static_cast<int32_t>(g_nav_tile_labels_tmp.size());
+}
+
+RT_EXPORT(rt_nav_tile_labels_ptr)
+const float* rt_nav_tile_labels_ptr() {
+    return g_nav_tile_labels_buf.empty() ? nullptr : g_nav_tile_labels_buf.data();
+}
+
+RT_EXPORT(rt_nav_tile_highlight)
+int32_t rt_nav_tile_highlight(uint32_t nid,
+                              float wx0, float wz0, float wx1, float wz1,
+                              int32_t tex_res, float* out_half_width_px) {
+    if (!g_nav_roads.loaded()) {
+        g_nav_tile_hl_buf.clear();
+        if (out_half_width_px) *out_half_width_px = 0.0f;
+        return 0;
+    }
+    float hw = 4.0f;
+    g_nav_roads.query_tile_road_highlight(nid, wx0, wz0, wx1, wz1, tex_res, g_nav_tile_hl_tmp, hw);
+    if (out_half_width_px) *out_half_width_px = hw;
+    g_nav_tile_hl_buf.resize(g_nav_tile_hl_tmp.size() * 4u);
+    for (size_t i = 0u; i < g_nav_tile_hl_tmp.size(); ++i) {
+        const auto& s = g_nav_tile_hl_tmp[i];
+        g_nav_tile_hl_buf[i * 4u + 0u] = s.x0;
+        g_nav_tile_hl_buf[i * 4u + 1u] = s.y0;
+        g_nav_tile_hl_buf[i * 4u + 2u] = s.x1;
+        g_nav_tile_hl_buf[i * 4u + 3u] = s.y1;
+    }
+    return static_cast<int32_t>(g_nav_tile_hl_tmp.size());
+}
+
+RT_EXPORT(rt_nav_tile_hl_ptr)
+const float* rt_nav_tile_hl_ptr() {
+    return g_nav_tile_hl_buf.empty() ? nullptr : g_nav_tile_hl_buf.data();
 }

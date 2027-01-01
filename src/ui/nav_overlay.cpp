@@ -1,6 +1,7 @@
 #include "ui/nav_overlay.h"
 #include "io/ground_gen.h"
 #if !defined(RT_NAV_NO_UI) && !defined(__wasm__)
+#include "ui/font8x8.h"
 #include "ui/ui.h"
 #endif
 
@@ -810,6 +811,264 @@ void RoadLabelIndex::project_road_highlight(uint32_t name_idx,
     }
 }
 
+uint32_t RoadLabelIndex::pick_road_at_screen_pos(float sx, float sy,
+                                                 const OrbitCamera& cam,
+                                                 const NavViewport& vp,
+                                                 const NavGroundSampler& ground) const {
+    if (anchors_.empty() || vp.width <= 1.0f || vp.height <= 1.0f) return UINT32_MAX;
+    const float u = (sx - vp.left) / vp.width;
+    const float v = (sy - vp.top) / vp.height;
+    if (u < 0.0f || u > 1.0f || v < 0.0f || v > 1.0f) return UINT32_MAX;
+
+    const float ndc_x = u * 2.0f - 1.0f;
+    const float ndc_y = 1.0f - v * 2.0f;
+    const float aspect = vp.width / std::max(1.0f, vp.height);
+    const float half_h = std::tan(deg_to_rad(cam.fov_deg * 0.5f));
+    const float half_w = half_h * aspect;
+    const Vec3 ro = cam.position();
+    const Vec3 rd = normalize(cam.forward() + cam.right() * (ndc_x * half_w) + cam.up() * (ndc_y * half_h));
+
+    // Exponential raymarch against terrain DEM + 10-step bisection
+    constexpr int kSteps = 96;
+    constexpr float kTMin = 0.05f;
+    constexpr float kTMax = 120.0f;
+    const float ratio = std::pow(kTMax / kTMin, 1.0f / static_cast<float>(kSteps - 1));
+    float prev_t = kTMin;
+    float t_cur = kTMin;
+    bool hit = false;
+    for (int i = 0; i < kSteps; ++i) {
+        const float px = ro.x + rd.x * t_cur;
+        const float py = ro.y + rd.y * t_cur;
+        const float pz = ro.z + rd.z * t_cur;
+        if (py <= ground.sample_y(px, pz)) {
+            hit = true;
+            break;
+        }
+        prev_t = t_cur;
+        t_cur *= ratio;
+    }
+    if (!hit) return UINT32_MAX;
+
+    float lo = prev_t, hi = t_cur;
+    for (int i = 0; i < 10; ++i) {
+        const float mid = 0.5f * (lo + hi);
+        if (ro.y + rd.y * mid <= ground.sample_y(ro.x + rd.x * mid, ro.z + rd.z * mid)) hi = mid;
+        else lo = mid;
+    }
+    const float hit_t = 0.5f * (lo + hi);
+    const float wx = ro.x + rd.x * hit_t;
+    const float wz = ro.z + rd.z * hit_t;
+
+    const int cx = static_cast<int>(std::floor(wx / kCellSize));
+    const int cz = static_cast<int>(std::floor(wz / kCellSize));
+    std::vector<uint32_t> cand_nids;
+    cand_nids.reserve(32u);
+    for (int dz = -1; dz <= 1; ++dz) {
+        for (int dx = -1; dx <= 1; ++dx) {
+            const auto it = grid_.find(cell_key(cx + dx, cz + dz));
+            if (it == grid_.end()) continue;
+            for (const uint32_t idx : it->second) {
+                const uint32_t nid = anchors_[idx].name_idx;
+                if (std::find(cand_nids.begin(), cand_nids.end(), nid) == cand_nids.end()) {
+                    cand_nids.push_back(nid);
+                }
+            }
+        }
+    }
+
+    auto seg_d2 = [](float px, float pz, float ax, float az, float bx, float bz) noexcept -> float {
+        const float abx = bx - ax, abz = bz - az;
+        const float ab2 = abx * abx + abz * abz;
+        float t = 0.0f;
+        if (ab2 > 1e-10f) {
+            t = clampf(((px - ax) * abx + (pz - az) * abz) / ab2, 0.0f, 1.0f);
+        }
+        const float dx = px - (ax + abx * t);
+        const float dz = pz - (az + abz * t);
+        return dx * dx + dz * dz;
+    };
+
+    float best_d2 = 1e30f;
+    uint32_t best_nid = UINT32_MAX;
+    for (const uint32_t nid : cand_nids) {
+        const auto& polys = lines_for_name(nid);
+        if (!polys.empty()) {
+            for (const auto& poly : polys) {
+                const size_t npts = poly.xz.size() / 2u;
+                for (size_t k = 0u; k + 1u < npts; ++k) {
+                    const float d2 = seg_d2(wx, wz,
+                                            poly.xz[k * 2u], poly.xz[k * 2u + 1u],
+                                            poly.xz[(k + 1u) * 2u], poly.xz[(k + 1u) * 2u + 1u]);
+                    if (d2 < best_d2) { best_d2 = d2; best_nid = nid; }
+                }
+            }
+        }
+    }
+    if (best_nid == UINT32_MAX) {
+        for (int dz = -1; dz <= 1; ++dz) {
+            for (int dx = -1; dx <= 1; ++dx) {
+                const auto it = grid_.find(cell_key(cx + dx, cz + dz));
+                if (it == grid_.end()) continue;
+                for (const uint32_t idx : it->second) {
+                    const auto& a = anchors_[idx];
+                    const float d2 = (a.x - wx) * (a.x - wx) + (a.z - wz) * (a.z - wz);
+                    if (d2 < best_d2) { best_d2 = d2; best_nid = a.name_idx; }
+                }
+            }
+        }
+    }
+    const float max_dist = clampf(0.14f + hit_t * 0.014f, 0.14f, 0.65f);
+    if (best_nid == UINT32_MAX || best_d2 > max_dist * max_dist) return UINT32_MAX;
+    return best_nid;
+}
+
+void RoadLabelIndex::query_tile_road_labels(float wx0, float wz0, float wx1, float wz1,
+                                            int tex_res, float cam_rx, float cam_rz,
+                                            size_t max_labels,
+                                            std::vector<TileRoadLabel>& out) const {
+    out.clear();
+    if (anchors_.empty() || tex_res < 32 || wx1 <= wx0 || wz1 <= wz0 || max_labels == 0u) return;
+
+    const float span_x = wx1 - wx0;
+    const float span_z = wz1 - wz0;
+    const float m_per_px = (span_x * 100.0f) / static_cast<float>(tex_res);
+    uint8_t min_hw = 0u;
+    float spacing = 0.70f;
+    float base_m = 3.2f, hw_bonus_m = 0.55f, min_fpx = 16.0f, max_fpx = 44.0f;
+    if (m_per_px < 0.35f) {
+        min_hw = 0u; spacing = 0.70f; base_m = 2.8f; hw_bonus_m = 0.55f; min_fpx = 16.0f; max_fpx = 44.0f;
+    } else if (m_per_px < 1.60f) {
+        min_hw = 2u; spacing = 2.20f; base_m = 9.0f; hw_bonus_m = 1.4f; min_fpx = 12.0f; max_fpx = 24.0f;
+    } else if (m_per_px < 6.50f) {
+        min_hw = 4u; spacing = 6.50f; base_m = 30.0f; hw_bonus_m = 3.8f; min_fpx = 9.0f; max_fpx = 15.0f;
+    } else {
+        min_hw = 4u; spacing = 12.0f; base_m = 65.0f; hw_bonus_m = 6.0f; min_fpx = 8.0f; max_fpx = 14.0f;
+    }
+
+    const int c_x0 = static_cast<int>(std::floor(wx0 / kCellSize));
+    const int c_x1 = static_cast<int>(std::floor(wx1 / kCellSize));
+    const int c_z0 = static_cast<int>(std::floor(wz0 / kCellSize));
+    const int c_z1 = static_cast<int>(std::floor(wz1 / kCellSize));
+
+    struct DedupKey {
+        uint32_t nid;
+        int gx, gz;
+        bool operator==(const DedupKey& o) const noexcept {
+            return nid == o.nid && gx == o.gx && gz == o.gz;
+        }
+    };
+    struct DedupHash {
+        size_t operator()(const DedupKey& k) const noexcept {
+            return (static_cast<size_t>(k.nid) * 2654435761u) ^
+                   (static_cast<size_t>(k.gx) * 73856093u) ^
+                   (static_cast<size_t>(k.gz) * 19349663u);
+        }
+    };
+    std::unordered_map<DedupKey, uint32_t, DedupHash> best_in_cell;
+    const float pad = spacing * 0.15f;
+    for (int cz = c_z0; cz <= c_z1; ++cz) {
+        for (int cx = c_x0; cx <= c_x1; ++cx) {
+            const auto it = grid_.find(cell_key(cx, cz));
+            if (it == grid_.end()) continue;
+            for (const uint32_t idx : it->second) {
+                const auto& a = anchors_[idx];
+                if (a.hw_class < min_hw) continue;
+                if (a.x < wx0 + pad || a.x > wx1 - pad || a.z < wz0 + pad || a.z > wz1 - pad) continue;
+                const DedupKey dk{
+                    a.name_idx,
+                    static_cast<int>(std::floor(a.x / spacing)),
+                    static_cast<int>(std::floor(a.z / spacing)),
+                };
+                const auto hit = best_in_cell.find(dk);
+                if (hit == best_in_cell.end() || a.hw_class > anchors_[hit->second].hw_class) {
+                    best_in_cell[dk] = idx;
+                }
+            }
+        }
+    }
+
+    std::vector<TileRoadLabel> cands;
+    cands.reserve(best_in_cell.size());
+    const float inv_sx = static_cast<float>(tex_res) / span_x;
+    const float inv_sz = static_cast<float>(tex_res) / span_z;
+    for (const auto& kv : best_in_cell) {
+        const auto& a = anchors_[kv.second];
+        float tx = a.tx, tz = a.tz;
+        if (tx * cam_rx + tz * cam_rz < 0.0f) {
+            tx = -tx;
+            tz = -tz;
+        }
+        const float angle_rad = std::atan2(tz, tx);
+        const float font_px = clampf((base_m + static_cast<float>(a.hw_class) * hw_bonus_m) / m_per_px, min_fpx, max_fpx);
+        cands.push_back(TileRoadLabel{
+            a.name_idx,
+            a.hw_class,
+            (a.x - wx0) * inv_sx,
+            (a.z - wz0) * inv_sz,
+            angle_rad,
+            font_px,
+        });
+    }
+    std::sort(cands.begin(), cands.end(), [](const TileRoadLabel& a, const TileRoadLabel& b) {
+        return a.hw_class > b.hw_class;
+    });
+
+    out.reserve(std::min(max_labels, cands.size()));
+    for (const auto& c : cands) {
+        if (out.size() >= max_labels) break;
+        const float sep = c.font_px * 3.8f;
+        const float sep2 = sep * sep;
+        bool overlap = false;
+        for (const auto& p : out) {
+            const float dx = c.px - p.px;
+            const float dy = c.py - p.py;
+            if (dx * dx + dy * dy < sep2) { overlap = true; break; }
+        }
+        if (!overlap) out.push_back(c);
+    }
+}
+
+void RoadLabelIndex::query_tile_road_highlight(uint32_t name_idx,
+                                               float wx0, float wz0, float wx1, float wz1,
+                                               int tex_res,
+                                               std::vector<ScreenSegment>& out,
+                                               float& out_half_width_px) const {
+    out.clear();
+    out_half_width_px = 4.0f;
+    if (name_idx >= lines_by_name_.size() || tex_res < 32 || wx1 <= wx0 || wz1 <= wz0) return;
+    const auto& polys = lines_by_name_[name_idx];
+    if (polys.empty()) return;
+
+    const float span_x = wx1 - wx0;
+    const float span_z = wz1 - wz0;
+    const float m_per_px = (span_x * 100.0f) / static_cast<float>(tex_res);
+
+    // Estimate road half-width in meters from its highest hw_class anchor
+    uint8_t max_hw = 1u;
+    for (const auto& a : anchors_) {
+        if (a.name_idx == name_idx && a.hw_class > max_hw) max_hw = a.hw_class;
+    }
+    const float half_m = (max_hw >= 4u) ? 11.0f : ((max_hw >= 2u) ? 7.5f : 4.5f);
+    out_half_width_px = std::max(2.5f, half_m / m_per_px);
+
+    const float inv_sx = static_cast<float>(tex_res) / span_x;
+    const float inv_sz = static_cast<float>(tex_res) / span_z;
+    constexpr float kPad = 0.5f;
+    for (const auto& poly : polys) {
+        const size_t npts = poly.xz.size() / 2u;
+        for (size_t k = 0u; k + 1u < npts; ++k) {
+            const float ax = poly.xz[k * 2u], az = poly.xz[k * 2u + 1u];
+            const float bx = poly.xz[(k + 1u) * 2u], bz = poly.xz[(k + 1u) * 2u + 1u];
+            if (std::max(ax, bx) < wx0 - kPad || std::min(ax, bx) > wx1 + kPad ||
+                std::max(az, bz) < wz0 - kPad || std::min(az, bz) > wz1 + kPad) continue;
+            out.push_back(ScreenSegment{
+                (ax - wx0) * inv_sx, (az - wz0) * inv_sz,
+                (bx - wx0) * inv_sx, (bz - wz0) * inv_sz,
+            });
+        }
+    }
+}
+
 #if !defined(RT_NAV_NO_UI) && !defined(__wasm__)
 static void draw_compass_dial(UiContext& ui, float cx, float cy, float radius, float heading_deg) {
     constexpr int kSegs = 20;
@@ -864,6 +1123,164 @@ static void draw_compass_dial(UiContext& ui, float cx, float cy, float radius, f
     ui_draw_rect(ui, cx - 1.8f, cy - 1.8f, 3.6f, 3.6f, 0.97f, 0.98f, 1.0f, 1.0f);
 }
 
+static void stamp_capsule_rgba(uint8_t* rgba, int w, int h,
+                               float x0, float y0, float x1, float y1,
+                               float half_w, uint8_t cr, uint8_t cg, uint8_t cb, float alpha) noexcept {
+    const float pad = half_w + 1.0f;
+    const int min_x = std::max(0, static_cast<int>(std::floor(std::min(x0, x1) - pad)));
+    const int max_x = std::min(w - 1, static_cast<int>(std::ceil(std::max(x0, x1) + pad)));
+    const int min_y = std::max(0, static_cast<int>(std::floor(std::min(y0, y1) - pad)));
+    const int max_y = std::min(h - 1, static_cast<int>(std::ceil(std::max(y0, y1) + pad)));
+    const float dx = x1 - x0, dy = y1 - y0;
+    const float l2 = dx * dx + dy * dy;
+    const float inv_l2 = (l2 > 1e-6f) ? (1.0f / l2) : 0.0f;
+    const float max_d2 = (half_w + 0.5f) * (half_w + 0.5f);
+    for (int py = min_y; py <= max_y; ++py) {
+        const float fy = static_cast<float>(py) + 0.5f;
+        for (int px = min_x; px <= max_x; ++px) {
+            const float fx = static_cast<float>(px) + 0.5f;
+            float ex = fx - x0, ey = fy - y0;
+            if (inv_l2 > 0.0f) {
+                const float t = clampf((ex * dx + ey * dy) * inv_l2, 0.0f, 1.0f);
+                ex = fx - (x0 + dx * t);
+                ey = fy - (y0 + dy * t);
+            }
+            const float d2 = ex * ex + ey * ey;
+            if (d2 >= max_d2) continue;
+            const float cov = clampf(half_w + 0.5f - std::sqrt(d2), 0.0f, 1.0f) * alpha;
+            if (cov <= 0.005f) continue;
+            const size_t off = (static_cast<size_t>(py) * static_cast<size_t>(w) + static_cast<size_t>(px)) * 4u;
+            const float ia = 1.0f - cov;
+            rgba[off + 0u] = static_cast<uint8_t>(std::clamp(static_cast<float>(rgba[off + 0u]) * ia + static_cast<float>(cr) * cov, 0.0f, 255.0f));
+            rgba[off + 1u] = static_cast<uint8_t>(std::clamp(static_cast<float>(rgba[off + 1u]) * ia + static_cast<float>(cg) * cov, 0.0f, 255.0f));
+            rgba[off + 2u] = static_cast<uint8_t>(std::clamp(static_cast<float>(rgba[off + 2u]) * ia + static_cast<float>(cb) * cov, 0.0f, 255.0f));
+        }
+    }
+}
+
+static void stamp_text_rotated_rgba(uint8_t* rgba, int w, int h,
+                                    float cx, float cy, std::string_view text,
+                                    float angle_rad, float font_px,
+                                    uint8_t fr, uint8_t fg, uint8_t fb) noexcept {
+    if (text.empty() || font_px < 4.0f) return;
+    const float scale = font_px / 8.0f;
+    const float tw = static_cast<float>(text.size()) * font_px;
+    const float hw = tw * 0.5f;
+    const float hh = font_px * 0.5f;
+    const float c = std::cos(angle_rad);
+    const float s = std::sin(angle_rad);
+    const float ext = std::hypot(hw, hh) + 3.0f;
+    const int min_x = std::max(0, static_cast<int>(std::floor(cx - ext)));
+    const int max_x = std::min(w - 1, static_cast<int>(std::ceil(cx + ext)));
+    const int min_y = std::max(0, static_cast<int>(std::floor(cy - ext)));
+    const int max_y = std::min(h - 1, static_cast<int>(std::ceil(cy + ext)));
+    const int nchars = static_cast<int>(text.size());
+
+    auto sample_glyph = [&](float lx, float ly) noexcept -> bool {
+        if (lx < -hw || lx >= hw || ly < -hh || ly >= hh) return false;
+        const float fx = (lx + hw) / font_px;
+        const int ci = static_cast<int>(fx);
+        if (ci < 0 || ci >= nchars) return false;
+        int idx = static_cast<int>(text[static_cast<size_t>(ci)]) - 32;
+        if (idx <= 0 || idx >= static_cast<int>(kFont8x8.size())) return false;
+        const int gx = std::clamp(static_cast<int>((fx - static_cast<float>(ci)) * 8.0f), 0, 7);
+        const int gy = std::clamp(static_cast<int>((ly + hh) / scale), 0, 7);
+        return ((kFont8x8[static_cast<size_t>(idx)][static_cast<size_t>(gy)] >> (7 - gx)) & 1u) != 0u;
+    };
+
+    const float halo = std::max(1.0f, scale * 0.7f);
+    for (int py = min_y; py <= max_y; ++py) {
+        const float dy = static_cast<float>(py) + 0.5f - cy;
+        for (int px = min_x; px <= max_x; ++px) {
+            const float dx = static_cast<float>(px) + 0.5f - cx;
+            const float lx = dx * c + dy * s;
+            const float ly = -dx * s + dy * c;
+            if (lx < -hw - halo || lx > hw + halo || ly < -hh - halo || ly > hh + halo) continue;
+            const size_t off = (static_cast<size_t>(py) * static_cast<size_t>(w) + static_cast<size_t>(px)) * 4u;
+            if (sample_glyph(lx, ly)) {
+                rgba[off + 0u] = fr;
+                rgba[off + 1u] = fg;
+                rgba[off + 2u] = fb;
+            } else if (sample_glyph(lx - halo, ly) || sample_glyph(lx + halo, ly) ||
+                       sample_glyph(lx, ly - halo) || sample_glyph(lx, ly + halo)) {
+                rgba[off + 0u] = static_cast<uint8_t>(rgba[off + 0u] / 4u + 4u);
+                rgba[off + 1u] = static_cast<uint8_t>(rgba[off + 1u] / 4u + 6u);
+                rgba[off + 2u] = static_cast<uint8_t>(rgba[off + 2u] / 4u + 11u);
+            }
+        }
+    }
+}
+
+bool update_road_texture_overlay(Scene& scene,
+                                 const RoadLabelIndex& roads,
+                                 bool enabled,
+                                 uint32_t hovered_nid) {
+    struct RingCache {
+        uint32_t last_gen = 0u;
+        bool last_enabled = false;
+        uint32_t last_hovered = UINT32_MAX;
+        float last_yaw = 1e9f;
+    };
+    static std::array<RingCache, Scene::kDetailRingCount> s_cache{};
+    const Vec3 rgt = scene.camera.right();
+    const float yaw = scene.camera.yaw;
+    bool any_changed = false;
+
+    for (int r = 0; r < Scene::kDetailRingCount; ++r) {
+        auto& ring = scene.detail_rings[static_cast<size_t>(r)];
+        auto& c = s_cache[static_cast<size_t>(r)];
+        if (ring.uv_rect.z <= 0.0f || ring.base_rgba.size() != ring.rgba.size() || ring.base_rgba.empty()) {
+            c.last_gen = ring.content_gen;
+            c.last_enabled = false;
+            c.last_hovered = UINT32_MAX;
+            continue;
+        }
+        const float dyaw = std::fabs(std::remainder(yaw - c.last_yaw, kTwoPi));
+        const bool need = (ring.content_gen != c.last_gen) ||
+                          (enabled != c.last_enabled) ||
+                          (enabled && (hovered_nid != c.last_hovered || dyaw > 0.55f));
+        if (!need) continue;
+
+        std::memcpy(ring.rgba.data(), ring.base_rgba.data(), ring.base_rgba.size());
+        if (enabled && roads.loaded()) {
+            const float wx0 = ring.world_rect.x;
+            const float wz0 = ring.world_rect.y;
+            const float wx1 = ring.world_rect.z;
+            const float wz1 = ring.world_rect.w;
+            if (hovered_nid != UINT32_MAX) {
+                std::vector<ScreenSegment> segs;
+                float half_w_px = 4.0f;
+                roads.query_tile_road_highlight(hovered_nid, wx0, wz0, wx1, wz1, ring.width, segs, half_w_px);
+                for (const auto& s : segs) {
+                    stamp_capsule_rgba(ring.rgba.data(), ring.width, ring.height,
+                                       s.x0, s.y0, s.x1, s.y1, half_w_px * 1.45f, 251u, 191u, 36u, 0.58f);
+                }
+                for (const auto& s : segs) {
+                    stamp_capsule_rgba(ring.rgba.data(), ring.width, ring.height,
+                                       s.x0, s.y0, s.x1, s.y1, half_w_px * 0.55f, 254u, 249u, 195u, 0.90f);
+                }
+            }
+            std::vector<TileRoadLabel> labels;
+            roads.query_tile_road_labels(wx0, wz0, wx1, wz1, ring.width, rgt.x, rgt.z, 24u, labels);
+            const auto& names = roads.names();
+            for (const auto& l : labels) {
+                const bool is_hov = (l.name_idx == hovered_nid);
+                const std::string text = truncate_ascii(names[l.name_idx].primary, 22u);
+                stamp_text_rotated_rgba(ring.rgba.data(), ring.width, ring.height,
+                                        l.px, l.py, text, l.angle_rad, l.font_px,
+                                        is_hov ? 254u : 248u, is_hov ? 240u : 250u, is_hov ? 138u : 252u);
+            }
+        }
+        ring.dirty = true;
+        c.last_gen = ring.content_gen;
+        c.last_enabled = enabled;
+        c.last_hovered = hovered_nid;
+        c.last_yaw = yaw;
+        any_changed = true;
+    }
+    return any_changed;
+}
+
 void draw_nav_overlay(UiContext& ui,
                       const Scene& scene,
                       std::string_view scene_name,
@@ -871,7 +1288,8 @@ void draw_nav_overlay(UiContext& ui,
                       const RoadLabelIndex* roads,
                       int fb_width,
                       int fb_height,
-                      float left_panel_right_x) {
+                      float left_panel_right_x,
+                      uint32_t hovered_nid) {
     if (fb_width <= 320 || fb_height <= 180) return;
 
     const Vec3 eye = scene.camera.position();
@@ -880,69 +1298,13 @@ void draw_nav_overlay(UiContext& ui,
     const float gy = is_taipei ? ground.sample_y(eye.x, eye.z) : 0.0f;
     const float alt_m = std::max(0.0f, (eye.y - gy) * 100.0f);
 
-    // Top-right glassmorphic HUD card geometry (reserved so projected pins stay clear)
+    // Top-right glassmorphic HUD card geometry (road names & hover highlight live directly in road texture!)
     constexpr float kCardW = 456.0f;
     constexpr float kCardH = 78.0f;
     const float card_x = std::max(left_panel_right_x + 12.0f, static_cast<float>(fb_width) - kCardW - 16.0f);
     constexpr float kCardY = 16.0f;
 
-    // 1. Project road labels & hit-test rotated badge OBBs for hover road highlighting
-    if (is_taipei && roads != nullptr && roads->loaded()) {
-        NavViewport vp{};
-        vp.left = 0.0f;
-        vp.top = 0.0f;
-        vp.width = static_cast<float>(fb_width);
-        vp.height = static_cast<float>(fb_height);
-        vp.min_x = left_panel_right_x + 48.0f;
-        vp.avoid_right_x = card_x - 40.0f;
-        vp.avoid_top_y = kCardY + kCardH + 28.0f;
-        vp.min_sep_x = 165.0f;
-        vp.min_sep_y = 28.0f;
-        vp.max_labels = 10u;
-
-        std::vector<ProjectedRoadLabel> placed;
-        roads->project_road_labels(scene.camera, alt_m, vp, ground, placed);
-
-        constexpr float kBadgeScale = 1.15f;
-        uint32_t hovered_nid = UINT32_MAX;
-        const auto& names = roads->names();
-        for (const auto& p : placed) {
-            const std::string label = truncate_ascii(names[p.name_idx].primary, 26u);
-            const float gw = 8.0f * kBadgeScale;
-            const float hw = (static_cast<float>(label.size()) * gw + 12.0f) * 0.5f + 3.0f;
-            const float hh = (gw + 8.0f) * 0.5f + 3.0f;
-            const float mdx = ui.mouse_x - p.sx;
-            const float mdy = ui.mouse_y - p.sy;
-            const float ca = std::cos(-p.angle_rad);
-            const float sa = std::sin(-p.angle_rad);
-            const float lx = mdx * ca - mdy * sa;
-            const float ly = mdx * sa + mdy * ca;
-            if (std::fabs(lx) <= hw && std::fabs(ly) <= hh) {
-                hovered_nid = p.name_idx;
-                break;
-            }
-        }
-
-        // Draw highlighted road polylines underneath badges
-        if (hovered_nid != UINT32_MAX) {
-            std::vector<ScreenSegment> segs;
-            roads->project_road_highlight(hovered_nid, scene.camera, vp, ground, segs);
-            for (const auto& s : segs) {
-                ui_draw_line(ui, s.x0, s.y0, s.x1, s.y1, 7.0f, 0.98f, 0.75f, 0.14f, 0.35f);
-            }
-            for (const auto& s : segs) {
-                ui_draw_line(ui, s.x0, s.y0, s.x1, s.y1, 2.5f, 1.00f, 0.97f, 0.78f, 0.95f);
-            }
-        }
-
-        // Draw tilted road name badges
-        for (const auto& p : placed) {
-            const std::string label = truncate_ascii(names[p.name_idx].primary, 26u);
-            ui_draw_badge_rotated(ui, p.sx, p.sy, label, p.angle_rad, kBadgeScale, p.name_idx == hovered_nid);
-        }
-    }
-
-    // 2. Top-right HUD card with vector compass dial
+    // Top-right HUD card with vector compass dial
     ui_draw_rect(ui, card_x, kCardY, kCardW, kCardH, 0.05f, 0.06f, 0.09f, 0.82f);
     ui_draw_rect(ui, card_x, kCardY, kCardW, 1.0f, 0.35f, 0.45f, 0.62f, 0.84f);
     ui_draw_rect(ui, card_x, kCardY + kCardH - 1.0f, kCardW, 1.0f, 0.35f, 0.45f, 0.62f, 0.84f);
@@ -970,28 +1332,35 @@ void draw_nav_overlay(UiContext& ui,
     ui_draw_text(ui, line2, tx, kCardY + 32.0f, 1.22f, 0.82f, 0.86f, 0.92f);
 
     std::string line3;
+    bool is_hov_line = false;
     if (is_taipei && roads != nullptr && roads->loaded()) {
-        const NearestRoadResult nr = roads->find_nearest(eye.x, eye.z);
-        if (nr.found) {
-            char buf[160]{};
-            if (nr.has_cross) {
-                std::snprintf(buf, sizeof(buf), "%.*s x %.*s (%.0fm)",
-                              static_cast<int>(nr.primary.size()), nr.primary.data(),
-                              static_cast<int>(nr.cross.size()), nr.cross.data(),
-                              static_cast<double>(nr.primary_dist_m));
-            } else {
-                std::snprintf(buf, sizeof(buf), "%.*s (%.0fm)",
-                              static_cast<int>(nr.primary.size()), nr.primary.data(),
-                              static_cast<double>(nr.primary_dist_m));
-            }
-            line3 = truncate_ascii(buf, 38u);
+        if (hovered_nid != UINT32_MAX && hovered_nid < roads->names().size()) {
+            is_hov_line = true;
+            line3 = truncate_ascii("Hover: " + roads->names()[hovered_nid].primary, 38u);
         } else {
-            line3 = "Taipei City";
+            const NearestRoadResult nr = roads->find_nearest(eye.x, eye.z);
+            if (nr.found) {
+                char buf[160]{};
+                if (nr.has_cross) {
+                    std::snprintf(buf, sizeof(buf), "%.*s x %.*s (%.0fm)",
+                                  static_cast<int>(nr.primary.size()), nr.primary.data(),
+                                  static_cast<int>(nr.cross.size()), nr.cross.data(),
+                                  static_cast<double>(nr.primary_dist_m));
+                } else {
+                    std::snprintf(buf, sizeof(buf), "%.*s (%.0fm)",
+                                  static_cast<int>(nr.primary.size()), nr.primary.data(),
+                                  static_cast<double>(nr.primary_dist_m));
+                }
+                line3 = truncate_ascii(buf, 38u);
+            } else {
+                line3 = "Taipei City";
+            }
         }
     } else {
         line3 = truncate_ascii(scene_name, 38u);
     }
-    ui_draw_text(ui, line3, tx, kCardY + 52.0f, 1.20f, 0.49f, 0.82f, 0.99f);
+    ui_draw_text(ui, line3, tx, kCardY + 52.0f, 1.20f,
+                 is_hov_line ? 0.99f : 0.49f, is_hov_line ? 0.85f : 0.82f, is_hov_line ? 0.35f : 0.99f);
 }
 #endif
 

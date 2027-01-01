@@ -1,15 +1,37 @@
-  // Navigation HUD overlay: thin DOM/Canvas2D presenter over the C++23 Wasm SSOT nav core.
+  // Experimental branch: road names & hover highlight painted directly onto the ray-traced Ground-Detail textures
+  // using the C++23 Wasm SSOT nav core (zero shader changes, true occlusion & GI shading).
   const RT_CARDINALS = ["N", "NE", "E", "SE", "S", "SW", "W", "NW"];
-  const RT_LABEL_POOL_SIZE = 12;
 
   let rtRoadLoadState = "idle"; // idle | loading | ready | fallback
   let rtNavDemUploaded = false;
   let rtNavPosePtr = 0;
   let rtNavInitPending = false;
-  let rtLabelPool = [];
   let rtHoveredRoadNid = -1;
+  let rtStampedYaw = 1e9;
   let rtLastOverlayKey = "";
   let rtLastOverlayAt = 0;
+  let rtLastPickAt = 0;
+
+  const rtRingTexCache = [0, 1, 2].map(() => ({
+    baseCanvas: null,
+    workCanvas: null,
+    w: 0,
+    h: 0,
+    baseVersion: -1,
+    lastEnabled: false,
+    lastHovered: -1,
+    lastYaw: 1e9
+  }));
+
+  if (typeof window !== "undefined") {
+    window.__rtRoadTexStats = {
+      lastStampMs: 0,
+      lastHoverMs: 0,
+      stampedLabelCounts: [0, 0, 0],
+      hoveredNid: -1,
+      lastPickMs: 0
+    };
+  }
 
   function rtIsTaipeiScene() {
     return state.sceneId === "taipei_city" || state.sceneId === "__real_taipei";
@@ -50,23 +72,12 @@
     ];
   }
 
-  function rtSyncPinHoverClasses() {
-    for (let i = 0; i < rtLabelPool.length; i++) {
-      const slot = rtLabelPool[i];
-      slot.el.classList.toggle("rt-road-pin-hover", slot.nid >= 0 && slot.nid === rtHoveredRoadNid);
-    }
-  }
-
-  function rtClearRoadHighlightCanvas() {
-    if (!roadHlCanvas) return;
-    const ctx = roadHlCanvas.getContext("2d");
-    if (ctx) ctx.clearRect(0, 0, roadHlCanvas.width, roadHlCanvas.height);
-  }
-
   function rtClearHoveredRoad() {
-    rtHoveredRoadNid = -1;
-    rtSyncPinHoverClasses();
-    rtClearRoadHighlightCanvas();
+    if (rtHoveredRoadNid !== -1) {
+      rtHoveredRoadNid = -1;
+      if (typeof window !== "undefined" && window.__rtRoadTexStats) window.__rtRoadTexStats.hoveredNid = -1;
+      rtSyncRoadTextureOverlay(true);
+    }
   }
 
   function rtGetActiveCanvasRect() {
@@ -82,60 +93,204 @@
     return { left: 0, top: (sh - h) * 0.5, width: w, height: h };
   }
 
-  function rtDrawHoveredRoad() {
-    if (!roadHlCanvas) return;
-    const sw = Math.max(1, stage.clientWidth || canvas.width || 1280);
-    const sh = Math.max(1, stage.clientHeight || canvas.height || 720);
-    const dpr = Math.min((typeof window !== "undefined" && window.devicePixelRatio) ? window.devicePixelRatio : 1, 2);
-    const pw = Math.max(1, Math.round(sw * dpr));
-    const ph = Math.max(1, Math.round(sh * dpr));
-    if (roadHlCanvas.width !== pw || roadHlCanvas.height !== ph) {
-      roadHlCanvas.width = pw;
-      roadHlCanvas.height = ph;
-    }
-    const ctx = roadHlCanvas.getContext("2d");
-    if (!ctx) return;
-    ctx.setTransform(1, 0, 0, 1, 0, 0);
-    ctx.clearRect(0, 0, pw, ph);
+  function rtMakeCanvas(w, h) {
+    const c = document.createElement("canvas");
+    c.width = w;
+    c.height = h;
+    return c;
+  }
 
+  function rtWrapAngleDiff(a, b) {
+    let d = (a - b) % (Math.PI * 2);
+    if (d > Math.PI) d -= Math.PI * 2;
+    if (d < -Math.PI) d += Math.PI * 2;
+    return Math.abs(d);
+  }
+
+  function rtSyncRoadTextureOverlay(force = false, isHoverChange = false) {
+    if (!state.detailRings || !rtIsTaipeiScene()) return false;
     const ex = rtWasmExports;
-    if (!ex || !state.overlayEnabled || !rtIsTaipeiScene() || rtHoveredRoadNid < 0) return;
-    if (!rtEnsureNavWasmReady()) return;
+    const enabled = !!state.overlayEnabled && !!ex && rtEnsureNavWasmReady();
+    const t0 = performance.now();
+    const yaw = state.yaw;
+    const camRight = computeCamera(canvas.width / Math.max(1, canvas.height)).right;
+    let anyChanged = false;
 
+    for (let r = 0; r < DETAIL_RING_COUNT; r++) {
+      const ring = state.detailRings[r];
+      const cache = rtRingTexCache[r];
+      if (!ring || !ring.uvRect || ring.uvRect[2] <= 0 || ring.w < 32 || ring.h < 32 ||
+          !ring.worldRect || ring.worldRect[2] <= ring.worldRect[0]) {
+        cache.lastEnabled = false;
+        cache.baseVersion = -1;
+        if (typeof window !== "undefined" && window.__rtRoadTexStats) window.__rtRoadTexStats.stampedLabelCounts[r] = 0;
+        continue;
+      }
+
+      const yawMoved = rtWrapAngleDiff(yaw, cache.lastYaw) > 0.61; // ~35 deg
+      const needStamp = force ||
+        (ring.baseVersion !== cache.baseVersion) ||
+        (enabled !== cache.lastEnabled) ||
+        (enabled && (rtHoveredRoadNid !== cache.lastHovered || yawMoved));
+      if (!needStamp) continue;
+
+      if (!cache.baseCanvas || cache.w !== ring.w || cache.h !== ring.h) {
+        cache.baseCanvas = rtMakeCanvas(ring.w, ring.h);
+        cache.workCanvas = rtMakeCanvas(ring.w, ring.h);
+        cache.w = ring.w;
+        cache.h = ring.h;
+        cache.baseVersion = -1;
+      }
+
+      if (ring.baseVersion !== cache.baseVersion) {
+        const bctx = cache.baseCanvas.getContext("2d");
+        const clamped = new Uint8ClampedArray(ring.data.buffer, ring.data.byteOffset, ring.w * ring.h * 4);
+        bctx.putImageData(new ImageData(clamped, ring.w, ring.h), 0, 0);
+        cache.baseVersion = ring.baseVersion;
+      }
+
+      if (!enabled) {
+        ring.canvasSource = null;
+        ring.dirty = true;
+        cache.lastEnabled = false;
+        cache.lastHovered = -1;
+        cache.lastYaw = yaw;
+        if (typeof window !== "undefined" && window.__rtRoadTexStats) window.__rtRoadTexStats.stampedLabelCounts[r] = 0;
+        anyChanged = true;
+        continue;
+      }
+
+      const wctx = cache.workCanvas.getContext("2d");
+      wctx.setTransform(1, 0, 0, 1, 0, 0);
+      wctx.clearRect(0, 0, ring.w, ring.h);
+      wctx.drawImage(cache.baseCanvas, 0, 0);
+
+      const [wx0, wz0, wx1, wz1] = ring.worldRect;
+
+      // 1. Paint hovered road highlight directly onto the road asphalt texture
+      if (rtHoveredRoadNid >= 0) {
+        const hwPtr = rtNavPosePtr; // reuse 4 bytes of Wasm scratch
+        const nSegs = ex.rt_nav_tile_highlight(rtHoveredRoadNid >>> 0, wx0, wz0, wx1, wz1, ring.w, hwPtr);
+        if (nSegs > 0) {
+          const hwPx = Math.max(2.5, new Float32Array(ex.memory.buffer, hwPtr, 1)[0]);
+          const segPtr = ex.rt_nav_tile_hl_ptr();
+          if (segPtr) {
+            const segs = new Float32Array(ex.memory.buffer, segPtr, nSegs * 4);
+            wctx.save();
+            wctx.beginPath();
+            for (let i = 0; i < nSegs; i++) {
+              const o = i * 4;
+              wctx.moveTo(segs[o], segs[o + 1]);
+              wctx.lineTo(segs[o + 2], segs[o + 3]);
+            }
+            wctx.lineCap = "round";
+            wctx.lineJoin = "round";
+            // Outer warm amber road glow
+            wctx.strokeStyle = "rgba(251, 191, 36, 0.58)";
+            wctx.lineWidth = hwPx * 2.35;
+            wctx.stroke();
+            // Bright yellow-cream core strip
+            wctx.strokeStyle = "rgba(254, 249, 195, 0.88)";
+            wctx.lineWidth = hwPx * 0.90;
+            wctx.stroke();
+            wctx.restore();
+          }
+        }
+      }
+
+      // 2. Paint bilingual oriented road names directly onto the asphalt texture
+      const maxLbl = (r === 0) ? 28 : (r === 1 ? 26 : 18);
+      const nLbl = ex.rt_nav_tile_labels(wx0, wz0, wx1, wz1, ring.w, camRight[0], camRight[2], maxLbl);
+      if (nLbl > 0) {
+        const lptr = ex.rt_nav_tile_labels_ptr();
+        const lbuf = lptr ? new Float32Array(ex.memory.buffer, lptr, nLbl * 6) : null;
+        if (lbuf) {
+          wctx.textAlign = "center";
+          wctx.textBaseline = "middle";
+          wctx.lineJoin = "round";
+          wctx.miterLimit = 2;
+          for (let i = 0; i < nLbl; i++) {
+            const o = i * 6;
+            const nid = lbuf[o] | 0;
+            const px = lbuf[o + 2];
+            const py = lbuf[o + 3];
+            const ang = lbuf[o + 4];
+            const fpx = lbuf[o + 5];
+            const [pName, sName] = rtReadNavName(nid);
+            const primary = pName || sName;
+            if (!primary) continue;
+            const isHov = (nid === rtHoveredRoadNid);
+            wctx.save();
+            wctx.translate(px, py);
+            wctx.rotate(ang);
+            wctx.font = `700 ${fpx.toFixed(1)}px "Noto Sans TC", "Microsoft JhengHei", ui-sans-serif, system-ui, sans-serif`;
+            wctx.lineWidth = Math.max(isHov ? 3.5 : 2.5, fpx * (isHov ? 0.30 : 0.24));
+            wctx.strokeStyle = isHov ? "rgba(15, 23, 42, 0.96)" : "rgba(15, 23, 42, 0.92)";
+            wctx.fillStyle = isHov ? "#ffffff" : "#f8fafc";
+            const showEn = (r === 0 && !!sName && fpx >= 18);
+            const pyMain = showEn ? -fpx * 0.42 : 0;
+            wctx.strokeText(primary, 0, pyMain);
+            wctx.fillText(primary, 0, pyMain);
+            if (showEn) {
+              const epx = Math.max(10, fpx * 0.52);
+              wctx.font = `600 ${epx.toFixed(1)}px ui-sans-serif, system-ui, sans-serif`;
+              wctx.lineWidth = Math.max(isHov ? 2.4 : 1.8, epx * (isHov ? 0.30 : 0.24));
+              wctx.strokeText(sName, 0, fpx * 0.48);
+              wctx.fillStyle = isHov ? "#ffffff" : "#dbeafe";
+              wctx.fillText(sName, 0, fpx * 0.48);
+            }
+            wctx.restore();
+          }
+        }
+      }
+
+      ring.canvasSource = cache.workCanvas;
+      ring.dirty = true;
+      cache.lastEnabled = true;
+      cache.lastHovered = rtHoveredRoadNid;
+      cache.lastYaw = yaw;
+      if (typeof window !== "undefined" && window.__rtRoadTexStats) window.__rtRoadTexStats.stampedLabelCounts[r] = nLbl;
+      anyChanged = true;
+    }
+
+    if (anyChanged) {
+      rtStampedYaw = yaw;
+      const dt = performance.now() - t0;
+      if (typeof window !== "undefined" && window.__rtRoadTexStats) {
+        window.__rtRoadTexStats.lastStampMs = Number(dt.toFixed(2));
+        if (isHoverChange) window.__rtRoadTexStats.lastHoverMs = Number(dt.toFixed(2));
+        window.__rtRoadTexStats.hoveredNid = rtHoveredRoadNid;
+      }
+      state.frame = 0;
+    }
+    return anyChanged;
+  }
+
+  function rtPickRoadAtClientPos(clientX, clientY) {
+    if (!state.overlayEnabled || !rtIsTaipeiScene() || !rtWasmExports || !rtEnsureNavWasmReady()) return -1;
+    const now = performance.now();
+    if (now - rtLastPickAt < 25) return rtHoveredRoadNid;
+    rtLastPickAt = now;
+    const sr = stage.getBoundingClientRect();
+    const sx = clientX - sr.left;
+    const sy = clientY - sr.top;
     const rect = rtGetActiveCanvasRect();
-    const nSegs = ex.rt_nav_project_highlight(
-      rtHoveredRoadNid >>> 0,
+    const t0 = performance.now();
+    const nid = rtWasmExports.rt_nav_pick_road(
+      sx, sy,
       state.target[0], state.target[1], state.target[2],
       state.yaw, state.pitch, state.distance, state.fov,
       rect.left, rect.top, rect.width, rect.height
     );
-    if (nSegs <= 0) return;
-    const ptr = ex.rt_nav_hl_ptr();
-    if (!ptr) return;
-    const segs = new Float32Array(ex.memory.buffer, ptr, nSegs * 4);
-
-    ctx.save();
-    ctx.beginPath();
-    ctx.rect(rect.left * dpr, rect.top * dpr, rect.width * dpr, rect.height * dpr);
-    ctx.clip();
-    ctx.beginPath();
-    for (let i = 0; i < nSegs; i++) {
-      const o = i * 4;
-      ctx.moveTo(segs[o] * dpr, segs[o + 1] * dpr);
-      ctx.lineTo(segs[o + 2] * dpr, segs[o + 3] * dpr);
+    if (typeof window !== "undefined" && window.__rtRoadTexStats) {
+      window.__rtRoadTexStats.lastPickMs = Number((performance.now() - t0).toFixed(2));
     }
-    ctx.lineCap = "round";
-    ctx.lineJoin = "round";
-    ctx.strokeStyle = "rgba(251, 191, 36, 0.26)";
-    ctx.lineWidth = 10.0 * dpr;
-    ctx.stroke();
-    ctx.strokeStyle = "rgba(251, 191, 36, 0.68)";
-    ctx.lineWidth = 5.0 * dpr;
-    ctx.stroke();
-    ctx.strokeStyle = "rgba(254, 249, 195, 0.96)";
-    ctx.lineWidth = 2.2 * dpr;
-    ctx.stroke();
-    ctx.restore();
+    if (nid !== rtHoveredRoadNid) {
+      rtHoveredRoadNid = nid;
+      rtSyncRoadTextureOverlay(true, true);
+      updateNavOverlay(true);
+    }
+    return nid;
   }
 
   async function ensureRoadLabelsLoaded() {
@@ -163,6 +318,7 @@
       if (loaded > 0) {
         rtRoadLoadState = "ready";
         rtHoveredRoadNid = -1;
+        rtSyncRoadTextureOverlay(true);
         updateNavOverlay(true);
         return;
       }
@@ -171,95 +327,8 @@
       console.warn("[overlay] Using fallback road labels:", err.message || err);
       if (rtWasmExports) rtWasmExports.rt_nav_load_fallback();
       rtRoadLoadState = "fallback";
+      rtSyncRoadTextureOverlay(true);
     }
-  }
-
-  function rtEnsureLabelPool() {
-    if (!roadLabelsEl || rtLabelPool.length > 0) return;
-    for (let i = 0; i < RT_LABEL_POOL_SIZE; i++) {
-      const el = document.createElement("div");
-      el.className = "rt-road-pin";
-      const zh = document.createElement("span");
-      const en = document.createElement("span");
-      en.className = "rt-road-pin-en";
-      el.appendChild(zh);
-      el.appendChild(en);
-      const slot = { el, zh, en, nid: -1 };
-      el.addEventListener("pointerenter", () => {
-        if (slot.nid >= 0 && state.overlayEnabled && rtIsTaipeiScene()) {
-          rtHoveredRoadNid = slot.nid;
-          rtSyncPinHoverClasses();
-          rtDrawHoveredRoad();
-        }
-      });
-      el.addEventListener("pointerleave", () => {
-        if (rtHoveredRoadNid === slot.nid) {
-          rtHoveredRoadNid = -1;
-          rtSyncPinHoverClasses();
-          rtClearRoadHighlightCanvas();
-        }
-      });
-      roadLabelsEl.appendChild(el);
-      rtLabelPool.push(slot);
-    }
-  }
-
-  function rtUpdateProjectedRoadLabels(altM) {
-    if (!roadLabelsEl) return;
-    rtEnsureLabelPool();
-    const ex = rtWasmExports;
-    if (!ex || !rtIsTaipeiScene()) {
-      for (let i = 0; i < rtLabelPool.length; i++) {
-        rtLabelPool[i].nid = -1;
-        rtLabelPool[i].el.style.display = "none";
-      }
-      rtClearRoadHighlightCanvas();
-      return;
-    }
-    const rect = rtGetActiveCanvasRect();
-    const count = ex.rt_nav_project_labels(
-      state.target[0], state.target[1], state.target[2],
-      state.yaw, state.pitch, state.distance, state.fov,
-      altM,
-      rect.left, rect.top, rect.width, rect.height,
-      rtLabelPool.length
-    );
-    const ptr = count > 0 ? ex.rt_nav_labels_ptr() : 0;
-    const buf = (count > 0 && ptr) ? new Float32Array(ex.memory.buffer, ptr, count * 5) : null;
-    let hoveredStillVisible = false;
-
-    for (let i = 0; i < rtLabelPool.length; i++) {
-      const slot = rtLabelPool[i];
-      if (buf && i < count) {
-        const o = i * 5;
-        const nid = buf[o] | 0;
-        const sx = buf[o + 2];
-        const sy = buf[o + 3];
-        const angleDeg = buf[o + 4];
-        const [pName, sName] = rtReadNavName(nid);
-        slot.nid = nid;
-        slot.el.dataset.nid = String(nid);
-        slot.el.dataset.angle = angleDeg.toFixed(1);
-        slot.zh.textContent = pName || sName || "";
-        const showEn = !!sName && altM <= 180;
-        slot.en.textContent = showEn ? sName : "";
-        slot.en.style.display = showEn ? "" : "none";
-        slot.el.style.transform = `translate(${sx.toFixed(1)}px, ${sy.toFixed(1)}px) translate(-50%, -50%) rotate(${angleDeg.toFixed(1)}deg)`;
-        slot.el.style.display = "flex";
-        const isHover = (nid === rtHoveredRoadNid);
-        slot.el.classList.toggle("rt-road-pin-hover", isHover);
-        if (isHover) hoveredStillVisible = true;
-      } else {
-        slot.nid = -1;
-        slot.el.removeAttribute("data-nid");
-        slot.el.removeAttribute("data-angle");
-        slot.el.classList.remove("rt-road-pin-hover");
-        slot.el.style.display = "none";
-      }
-    }
-    if (rtHoveredRoadNid >= 0 && !hoveredStillVisible) rtHoveredRoadNid = -1;
-    if (rtHoveredRoadNid >= 0) rtDrawHoveredRoad();
-    else rtClearRoadHighlightCanvas();
   }
 
   function updateNavOverlay(force = false) {
@@ -274,11 +343,14 @@
     if (!rtEnsureNavWasmReady()) return;
 
     const now = performance.now();
-    const minInterval = rtHoveredRoadNid >= 0 ? 16 : 65;
-    const key = `${state.sceneId}|${state.target[0].toFixed(3)},${state.target[1].toFixed(3)},${state.target[2].toFixed(3)}|${state.yaw.toFixed(4)},${state.pitch.toFixed(4)},${state.distance.toFixed(3)},${state.fov.toFixed(1)}|${stage.clientWidth}x${stage.clientHeight}|${rtRoadLoadState}|${rtHoveredRoadNid}`;
-    if (!force && (key === rtLastOverlayKey || now - rtLastOverlayAt < minInterval)) return;
+    const key = `${state.sceneId}|${state.target[0].toFixed(3)},${state.target[1].toFixed(3)},${state.target[2].toFixed(3)}|${state.yaw.toFixed(4)},${state.pitch.toFixed(4)},${state.distance.toFixed(3)},${state.fov.toFixed(1)}|${rtRoadLoadState}|${rtHoveredRoadNid}`;
+    if (!force && (key === rtLastOverlayKey || now - rtLastOverlayAt < 65)) return;
     rtLastOverlayKey = key;
     rtLastOverlayAt = now;
+
+    // Keep floating 2D DOM pins and 2D highlight canvas hidden on this experimental branch
+    if (roadLabelsEl) roadLabelsEl.style.display = "none";
+    if (roadHlCanvas) roadHlCanvas.style.display = "none";
 
     const taipei = rtIsTaipeiScene();
     const ex = rtWasmExports;
@@ -300,6 +372,9 @@
 
     if (taipei) {
       ensureRoadLabelsLoaded();
+      if (rtWrapAngleDiff(state.yaw, rtStampedYaw) > 0.61) {
+        rtSyncRoadTextureOverlay(false);
+      }
       const lat = q[6], lon = q[7], altM = q[8];
       const primaryNid = Math.round(q[9]);
       const primaryDistM = q[10];
@@ -308,7 +383,19 @@
         navPosEl.textContent = `${lat.toFixed(5)}\u00b0N, ${lon.toFixed(5)}\u00b0E \u00b7 Alt ${Math.round(altM)}m (${eyeX.toFixed(1)}, ${eyeY.toFixed(2)}, ${eyeZ.toFixed(1)})`;
       }
       if (navRoadEl) {
-        if (primaryNid >= 0) {
+        if (rtHoveredRoadNid >= 0) {
+          const [hz, he] = rtReadNavName(rtHoveredRoadNid);
+          navRoadEl.style.color = "#fde047";
+          navRoadEl.textContent = `Hover: ${hz || he}`;
+          if (he && he !== hz) {
+            const sub = document.createElement("span");
+            sub.className = "rt-nav-road-en";
+            sub.style.color = "#fef08a";
+            sub.textContent = he;
+            navRoadEl.appendChild(sub);
+          }
+        } else if (primaryNid >= 0) {
+          navRoadEl.style.color = "";
           const [zh, en] = rtReadNavName(primaryNid);
           const xName = crossNid >= 0 ? rtReadNavName(crossNid)[0] : "";
           const xLabel = xName ? ` \u00d7 ${xName}` : "";
@@ -320,16 +407,16 @@
             navRoadEl.appendChild(sub);
           }
         } else {
+          navRoadEl.style.color = "";
           navRoadEl.textContent = rtRoadLoadState === "loading" ? "Loading road names..." : "Taipei City";
         }
       }
-      rtUpdateProjectedRoadLabels(altM);
     } else {
       if (navPosEl) navPosEl.textContent = `Pos (${eyeX.toFixed(2)}, ${eyeY.toFixed(2)}, ${eyeZ.toFixed(2)})`;
       if (navRoadEl) {
+        navRoadEl.style.color = "";
         const opt = sceneSel && sceneSel.selectedOptions && sceneSel.selectedOptions[0];
         navRoadEl.textContent = opt ? opt.textContent : state.sceneId;
       }
-      rtUpdateProjectedRoadLabels(0);
     }
   }
