@@ -79,8 +79,14 @@ typedef ptrdiff_t GLsizeiptr;
 #ifndef GL_R8
 #define GL_R8 0x8229
 #endif
+#ifndef GL_R32UI
+#define GL_R32UI 0x8236
+#endif
 #ifndef GL_RED
 #define GL_RED 0x1903
+#endif
+#ifndef GL_RED_INTEGER
+#define GL_RED_INTEGER 0x8D94
 #endif
 #ifndef GL_READ_WRITE
 #define GL_READ_WRITE 0x88BA
