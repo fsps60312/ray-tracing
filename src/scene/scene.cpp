@@ -415,6 +415,260 @@ void Scene::detect_sign_blases() noexcept {
     }
 }
 
+SceneRayHit Scene::raycast_primary(const Vec3& ro, const Vec3& rd) const noexcept {
+    SceneRayHit res{};
+    float best_t = 1e30f;
+    int best_sphere = -1;
+    int best_tri = -1;
+    bool best_is_inst = false;
+    int best_mat_ov = -1;
+
+    for (size_t i = 0u; i < spheres.size(); ++i) {
+        const Vec3 center = spheres[i].center_radius.xyz();
+        const float radius = spheres[i].center_radius.w;
+        const Vec3 oc = ro - center;
+        const float b = dot(oc, rd);
+        const float c = dot(oc, oc) - radius * radius;
+        const float disc = b * b - c;
+        if (disc > 0.0f) {
+            const float sqrt_d = std::sqrt(disc);
+            float t = -b - sqrt_d;
+            if (t < 0.001f) t = -b + sqrt_d;
+            if (t >= 0.001f && t < best_t) {
+                best_t = t;
+                best_sphere = static_cast<int>(i);
+                best_tri = -1;
+            }
+        }
+    }
+
+    const bool use_split = triangles.empty() && !tri_geom_cache.empty() &&
+                           tri_shade_cache.size() == tri_geom_cache.size();
+    const size_t ntris = use_split ? tri_geom_cache.size() : triangles.size();
+    const bool has_static = !bvh_nodes.empty() && tlas_root != 0 && ntris > 0u;
+    const bool has_tlas = tlas_root >= 0 &&
+                          static_cast<size_t>(tlas_root) < bvh_nodes.size() &&
+                          !instances.empty() && ntris > 0u;
+
+    if (has_static || has_tlas) {
+        auto make_inv = [](const Vec3& d) noexcept -> Vec3 {
+            return Vec3{
+                std::fabs(d.x) > 1e-8f ? 1.0f / d.x : (d.x >= 0.0f ? 1e30f : -1e30f),
+                std::fabs(d.y) > 1e-8f ? 1.0f / d.y : (d.y >= 0.0f ? 1e30f : -1e30f),
+                std::fabs(d.z) > 1e-8f ? 1.0f / d.z : (d.z >= 0.0f ? 1e30f : -1e30f),
+            };
+        };
+        auto hit_aabb_t = [](const Vec3& bmin, const Vec3& bmax,
+                             const Vec3& rro, const Vec3& inv_d, float tmax) noexcept -> float {
+            const float tx0 = (bmin.x - rro.x) * inv_d.x;
+            const float tx1 = (bmax.x - rro.x) * inv_d.x;
+            float tmin = std::max(0.0f, std::min(tx0, tx1));
+            float thit = std::min(tmax, std::max(tx0, tx1));
+            const float ty0 = (bmin.y - rro.y) * inv_d.y;
+            const float ty1 = (bmax.y - rro.y) * inv_d.y;
+            tmin = std::max(tmin, std::min(ty0, ty1));
+            thit = std::min(thit, std::max(ty0, ty1));
+            const float tz0 = (bmin.z - rro.z) * inv_d.z;
+            const float tz1 = (bmax.z - rro.z) * inv_d.z;
+            tmin = std::max(tmin, std::min(tz0, tz1));
+            thit = std::min(thit, std::max(tz0, tz1));
+            return (thit >= tmin) ? tmin : 1e30f;
+        };
+        auto fetch_geom = [&](int ti, Vec3& v0, Vec3& e1, Vec3& e2) noexcept {
+            if (use_split) {
+                const GpuTriGeom& g = tri_geom_cache[static_cast<size_t>(ti)];
+                v0 = g.v0_u0.xyz();
+                e1 = g.e1_v0.xyz();
+                e2 = g.e2_u1.xyz();
+            } else {
+                const GpuTriangle& t = triangles[static_cast<size_t>(ti)];
+                v0 = t.v0_u0.xyz();
+                e1 = t.e1_v0.xyz();
+                e2 = t.e2_u1.xyz();
+            }
+        };
+
+        struct StackEntry { int node; float t_min; };
+        std::array<StackEntry, 64> stack{};
+        const Vec3 inv_rd = make_inv(rd);
+        const auto* nodes = bvh_nodes.data();
+
+        if (has_static) {
+            int sp = 0;
+            const float root_t = hit_aabb_t(nodes[0].bmin_left.xyz(), nodes[0].bmax_count.xyz(), ro, inv_rd, best_t);
+            if (root_t < best_t) stack[static_cast<size_t>(sp++)] = {0, root_t};
+            while (sp > 0) {
+                const StackEntry cur = stack[static_cast<size_t>(--sp)];
+                if (cur.t_min >= best_t) continue;
+                const GpuBvhNode& node = nodes[static_cast<size_t>(cur.node)];
+                const int count = static_cast<int>(node.bmax_count.w + 0.5f);
+                const int offset = static_cast<int>(node.bmin_left.w + 0.5f);
+                if (count > 0) {
+                    for (int k = 0; k < count; ++k) {
+                        const int ti = offset + k;
+                        if (ti < 0 || static_cast<size_t>(ti) >= ntris) continue;
+                        Vec3 v0{}, e1{}, e2{};
+                        fetch_geom(ti, v0, e1, e2);
+                        const Vec3 pvec = cross(rd, e2);
+                        const float det = dot(e1, pvec);
+                        if (std::fabs(det) < 1e-7f) continue;
+                        const float inv_det = 1.0f / det;
+                        const Vec3 tvec = ro - v0;
+                        const float u = dot(tvec, pvec) * inv_det;
+                        if (u < 0.0f || u > 1.0f) continue;
+                        const Vec3 qvec = cross(tvec, e1);
+                        const float v = dot(rd, qvec) * inv_det;
+                        if (v < 0.0f || u + v > 1.0f) continue;
+                        const float t = dot(e2, qvec) * inv_det;
+                        if (t >= 0.001f && t < best_t) {
+                            best_t = t;
+                            best_tri = ti;
+                            best_is_inst = false;
+                            best_mat_ov = -1;
+                            best_sphere = -1;
+                        }
+                    }
+                } else {
+                    const int li = offset;
+                    const int ri = offset + 1;
+                    const float tl = hit_aabb_t(nodes[static_cast<size_t>(li)].bmin_left.xyz(), nodes[static_cast<size_t>(li)].bmax_count.xyz(), ro, inv_rd, best_t);
+                    const float tr = hit_aabb_t(nodes[static_cast<size_t>(ri)].bmin_left.xyz(), nodes[static_cast<size_t>(ri)].bmax_count.xyz(), ro, inv_rd, best_t);
+                    const bool hl = tl < best_t;
+                    const bool hr = tr < best_t;
+                    if (hl && hr) {
+                        if (sp + 2 <= 64) {
+                            if (tl < tr) { stack[static_cast<size_t>(sp++)] = {ri, tr}; stack[static_cast<size_t>(sp++)] = {li, tl}; }
+                            else         { stack[static_cast<size_t>(sp++)] = {li, tl}; stack[static_cast<size_t>(sp++)] = {ri, tr}; }
+                        }
+                    } else if (hl) {
+                        if (sp + 1 <= 64) stack[static_cast<size_t>(sp++)] = {li, tl};
+                    } else if (hr) {
+                        if (sp + 1 <= 64) stack[static_cast<size_t>(sp++)] = {ri, tr};
+                    }
+                }
+            }
+        }
+
+        if (has_tlas) {
+            const auto* insts = instances.data();
+            int sp = 0;
+            const float tlas_t = hit_aabb_t(nodes[static_cast<size_t>(tlas_root)].bmin_left.xyz(), nodes[static_cast<size_t>(tlas_root)].bmax_count.xyz(), ro, inv_rd, best_t);
+            if (tlas_t < best_t) stack[static_cast<size_t>(sp++)] = {tlas_root, tlas_t};
+            while (sp > 0) {
+                const StackEntry cur = stack[static_cast<size_t>(--sp)];
+                if (cur.t_min >= best_t) continue;
+                const GpuBvhNode& node = nodes[static_cast<size_t>(cur.node)];
+                const int count = static_cast<int>(node.bmax_count.w + 0.5f);
+                const int offset = static_cast<int>(node.bmin_left.w + 0.5f);
+                if (count > 0) {
+                    for (int k = 0; k < count; ++k) {
+                        const GpuInstance& inst = insts[static_cast<size_t>(offset + k)];
+                        const float sc = inst.pos_scale.w;
+                        const float inv_s = 1.0f / std::max(sc, 1e-5f);
+                        const Vec3 d = (ro - inst.pos_scale.xyz()) * inv_s;
+                        const float cy = inst.rot_blas.x;
+                        const float sy = inst.rot_blas.y;
+                        const Vec3 lro{d.x * cy - d.z * sy, d.y, d.x * sy + d.z * cy};
+                        const Vec3 lrd{rd.x * cy - rd.z * sy, rd.y, rd.x * sy + rd.z * cy};
+                        const Vec3 linv = make_inv(lrd);
+                        const int blas_root = static_cast<int>(inst.rot_blas.z + 0.5f);
+                        if (blas_root < 0 || static_cast<size_t>(blas_root) >= bvh_nodes.size()) continue;
+                        const int mat_ov = (inst.rot_blas.w >= -0.5f) ? static_cast<int>(inst.rot_blas.w + 0.5f) : -1;
+                        const int base_sp = sp;
+                        float max_lt = best_t * inv_s;
+                        const float blas_t = hit_aabb_t(nodes[static_cast<size_t>(blas_root)].bmin_left.xyz(), nodes[static_cast<size_t>(blas_root)].bmax_count.xyz(), lro, linv, max_lt);
+                        if (blas_t < max_lt && sp < 64) stack[static_cast<size_t>(sp++)] = {blas_root, blas_t};
+                        while (sp > base_sp) {
+                            const StackEntry bcur = stack[static_cast<size_t>(--sp)];
+                            max_lt = best_t * inv_s;
+                            if (bcur.t_min >= max_lt) continue;
+                            const GpuBvhNode& bnode = nodes[static_cast<size_t>(bcur.node)];
+                            const int bc = static_cast<int>(bnode.bmax_count.w + 0.5f);
+                            const int bo = static_cast<int>(bnode.bmin_left.w + 0.5f);
+                            if (bc > 0) {
+                                for (int m = 0; m < bc; ++m) {
+                                    const int ti = bo + m;
+                                    if (ti < 0 || static_cast<size_t>(ti) >= ntris) continue;
+                                    Vec3 v0{}, e1{}, e2{};
+                                    fetch_geom(ti, v0, e1, e2);
+                                    const Vec3 pvec = cross(lrd, e2);
+                                    const float det = dot(e1, pvec);
+                                    if (std::fabs(det) < 1e-7f) continue;
+                                    const float inv_det = 1.0f / det;
+                                    const Vec3 tvec = lro - v0;
+                                    const float u = dot(tvec, pvec) * inv_det;
+                                    if (u < 0.0f || u > 1.0f) continue;
+                                    const Vec3 qvec = cross(tvec, e1);
+                                    const float v = dot(lrd, qvec) * inv_det;
+                                    if (v < 0.0f || u + v > 1.0f) continue;
+                                    const float t = dot(e2, qvec) * inv_det * sc;
+                                    if (t >= 0.001f && t < best_t) {
+                                        best_t = t;
+                                        best_tri = ti;
+                                        best_is_inst = true;
+                                        best_mat_ov = mat_ov;
+                                        best_sphere = -1;
+                                    }
+                                }
+                            } else {
+                                max_lt = best_t * inv_s;
+                                const float tl = hit_aabb_t(nodes[static_cast<size_t>(bo)].bmin_left.xyz(), nodes[static_cast<size_t>(bo)].bmax_count.xyz(), lro, linv, max_lt);
+                                const float tr = hit_aabb_t(nodes[static_cast<size_t>(bo + 1)].bmin_left.xyz(), nodes[static_cast<size_t>(bo + 1)].bmax_count.xyz(), lro, linv, max_lt);
+                                const bool hl = tl < max_lt;
+                                const bool hr = tr < max_lt;
+                                if (hl && hr) {
+                                    if (sp + 2 <= 64) {
+                                        if (tl < tr) { stack[static_cast<size_t>(sp++)] = {bo + 1, tr}; stack[static_cast<size_t>(sp++)] = {bo, tl}; }
+                                        else         { stack[static_cast<size_t>(sp++)] = {bo, tl}; stack[static_cast<size_t>(sp++)] = {bo + 1, tr}; }
+                                    }
+                                } else if (hl) {
+                                    if (sp + 1 <= 64) stack[static_cast<size_t>(sp++)] = {bo, tl};
+                                } else if (hr) {
+                                    if (sp + 1 <= 64) stack[static_cast<size_t>(sp++)] = {bo + 1, tr};
+                                }
+                            }
+                        }
+                    }
+                } else {
+                    const int li = offset;
+                    const int ri = offset + 1;
+                    const float tl = hit_aabb_t(nodes[static_cast<size_t>(li)].bmin_left.xyz(), nodes[static_cast<size_t>(li)].bmax_count.xyz(), ro, inv_rd, best_t);
+                    const float tr = hit_aabb_t(nodes[static_cast<size_t>(ri)].bmin_left.xyz(), nodes[static_cast<size_t>(ri)].bmax_count.xyz(), ro, inv_rd, best_t);
+                    const bool hl = tl < best_t;
+                    const bool hr = tr < best_t;
+                    if (hl && hr) {
+                        if (sp + 2 <= 64) {
+                            if (tl < tr) { stack[static_cast<size_t>(sp++)] = {ri, tr}; stack[static_cast<size_t>(sp++)] = {li, tl}; }
+                            else         { stack[static_cast<size_t>(sp++)] = {li, tl}; stack[static_cast<size_t>(sp++)] = {ri, tr}; }
+                        }
+                    } else if (hl) {
+                        if (sp + 1 <= 64) stack[static_cast<size_t>(sp++)] = {li, tl};
+                    } else if (hr) {
+                        if (sp + 1 <= 64) stack[static_cast<size_t>(sp++)] = {ri, tr};
+                    }
+                }
+            }
+        }
+    }
+
+    if (best_tri >= 0) {
+        const Vec4 mat_p = use_split ? tri_shade_cache[static_cast<size_t>(best_tri)].mat_pad
+                                     : triangles[static_cast<size_t>(best_tri)].mat_pad;
+        res.hit = true;
+        res.is_tri = true;
+        res.t = best_t;
+        res.pos = ro + rd * best_t;
+        res.mat_idx = (best_is_inst && best_mat_ov >= 0) ? best_mat_ov : static_cast<int>(mat_p.x + 0.5f);
+    } else if (best_sphere >= 0) {
+        res.hit = true;
+        res.is_tri = false;
+        res.t = best_t;
+        res.pos = ro + rd * best_t;
+        res.mat_idx = best_sphere;
+    }
+    return res;
+}
+
 void Scene::finalize() {
     pack_texture_atlas();
     if (blueprint) {

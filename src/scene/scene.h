@@ -156,6 +156,14 @@ struct LodStats {
     size_t inst_culled = 0;
 };
 
+struct SceneRayHit {
+    bool hit = false;
+    bool is_tri = false;
+    float t = 1e30f;
+    Vec3 pos{};
+    int mat_idx = -1;
+};
+
 struct Scene {
     std::vector<GpuSphere> spheres;
     std::vector<GpuMaterial> materials;
@@ -256,6 +264,7 @@ struct Scene {
     void pack_texture_atlas();
     void rebuild_acceleration(bool consume_staging = true);
     void detect_sign_blases() noexcept;
+    [[nodiscard]] SceneRayHit raycast_primary(const Vec3& ro, const Vec3& rd) const noexcept;
     void finalize();
     bool rebuild_adaptive_lod(int budget = 0);
     bool update_adaptive_lod(float move_threshold = 1.2f);

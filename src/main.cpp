@@ -1000,7 +1000,7 @@ int main(int argc, char** argv) {
                     vp.height = static_cast<float>(input.fb_height);
                     const NavGroundSampler ground{scene.ground_rtg_decoded.get(), nullptr};
                     hovered_nid = road_labels.pick_road_at_screen_pos(
-                        ui.mouse_x, ui.mouse_y, scene.camera, vp, ground);
+                        ui.mouse_x, ui.mouse_y, scene.camera, vp, ground, &scene);
                 }
                 (void)update_road_texture_overlay(scene, road_labels, show_nav_overlay, hovered_nid);
             }

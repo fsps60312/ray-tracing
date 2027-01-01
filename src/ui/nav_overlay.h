@@ -158,10 +158,13 @@ public:
                                 const NavGroundSampler& ground,
                                 std::vector<ScreenSegment>& out) const;
 
+    [[nodiscard]] uint32_t pick_road_at_world_xz(float wx, float wz, float hit_t) const;
+
     [[nodiscard]] uint32_t pick_road_at_screen_pos(float sx, float sy,
                                                    const OrbitCamera& cam,
                                                    const NavViewport& vp,
-                                                   const NavGroundSampler& ground) const;
+                                                   const NavGroundSampler& ground,
+                                                   const Scene* scene = nullptr) const;
 
     [[nodiscard]] uint32_t find_road_for_sign(float wx, float wz,
                                               float dir_x, float dir_z,

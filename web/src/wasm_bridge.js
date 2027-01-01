@@ -264,6 +264,19 @@
           }, det.xfer);
           return;
         }
+        if (cmd === "pickRay") {
+          const p = ex.rt_alloc(20);
+          const ok = ex.rt_scene_pick_ray(
+            msg.handle | 0, msg.sx, msg.sy,
+            msg.tx, msg.ty, msg.tz, msg.yaw, msg.pitch, msg.dist, msg.fov,
+            msg.vpLeft, msg.vpTop, msg.vpW, msg.vpH, p
+          );
+          const out = new Float32Array(ex.memory.buffer, p, 5);
+          const res = { isGround: ok !== 0 && out[0] > 0.5, x: out[1], y: out[2], z: out[3], t: out[4] };
+          ex.rt_free(p);
+          self.postMessage({ id, ok: true, result: res });
+          return;
+        }
         if (cmd === "setRoughness") {
           ex.rt_scene_set_roughness(msg.handle | 0, msg.roughness);
           self.postMessage({ id, ok: true });
@@ -475,6 +488,18 @@
         detailUpdates: det.rings
       };
     }
+    if (cmd === "pickRay") {
+      const p = ex.rt_alloc(20);
+      const ok = ex.rt_scene_pick_ray(
+        msg.handle | 0, msg.sx, msg.sy,
+        msg.tx, msg.ty, msg.tz, msg.yaw, msg.pitch, msg.dist, msg.fov,
+        msg.vpLeft, msg.vpTop, msg.vpW, msg.vpH, p
+      );
+      const out = new Float32Array(ex.memory.buffer, p, 5);
+      const res = { isGround: ok !== 0 && out[0] > 0.5, x: out[1], y: out[2], z: out[3], t: out[4] };
+      ex.rt_free(p);
+      return res;
+    }
     if (cmd === "setRoughness") { ex.rt_scene_set_roughness(msg.handle | 0, msg.roughness); return true; }
     if (cmd === "destroy") { ex.rt_scene_destroy(msg.handle | 0); return true; }
     return null;
@@ -656,6 +681,17 @@
       return false;
     }).finally(() => {
       rtGroundInFlight = false;
+    });
+  }
+
+  function wasmPickRay(st, sx, sy, rect) {
+    if (!st.wasmHandle) return Promise.resolve({ isGround: false, x: 0, y: 0, z: 0, t: 0 });
+    return wasmDispatchScene("pickRay", {
+      handle: st.wasmHandle,
+      sx, sy,
+      tx: st.target[0], ty: st.target[1], tz: st.target[2],
+      yaw: st.yaw, pitch: st.pitch, dist: st.distance, fov: st.fov,
+      vpLeft: rect.left, vpTop: rect.top, vpW: rect.width, vpH: rect.height
     });
   }
 

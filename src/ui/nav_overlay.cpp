@@ -894,10 +894,98 @@ void RoadLabelIndex::project_road_highlight(uint32_t name_idx,
     }
 }
 
+uint32_t RoadLabelIndex::pick_road_at_world_xz(float wx, float wz, float hit_t) const {
+    if (anchors_.empty()) return UINT32_MAX;
+    const int cx = static_cast<int>(std::floor(wx / kCellSize));
+    const int cz = static_cast<int>(std::floor(wz / kCellSize));
+    struct Cand { uint32_t nid; uint8_t hw; };
+    std::vector<Cand> cands;
+    cands.reserve(32u);
+    for (int dz = -1; dz <= 1; ++dz) {
+        for (int dx = -1; dx <= 1; ++dx) {
+            const auto it = grid_.find(cell_key(cx + dx, cz + dz));
+            if (it == grid_.end()) continue;
+            for (const uint32_t idx : it->second) {
+                const auto& a = anchors_[idx];
+                bool found = false;
+                for (auto& c : cands) {
+                    if (c.nid == a.name_idx) {
+                        if (a.hw_class > c.hw) c.hw = a.hw_class;
+                        found = true;
+                        break;
+                    }
+                }
+                if (!found) cands.push_back(Cand{a.name_idx, a.hw_class});
+            }
+        }
+    }
+
+    auto seg_d2 = [](float px, float pz, float ax, float az, float bx, float bz) noexcept -> float {
+        const float abx = bx - ax, abz = bz - az;
+        const float ab2 = abx * abx + abz * abz;
+        float t = 0.0f;
+        if (ab2 > 1e-10f) {
+            t = clampf(((px - ax) * abx + (pz - az) * abz) / ab2, 0.0f, 1.0f);
+        }
+        const float dx = px - (ax + abx * t);
+        const float dz = pz - (az + abz * t);
+        return dx * dx + dz * dz;
+    };
+    auto road_half_w = [](uint8_t hw) noexcept -> float {
+        if (hw >= 5u) return 0.15f;
+        if (hw == 4u) return 0.135f;
+        if (hw == 3u) return 0.105f;
+        if (hw == 2u) return 0.080f;
+        return 0.055f;
+    };
+
+    const float dist_tol = 0.02f + std::min(0.25f, hit_t * 0.008f);
+    float best_d = 1e30f;
+    uint32_t best_nid = UINT32_MAX;
+    for (const auto& c : cands) {
+        const auto& polys = lines_for_name(c.nid);
+        if (polys.empty()) continue;
+        float min_d2 = 1e30f;
+        for (const auto& poly : polys) {
+            const size_t npts = poly.xz.size() / 2u;
+            for (size_t k = 0u; k + 1u < npts; ++k) {
+                const float d2 = seg_d2(wx, wz,
+                                        poly.xz[k * 2u], poly.xz[k * 2u + 1u],
+                                        poly.xz[(k + 1u) * 2u], poly.xz[(k + 1u) * 2u + 1u]);
+                if (d2 < min_d2) min_d2 = d2;
+            }
+        }
+        const float max_r = road_half_w(c.hw) + dist_tol;
+        if (min_d2 <= max_r * max_r) {
+            const float d = std::sqrt(min_d2);
+            if (d < best_d) { best_d = d; best_nid = c.nid; }
+        }
+    }
+    if (best_nid == UINT32_MAX) {
+        for (int dz = -1; dz <= 1; ++dz) {
+            for (int dx = -1; dx <= 1; ++dx) {
+                const auto it = grid_.find(cell_key(cx + dx, cz + dz));
+                if (it == grid_.end()) continue;
+                for (const uint32_t idx : it->second) {
+                    const auto& a = anchors_[idx];
+                    const float max_r = road_half_w(a.hw_class) + dist_tol;
+                    const float d2 = (a.x - wx) * (a.x - wx) + (a.z - wz) * (a.z - wz);
+                    if (d2 <= max_r * max_r) {
+                        const float d = std::sqrt(d2);
+                        if (d < best_d) { best_d = d; best_nid = a.name_idx; }
+                    }
+                }
+            }
+        }
+    }
+    return best_nid;
+}
+
 uint32_t RoadLabelIndex::pick_road_at_screen_pos(float sx, float sy,
                                                  const OrbitCamera& cam,
                                                  const NavViewport& vp,
-                                                 const NavGroundSampler& ground) const {
+                                                 const NavGroundSampler& ground,
+                                                 const Scene* scene) const {
     if (anchors_.empty() || vp.width <= 1.0f || vp.height <= 1.0f) return UINT32_MAX;
     const float u = (sx - vp.left) / vp.width;
     const float v = (sy - vp.top) / vp.height;
@@ -911,7 +999,15 @@ uint32_t RoadLabelIndex::pick_road_at_screen_pos(float sx, float sy,
     const Vec3 ro = cam.position();
     const Vec3 rd = normalize(cam.forward() + cam.right() * (ndc_x * half_w) + cam.up() * (ndc_y * half_h));
 
-    // Exponential raymarch against terrain DEM + 10-step bisection
+    // Exact 3D BVH+TLAS occlusion test: reject hover obstructed by buildings, viaducts, sidewalks, trees, vehicles, props, or sky!
+    if (scene != nullptr && !scene->bvh_nodes.empty()) {
+        const SceneRayHit rh = scene->raycast_primary(ro, rd);
+        if (!rh.hit || !rh.is_tri) return UINT32_MAX;
+        if (scene->ground_mat_index >= 0 && rh.mat_idx != scene->ground_mat_index) return UINT32_MAX;
+        return pick_road_at_world_xz(rh.pos.x, rh.pos.z, rh.t);
+    }
+
+    // Fallback: exponential raymarch against bare terrain DEM + 10-step bisection
     constexpr int kSteps = 96;
     constexpr float kTMin = 0.05f;
     constexpr float kTMax = 120.0f;
@@ -939,70 +1035,7 @@ uint32_t RoadLabelIndex::pick_road_at_screen_pos(float sx, float sy,
         else lo = mid;
     }
     const float hit_t = 0.5f * (lo + hi);
-    const float wx = ro.x + rd.x * hit_t;
-    const float wz = ro.z + rd.z * hit_t;
-
-    const int cx = static_cast<int>(std::floor(wx / kCellSize));
-    const int cz = static_cast<int>(std::floor(wz / kCellSize));
-    std::vector<uint32_t> cand_nids;
-    cand_nids.reserve(32u);
-    for (int dz = -1; dz <= 1; ++dz) {
-        for (int dx = -1; dx <= 1; ++dx) {
-            const auto it = grid_.find(cell_key(cx + dx, cz + dz));
-            if (it == grid_.end()) continue;
-            for (const uint32_t idx : it->second) {
-                const uint32_t nid = anchors_[idx].name_idx;
-                if (std::find(cand_nids.begin(), cand_nids.end(), nid) == cand_nids.end()) {
-                    cand_nids.push_back(nid);
-                }
-            }
-        }
-    }
-
-    auto seg_d2 = [](float px, float pz, float ax, float az, float bx, float bz) noexcept -> float {
-        const float abx = bx - ax, abz = bz - az;
-        const float ab2 = abx * abx + abz * abz;
-        float t = 0.0f;
-        if (ab2 > 1e-10f) {
-            t = clampf(((px - ax) * abx + (pz - az) * abz) / ab2, 0.0f, 1.0f);
-        }
-        const float dx = px - (ax + abx * t);
-        const float dz = pz - (az + abz * t);
-        return dx * dx + dz * dz;
-    };
-
-    float best_d2 = 1e30f;
-    uint32_t best_nid = UINT32_MAX;
-    for (const uint32_t nid : cand_nids) {
-        const auto& polys = lines_for_name(nid);
-        if (!polys.empty()) {
-            for (const auto& poly : polys) {
-                const size_t npts = poly.xz.size() / 2u;
-                for (size_t k = 0u; k + 1u < npts; ++k) {
-                    const float d2 = seg_d2(wx, wz,
-                                            poly.xz[k * 2u], poly.xz[k * 2u + 1u],
-                                            poly.xz[(k + 1u) * 2u], poly.xz[(k + 1u) * 2u + 1u]);
-                    if (d2 < best_d2) { best_d2 = d2; best_nid = nid; }
-                }
-            }
-        }
-    }
-    if (best_nid == UINT32_MAX) {
-        for (int dz = -1; dz <= 1; ++dz) {
-            for (int dx = -1; dx <= 1; ++dx) {
-                const auto it = grid_.find(cell_key(cx + dx, cz + dz));
-                if (it == grid_.end()) continue;
-                for (const uint32_t idx : it->second) {
-                    const auto& a = anchors_[idx];
-                    const float d2 = (a.x - wx) * (a.x - wx) + (a.z - wz) * (a.z - wz);
-                    if (d2 < best_d2) { best_d2 = d2; best_nid = a.name_idx; }
-                }
-            }
-        }
-    }
-    const float max_dist = clampf(0.14f + hit_t * 0.014f, 0.14f, 0.65f);
-    if (best_nid == UINT32_MAX || best_d2 > max_dist * max_dist) return UINT32_MAX;
-    return best_nid;
+    return pick_road_at_world_xz(ro.x + rd.x * hit_t, ro.z + rd.z * hit_t, hit_t);
 }
 
 uint32_t RoadLabelIndex::find_road_for_sign(float wx, float wz,

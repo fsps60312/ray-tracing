@@ -13,6 +13,9 @@
   let rtLastOverlayKey = "";
   let rtLastOverlayAt = 0;
   let rtLastPickAt = 0;
+  let rtPickSeq = 0;
+  let rtPickInFlight = false;
+  let rtPendingPickClient = null;
   let rtSignCanvas = null;
   let rtSignCtx = null;
   const rtSignSlotsSeen = new Set();
@@ -226,6 +229,8 @@
   }
 
   function rtClearHoveredRoad() {
+    rtPickSeq++;
+    rtPendingPickClient = null;
     if (rtHoveredRoadNid !== -1) {
       rtHoveredRoadNid = -1;
       if (typeof window !== "undefined" && window.__rtRoadTexStats) window.__rtRoadTexStats.hoveredNid = -1;
@@ -362,6 +367,42 @@
 
   function rtPickRoadAtClientPos(clientX, clientY) {
     if (!state.overlayEnabled || !rtIsTaipeiScene() || !rtWasmExports || !rtEnsureNavWasmReady()) return -1;
+    if (state.wasmHandle > 0 && state.groundMatIndex >= 0 && typeof wasmPickRay === "function") {
+      if (rtPickInFlight) {
+        rtPendingPickClient = [clientX, clientY];
+        return rtHoveredRoadNid;
+      }
+      rtLastPickAt = performance.now();
+      const sr = stage.getBoundingClientRect();
+      const sx = clientX - sr.left;
+      const sy = clientY - sr.top;
+      const rect = rtGetActiveCanvasRect();
+      const seq = ++rtPickSeq;
+      const t0 = performance.now();
+      rtPickInFlight = true;
+      wasmPickRay(state, sx, sy, rect).then((res) => {
+        if (seq !== rtPickSeq || !state.overlayEnabled) return;
+        const nid = (res && res.isGround)
+          ? rtWasmExports.rt_nav_pick_road_xz(res.x, res.z, res.t)
+          : -1;
+        if (typeof window !== "undefined" && window.__rtRoadTexStats) {
+          window.__rtRoadTexStats.lastPickMs = Number((performance.now() - t0).toFixed(2));
+        }
+        if (nid !== rtHoveredRoadNid) {
+          rtHoveredRoadNid = nid;
+          rtSyncRoadTextureOverlay(true, true);
+          updateNavOverlay(true);
+        }
+      }).catch(() => {}).finally(() => {
+        rtPickInFlight = false;
+        if (rtPendingPickClient && state.overlayEnabled) {
+          const [nx, ny] = rtPendingPickClient;
+          rtPendingPickClient = null;
+          rtPickRoadAtClientPos(nx, ny);
+        }
+      });
+      return rtHoveredRoadNid;
+    }
     const now = performance.now();
     if (now - rtLastPickAt < 25) return rtHoveredRoadNid;
     rtLastPickAt = now;

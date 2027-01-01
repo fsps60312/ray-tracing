@@ -981,6 +981,71 @@ int main() {
                 "pole sign uses reflective slot material");
         std::printf("[test] Dynamic 3D street signs OK (atlas=%dx%d base_mat=%d cant_ov=%d pole_ov=%d)\n",
                     sign_sc.atlas_width, sign_sc.atlas_height, sign_sc.sign_mat_base, ov0, ov1);
+
+        // Test exact 3D BVH+TLAS primary-ray road occlusion picking (both interleaved & split triangle buffers)
+        auto make_tri = [](const rt::Vec3& a, const rt::Vec3& b, const rt::Vec3& c, int mat_idx) {
+            const rt::Vec3 e1 = b - a;
+            const rt::Vec3 e2 = c - a;
+            const rt::Vec3 n = rt::normalize(rt::cross(e1, e2));
+            return rt::GpuTriangle{
+                {a.x, a.y, a.z, 0.0f},
+                {e1.x, e1.y, e1.z, 0.0f},
+                {e2.x, e2.y, e2.z, 0.0f},
+                {n.x, n.y, n.z, 0.0f},
+                {n.x, n.y, n.z, 0.0f},
+                {n.x, n.y, n.z, 0.0f},
+                {static_cast<float>(mat_idx), 0.0f, 0.0f, 0.0f},
+            };
+        };
+        // Straight-down hit onto ground near known anchor vs occluded center under slab
+        rt::Vec3 road_pt{16.1f, 0.0f, 11.4f};
+        for (const auto& a : rli.anchors()) {
+            if (a.name_idx == nr.primary_name_idx) { road_pt = {a.x, 0.0f, a.z}; break; }
+        }
+        rt::Scene occ2;
+        occ2.ground_mat_index = 0;
+        occ2.triangles.push_back(make_tri({road_pt.x - 2.0f, 0.0f, road_pt.z + 2.0f},
+                                          {road_pt.x + 2.0f, 0.0f, road_pt.z + 2.0f},
+                                          {road_pt.x + 2.0f, 0.0f, road_pt.z - 2.0f}, 0));
+        occ2.triangles.push_back(make_tri({road_pt.x - 2.0f, 0.0f, road_pt.z + 2.0f},
+                                          {road_pt.x + 2.0f, 0.0f, road_pt.z - 2.0f},
+                                          {road_pt.x - 2.0f, 0.0f, road_pt.z - 2.0f}, 0));
+        // Slab covering ONLY the right half (x >= road_pt.x) so left ray is unobstructed and center/right is blocked
+        occ2.triangles.push_back(make_tri({road_pt.x, 0.5f, road_pt.z + 1.0f},
+                                          {road_pt.x + 1.0f, 0.5f, road_pt.z + 1.0f},
+                                          {road_pt.x + 1.0f, 0.5f, road_pt.z - 1.0f}, 1));
+        occ2.triangles.push_back(make_tri({road_pt.x, 0.5f, road_pt.z + 1.0f},
+                                          {road_pt.x + 1.0f, 0.5f, road_pt.z - 1.0f},
+                                          {road_pt.x, 0.5f, road_pt.z - 1.0f}, 1));
+        occ2.rebuild_acceleration(true);
+
+        rt::OrbitCamera oc_cam{};
+        oc_cam.target = {road_pt.x - 0.01f, 0.0f, road_pt.z};
+        oc_cam.yaw = 0.0f; oc_cam.pitch = 1.45f; oc_cam.distance = 2.0f; oc_cam.fov_deg = 45.0f;
+        const auto h_unocc = occ2.raycast_primary({road_pt.x - 0.01f, 2.0f, road_pt.z}, {0.0f, -1.0f, 0.0f});
+        const auto h_occ = occ2.raycast_primary({road_pt.x + 0.01f, 2.0f, road_pt.z}, {0.0f, -1.0f, 0.0f});
+        require(h_unocc.hit && h_unocc.is_tri && h_unocc.mat_idx == 0, "unobstructed ray hits road ground");
+        require(h_occ.hit && h_occ.is_tri && h_occ.mat_idx == 1, "obstructed ray hits occluding building");
+        require(rli.pick_road_at_screen_pos(640.0f, 360.0f, oc_cam, vp, ground, &occ2) != UINT32_MAX,
+                "unobstructed pick returns road");
+        oc_cam.target = {road_pt.x + 0.01f, 0.0f, road_pt.z};
+        require(rli.pick_road_at_screen_pos(640.0f, 360.0f, oc_cam, vp, ground, &occ2) == UINT32_MAX,
+                "obstructed pick returns UINT32_MAX");
+
+        // Verify Wasm split tri_geom_cache + tri_shade_cache path (triangles cleared)
+        occ2.tri_geom_cache.resize(occ2.triangles.size());
+        occ2.tri_shade_cache.resize(occ2.triangles.size());
+        for (size_t i = 0u; i < occ2.triangles.size(); ++i) {
+            const auto& t = occ2.triangles[i];
+            occ2.tri_geom_cache[i] = {t.v0_u0, t.e1_v0, t.e2_u1};
+            occ2.tri_shade_cache[i] = {t.n0_v1, t.n1_u2, t.n2_v2, t.mat_pad};
+        }
+        occ2.triangles.clear();
+        const auto hs_unocc = occ2.raycast_primary({road_pt.x - 0.01f, 2.0f, road_pt.z}, {0.0f, -1.0f, 0.0f});
+        const auto hs_occ = occ2.raycast_primary({road_pt.x + 0.01f, 2.0f, road_pt.z}, {0.0f, -1.0f, 0.0f});
+        require(hs_unocc.hit && hs_unocc.mat_idx == 0 && hs_occ.hit && hs_occ.mat_idx == 1,
+                "split tri_geom_cache/tri_shade_cache raycast matches interleaved");
+        std::printf("[test] Road occlusion pick OK (interleaved + split BVH verified)\n");
     }
 
     std::printf("ALL TESTS PASSED\n");

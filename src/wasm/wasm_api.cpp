@@ -790,6 +790,52 @@ const float* rt_nav_hl_ptr() {
     return g_nav_hl_buf.empty() ? nullptr : g_nav_hl_buf.data();
 }
 
+RT_EXPORT(rt_scene_pick_ray)
+int32_t rt_scene_pick_ray(int32_t handle,
+                          float sx, float sy,
+                          float tx, float ty, float tz,
+                          float yaw, float pitch, float dist, float fov,
+                          float vp_left, float vp_top, float vp_w, float vp_h,
+                          float* out5) {
+    if (out5) { out5[0] = 0.0f; out5[1] = 0.0f; out5[2] = 0.0f; out5[3] = 0.0f; out5[4] = 0.0f; }
+    auto* slot = get_scene_slot(handle);
+    if (!slot || vp_w <= 1.0f || vp_h <= 1.0f) return 0;
+    const float u = (sx - vp_left) / vp_w;
+    const float v = (sy - vp_top) / vp_h;
+    if (u < 0.0f || u > 1.0f || v < 0.0f || v > 1.0f) return 0;
+    rt::OrbitCamera cam{};
+    cam.target = {tx, ty, tz};
+    cam.yaw = yaw;
+    cam.pitch = pitch;
+    cam.distance = dist;
+    cam.fov_deg = fov;
+    const float ndc_x = u * 2.0f - 1.0f;
+    const float ndc_y = 1.0f - v * 2.0f;
+    const float aspect = vp_w / std::max(1.0f, vp_h);
+    const float half_h = std::tan(rt::deg_to_rad(cam.fov_deg * 0.5f));
+    const float half_w = half_h * aspect;
+    const rt::Vec3 ro = cam.position();
+    const rt::Vec3 rd = rt::normalize(cam.forward() + cam.right() * (ndc_x * half_w) + cam.up() * (ndc_y * half_h));
+    const rt::SceneRayHit rh = slot->scene.raycast_primary(ro, rd);
+    const bool ok = rh.hit && rh.is_tri &&
+                    (slot->scene.ground_mat_index < 0 || rh.mat_idx == slot->scene.ground_mat_index);
+    if (out5) {
+        out5[0] = ok ? 1.0f : 0.0f;
+        out5[1] = rh.pos.x;
+        out5[2] = rh.pos.y;
+        out5[3] = rh.pos.z;
+        out5[4] = rh.t;
+    }
+    return ok ? 1 : 0;
+}
+
+RT_EXPORT(rt_nav_pick_road_xz)
+int32_t rt_nav_pick_road_xz(float wx, float wz, float hit_t) {
+    if (!g_nav_roads.loaded()) return -1;
+    const uint32_t nid = g_nav_roads.pick_road_at_world_xz(wx, wz, hit_t);
+    return (nid == UINT32_MAX) ? -1 : static_cast<int32_t>(nid);
+}
+
 RT_EXPORT(rt_nav_pick_road)
 int32_t rt_nav_pick_road(float sx, float sy,
                          float tx, float ty, float tz,

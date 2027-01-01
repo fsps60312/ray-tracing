@@ -366,8 +366,22 @@ function buildBodyHarness(mode, cfg) {
       const sppBeforeHover = parseSpp(statsEl.textContent || "");
       await captureShot("exp_road_tex_labels.png");
 
-      // Sweep pointer across lower-center road surface to trigger terrain raymarch hover pick & ZERO-RESET decal highlight
+      // First hover over the large foreground building on the left — MUST NOT pick/highlight the road behind it!
       const cr = canvasEl.getBoundingClientRect();
+      canvasEl.dispatchEvent(new PointerEvent("pointermove", {
+        pointerId: 1, pointerType: "mouse",
+        clientX: cr.left + cr.width * 0.22, clientY: cr.top + cr.height * 0.45, bubbles: true
+      }));
+      await sleep(250);
+      const occludedCheckBefore = {
+        hoveredNid: window.__rtRoadTexStats ? window.__rtRoadTexStats.hoveredNid : -99,
+        decalsEnabled: window.__rtRoadTexStats ? window.__rtRoadTexStats.decalsEnabled : null,
+      };
+      if (occludedCheckBefore.hoveredNid !== -1 || occludedCheckBefore.decalsEnabled !== false) {
+        throw new Error("Building hover MUST NOT highlight obstructed road: " + JSON.stringify(occludedCheckBefore));
+      }
+
+      // Sweep pointer across unobstructed road surface to trigger exact 3D BVH+TLAS hover pick & ZERO-RESET decal highlight
       let pickedHover = -1;
       const probes = [[0.50, 0.52], [0.50, 0.62], [0.46, 0.58], [0.54, 0.58], [0.50, 0.45], [0.42, 0.65], [0.58, 0.65]];
       for (const [fx, fy] of probes) {
@@ -375,7 +389,7 @@ function buildBodyHarness(mode, cfg) {
           pointerId: 1, pointerType: "mouse",
           clientX: cr.left + cr.width * fx, clientY: cr.top + cr.height * fy, bubbles: true
         }));
-        await sleep(45);
+        await sleep(140);
         if (window.__rtRoadTexStats && window.__rtRoadTexStats.hoveredNid >= 0) {
           pickedHover = window.__rtRoadTexStats.hoveredNid;
           break;
@@ -390,11 +404,12 @@ function buildBodyHarness(mode, cfg) {
         lastPickMs: window.__rtRoadTexStats ? window.__rtRoadTexStats.lastPickMs : -1,
         sppBeforeHover,
         sppAfterHover,
+        sppAfterOccluded: -1,
         sppAfterUnhover: -1,
         sppAfterOff: -1,
       };
       if (pickedHover < 0) {
-        throw new Error("Hover raymarch did not pick any road: " + JSON.stringify(out.roadHighlight));
+        throw new Error("Hover raymarch did not pick any unobstructed road: " + JSON.stringify(out.roadHighlight));
       }
       if (!out.roadHighlight.roadReadout.startsWith("Hover:")) {
         throw new Error("Expected HUD card readout to show Hover: road name, got: " + JSON.stringify(out.roadHighlight));
@@ -405,13 +420,32 @@ function buildBodyHarness(mode, cfg) {
       await sleep(200);
       await captureShot("exp_road_tex_hover.png");
 
+      // Move pointer back onto the foreground building — highlight MUST clear immediately with ZERO accumulation reset!
+      canvasEl.dispatchEvent(new PointerEvent("pointermove", {
+        pointerId: 1, pointerType: "mouse",
+        clientX: cr.left + cr.width * 0.22, clientY: cr.top + cr.height * 0.45, bubbles: true
+      }));
+      await sleep(250);
+      const occludedCheckAfter = {
+        hoveredNid: window.__rtRoadTexStats ? window.__rtRoadTexStats.hoveredNid : -99,
+        decalsEnabled: window.__rtRoadTexStats ? window.__rtRoadTexStats.decalsEnabled : null,
+      };
+      const sppAfterOccluded = parseSpp(statsEl.textContent || "");
+      out.roadHighlight.sppAfterOccluded = sppAfterOccluded;
+      if (occludedCheckAfter.hoveredNid !== -1 || occludedCheckAfter.decalsEnabled !== false) {
+        throw new Error("Moving hover onto building failed to clear highlight: " + JSON.stringify(occludedCheckAfter));
+      }
+      if (sppAfterOccluded < sppAfterHover) {
+        throw new Error("Occluded hover clear reset path-tracer accumulation! " + JSON.stringify(out.roadHighlight));
+      }
+
       canvasEl.dispatchEvent(new PointerEvent("pointerleave", { bubbles: false, pointerType: "mouse" }));
       await sleep(250);
       const afterLeave = window.__rtRoadTexStats ? window.__rtRoadTexStats.hoveredNid : -99;
       if (afterLeave !== -1) throw new Error("Expected hoveredNid=-1 after pointerleave, got " + afterLeave);
       const sppAfterUnhover = parseSpp(statsEl.textContent || "");
       out.roadHighlight.sppAfterUnhover = sppAfterUnhover;
-      if (sppAfterUnhover < sppAfterHover) {
+      if (sppAfterUnhover < sppAfterOccluded) {
         throw new Error("Unhover reset path-tracer accumulation! " + JSON.stringify(out.roadHighlight));
       }
 
