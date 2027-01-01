@@ -841,15 +841,24 @@ void CpuTracer::resize(int width, int height) {
     if (width == width_ && height == height_) return;
     width_ = width;
     height_ = height;
-    buffer_.assign(static_cast<size_t>(width_) * static_cast<size_t>(height_) * 4u, 0.0f);
+    const size_t n = static_cast<size_t>(width_) * static_cast<size_t>(height_);
+    buffer_.assign(n * 4u, 0.0f);
+    sparse_rgb_.assign(n, Vec3{0.0f, 0.0f, 0.0f});
+    sparse_cnt_.assign(n, 0u);
     frame_index_ = 0;
     next_row_ = 0;
+    known_pixels_ = 0;
+    total_rays_ = 0u;
 }
 
 void CpuTracer::reset_accumulation() noexcept {
     frame_index_ = 0;
     next_row_ = 0;
+    known_pixels_ = 0;
+    total_rays_ = 0u;
     std::ranges::fill(buffer_, 0.0f);
+    std::ranges::fill(sparse_rgb_, Vec3{0.0f, 0.0f, 0.0f});
+    std::ranges::fill(sparse_cnt_, 0u);
 }
 
 [[nodiscard]] inline uint32_t rt_hash_u32(uint32_t x) noexcept {
@@ -964,6 +973,253 @@ bool CpuTracer::trace_step(const Scene& scene, int max_bounces, int rows_per_ste
 void CpuTracer::trace_full_frame(const Scene& scene, int max_bounces) {
     next_row_ = 0;
     trace_step(scene, max_bounces, height_);
+}
+
+void CpuTracer::trace_sparse_frame(const Scene& scene, int max_bounces, int ray_count, bool clear_accum) {
+    if (width_ <= 0 || height_ <= 0 || buffer_.empty()) return;
+    const size_t px_count = static_cast<size_t>(width_) * static_cast<size_t>(height_);
+    if (sparse_rgb_.size() != px_count) {
+        sparse_rgb_.assign(px_count, Vec3{0.0f, 0.0f, 0.0f});
+        sparse_cnt_.assign(px_count, 0u);
+        known_pixels_ = 0;
+        total_rays_ = 0u;
+    }
+    if (clear_accum) {
+        std::ranges::fill(sparse_rgb_, Vec3{0.0f, 0.0f, 0.0f});
+        std::ranges::fill(sparse_cnt_, 0u);
+        known_pixels_ = 0;
+        total_rays_ = 0u;
+        frame_index_ = 0;
+    }
+
+    const int safe_rays = std::max(1, ray_count);
+    const float aspect = static_cast<float>(width_) / static_cast<float>(height_);
+    const GpuCamera cam = scene.camera.compute_gpu_camera(aspect);
+    const uint32_t seed_base = rt_hash_u32(sparse_seed_++ * 747796405u + 2891336453u);
+
+    // 1. Multi-threaded randomized FOV ray scatter into thread-local sample lists (zero lock contention).
+    struct RaySample {
+        uint32_t idx;
+        Vec3 rgb;
+    };
+    unsigned int num_threads = std::thread::hardware_concurrency();
+    if (num_threads == 0u) num_threads = 4u;
+    num_threads = std::min(num_threads, static_cast<unsigned int>(std::max(1, safe_rays / 64)));
+    if (num_threads == 0u) num_threads = 1u;
+
+    std::vector<std::vector<RaySample>> buckets(num_threads);
+    const auto trace_chunk = [&](unsigned int tid) {
+        const int r0 = static_cast<int>((static_cast<uint64_t>(tid) * static_cast<uint64_t>(safe_rays)) / num_threads);
+        const int r1 = static_cast<int>((static_cast<uint64_t>(tid + 1u) * static_cast<uint64_t>(safe_rays)) / num_threads);
+        auto& out = buckets[tid];
+        out.reserve(static_cast<size_t>(std::max(0, r1 - r0)));
+        const float fov_rad = deg_to_rad(cam.origin_fov.w);
+        const float half_h = std::tan(fov_rad * 0.5f);
+        const float half_w = half_h * cam.forward_aspect.w;
+        const Vec3 ro = cam.origin_fov.xyz();
+        const Vec3 fwd = cam.forward_aspect.xyz();
+        const Vec3 rgt = cam.right_pad.xyz();
+        const Vec3 up = cam.up_pad.xyz();
+        for (int rid = r0; rid < r1; ++rid) {
+            Rng rng(rt_hash_u32(static_cast<uint32_t>(rid) ^ seed_base));
+            const float u = rng.next_float();
+            const float v = rng.next_float();
+            const float ndc_x = u * 2.0f - 1.0f;
+            const float ndc_y = v * 2.0f - 1.0f;
+            const Vec3 rd = normalize(fwd + rgt * (ndc_x * half_w) + up * (ndc_y * half_h));
+            const Vec3 col = trace_ray_cpu(scene, ro, rd, max_bounces, rng);
+            const int px = clampi(static_cast<int>(u * static_cast<float>(width_)), 0, width_ - 1);
+            const int py = clampi(static_cast<int>(v * static_cast<float>(height_)), 0, height_ - 1);
+            out.push_back(RaySample{
+                static_cast<uint32_t>(py * width_ + px),
+                Vec3{clampf(col.x, 0.0f, 20.0f), clampf(col.y, 0.0f, 20.0f), clampf(col.z, 0.0f, 20.0f)},
+            });
+        }
+    };
+    if (num_threads > 1u) {
+        std::vector<std::thread> ths;
+        ths.reserve(num_threads - 1u);
+        for (unsigned int ti = 1u; ti < num_threads; ++ti) ths.emplace_back(trace_chunk, ti);
+        trace_chunk(0u);
+        for (auto& t : ths) t.join();
+    } else {
+        trace_chunk(0u);
+    }
+
+    for (const auto& bk : buckets) {
+        for (const auto& s : bk) {
+            if (sparse_cnt_[s.idx] == 0u) ++known_pixels_;
+            sparse_rgb_[s.idx] += s.rgb;
+            ++sparse_cnt_[s.idx];
+        }
+    }
+    total_rays_ += static_cast<uint64_t>(safe_rays);
+    ++frame_index_;
+
+    // 2. Build Pull-Push RGBA pyramid from accumulated known pixels.
+    struct CpuPyr {
+        int w = 0;
+        int h = 0;
+        std::vector<float> rgba;
+    };
+    std::vector<CpuPyr> pyr;
+    {
+        CpuPyr base{width_, height_, std::vector<float>(px_count * 4u, 0.0f)};
+        for (size_t i = 0u; i < px_count; ++i) {
+            if (sparse_cnt_[i] > 0u) {
+                const float inv = 1.0f / static_cast<float>(sparse_cnt_[i]);
+                base.rgba[i * 4u + 0u] = sparse_rgb_[i].x * inv;
+                base.rgba[i * 4u + 1u] = sparse_rgb_[i].y * inv;
+                base.rgba[i * 4u + 2u] = sparse_rgb_[i].z * inv;
+                base.rgba[i * 4u + 3u] = 1.0f;
+            }
+        }
+        pyr.push_back(std::move(base));
+        int lw = width_;
+        int lh = height_;
+        while (lw > 8 || lh > 8) {
+            lw = std::max(1, (lw + 1) / 2);
+            lh = std::max(1, (lh + 1) / 2);
+            pyr.push_back(CpuPyr{lw, lh, std::vector<float>(static_cast<size_t>(lw) * static_cast<size_t>(lh) * 4u, 0.0f)});
+        }
+    }
+
+    // Pull pass (4x4 tent filter weighted by alpha)
+    static constexpr float kTent[4] = {1.0f, 3.0f, 3.0f, 1.0f};
+    for (size_t lv = 1u; lv < pyr.size(); ++lv) {
+        const CpuPyr& src = pyr[lv - 1u];
+        CpuPyr& dst = pyr[lv];
+        for (int dy = 0; dy < dst.h; ++dy) {
+            const int by = dy * 2;
+            for (int dx = 0; dx < dst.w; ++dx) {
+                const int bx = dx * 2;
+                Vec3 sum_rgb{0.0f, 0.0f, 0.0f};
+                float sum_w = 0.0f;
+                for (int oy = -1; oy <= 2; ++oy) {
+                    const int sy = clampi(by + oy, 0, src.h - 1);
+                    const float wy = kTent[oy + 1];
+                    for (int ox = -1; ox <= 2; ++ox) {
+                        const int sx = clampi(bx + ox, 0, src.w - 1);
+                        const float k = wy * kTent[ox + 1];
+                        const size_t si = (static_cast<size_t>(sy) * static_cast<size_t>(src.w) + static_cast<size_t>(sx)) * 4u;
+                        const float a = src.rgba[si + 3u];
+                        if (a > 0.0f) {
+                            const float w = a * k;
+                            sum_rgb.x += src.rgba[si + 0u] * w;
+                            sum_rgb.y += src.rgba[si + 1u] * w;
+                            sum_rgb.z += src.rgba[si + 2u] * w;
+                            sum_w += w;
+                        }
+                    }
+                }
+                const size_t di = (static_cast<size_t>(dy) * static_cast<size_t>(dst.w) + static_cast<size_t>(dx)) * 4u;
+                if (sum_w > 1e-6f) {
+                    const float inv = 1.0f / sum_w;
+                    dst.rgba[di + 0u] = sum_rgb.x * inv;
+                    dst.rgba[di + 1u] = sum_rgb.y * inv;
+                    dst.rgba[di + 2u] = sum_rgb.z * inv;
+                    dst.rgba[di + 3u] = clampf(sum_w / 16.0f, 0.0f, 1.0f);
+                }
+            }
+        }
+    }
+
+    auto sample_bilinear = [](const CpuPyr& img, float u, float v) -> Vec4 {
+        const float fx = clampf(u * static_cast<float>(img.w) - 0.5f, 0.0f, static_cast<float>(std::max(0, img.w - 1)));
+        const float fy = clampf(v * static_cast<float>(img.h) - 0.5f, 0.0f, static_cast<float>(std::max(0, img.h - 1)));
+        const int x0 = static_cast<int>(fx);
+        const int y0 = static_cast<int>(fy);
+        const int x1 = std::min(x0 + 1, img.w - 1);
+        const int y1 = std::min(y0 + 1, img.h - 1);
+        const float tx = fx - static_cast<float>(x0);
+        const float ty = fy - static_cast<float>(y0);
+        auto fetch = [&](int x, int y) -> Vec4 {
+            const size_t o = (static_cast<size_t>(y) * static_cast<size_t>(img.w) + static_cast<size_t>(x)) * 4u;
+            return {img.rgba[o + 0u], img.rgba[o + 1u], img.rgba[o + 2u], img.rgba[o + 3u]};
+        };
+        const Vec4 c00 = fetch(x0, y0), c10 = fetch(x1, y0);
+        const Vec4 c01 = fetch(x0, y1), c11 = fetch(x1, y1);
+        const Vec4 c0{lerpf(c00.x, c10.x, tx), lerpf(c00.y, c10.y, tx), lerpf(c00.z, c10.z, tx), lerpf(c00.w, c10.w, tx)};
+        const Vec4 c1{lerpf(c01.x, c11.x, tx), lerpf(c01.y, c11.y, tx), lerpf(c01.z, c11.z, tx), lerpf(c01.w, c11.w, tx)};
+        return {lerpf(c0.x, c1.x, ty), lerpf(c0.y, c1.y, ty), lerpf(c0.z, c1.z, ty), lerpf(c0.w, c1.w, ty)};
+    };
+
+    // Push intermediate levels back down
+    for (size_t lv = pyr.size() - 1u; lv >= 2u; --lv) {
+        const CpuPyr& coarse = pyr[lv];
+        CpuPyr& dst = pyr[lv - 1u];
+        const float inv_w = 1.0f / static_cast<float>(dst.w);
+        const float inv_h = 1.0f / static_cast<float>(dst.h);
+        for (int py = 0; py < dst.h; ++py) {
+            const float v = (static_cast<float>(py) + 0.5f) * inv_h;
+            for (int px = 0; px < dst.w; ++px) {
+                const float u = (static_cast<float>(px) + 0.5f) * inv_w;
+                const Vec4 c = sample_bilinear(coarse, u, v);
+                const size_t o = (static_cast<size_t>(py) * static_cast<size_t>(dst.w) + static_cast<size_t>(px)) * 4u;
+                const float a = dst.rgba[o + 3u];
+                if (a > 1e-5f) {
+                    dst.rgba[o + 0u] = lerpf(c.x, dst.rgba[o + 0u], a);
+                    dst.rgba[o + 1u] = lerpf(c.y, dst.rgba[o + 1u], a);
+                    dst.rgba[o + 2u] = lerpf(c.z, dst.rgba[o + 2u], a);
+                } else {
+                    dst.rgba[o + 0u] = c.x;
+                    dst.rgba[o + 1u] = c.y;
+                    dst.rgba[o + 2u] = c.z;
+                }
+                dst.rgba[o + 3u] = std::max(a, c.w);
+            }
+        }
+    }
+
+    // Final base push into `buffer_` with 5x5 local Shepard IDW interpolation
+    const CpuPyr& base_known = pyr[0];
+    const CpuPyr& coarse = (pyr.size() >= 2u) ? pyr[1] : pyr[0];
+    const float inv_w = 1.0f / static_cast<float>(width_);
+    const float inv_h = 1.0f / static_cast<float>(height_);
+    for (int py = 0; py < height_; ++py) {
+        const float v = (static_cast<float>(py) + 0.5f) * inv_h;
+        for (int px = 0; px < width_; ++px) {
+            const size_t o = (static_cast<size_t>(py) * static_cast<size_t>(width_) + static_cast<size_t>(px)) * 4u;
+            if (sparse_cnt_[static_cast<size_t>(py) * static_cast<size_t>(width_) + static_cast<size_t>(px)] > 0u) {
+                buffer_[o + 0u] = base_known.rgba[o + 0u];
+                buffer_[o + 1u] = base_known.rgba[o + 1u];
+                buffer_[o + 2u] = base_known.rgba[o + 2u];
+                buffer_[o + 3u] = 1.0f;
+                continue;
+            }
+            const float u = (static_cast<float>(px) + 0.5f) * inv_w;
+            const Vec4 c = sample_bilinear(coarse, u, v);
+            Vec3 idw{0.0f, 0.0f, 0.0f};
+            float w_sum = 0.0f;
+            for (int dy = -2; dy <= 2; ++dy) {
+                const int sy = clampi(py + dy, 0, height_ - 1);
+                for (int dx = -2; dx <= 2; ++dx) {
+                    if (dx == 0 && dy == 0) continue;
+                    const int sx = clampi(px + dx, 0, width_ - 1);
+                    const size_t si = static_cast<size_t>(sy) * static_cast<size_t>(width_) + static_cast<size_t>(sx);
+                    if (sparse_cnt_[si] > 0u) {
+                        const float w = 1.0f / static_cast<float>(dx * dx + dy * dy);
+                        idw.x += base_known.rgba[si * 4u + 0u] * w;
+                        idw.y += base_known.rgba[si * 4u + 1u] * w;
+                        idw.z += base_known.rgba[si * 4u + 2u] * w;
+                        w_sum += w;
+                    }
+                }
+            }
+            Vec3 out_rgb{c.x, c.y, c.z};
+            if (w_sum > 1e-6f) {
+                const float blend = clampf(w_sum * 0.65f, 0.0f, 1.0f);
+                const float inv = 1.0f / w_sum;
+                out_rgb.x = lerpf(c.x, idw.x * inv, blend);
+                out_rgb.y = lerpf(c.y, idw.y * inv, blend);
+                out_rgb.z = lerpf(c.z, idw.z * inv, blend);
+            }
+            buffer_[o + 0u] = out_rgb.x;
+            buffer_[o + 1u] = out_rgb.y;
+            buffer_[o + 2u] = out_rgb.z;
+            buffer_[o + 3u] = 1.0f;
+        }
+    }
 }
 
 std::optional<PixelInspectResult> CpuTracer::inspect_pixel(

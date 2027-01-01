@@ -118,6 +118,57 @@ void gfx_dispatch_compute(const GpuProgram& prog,
                           const Vec4& sun_dir_haze,
                           float sun_direct);
 
+void gfx_dispatch_sparse_clear(const GpuProgram& prog,
+                               const GpuBuffer& sparse_ssbo,
+                               int pixel_count);
+
+void gfx_dispatch_sparse_scatter(const GpuProgram& prog,
+                                 const GpuBuffer& sparse_ssbo,
+                                 const GpuBuffer& sphere_ssbo,
+                                 int sphere_count,
+                                 const GpuBuffer& tri_ssbo,
+                                 const GpuBuffer& bvh_ssbo,
+                                 int bvh_node_count,
+                                 const GpuBuffer& mat_ssbo,
+                                 int material_count,
+                                 const GpuBuffer& inst_ssbo,
+                                 int tlas_root,
+                                 const GpuTexture& tex_atlas,
+                                 const GpuTexture& detail_tex,
+                                 const Vec4& detail_uv_rect,
+                                 int detail_mat_index,
+                                 const GpuCamera& cam,
+                                 int width,
+                                 int height,
+                                 int ray_count,
+                                 int frame_seed,
+                                 int max_bounces,
+                                 float sky_intensity,
+                                 const Vec4& sun_dir_haze,
+                                 float sun_direct);
+
+void gfx_dispatch_sparse_resolve(const GpuProgram& prog,
+                                 const GpuBuffer& sparse_ssbo,
+                                 const GpuTexture& dst_tex,
+                                 int width,
+                                 int height);
+
+void gfx_dispatch_pull(const GpuProgram& prog,
+                       const GpuTexture& src_tex,
+                       const GpuTexture& dst_tex,
+                       int src_w,
+                       int src_h,
+                       int dst_w,
+                       int dst_h);
+
+void gfx_dispatch_push(const GpuProgram& prog,
+                       const GpuTexture& coarse_tex,
+                       const GpuTexture& base_known_tex,
+                       const GpuTexture& dst_tex,
+                       int dst_w,
+                       int dst_h,
+                       bool is_base);
+
 void gfx_blit_tonemapped(GfxContext& ctx,
                          const GpuTexture& accum_tex,
                          int fb_width,

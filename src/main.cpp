@@ -4,6 +4,7 @@
 #include "scene/async_updater.h"
 #include "scene/camera_script.h"
 #include "scene/scene.h"
+#include "tracer/adaptive_budget.h"
 #include "tracer/tracer.h"
 #include "ui/ui.h"
 #include "version.h"
@@ -131,6 +132,10 @@ int main(int argc, char** argv) {
     double last_cam_move_time = -1.0;
     bool was_navigating = false;
     bool pending_budget_rebuild = false;
+    bool sparse_reset = true;
+    AdaptiveRayBudget ray_budget{};
+    ray_budget.target_fps = settings.target_fps;
+    ray_budget.reset(kInitWidth, kInitHeight);
 
     enum class DragMode : uint8_t { Look = 0, Orbit = 1, Pan = 2, Zoom = 3, Inspect = 4 };
     DragMode drag_mode = DragMode::Look;
@@ -151,10 +156,12 @@ int main(int argc, char** argv) {
     const auto reset_all_accum = [&]() noexcept {
         gpu_tracer.reset_accumulation();
         cpu_tracer.reset_accumulation();
+        sparse_reset = true;
     };
 
     while (platform_poll_events(*win, input)) {
         const double now = platform_get_time();
+        const float raw_dt_ms = static_cast<float>((now - last_time) * 1000.0);
         float dt = static_cast<float>(now - last_time);
         if (dt > 0.1f) dt = 0.1f;
         last_time = now;
@@ -173,6 +180,7 @@ int main(int argc, char** argv) {
 
         if (input.resized && input.fb_width > 0 && input.fb_height > 0) {
             gpu_tracer.resize(input.fb_width, input.fb_height);
+            ray_budget.reset(input.fb_width, input.fb_height);
             int cw = input.fb_width / 2;
             int ch = input.fb_height / 2;
             if (cw < 64) cw = 64;
@@ -389,6 +397,11 @@ int main(int argc, char** argv) {
 
         if (settings.mode != prev_mode) {
             reset_all_accum();
+            if (settings.mode == TracerMode::GPU) {
+                ray_budget.reset(gpu_tracer.width(), gpu_tracer.height());
+            } else {
+                ray_budget.reset(cpu_tracer.width(), cpu_tracer.height(), 8192);
+            }
             prev_mode = settings.mode;
         }
 
@@ -397,15 +410,29 @@ int main(int argc, char** argv) {
             prev_vsync = settings.vsync;
         }
 
+        ray_budget.target_fps = settings.target_fps;
+        const int active_rays = ray_budget.update(raw_dt_ms);
+        const bool clear_sparse = cam_changed || sparse_reset;
         if (settings.mode == TracerMode::GPU) {
-            gpu_tracer.render_frame(scene, settings.max_bounces, interactive_nav, false);
+            if (settings.adaptive_sparse) {
+                const int sparse_bounces = interactive_nav ? std::min(settings.max_bounces, 3) : settings.max_bounces;
+                gpu_tracer.render_frame_sparse(scene, sparse_bounces, active_rays, clear_sparse, false);
+            } else {
+                gpu_tracer.render_frame(scene, settings.max_bounces, interactive_nav, false);
+            }
             gfx_blit_tonemapped(*gfx, gpu_tracer.texture(), input.fb_width, input.fb_height, settings.exposure);
         } else {
             const int cpu_bounces = interactive_nav ? std::min(settings.max_bounces, 2) : settings.max_bounces;
-            cpu_tracer.trace_step(scene, cpu_bounces, interactive_nav ? 48 : 24);
+            if (settings.adaptive_sparse) {
+                const int cpu_max = cpu_tracer.width() * cpu_tracer.height();
+                cpu_tracer.trace_sparse_frame(scene, cpu_bounces, std::min(active_rays, cpu_max), clear_sparse);
+            } else {
+                cpu_tracer.trace_step(scene, cpu_bounces, interactive_nav ? 48 : 24);
+            }
             gfx_upload_texture_rgba32f(cpu_tex, cpu_tracer.width(), cpu_tracer.height(), cpu_tracer.pixels());
             gfx_blit_tonemapped(*gfx, cpu_tex, input.fb_width, input.fb_height, settings.exposure);
         }
+        sparse_reset = false;
 
         // Build immediate-mode UI panel
         ui_begin(ui, input);
@@ -413,10 +440,21 @@ int main(int argc, char** argv) {
         std::snprintf(panel_title.data(), panel_title.size(),
                       "Ray Tracer v%.*s",
                       static_cast<int>(kVersionString.size()), kVersionString.data());
-        const float panel_h = camera_script.has_value() ? 848.0f : 704.0f;
+        const float panel_h = camera_script.has_value() ? 928.0f : 784.0f;
         ui_begin_panel(ui, panel_title.data(), 16.0f, 16.0f, 320.0f, panel_h);
 
         ui_labelf(ui, "FPS: %.1f (%.2f ms)", static_cast<double>(display_fps), static_cast<double>(display_ms));
+        if (settings.adaptive_sparse) {
+            const int act_w = settings.mode == TracerMode::GPU ? gpu_tracer.width() : cpu_tracer.width();
+            const int act_h = settings.mode == TracerMode::GPU ? gpu_tracer.height() : cpu_tracer.height();
+            const double total_px = static_cast<double>(std::max(1, act_w * act_h));
+            const int shown_rays = settings.mode == TracerMode::GPU ? gpu_tracer.last_rays_dispatched() : active_rays;
+            const uint64_t accum_r = settings.mode == TracerMode::GPU
+                                         ? gpu_tracer.total_rays_accumulated()
+                                         : cpu_tracer.total_rays_accumulated();
+            ui_labelf(ui, "Rays/f: %d (%.1f%%)", shown_rays, 100.0 * static_cast<double>(shown_rays) / total_px);
+            ui_labelf(ui, "Accum: %.1fk rays", static_cast<double>(accum_r) * 0.001);
+        }
         ui_labelf(ui, "Res: %dx%d",
                   settings.mode == TracerMode::GPU ? gpu_tracer.width() : cpu_tracer.width(),
                   settings.mode == TracerMode::GPU ? gpu_tracer.height() : cpu_tracer.height());
@@ -484,6 +522,10 @@ int main(int argc, char** argv) {
 
         ui_checkbox(ui, "VSync", settings.vsync);
         ui_checkbox(ui, "Fast Nav (0.5x)", settings.fast_nav);
+        if (ui_checkbox(ui, "Adaptive Sparse (60fps)", settings.adaptive_sparse)) {
+            reset_all_accum();
+        }
+        ui_slider_float(ui, "Target FPS", settings.target_fps, 24.0f, 144.0f);
 
         if (camera_script.has_value()) {
             ui_spacer(ui, 6.0f);

@@ -861,6 +861,172 @@ vec3 trace_ray(vec3 ro, vec3 rd, inout uint rng) {
     return s;
 }
 
+[[nodiscard]] inline std::string build_compute_sparse_clear_shader() {
+    return R"(#version 430 core
+layout(local_size_x = 256) in;
+layout(std430, binding = 6) buffer SparseAccumBuf {
+    uvec4 accum_px[];
+};
+uniform int u_pixel_count;
+void main() {
+    uint idx = gl_GlobalInvocationID.x;
+    if (idx >= uint(u_pixel_count)) return;
+    accum_px[idx] = uvec4(0u);
+}
+)";
+}
+
+[[nodiscard]] inline std::string build_compute_sparse_scatter_shader() {
+    std::string s;
+    s.reserve(8192);
+    s += "#version 430 core\n"
+         "layout(local_size_x = 256) in;\n"
+         "layout(std430, binding = 6) buffer SparseAccumBuf {\n"
+         "    uvec4 accum_px[];\n"
+         "};\n"
+         "uniform int u_ray_count;\n"
+         "uniform int u_width;\n"
+         "uniform int u_height;\n"
+         "uniform int u_frame_seed;\n";
+    s += kGlslSceneUniforms;
+    s += kGlslSsboStorage;
+    s += kGlslPathTraceCore;
+    s += R"(void main() {
+    uint rid = gl_GlobalInvocationID.x;
+    if (rid >= uint(u_ray_count)) return;
+
+    uint rng = pcg_hash(rid ^ pcg_hash(uint(u_frame_seed) * 747796405u + 2891336453u));
+    // Fully randomize ray direction across the camera FOV.
+    vec2 uv = vec2(rand01(rng), rand01(rng));
+    vec3 ro = u_cam_origin_fov.xyz;
+    vec3 rd = rt_primary_ray_dir(uv);
+    vec3 col = trace_ray(ro, rd, rng);
+
+    ivec2 px = clamp(ivec2(uv * vec2(float(u_width), float(u_height))),
+                     ivec2(0), ivec2(u_width - 1, u_height - 1));
+    uint idx = uint(px.y * u_width + px.x);
+    atomicAdd(accum_px[idx].x, uint(clamp(col.r, 0.0, 20.0) * 4096.0 + 0.5));
+    atomicAdd(accum_px[idx].y, uint(clamp(col.g, 0.0, 20.0) * 4096.0 + 0.5));
+    atomicAdd(accum_px[idx].z, uint(clamp(col.b, 0.0, 20.0) * 4096.0 + 0.5));
+    atomicAdd(accum_px[idx].w, 1u);
+}
+)";
+    return s;
+}
+
+[[nodiscard]] inline std::string build_compute_sparse_resolve_shader() {
+    return R"(#version 430 core
+layout(local_size_x = 8, local_size_y = 8) in;
+layout(std430, binding = 6) readonly buffer SparseAccumBuf {
+    uvec4 accum_px[];
+};
+layout(rgba32f, binding = 0) writeonly uniform image2D u_dst;
+uniform int u_width;
+uniform int u_height;
+void main() {
+    ivec2 px = ivec2(gl_GlobalInvocationID.xy);
+    if (px.x >= u_width || px.y >= u_height) return;
+    uvec4 a = accum_px[uint(px.y * u_width + px.x)];
+    if (a.w > 0u) {
+        float inv = 1.0 / (4096.0 * float(a.w));
+        imageStore(u_dst, px, vec4(float(a.x) * inv, float(a.y) * inv, float(a.z) * inv, 1.0));
+    } else {
+        imageStore(u_dst, px, vec4(0.0));
+    }
+}
+)";
+}
+
+[[nodiscard]] inline std::string build_compute_pull_shader() {
+    return R"(#version 430 core
+layout(local_size_x = 8, local_size_y = 8) in;
+uniform sampler2D u_src;
+layout(rgba32f, binding = 0) writeonly uniform image2D u_dst;
+uniform int u_src_w;
+uniform int u_src_h;
+uniform int u_dst_w;
+uniform int u_dst_h;
+void main() {
+    ivec2 dst_px = ivec2(gl_GlobalInvocationID.xy);
+    if (dst_px.x >= u_dst_w || dst_px.y >= u_dst_h) return;
+
+    const float kTent[4] = float[4](1.0, 3.0, 3.0, 1.0);
+    ivec2 base = dst_px * 2;
+    vec3 sum_rgb = vec3(0.0);
+    float sum_w = 0.0;
+    for (int oy = -1; oy <= 2; ++oy) {
+        int sy = clamp(base.y + oy, 0, u_src_h - 1);
+        float wy = kTent[oy + 1];
+        for (int ox = -1; ox <= 2; ++ox) {
+            int sx = clamp(base.x + ox, 0, u_src_w - 1);
+            float k = wy * kTent[ox + 1];
+            vec4 s = texelFetch(u_src, ivec2(sx, sy), 0);
+            float w = s.a * k;
+            sum_rgb += s.rgb * w;
+            sum_w += w;
+        }
+    }
+    if (sum_w > 1e-6) {
+        imageStore(u_dst, dst_px, vec4(sum_rgb / sum_w, clamp(sum_w / 16.0, 0.0, 1.0)));
+    } else {
+        imageStore(u_dst, dst_px, vec4(0.0));
+    }
+}
+)";
+}
+
+[[nodiscard]] inline std::string build_compute_push_shader() {
+    return R"(#version 430 core
+layout(local_size_x = 8, local_size_y = 8) in;
+uniform sampler2D u_coarse;
+uniform sampler2D u_base_known;
+layout(rgba32f, binding = 0) uniform image2D u_dst;
+uniform int u_dst_w;
+uniform int u_dst_h;
+uniform int u_is_base;
+void main() {
+    ivec2 px = ivec2(gl_GlobalInvocationID.xy);
+    if (px.x >= u_dst_w || px.y >= u_dst_h) return;
+
+    vec2 uv = (vec2(px) + 0.5) / vec2(float(u_dst_w), float(u_dst_h));
+    vec4 coarse = texture(u_coarse, uv);
+    vec4 cur = imageLoad(u_dst, px);
+
+    if (u_is_base != 0) {
+        if (cur.a > 0.5) {
+            imageStore(u_dst, px, vec4(cur.rgb, 1.0));
+            return;
+        }
+        // Local 5x5 Shepard inverse-distance interpolation blended over Pull-Push coarse fill.
+        vec3 idw_rgb = vec3(0.0);
+        float w_sum = 0.0;
+        for (int dy = -2; dy <= 2; ++dy) {
+            int sy = clamp(px.y + dy, 0, u_dst_h - 1);
+            for (int dx = -2; dx <= 2; ++dx) {
+                if (dx == 0 && dy == 0) continue;
+                int sx = clamp(px.x + dx, 0, u_dst_w - 1);
+                vec4 s = texelFetch(u_base_known, ivec2(sx, sy), 0);
+                if (s.a > 0.5) {
+                    float w = 1.0 / float(dx * dx + dy * dy);
+                    idw_rgb += s.rgb * w;
+                    w_sum += w;
+                }
+            }
+        }
+        vec3 out_rgb = coarse.rgb;
+        if (w_sum > 1e-6) {
+            idw_rgb /= w_sum;
+            out_rgb = mix(coarse.rgb, idw_rgb, clamp(w_sum * 0.65, 0.0, 1.0));
+        }
+        imageStore(u_dst, px, vec4(out_rgb, 1.0));
+    } else {
+        vec3 rgb = (cur.a > 1e-5) ? mix(coarse.rgb, cur.rgb, cur.a) : coarse.rgb;
+        imageStore(u_dst, px, vec4(rgb, max(cur.a, coarse.a)));
+    }
+}
+)";
+}
+
 [[nodiscard]] inline std::string build_tonemap_vert_shader() {
     std::string s = "#version 430 core\nout vec2 v_uv;\nvoid main() {\n";
     s += kGlslFullscreenVertBody;

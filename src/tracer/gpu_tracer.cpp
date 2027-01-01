@@ -6,20 +6,38 @@
 #include <cstdio>
 #include <span>
 #include <string>
+#include <vector>
 
 namespace rt {
 
+struct PyrLevel {
+    GpuTexture tex;
+    int w = 0;
+    int h = 0;
+};
+
 struct GpuTracer::Impl {
     GpuProgram compute_prog;
+    GpuProgram sparse_clear_prog;
+    GpuProgram sparse_scatter_prog;
+    GpuProgram sparse_resolve_prog;
+    GpuProgram pull_prog;
+    GpuProgram push_prog;
+
     GpuBuffer sphere_ssbo;
     GpuBuffer tri_ssbo;
     GpuBuffer bvh_ssbo;
     GpuBuffer mat_ssbo;
     GpuBuffer inst_ssbo;
+    GpuBuffer sparse_ssbo;
+
     GpuTexture tex_atlas;
     GpuTexture detail_tex;
     GpuTexture accum_tex;
     GpuTexture nav_tex;
+    GpuTexture known_tex;
+    std::vector<PyrLevel> pyr;
+
     int width = 0;
     int height = 0;
     int nav_w = 0;
@@ -27,7 +45,96 @@ struct GpuTracer::Impl {
     int detail_tex_w = 0;
     int detail_tex_h = 0;
     int frame_index = 0;
+    int sparse_seed = 1;
+    int last_rays = 0;
+    uint64_t total_rays = 0u;
+    bool sparse_needs_clear = true;
     bool last_was_nav = false;
+    bool last_was_sparse = false;
+
+    void allocate_targets(int w, int h) {
+        width = std::max(1, w);
+        height = std::max(1, h);
+        nav_w = std::max(1, width / 2);
+        nav_h = std::max(1, height / 2);
+        accum_tex = gfx_create_texture_rgba32f(width, height);
+        nav_tex = gfx_create_texture_rgba32f(nav_w, nav_h);
+        known_tex = gfx_create_texture_rgba32f(width, height);
+
+        const size_t px_count = static_cast<size_t>(width) * static_cast<size_t>(height);
+        std::vector<std::byte> zeros(px_count * 16u, std::byte{0});
+        sparse_ssbo = gfx_create_ssbo(std::span<const std::byte>{zeros});
+
+        pyr.clear();
+        int lw = width;
+        int lh = height;
+        while (true) {
+            pyr.push_back(PyrLevel{gfx_create_texture_rgba32f(lw, lh), lw, lh});
+            if (lw <= 8 && lh <= 8) break;
+            lw = std::max(1, (lw + 1) / 2);
+            lh = std::max(1, (lh + 1) / 2);
+        }
+
+        frame_index = 0;
+        total_rays = 0u;
+        last_rays = 0;
+        sparse_needs_clear = true;
+    }
+
+    void sync_scene(Scene& scene, bool auto_update_detail) {
+        auto upload_or_create = [](GpuBuffer& buf, auto span_data, const auto& dummy) {
+            if (span_data.empty()) {
+                const std::span<const std::remove_cvref_t<decltype(dummy)>> one{&dummy, 1u};
+                if (!buf) buf = gfx_create_ssbo(one);
+                else gfx_update_ssbo(buf, one);
+            } else {
+                if (!buf) buf = gfx_create_ssbo(span_data);
+                else gfx_update_ssbo(buf, span_data);
+            }
+        };
+
+        static const GpuSphere kDummySphere{};
+        static const GpuTriangle kDummyTri{};
+        static const GpuBvhNode kDummyNode{};
+        static const GpuMaterial kDummyMat{};
+        static const GpuInstance kDummyInst{};
+
+        if (!sphere_ssbo || scene.dirty) {
+            upload_or_create(sphere_ssbo, std::span<const GpuSphere>{scene.spheres}, kDummySphere);
+            upload_or_create(tri_ssbo, std::span<const GpuTriangle>{scene.triangles}, kDummyTri);
+            upload_or_create(bvh_ssbo, std::span<const GpuBvhNode>{scene.bvh_nodes}, kDummyNode);
+            upload_or_create(mat_ssbo, std::span<const GpuMaterial>{scene.materials}, kDummyMat);
+            upload_or_create(inst_ssbo, std::span<const GpuInstance>{scene.instances}, kDummyInst);
+            scene.dirty = false;
+            scene.materials_dirty = false;
+            frame_index = 0;
+            sparse_needs_clear = true;
+        } else if (scene.materials_dirty) {
+            upload_or_create(mat_ssbo, std::span<const GpuMaterial>{scene.materials}, kDummyMat);
+            scene.materials_dirty = false;
+            frame_index = 0;
+            sparse_needs_clear = true;
+        }
+
+        if (!tex_atlas || scene.atlas_dirty) {
+            tex_atlas = gfx_create_texture_rgba8(scene.atlas_width, scene.atlas_height, scene.atlas_rgba);
+            scene.atlas_dirty = false;
+        }
+
+        if (auto_update_detail && (!detail_tex || scene.detail_dirty || frame_index == 0)) {
+            scene.update_ground_detail(2048);
+        }
+        if (!detail_tex || scene.detail_dirty) {
+            if (detail_tex && scene.detail_width == detail_tex_w && scene.detail_height == detail_tex_h) {
+                gfx_upload_texture_rgba8(detail_tex, scene.detail_width, scene.detail_height, scene.detail_rgba);
+            } else {
+                detail_tex = gfx_create_texture_rgba8(scene.detail_width, scene.detail_height, scene.detail_rgba);
+                detail_tex_w = scene.detail_width;
+                detail_tex_h = scene.detail_height;
+            }
+            scene.detail_dirty = false;
+        }
+    }
 };
 
 GpuTracer::GpuTracer() noexcept = default;
@@ -37,19 +144,22 @@ GpuTracer& GpuTracer::operator=(GpuTracer&&) noexcept = default;
 
 bool GpuTracer::init(int width, int height) {
     auto impl = std::make_unique<Impl>();
-    const std::string compute_src = shaders::build_compute_interactive_shader();
-    impl->compute_prog = gfx_create_compute_program(compute_src);
+    impl->compute_prog = gfx_create_compute_program(shaders::build_compute_interactive_shader());
     if (!impl->compute_prog) {
         std::fprintf(stderr, "[GpuTracer] Failed to compile compute shader.\n");
         return false;
     }
-    impl->width = width > 0 ? width : 1;
-    impl->height = height > 0 ? height : 1;
-    impl->nav_w = std::max(1, impl->width / 2);
-    impl->nav_h = std::max(1, impl->height / 2);
-    impl->accum_tex = gfx_create_texture_rgba32f(impl->width, impl->height);
-    impl->nav_tex = gfx_create_texture_rgba32f(impl->nav_w, impl->nav_h);
-    impl->frame_index = 0;
+    impl->sparse_clear_prog = gfx_create_compute_program(shaders::build_compute_sparse_clear_shader());
+    impl->sparse_scatter_prog = gfx_create_compute_program(shaders::build_compute_sparse_scatter_shader());
+    impl->sparse_resolve_prog = gfx_create_compute_program(shaders::build_compute_sparse_resolve_shader());
+    impl->pull_prog = gfx_create_compute_program(shaders::build_compute_pull_shader());
+    impl->push_prog = gfx_create_compute_program(shaders::build_compute_push_shader());
+    if (!impl->sparse_clear_prog || !impl->sparse_scatter_prog || !impl->sparse_resolve_prog ||
+        !impl->pull_prog || !impl->push_prog) {
+        std::fprintf(stderr, "[GpuTracer] Failed to compile sparse Pull-Push compute shaders.\n");
+        return false;
+    }
+    impl->allocate_targets(width, height);
     impl_ = std::move(impl);
     return true;
 }
@@ -57,18 +167,14 @@ bool GpuTracer::init(int width, int height) {
 void GpuTracer::resize(int width, int height) {
     if (!impl_ || width <= 0 || height <= 0) return;
     if (width == impl_->width && height == impl_->height) return;
-    impl_->width = width;
-    impl_->height = height;
-    impl_->nav_w = std::max(1, width / 2);
-    impl_->nav_h = std::max(1, height / 2);
-    impl_->accum_tex = gfx_create_texture_rgba32f(width, height);
-    impl_->nav_tex = gfx_create_texture_rgba32f(impl_->nav_w, impl_->nav_h);
-    impl_->frame_index = 0;
+    impl_->allocate_targets(width, height);
 }
 
 void GpuTracer::reset_accumulation() noexcept {
     if (impl_) {
         impl_->frame_index = 0;
+        impl_->total_rays = 0u;
+        impl_->sparse_needs_clear = true;
     }
 }
 
@@ -77,59 +183,7 @@ void GpuTracer::render_frame(Scene& scene, int max_bounces, bool interactive_nav
         impl_->width <= 0 || impl_->height <= 0) {
         return;
     }
-
-    auto upload_or_create = [](GpuBuffer& buf, auto span_data, const auto& dummy) {
-        if (span_data.empty()) {
-            const std::span<const std::remove_cvref_t<decltype(dummy)>> one{&dummy, 1u};
-            if (!buf) buf = gfx_create_ssbo(one);
-            else gfx_update_ssbo(buf, one);
-        } else {
-            if (!buf) buf = gfx_create_ssbo(span_data);
-            else gfx_update_ssbo(buf, span_data);
-        }
-    };
-
-    static const GpuSphere kDummySphere{};
-    static const GpuTriangle kDummyTri{};
-    static const GpuBvhNode kDummyNode{};
-    static const GpuMaterial kDummyMat{};
-    static const GpuInstance kDummyInst{};
-
-    if (!impl_->sphere_ssbo || scene.dirty) {
-        upload_or_create(impl_->sphere_ssbo, std::span<const GpuSphere>{scene.spheres}, kDummySphere);
-        upload_or_create(impl_->tri_ssbo, std::span<const GpuTriangle>{scene.triangles}, kDummyTri);
-        upload_or_create(impl_->bvh_ssbo, std::span<const GpuBvhNode>{scene.bvh_nodes}, kDummyNode);
-        upload_or_create(impl_->mat_ssbo, std::span<const GpuMaterial>{scene.materials}, kDummyMat);
-        upload_or_create(impl_->inst_ssbo, std::span<const GpuInstance>{scene.instances}, kDummyInst);
-        scene.dirty = false;
-        scene.materials_dirty = false;
-        impl_->frame_index = 0;
-    } else if (scene.materials_dirty) {
-        upload_or_create(impl_->mat_ssbo, std::span<const GpuMaterial>{scene.materials}, kDummyMat);
-        scene.materials_dirty = false;
-        impl_->frame_index = 0;
-    }
-
-    if (!impl_->tex_atlas || scene.atlas_dirty) {
-        impl_->tex_atlas = gfx_create_texture_rgba8(scene.atlas_width, scene.atlas_height, scene.atlas_rgba);
-        scene.atlas_dirty = false;
-    }
-
-    if (auto_update_detail && (!impl_->detail_tex || scene.detail_dirty || impl_->frame_index == 0)) {
-        scene.update_ground_detail(2048);
-    }
-    if (!impl_->detail_tex || scene.detail_dirty) {
-        if (impl_->detail_tex &&
-            scene.detail_width == impl_->detail_tex_w &&
-            scene.detail_height == impl_->detail_tex_h) {
-            gfx_upload_texture_rgba8(impl_->detail_tex, scene.detail_width, scene.detail_height, scene.detail_rgba);
-        } else {
-            impl_->detail_tex = gfx_create_texture_rgba8(scene.detail_width, scene.detail_height, scene.detail_rgba);
-            impl_->detail_tex_w = scene.detail_width;
-            impl_->detail_tex_h = scene.detail_height;
-        }
-        scene.detail_dirty = false;
-    }
+    impl_->sync_scene(scene, auto_update_detail);
 
     const int dispatch_w = interactive_nav ? impl_->nav_w : impl_->width;
     const int dispatch_h = interactive_nav ? impl_->nav_h : impl_->height;
@@ -166,19 +220,97 @@ void GpuTracer::render_frame(Scene& scene, int max_bounces, bool interactive_nav
         scene.sun_direct);
 
     impl_->last_was_nav = interactive_nav;
+    impl_->last_was_sparse = false;
     if (!interactive_nav) {
         ++impl_->frame_index;
     }
 }
 
+void GpuTracer::render_frame_sparse(Scene& scene,
+                                    int max_bounces,
+                                    int ray_count,
+                                    bool clear_accum,
+                                    bool auto_update_detail) {
+    if (!impl_ || !impl_->sparse_scatter_prog || impl_->pyr.empty() ||
+        impl_->width <= 0 || impl_->height <= 0) {
+        return;
+    }
+    impl_->sync_scene(scene, auto_update_detail);
+
+    const int px_count = impl_->width * impl_->height;
+    const int safe_rays = std::max(1, ray_count);
+    if (clear_accum || impl_->sparse_needs_clear) {
+        gfx_dispatch_sparse_clear(impl_->sparse_clear_prog, impl_->sparse_ssbo, px_count);
+        impl_->total_rays = 0u;
+        impl_->frame_index = 0;
+        impl_->sparse_needs_clear = false;
+    }
+
+    const float aspect = static_cast<float>(impl_->width) / static_cast<float>(impl_->height);
+    const GpuCamera cam = scene.camera.compute_gpu_camera(aspect);
+    gfx_dispatch_sparse_scatter(
+        impl_->sparse_scatter_prog,
+        impl_->sparse_ssbo,
+        impl_->sphere_ssbo,
+        static_cast<int>(scene.spheres.size()),
+        impl_->tri_ssbo,
+        impl_->bvh_ssbo,
+        static_cast<int>(scene.bvh_nodes.size()),
+        impl_->mat_ssbo,
+        static_cast<int>(scene.materials.size()),
+        impl_->inst_ssbo,
+        scene.tlas_root,
+        impl_->tex_atlas,
+        impl_->detail_tex,
+        scene.detail_uv_rect,
+        scene.detail_mat_index,
+        cam,
+        impl_->width,
+        impl_->height,
+        safe_rays,
+        impl_->sparse_seed++,
+        max_bounces,
+        scene.sky_intensity,
+        Vec4(scene.sun_dir, scene.haze_density),
+        scene.sun_direct);
+
+    // Resolve known pixels into known_tex and pyr[0].
+    gfx_dispatch_sparse_resolve(impl_->sparse_resolve_prog, impl_->sparse_ssbo, impl_->known_tex, impl_->width, impl_->height);
+    gfx_dispatch_sparse_resolve(impl_->sparse_resolve_prog, impl_->sparse_ssbo, impl_->pyr[0].tex, impl_->width, impl_->height);
+
+    // Pull pyramid down to coarsest <= 8x8 level.
+    for (size_t i = 1u; i < impl_->pyr.size(); ++i) {
+        const auto& src = impl_->pyr[i - 1u];
+        const auto& dst = impl_->pyr[i];
+        gfx_dispatch_pull(impl_->pull_prog, src.tex, dst.tex, src.w, src.h, dst.w, dst.h);
+    }
+
+    // Push pyramid back up, finishing at base level with 5x5 local Shepard IDW interpolation.
+    for (size_t i = impl_->pyr.size() - 1u; i >= 1u; --i) {
+        const auto& coarse = impl_->pyr[i];
+        const auto& dst = impl_->pyr[i - 1u];
+        const bool is_base = (i == 1u);
+        gfx_dispatch_push(impl_->push_prog, coarse.tex, impl_->known_tex, dst.tex, dst.w, dst.h, is_base);
+    }
+
+    impl_->last_rays = safe_rays;
+    impl_->total_rays += static_cast<uint64_t>(safe_rays);
+    ++impl_->frame_index;
+    impl_->last_was_sparse = true;
+    impl_->last_was_nav = false;
+}
+
 const GpuTexture& GpuTracer::texture() const noexcept {
     static const GpuTexture kEmpty{};
     if (!impl_) return kEmpty;
+    if (impl_->last_was_sparse && !impl_->pyr.empty()) return impl_->pyr[0].tex;
     return impl_->last_was_nav ? impl_->nav_tex : impl_->accum_tex;
 }
 
 int GpuTracer::frame_index() const noexcept { return impl_ ? impl_->frame_index : 0; }
 int GpuTracer::width() const noexcept { return impl_ ? impl_->width : 0; }
 int GpuTracer::height() const noexcept { return impl_ ? impl_->height : 0; }
+int GpuTracer::last_rays_dispatched() const noexcept { return impl_ ? impl_->last_rays : 0; }
+uint64_t GpuTracer::total_rays_accumulated() const noexcept { return impl_ ? impl_->total_rays : 0u; }
 
 } // namespace rt
