@@ -884,11 +884,12 @@ void main() {
     std::string s;
     s.reserve(8192);
     s += "#version 430 core\n"
-         "layout(local_size_x = 256) in;\n"
+         "layout(local_size_x = 8, local_size_y = 8) in;\n"
          "layout(std430, binding = 6) buffer SparseAccumBuf {\n"
          "    uint accum_px[];\n"
          "};\n"
-         "uniform int u_ray_count;\n"
+         "uniform int u_grid_w;\n"
+         "uniform int u_grid_h;\n"
          "uniform int u_width;\n"
          "uniform int u_height;\n"
          "uniform int u_frame_seed;\n";
@@ -896,12 +897,13 @@ void main() {
     s += kGlslSsboStorage;
     s += kGlslPathTraceCore;
     s += R"(void main() {
-    uint rid = gl_GlobalInvocationID.x;
-    if (rid >= uint(u_ray_count)) return;
+    ivec2 cell = ivec2(gl_GlobalInvocationID.xy);
+    if (cell.x >= u_grid_w || cell.y >= u_grid_h) return;
 
-    uint rng = rt_hash_u32(rid ^ rt_hash_u32(uint(u_frame_seed) * 747796405u + 2891336453u));
-    // Fully randomize ray direction across the camera FOV.
-    vec2 uv = vec2(rand01(rng), rand01(rng));
+    uint seed_f = rt_hash_u32(uint(u_frame_seed) * 747796405u + 2891336453u);
+    uint rng = rt_hash_u32(uint(cell.x) * 1973u ^ uint(cell.y) * 9277u ^ seed_f);
+    // Stratified 2D jitter: randomized inside each cell so 8x8 workgroups stay FOV-coherent.
+    vec2 uv = (vec2(cell) + vec2(rand01(rng), rand01(rng))) / vec2(float(u_grid_w), float(u_grid_h));
     vec3 ro = u_cam_origin_fov.xyz;
     vec3 rd = rt_primary_ray_dir(uv);
     vec3 col = trace_ray(ro, rd, rng);
@@ -998,9 +1000,9 @@ void main() {
 
     vec2 uv = (vec2(px) + 0.5) / vec2(float(u_dst_w), float(u_dst_h));
     vec4 coarse = textureLod(u_coarse, uv, 0.0);
-    vec4 cur = imageLoad(u_dst, px);
 
     if (u_is_base != 0) {
+        vec4 cur = texelFetch(u_base_known, px, 0);
         if (cur.a > 0.5) {
             imageStore(u_dst, px, vec4(cur.rgb, 1.0));
             return;
@@ -1028,6 +1030,7 @@ void main() {
         }
         imageStore(u_dst, px, vec4(out_rgb, 1.0));
     } else {
+        vec4 cur = imageLoad(u_dst, px);
         vec3 rgb = (cur.a > 1e-5) ? mix(coarse.rgb, cur.rgb, cur.a) : coarse.rgb;
         imageStore(u_dst, px, vec4(rgb, max(cur.a, coarse.a)));
     }

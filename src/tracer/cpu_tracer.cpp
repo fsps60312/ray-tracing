@@ -1,3 +1,4 @@
+#include "tracer/adaptive_budget.h"
 #include "tracer/tracer.h"
 
 #include <algorithm>
@@ -993,24 +994,30 @@ void CpuTracer::trace_sparse_frame(const Scene& scene, int max_bounces, int ray_
     }
 
     const int safe_rays = std::max(1, ray_count);
+    int grid_w = 1, grid_h = 1;
+    compute_stratified_grid(safe_rays, width_, height_, grid_w, grid_h);
+    const int total_cells = grid_w * grid_h;
+    const float inv_gw = 1.0f / static_cast<float>(grid_w);
+    const float inv_gh = 1.0f / static_cast<float>(grid_h);
+
     const float aspect = static_cast<float>(width_) / static_cast<float>(height_);
     const GpuCamera cam = scene.camera.compute_gpu_camera(aspect);
     const uint32_t seed_base = rt_hash_u32(sparse_seed_++ * 747796405u + 2891336453u);
 
-    // 1. Multi-threaded randomized FOV ray scatter into thread-local sample lists (zero lock contention).
+    // 1. Multi-threaded stratified 2D FOV ray scatter (1:1 with GPU 8x8 tile-coherent shader).
     struct RaySample {
         uint32_t idx;
         Vec3 rgb;
     };
     unsigned int num_threads = std::thread::hardware_concurrency();
     if (num_threads == 0u) num_threads = 4u;
-    num_threads = std::min(num_threads, static_cast<unsigned int>(std::max(1, safe_rays / 64)));
+    num_threads = std::min(num_threads, static_cast<unsigned int>(std::max(1, total_cells / 64)));
     if (num_threads == 0u) num_threads = 1u;
 
     std::vector<std::vector<RaySample>> buckets(num_threads);
     const auto trace_chunk = [&](unsigned int tid) {
-        const int r0 = static_cast<int>((static_cast<uint64_t>(tid) * static_cast<uint64_t>(safe_rays)) / num_threads);
-        const int r1 = static_cast<int>((static_cast<uint64_t>(tid + 1u) * static_cast<uint64_t>(safe_rays)) / num_threads);
+        const int r0 = static_cast<int>((static_cast<uint64_t>(tid) * static_cast<uint64_t>(total_cells)) / num_threads);
+        const int r1 = static_cast<int>((static_cast<uint64_t>(tid + 1u) * static_cast<uint64_t>(total_cells)) / num_threads);
         auto& out = buckets[tid];
         out.reserve(static_cast<size_t>(std::max(0, r1 - r0)));
         const float fov_rad = deg_to_rad(cam.origin_fov.w);
@@ -1021,9 +1028,11 @@ void CpuTracer::trace_sparse_frame(const Scene& scene, int max_bounces, int ray_
         const Vec3 rgt = cam.right_pad.xyz();
         const Vec3 up = cam.up_pad.xyz();
         for (int rid = r0; rid < r1; ++rid) {
-            Rng rng(rt_hash_u32(static_cast<uint32_t>(rid) ^ seed_base));
-            const float u = rng.next_float();
-            const float v = rng.next_float();
+            const int cx = rid % grid_w;
+            const int cy = rid / grid_w;
+            Rng rng(rt_hash_u32(static_cast<uint32_t>(cx) * 1973u ^ static_cast<uint32_t>(cy) * 9277u ^ seed_base));
+            const float u = (static_cast<float>(cx) + rng.next_float()) * inv_gw;
+            const float v = (static_cast<float>(cy) + rng.next_float()) * inv_gh;
             const float ndc_x = u * 2.0f - 1.0f;
             const float ndc_y = v * 2.0f - 1.0f;
             const Vec3 rd = normalize(fwd + rgt * (ndc_x * half_w) + up * (ndc_y * half_h));
@@ -1053,7 +1062,7 @@ void CpuTracer::trace_sparse_frame(const Scene& scene, int max_bounces, int ray_
             ++sparse_cnt_[s.idx];
         }
     }
-    total_rays_ += static_cast<uint64_t>(safe_rays);
+    total_rays_ += static_cast<uint64_t>(total_cells);
     ++frame_index_;
 
     // 2. Build Pull-Push RGBA pyramid from accumulated known pixels.

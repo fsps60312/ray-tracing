@@ -439,14 +439,15 @@ void gfx_dispatch_sparse_scatter(const GpuProgram& prog,
                                  const GpuCamera& cam,
                                  int width,
                                  int height,
-                                 int ray_count,
+                                 int grid_w,
+                                 int grid_h,
                                  int frame_seed,
                                  int max_bounces,
                                  float sky_intensity,
                                  const Vec4& sun_dir_haze,
                                  float sun_direct) {
     if (!prog || !sparse_ssbo || !sphere_ssbo || !tri_ssbo || !bvh_ssbo || !mat_ssbo || !inst_ssbo || !tex_atlas ||
-        width <= 0 || height <= 0 || ray_count <= 0) {
+        width <= 0 || height <= 0 || grid_w <= 0 || grid_h <= 0) {
         return;
     }
     const GLuint pid = prog.id();
@@ -472,7 +473,8 @@ void gfx_dispatch_sparse_scatter(const GpuProgram& prog,
     rt_gl::glUniform1i(rt_gl::glGetUniformLocation(pid, "u_bvh_node_count"), bvh_node_count);
     rt_gl::glUniform1i(rt_gl::glGetUniformLocation(pid, "u_material_count"), material_count);
     rt_gl::glUniform1i(rt_gl::glGetUniformLocation(pid, "u_tlas_root"), tlas_root);
-    rt_gl::glUniform1i(rt_gl::glGetUniformLocation(pid, "u_ray_count"), ray_count);
+    rt_gl::glUniform1i(rt_gl::glGetUniformLocation(pid, "u_grid_w"), grid_w);
+    rt_gl::glUniform1i(rt_gl::glGetUniformLocation(pid, "u_grid_h"), grid_h);
     rt_gl::glUniform1i(rt_gl::glGetUniformLocation(pid, "u_width"), width);
     rt_gl::glUniform1i(rt_gl::glGetUniformLocation(pid, "u_height"), height);
     rt_gl::glUniform1i(rt_gl::glGetUniformLocation(pid, "u_frame_seed"), frame_seed);
@@ -491,8 +493,9 @@ void gfx_dispatch_sparse_scatter(const GpuProgram& prog,
     rt_gl::glUniform4f(rt_gl::glGetUniformLocation(pid, "u_cam_up"),
                        cam.up_pad.x, cam.up_pad.y, cam.up_pad.z, cam.up_pad.w);
 
-    const auto gx = static_cast<GLuint>((ray_count + 255) / 256);
-    rt_gl::glDispatchCompute(gx, 1, 1);
+    const auto gx = static_cast<GLuint>((grid_w + 7) / 8);
+    const auto gy = static_cast<GLuint>((grid_h + 7) / 8);
+    rt_gl::glDispatchCompute(gx, gy, 1);
     rt_gl::glMemoryBarrier(GL_SHADER_STORAGE_BARRIER_BIT);
 }
 

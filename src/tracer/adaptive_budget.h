@@ -54,4 +54,17 @@ struct AdaptiveRayBudget {
     }
 };
 
+// Computes an aspect-matched 2D stratified cell grid (gw * gh <= ray_count) covering [0,1)^2
+// so adjacent threads in each 8x8 GPU workgroup trace coherent FOV sub-regions with zero sort cost.
+inline void compute_stratified_grid(int ray_count, int width, int height, int& out_gw, int& out_gh) noexcept {
+    const int safe_r = std::max(1, ray_count);
+    const double aspect = static_cast<double>(std::max(1, width)) / static_cast<double>(std::max(1, height));
+    int gw = std::max(1, static_cast<int>(std::floor(std::sqrt(static_cast<double>(safe_r) * aspect))));
+    int gh = std::max(1, safe_r / gw);
+    while (gw * gh > safe_r && gh > 1) --gh;
+    while (gw * gh > safe_r && gw > 1) --gw;
+    out_gw = gw;
+    out_gh = gh;
+}
+
 } // namespace rt

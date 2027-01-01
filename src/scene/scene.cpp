@@ -2,6 +2,7 @@
 #include "io/ground_gen.h"
 #include "io/proc_mesh.h"
 #include "io/scene_loader.h"
+#include "platform/log.h"
 #include "scene/bvh.h"
 #include "scene/preset_scenes.h"
 
@@ -551,17 +552,30 @@ Scene create_crystal_shrine_scene() {
 Scene create_taipei_city_scene() {
     std::string err;
     std::error_code ec;
-    if (std::filesystem::exists("build/taipei/taipei_city.rtp", ec)) {
-        if (auto s = load_scene_from_file("build/taipei/taipei_city.rtp", &err)) {
-            return std::move(*s);
+    static constexpr const char* kRtpCandidates[] = {
+        "build/taipei/taipei_city.rtp",
+        "taipei/taipei_city.rtp",
+        "../build/taipei/taipei_city.rtp",
+    };
+    for (const char* cand : kRtpCandidates) {
+        if (std::filesystem::exists(cand, ec)) {
+            if (auto s = load_scene_from_file(cand, &err)) {
+                rt::log_fmt(rt::LogLevel::Info, "scene",
+                            "Loaded Taipei blueprint '%s' (blueprint=%d)",
+                            cand, s->blueprint ? 1 : 0);
+                return std::move(*s);
+            }
+            rt::log_fmt(rt::LogLevel::Warn, "scene",
+                        "Failed to load '%s' (%s), trying next candidate",
+                        cand, err.c_str());
+            err.clear();
         }
-        std::fprintf(stderr, "[scene] WARN: taipei_city.rtp load failed (%s), falling back to .scene\n", err.c_str());
-        err.clear();
     }
     if (auto s = load_scene_from_file("assets/scenes/taipei_city.scene", &err)) {
+        rt::log_info("scene", "Loaded Taipei showcase manifest 'assets/scenes/taipei_city.scene'");
         return std::move(*s);
     }
-    std::fprintf(stderr, "[scene] WARN: taipei_city fallback (%s)\n", err.c_str());
+    rt::log_fmt(rt::LogLevel::Warn, "scene", "taipei_city fallback (%s)", err.c_str());
     return create_default_scene();
 }
 

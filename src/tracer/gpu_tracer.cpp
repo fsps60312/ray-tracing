@@ -1,3 +1,4 @@
+#include "tracer/adaptive_budget.h"
 #include "tracer/tracer.h"
 #include "tracer/shader_sources.h"
 #include "gfx/gfx.h"
@@ -263,6 +264,10 @@ void GpuTracer::render_frame_sparse(Scene& scene,
         impl_->sparse_needs_clear = false;
     }
 
+    int gw = 1, gh = 1;
+    compute_stratified_grid(safe_rays, impl_->width, impl_->height, gw, gh);
+    const int dispatched_rays = gw * gh;
+
     const float aspect = static_cast<float>(impl_->width) / static_cast<float>(impl_->height);
     const GpuCamera cam = scene.camera.compute_gpu_camera(aspect);
     gfx_dispatch_sparse_scatter(
@@ -284,22 +289,24 @@ void GpuTracer::render_frame_sparse(Scene& scene,
         cam,
         impl_->width,
         impl_->height,
-        safe_rays,
+        gw,
+        gh,
         impl_->sparse_seed++,
         max_bounces,
         scene.sky_intensity,
         Vec4(scene.sun_dir, scene.haze_density),
         scene.sun_direct);
 
-    // Resolve known pixels into known_tex and pyr[0].
+    // Resolve known pixels ONCE into known_tex (pyr[0] receives final pushed output directly).
     gfx_dispatch_sparse_resolve(impl_->sparse_resolve_prog, impl_->sparse_ssbo, impl_->known_tex, impl_->width, impl_->height);
-    gfx_dispatch_sparse_resolve(impl_->sparse_resolve_prog, impl_->sparse_ssbo, impl_->pyr[0].tex, impl_->width, impl_->height);
 
-    // Pull pyramid down to coarsest <= 8x8 level.
+    // Pull pyramid down to coarsest <= 8x8 level (level 1 reads directly from known_tex).
     for (size_t i = 1u; i < impl_->pyr.size(); ++i) {
-        const auto& src = impl_->pyr[i - 1u];
+        const GpuTexture& src_tex = (i == 1u) ? impl_->known_tex : impl_->pyr[i - 1u].tex;
+        const int src_w = (i == 1u) ? impl_->width : impl_->pyr[i - 1u].w;
+        const int src_h = (i == 1u) ? impl_->height : impl_->pyr[i - 1u].h;
         const auto& dst = impl_->pyr[i];
-        gfx_dispatch_pull(impl_->pull_prog, src.tex, dst.tex, src.w, src.h, dst.w, dst.h);
+        gfx_dispatch_pull(impl_->pull_prog, src_tex, dst.tex, src_w, src_h, dst.w, dst.h);
     }
 
     // Push pyramid back up, finishing at base level with 5x5 local Shepard IDW interpolation.
@@ -310,8 +317,8 @@ void GpuTracer::render_frame_sparse(Scene& scene,
         gfx_dispatch_push(impl_->push_prog, coarse.tex, impl_->known_tex, dst.tex, dst.w, dst.h, is_base);
     }
 
-    impl_->last_rays = safe_rays;
-    impl_->total_rays += static_cast<uint64_t>(safe_rays);
+    impl_->last_rays = dispatched_rays;
+    impl_->total_rays += static_cast<uint64_t>(dispatched_rays);
     ++impl_->frame_index;
     impl_->last_was_sparse = true;
     impl_->last_was_nav = false;
@@ -350,6 +357,10 @@ void GpuTracer::render_frame_sparse_profiled(Scene& scene,
         impl_->sparse_needs_clear = false;
     }
 
+    int gw = 1, gh = 1;
+    compute_stratified_grid(safe_rays, impl_->width, impl_->height, gw, gh);
+    const int dispatched_rays = gw * gh;
+
     const float aspect = static_cast<float>(impl_->width) / static_cast<float>(impl_->height);
     const GpuCamera cam = scene.camera.compute_gpu_camera(aspect);
     t0 = Clock::now();
@@ -372,7 +383,8 @@ void GpuTracer::render_frame_sparse_profiled(Scene& scene,
         cam,
         impl_->width,
         impl_->height,
-        safe_rays,
+        gw,
+        gh,
         impl_->sparse_seed++,
         max_bounces,
         scene.sky_intensity,
@@ -383,15 +395,16 @@ void GpuTracer::render_frame_sparse_profiled(Scene& scene,
 
     t0 = Clock::now();
     gfx_dispatch_sparse_resolve(impl_->sparse_resolve_prog, impl_->sparse_ssbo, impl_->known_tex, impl_->width, impl_->height);
-    gfx_dispatch_sparse_resolve(impl_->sparse_resolve_prog, impl_->sparse_ssbo, impl_->pyr[0].tex, impl_->width, impl_->height);
     gfx_finish();
     out_t.resolve_ms = ms_since(t0);
 
     t0 = Clock::now();
     for (size_t i = 1u; i < impl_->pyr.size(); ++i) {
-        const auto& src = impl_->pyr[i - 1u];
+        const GpuTexture& src_tex = (i == 1u) ? impl_->known_tex : impl_->pyr[i - 1u].tex;
+        const int src_w = (i == 1u) ? impl_->width : impl_->pyr[i - 1u].w;
+        const int src_h = (i == 1u) ? impl_->height : impl_->pyr[i - 1u].h;
         const auto& dst = impl_->pyr[i];
-        gfx_dispatch_pull(impl_->pull_prog, src.tex, dst.tex, src.w, src.h, dst.w, dst.h);
+        gfx_dispatch_pull(impl_->pull_prog, src_tex, dst.tex, src_w, src_h, dst.w, dst.h);
     }
     gfx_finish();
     out_t.pull_ms = ms_since(t0);
@@ -413,8 +426,8 @@ void GpuTracer::render_frame_sparse_profiled(Scene& scene,
         out_t.push_base_ms = ms_since(t0);
     }
 
-    impl_->last_rays = safe_rays;
-    impl_->total_rays += static_cast<uint64_t>(safe_rays);
+    impl_->last_rays = dispatched_rays;
+    impl_->total_rays += static_cast<uint64_t>(dispatched_rays);
     ++impl_->frame_index;
     impl_->last_was_sparse = true;
     impl_->last_was_nav = false;
