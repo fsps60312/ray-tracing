@@ -28,14 +28,22 @@ illum 2
 
 newmtl taipei_modern_white
 Kd 1.0 1.0 1.0
+Ks 0.45 0.50 0.55
 Ke 0.80 0.64 0.36
+Pm 0.0
+Pr 0.18
+Ni 1.50
 map_Kd textures/modern_white.png
 map_Ke textures/modern_white_emissive.png
 illum 2
 
 newmtl taipei_commercial
 Kd 1.0 1.0 1.0
+Ks 0.45 0.50 0.55
 Ke 0.62 0.48 0.26
+Pm 0.0
+Pr 0.18
+Ni 1.50
 map_Kd textures/commercial_facade.png
 map_Ke textures/commercial_facade_emissive.png
 illum 2

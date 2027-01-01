@@ -1192,6 +1192,31 @@ void generate_proc_building(std::vector<GpuTriangle>& out, const ProcBuildingDes
         }
     }
 
+    // 2F architectural separation belt cornice (3.6 m above base, 24 cm tall, 18 cm projection)
+    if (lod == 0 && h >= 0.075f && n >= 3u) {
+        const float cy0 = b.y_base + 0.036f;
+        const float cy1 = cy0 + 0.0024f;
+        constexpr float kProj = 0.0018f;
+        for (size_t i = 0u; i < n; ++i) {
+            const Vec2& a = pts[i];
+            const Vec2& c = pts[(i + 1u) % n];
+            const float ex = c.x - a.x;
+            const float ez = c.y - a.y;
+            const float elen = std::hypot(ex, ez);
+            if (elen < 1e-4f) continue;
+            // Outward XZ normal matching CCW floor-edge winding
+            const float nx = -ez / elen;
+            const float nz = ex / elen;
+            const Vec3 p0{a.x + nx * kProj, cy0, a.y + nz * kProj};
+            const Vec3 p1{c.x + nx * kProj, cy0, c.y + nz * kProj};
+            const Vec3 p2{c.x + nx * kProj, cy1, c.y + nz * kProj};
+            const Vec3 p3{a.x + nx * kProj, cy1, a.y + nz * kProj};
+            const float pu = std::max(0.25f, elen / uvs);
+            emit_quad(out, b.wall_mat, p0, p1, p2, p3,
+                      {0.0f, 0.005f}, {pu, 0.005f}, {pu, 0.035f}, {0.0f, 0.035f});
+        }
+    }
+
     if (lod == 0 && (b.flags & 1u) != 0u && h >= 0.26f && n >= 4u) {
         const Vec2 e0 = b.obb_xz[1] - b.obb_xz[0];
         const Vec2 e1 = b.obb_xz[3] - b.obb_xz[0];
@@ -1529,6 +1554,7 @@ void rebuild_scene_from_blueprint(Scene& scene, int tri_budget) {
         const size_t n = std::max<size_t>(3u, b.poly_xz.size());
         size_t t = n * 2u + (n - 2u);
         if (lod == 0 && b.roof_shape == 0u && (b.y_top - b.y_base) >= 0.08f) t += n * 2u;
+        if (lod == 0 && (b.y_top - b.y_base) >= 0.075f) t += n * 2u;
         if (lod == 0 && (b.flags & 1u) != 0u && (b.y_top - b.y_base) >= 0.26f) t += 10u;
         if ((b.flags & 2u) != 0u) t += (n - 2u);
         return t;
@@ -1696,7 +1722,7 @@ void rebuild_scene_from_blueprint(Scene& scene, int tri_budget) {
         blas_diag[bi] = std::max(0.01f, length(bm.bmax - bm.bmin));
     }
     const float q_inst = std::clamp(q, 0.35f, 1.10f);
-    const float ang_thresh = 0.0052f / q_inst;
+    const float ang_thresh = 0.0072f / q_inst;
     const size_t npi = bp.prop_instances.size();
     auto cull_props_range = [&](size_t b0, size_t b1,
                                 std::vector<Scene::PendingInstance>& out_keep,
@@ -1730,7 +1756,7 @@ void rebuild_scene_from_blueprint(Scene& scene, int tri_budget) {
             } else if (is_pole_sign) {
                 diag = std::max(diag, 0.025f);
                 if (d > 2.4f) { ++culled; continue; }
-            } else if ((diag < 0.032f && d > 2.2f) || (d > 12.0f && diag < 0.10f)) {
+            } else if ((diag < 0.040f && d > 2.2f) || (d > 9.5f && diag < 0.12f)) {
                 ++culled;
                 continue;
             }

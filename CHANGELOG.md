@@ -7,6 +7,34 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.34.0] - 2027-01-02
+
+### Added
+- **12 new reusable Taipei 3D street-prop units (`tools/taipei/prop_library.py`, `assets/props/` — now 56 units, 12,610 unique tris):**
+  - `tree_palm_taipei.obj` (7.8 m Royal Palm with 10 arched fronds), `tree_camphor_tall.obj` (8.2 m upright boulevard Camphor), `scooter_row_taipei.obj` (lean 4-scooter curb bay, `3.2 × 1.5 m`, nose `+Z`, taillights `-Z`), `shop_awning_unit.obj` (4.8 m striped retractable storefront awning), `storefront_sign_horiz.obj` (4.2 × 0.85 m framed fascia signboard), `postbox_taipei.obj` (red/green twin Chunghwa Post mailbox), `park_bench_taipei.obj` (1.8 m wood-slat & cast-iron bench), `park_pavilion_unit.obj` (5.2 m octagonal Taiwanese park gazebo), `street_barrier_rail.obj` (3.0 m pedestrian sidewalk guardrail), `suv_van_taipei.obj` (4.6 m compact SUV/van), `rooftop_hvac_unit.obj` (3.6 × 2.4 m chiller & twin cooling fans), and `park_lamp_globe.obj` (3.8 m dual-globe park/riverside lamp).
+- **4 new iconic Taipei viewpoints (`assets/scenes/taipei_views.json` — now 29 official views):**
+  - `taipei_renai_roundabout` (Ren'ai Rd Sec. 4 & Dunhua S Rd Grand Boulevard), `taipei_zhongxiao_east` (Zhongxiao E Rd Sec. 4 shopping corridor), `taipei_minsheng_fujin` (Minsheng Community / Fujin St leafy residential street & park gazebo), and `taipei_civic_blvd` (Civic Boulevard elevated expressway viaduct canyon).
+- **Authentic Taipei road markings & architectural details (`src/io/ground_gen.cpp`, `src/io/proc_mesh.cpp`):**
+  - Added Taipei white rectangular scooter waiting boxes (`機車停等區`) ahead of crosswalks, green marked residential pedestrian walkways (`標線型人行道`) along `cls == 1` alleys, and 2F architectural belt cornices on LOD 0 buildings (`h >= 7.5 m`).
+
+### Changed
+- **Upgraded daytime facade materials & botanical/vehicle prop geometry (`tools/taipei/materials.py`, `tools/taipei/prop_library.py`):**
+  - Upgraded `_gen_window_grid()` to realistic daytime sky-reflecting blue-slate glass (`lit_prob = 0.015`, preserving `map_Ke` twilight/night masks) and added clearcoat `Ks`/`Pr` on `taipei_modern_white` and `taipei_commercial`.
+  - Replaced smooth radial ellipsoid foliage normals with flat-faceted jittered icosahedron clumps (`_add_foliage_clump`) across `tree_canopy_unit.obj` (13 clusters), `tree_camphor_tall.obj` (9 clusters), and `planter_hedge_unit.obj` — eliminating smooth "balloon/snowman" shading while cutting tree BLAS tris ~3×.
+  - Added `_add_trapezoid_x()` sloped hoods and raked-windshield cabins to `sedan_taxi_taipei.obj`, `sedan_car_taipei.obj`, and `suv_van_taipei.obj`; replaced the 1,116-face merged `scooter_row_taipei.obj` with a lean ~320-face generator.
+- **Asset stats & performance recovery (`tools/taipei/street_detail.py`, `tools/taipei/street_config.json`, `src/io/proc_mesh.cpp`):**
+  - Precomputed river AABBs & segment vectors (`_RIVER_CACHE`) and replaced `math.hypot()` hot-path calls with squared-distance comparisons in `inside_building`, `in_any_apron`, `in_any_carriageway`, and `corridor_grid` (`street_detail`: **`42.51 s → 35.40 s`**).
+  - Tightened angular/distance prop culling (`ang_thresh = 0.0072f / q_inst`, `diag < 0.040 && d > 2.2`, `d > 9.5 && diag < 0.12`, leaving dynamic bilingual street sign rules unchanged) — cutting `taipei_dome` from **`62.05 s → 37.98 s`** (`-39%`, `inst=8,071`).
+  - Rebuilt `build/taipei/taipei_city.rtp` & `assets/taipei/taipei_city.rtp` (`43.78 MB → 14.76 MB`, `125,952` bld, `326,889` prop_inst) and `assets/taipei/taipei_city.rtb` (`67.32 MB → 19.24 MB`, `577,968` tri, `9,115` inst).
+
+### Fixed
+- **Sidewalk Moiré, inner-median red curb stripes & crosswalk curb overlap (`src/io/ground_gen.cpp`):**
+  - Upgraded sidewalks to anti-aliased `0.60 m` Taipei granite slabs (`j_fade` attenuation), skipped inner-median red curbs on divided `oneway && cls >= 3` carriageways, toned urban lot stone (`142 → 136` with subtle paver variation), and masked `PreJunc` crosswalk discs into `strip_owner = 0xFFFFu` before Layer `3C` so red/white curbs stop crisply outside crosswalks.
+- **Boulevard storefronts, narrow-alley awnings & solid-footprint collision clearance (`tools/taipei/street_detail.py`):**
+  - Fixed `corridor_grid` clearance measurement from road centerline to curb edge (`hw_r + 0.18`), widened edge length range (`0.035..0.60`) with dual samples on long blocks, and added flush wall-mounted `shop_awning_unit.obj` / `storefront_sign_horiz.obj` fallback for narrow streets (e.g., Dihua St).
+  - Added metric `solid_grid` (`cell=0.12`, exact `(x, z, r)` check) preventing trees inside storefront arcades and buses clipping corner utility boxes or crosswalks (shifting stop-line buses behind stop bars).
+  - Moved `scooter_row_taipei.obj` outside carriageway curbs with street-facing taillights, tightened park camera clearance (`0.20 → 0.06`), and tuned `tree_spacing_m.full` (`26 → 30 m`).
+
 ## [0.33.1] - 2027-01-02
 
 ### Fixed

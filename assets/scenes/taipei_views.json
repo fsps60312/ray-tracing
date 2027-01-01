@@ -354,6 +354,50 @@
         "target": [-17.21, 0.20, 11.81],
         "fov": 56.0
       }
+    },
+    {
+      "id": "taipei_renai_roundabout",
+      "title": "Ren'ai Rd Sec. 4 & Dunhua S Rd Grand Boulevard (Afternoon Sun)",
+      "lighting": "afternoon_sun",
+      "camera": {
+        "mode": "look_at",
+        "eye": [30.921, 0.1468, 10.900],
+        "target": [32.435, 0.220, 10.894],
+        "fov": 60.0
+      }
+    },
+    {
+      "id": "taipei_zhongxiao_east",
+      "title": "Zhongxiao E Rd Sec. 4 Commercial Shopping Corridor (Afternoon Sun)",
+      "lighting": "afternoon_sun",
+      "camera": {
+        "mode": "look_at",
+        "eye": [32.116, 0.1360, 6.830],
+        "target": [34.840, 0.240, 6.819],
+        "fov": 62.0
+      }
+    },
+    {
+      "id": "taipei_minsheng_fujin",
+      "title": "Minsheng Community / Fujin St Leafy Residential Street (Afternoon Sun)",
+      "lighting": "afternoon_sun",
+      "camera": {
+        "mode": "look_at",
+        "eye": [41.700, 0.0915, -14.313],
+        "target": [43.550, 0.165, -14.455],
+        "fov": 60.0
+      }
+    },
+    {
+      "id": "taipei_civic_blvd",
+      "title": "Civic Boulevard Elevated Expressway & Viaduct Canyon (Afternoon Sun)",
+      "lighting": "afternoon_sun",
+      "camera": {
+        "mode": "look_at",
+        "eye": [26.860, 0.1235, 3.308],
+        "target": [28.450, 0.240, 3.095],
+        "fov": 62.0
+      }
     }
   ]
 }

@@ -136,18 +136,36 @@ def _compute_camera_eyes(views_json: pathlib.Path) -> list[tuple[float, float]]:
     return eyes
 
 
+_RIVER_CACHE: list[tuple[float, float, float, float, float, list[tuple[float, float, float, float, float]]]] = []
+for _pts, _hw in MAJOR_RIVER_CHANNELS:
+    _xs = [p[0] for p in _pts]
+    _zs = [p[1] for p in _pts]
+    _segs: list[tuple[float, float, float, float, float]] = []
+    for _i in range(len(_pts) - 1):
+        _ax, _az = _pts[_i]
+        _bx, _bz = _pts[_i + 1]
+        _dx, _dz = _bx - _ax, _bz - _az
+        _l2 = _dx * _dx + _dz * _dz
+        if _l2 >= 1e-8:
+            _segs.append((_ax, _az, _dx, _dz, 1.0 / _l2))
+    _RIVER_CACHE.append((min(_xs), max(_xs), min(_zs), max(_zs), _hw, _segs))
+
+
 def _near_river(x: float, z: float, pad: float = 0.09) -> bool:
-    for pts, hw in MAJOR_RIVER_CHANNELS:
+    for x0, x1, z0, z1, hw, segs in _RIVER_CACHE:
         lim = hw + pad
-        for i in range(len(pts) - 1):
-            ax, az = pts[i]
-            bx, bz = pts[i + 1]
-            dx, dz = bx - ax, bz - az
-            l2 = dx * dx + dz * dz
-            if l2 < 1e-8:
-                continue
-            t = max(0.0, min(1.0, ((x - ax) * dx + (z - az) * dz) / l2))
-            if math.hypot(x - (ax + t * dx), z - (az + t * dz)) < lim:
+        if x < x0 - lim or x > x1 + lim or z < z0 - lim or z > z1 + lim:
+            continue
+        lim2 = lim * lim
+        for ax, az, dx, dz, inv_l2 in segs:
+            t = ((x - ax) * dx + (z - az) * dz) * inv_l2
+            if t < 0.0:
+                t = 0.0
+            elif t > 1.0:
+                t = 1.0
+            ex = x - (ax + t * dx)
+            ez = z - (az + t * dz)
+            if ex * ex + ez * ez < lim2:
                 return True
     return False
 
@@ -247,7 +265,9 @@ def build_street_detail_obj(
         for dz in (-1, 0, 1):
             for dx in (-1, 0, 1):
                 for b in bld_grid.get((gx + dx, gz + dz), ()):
-                    if math.hypot(b.center_xz[0] - x, b.center_xz[1] - z) > 0.65:
+                    ddx = b.center_xz[0] - x
+                    ddz = b.center_xz[1] - z
+                    if ddx * ddx + ddz * ddz > 0.4225:
                         continue
                     if _point_in_poly_2d(x, z, b.poly_xz):
                         return True
@@ -267,9 +287,15 @@ def build_street_detail_obj(
                 apron_grid.setdefault((gx, gz), []).append(ap)
 
     def in_any_apron(x: float, z: float, extra: float = 0.0) -> bool:
-        gx, gz = int(math.floor(x / ap_cell)), int(math.floor(z / ap_cell))
-        for ap in apron_grid.get((gx, gz), ()):
-            if math.hypot(x - ap.cx, z - ap.cz) < ap.apron_r + xw_w + 0.05 + extra:
+        bucket = apron_grid.get((int(math.floor(x / ap_cell)), int(math.floor(z / ap_cell))))
+        if not bucket:
+            return False
+        base_pad = xw_w + 0.05 + extra
+        for ap in bucket:
+            lim = ap.apron_r + base_pad
+            ddx = x - ap.cx
+            ddz = z - ap.cz
+            if ddx * ddx + ddz * ddz < lim * lim:
                 return True
         return False
 
@@ -282,35 +308,66 @@ def build_street_detail_obj(
         occ_grid.add(key)
         return True
 
+    # Metric solid-footprint collision grid (prevents trees inside arcades, buses clipping utility boxes, etc.)
+    solid_cell = 0.12
+    solid_grid: dict[tuple[int, int], list[tuple[float, float, float]]] = {}
+    def hits_solid(x: float, z: float, r: float) -> bool:
+        gx, gz = int(math.floor(x / solid_cell)), int(math.floor(z / solid_cell))
+        for dz_i in (-1, 0, 1):
+            for dx_i in (-1, 0, 1):
+                bucket = solid_grid.get((gx + dx_i, gz + dz_i))
+                if not bucket:
+                    continue
+                for ox, oz, or_ in bucket:
+                    rr = r + or_
+                    ddx, ddz = x - ox, z - oz
+                    if ddx * ddx + ddz * ddz < rr * rr:
+                        return True
+        return False
+
+    def add_solid(x: float, z: float, r: float) -> None:
+        solid_grid.setdefault((int(math.floor(x / solid_cell)), int(math.floor(z / solid_cell))), []).append((x, z, r))
+
     # Universal road-carriageway clearance grid (prevents trees/lamps/props landing inside ANY road asphalt)
     carr_cell = 0.25
-    carr_grid: dict[tuple[int, int], list[tuple[float, float, float, float, float]]] = {}
+    carr_grid: dict[tuple[int, int], list[tuple[float, float, float, float, float, float]]] = {}
     for rw in roads:
         if rw.is_tunnel or rw.layer > 0 or (rw.flags & 1) != 0:
             continue
         hw_w = max(2.2, rw.width_m * 0.5) * 0.01
-        pad_c = hw_w + 0.02
+        pad_c = hw_w + 0.025
         pts_c = rw.pts_xz
         for i in range(len(pts_c) - 1):
             ax, az = pts_c[i]
             bx, bz = pts_c[i + 1]
-            gx0 = int(math.floor((min(ax, bx) - pad_c) / carr_cell))
-            gx1 = int(math.floor((max(ax, bx) + pad_c) / carr_cell))
-            gz0 = int(math.floor((min(az, bz) - pad_c) / carr_cell))
-            gz1 = int(math.floor((max(az, bz) + pad_c) / carr_cell))
-            for gz in range(gz0, gz1 + 1):
-                for gx in range(gx0, gx1 + 1):
-                    carr_grid.setdefault((gx, gz), []).append((ax, az, bx, bz, hw_w))
-
-    def in_any_carriageway(px: float, pz: float, margin_w: float = 0.004) -> bool:
-        gx, gz = int(math.floor(px / carr_cell)), int(math.floor(pz / carr_cell))
-        for ax, az, bx, bz, hw_w in carr_grid.get((gx, gz), ()):
             ex, ez = bx - ax, bz - az
             l2 = ex * ex + ez * ez
             if l2 < 1e-10:
                 continue
-            t = max(0.0, min(1.0, ((px - ax) * ex + (pz - az) * ez) / l2))
-            if math.hypot(px - (ax + t * ex), pz - (az + t * ez)) < hw_w + margin_w:
+            inv_l2 = 1.0 / l2
+            gx0 = int(math.floor((min(ax, bx) - pad_c) / carr_cell))
+            gx1 = int(math.floor((max(ax, bx) + pad_c) / carr_cell))
+            gz0 = int(math.floor((min(az, bz) - pad_c) / carr_cell))
+            gz1 = int(math.floor((max(az, bz) + pad_c) / carr_cell))
+            entry = (ax, az, ex, ez, inv_l2, hw_w)
+            for gz in range(gz0, gz1 + 1):
+                for gx in range(gx0, gx1 + 1):
+                    carr_grid.setdefault((gx, gz), []).append(entry)
+
+    def in_any_carriageway(px: float, pz: float, margin_w: float = 0.004) -> bool:
+        bucket = carr_grid.get((int(math.floor(px / carr_cell)), int(math.floor(pz / carr_cell))))
+        if not bucket:
+            return False
+        for ax, az, ex, ez, inv_l2, hw_w in bucket:
+            t = ((px - ax) * ex + (pz - az) * ez) * inv_l2
+            if t < 0.0:
+                t = 0.0
+            elif t > 1.0:
+                t = 1.0
+            dx = px - (ax + t * ex)
+            dz = pz - (az + t * ez)
+            lim = hw_w + margin_w
+            if dx * dx + dz * dz < lim * lim:
                 return True
         return False
 
@@ -392,22 +449,33 @@ def build_street_detail_obj(
                 y_sig = arm_sw_y(px, pz, ap, arm.hw_class)
                 place("traffic_signal_assembly.obj", px, y_sig, pz, rot_y=rot_sig)
                 place("street_sign_face.obj", px, y_sig, pz, rot_y=rot_sig)
+                add_solid(px, pz, 0.016)
 
             # Opposite pedestrian countdown/stop signal post on -r corner
             ppx = cx + ux * (s_xw1 + 0.014) - rx * (hw + 0.012)
             ppz = cz + uz * (s_xw1 + 0.014) - rz * (hw + 0.012)
             if not inside_building(ppx, ppz) and not cam_blocked(ppx, ppz, 0.010):
                 place("pedestrian_signal_post.obj", ppx, arm_sw_y(ppx, ppz, ap, arm.hw_class), ppz, rot_y=rot_sig)
+                add_solid(ppx, ppz, 0.010)
 
-            # Corner utility props (hydrant / trash bin / utility box) cycled deterministically
+            # Corner utility props (hydrant / trash bin / utility box / twin postbox) cycled deterministically
             h_arm = _hash_u32(ap_idx, a_idx, 11)
             if arm.hw_class >= 3 and (h_arm & 1) == 0:
-                u_obj = ("hydrant_taipei.obj", "trash_bin_taipei.obj", "utility_box_taipei.obj")[h_arm % 3]
+                u_obj = ("hydrant_taipei.obj", "trash_bin_taipei.obj", "utility_box_taipei.obj", "postbox_taipei.obj")[h_arm % 4]
                 side = 1.0 if (h_arm & 2) == 0 else -1.0
                 sx = cx + ux * (s_xw1 + 0.055) + rx * side * (hw + 0.022)
                 sz = cz + uz * (s_xw1 + 0.055) + rz * side * (hw + 0.022)
-                if not inside_building(sx, sz) and not cam_blocked(sx, sz, 0.012):
+                if not inside_building(sx, sz) and not cam_blocked(sx, sz, 0.012) and not hits_solid(sx, sz, 0.014):
                     place(u_obj, sx, arm_sw_y(sx, sz, ap, arm.hw_class), sz, rot_y=rot_arm)
+                    add_solid(sx, sz, 0.014)
+
+            # Galvanized pedestrian sidewalk guardrail along major arterial crosswalk corners
+            if arm.hw_class >= 4 and (h_arm % 3) != 2:
+                for side in (-1.0, 1.0):
+                    rx_g = cx + ux * (s_xw1 + 0.042) + rx * side * (hw + 0.008)
+                    rz_g = cz + uz * (s_xw1 + 0.042) + rz * side * (hw + 0.008)
+                    if not inside_building(rx_g, rz_g) and not cam_blocked(rx_g, rz_g, 0.012) and claim_spot(rx_g, rz_g, 0.04):
+                        place("street_barrier_rail.obj", rx_g, arm_sw_y(rx_g, rz_g, ap, arm.hw_class), rz_g, rot_y=rot_arm)
 
             # Lane arrow + drain grate + manhole cover on every arm approach
             la_t = -hw * 0.45 if not arm.oneway else 0.0
@@ -422,21 +490,30 @@ def build_street_detail_obj(
                 mhz = cz + uz * (s_xw1 + 0.14) + rz * (hw * 0.18)
                 place("manhole_cover_unit.obj", mhx, arm_road_y(mhx, mhz, ap, arm.hw_class), mhz)
 
-            # Waiting taxis / sedans / buses / scooters at stop lines (deterministic per real intersection)
+            # Waiting taxis / sedans / SUVs / buses / scooters at stop lines (deterministic per real intersection)
             if not arm.oneway and (h_arm % 3) != 2:
                 s_veh = s_xw1 + 0.088
                 t_veh = -hw * 0.45
+                v_obj = ("sedan_taxi_taipei.obj", "sedan_car_taipei.obj", "suv_van_taipei.obj", "city_bus_taipei.obj")[(h_arm >> 4) % 4]
+                if v_obj == "city_bus_taipei.obj":
+                    if hw < 0.095:
+                        v_obj = "suv_van_taipei.obj"
+                    else:
+                        s_veh += 0.032  # keep 11.2 m bus front bumper behind crosswalk stop bar
                 vx = cx + ux * s_veh + rx * t_veh
                 vz = cz + uz * s_veh + rz * t_veh
-                if not cam_blocked(vx, vz, 0.035) and claim_spot(vx, vz, 0.06):
-                    v_obj = ("sedan_taxi_taipei.obj", "sedan_car_taipei.obj", "city_bus_taipei.obj")[(h_arm >> 4) % 3]
-                    if v_obj == "city_bus_taipei.obj" and hw < 0.095:
-                        v_obj = "sedan_taxi_taipei.obj"
+                bus_ok = True
+                if v_obj == "city_bus_taipei.obj":
+                    if (hits_solid(vx + ux * 0.042, vz + uz * 0.042, 0.022)
+                            or hits_solid(vx - ux * 0.042, vz - uz * 0.042, 0.022)):
+                        bus_ok = False
+                if bus_ok and not cam_blocked(vx, vz, 0.035) and not hits_solid(vx, vz, 0.026) and claim_spot(vx, vz, 0.06):
                     place(v_obj, vx, arm_road_y(vx, vz, ap, arm.hw_class), vz, rot_y=rot_in)
+                    add_solid(vx, vz, 0.026 if v_obj != "city_bus_taipei.obj" else 0.042)
                 # Commuter scooter waiting ahead in scooter box
                 scx = cx + ux * (s_xw1 + 0.038) + rx * (-hw * 0.35)
                 scz = cz + uz * (s_xw1 + 0.038) + rz * (-hw * 0.35)
-                if not cam_blocked(scx, scz, 0.025):
+                if not cam_blocked(scx, scz, 0.025) and not hits_solid(scx, scz, 0.014):
                     place("scooter_taipei.obj", scx, arm_road_y(scx, scz, ap, arm.hw_class), scz, rot_y=rot_in)
 
             # Overhead directional gantry & MRT entrance canopy on major primary boulevards
@@ -448,8 +525,9 @@ def build_street_detail_obj(
             if arm.hw_class >= 4 and (h_arm % 29) == 0:
                 mx_e = cx + ux * (s_xw1 + 0.14) + rx * (hw + 0.036)
                 mz_e = cz + uz * (s_xw1 + 0.14) + rz * (hw + 0.036)
-                if not inside_building(mx_e, mz_e) and not cam_blocked(mx_e, mz_e, 0.05) and claim_spot(mx_e, mz_e, 0.12):
+                if not inside_building(mx_e, mz_e) and not cam_blocked(mx_e, mz_e, 0.05) and not hits_solid(mx_e, mz_e, 0.032) and claim_spot(mx_e, mz_e, 0.12):
                     place("mrt_entrance_canopy.obj", mx_e, arm_sw_y(mx_e, mz_e, ap, arm.hw_class), mz_e, rot_y=rot_arm)
+                    add_solid(mx_e, mz_e, 0.035)
 
         # Automatic street-facing qilou arcade bays + framed backlit vertical signs around EVERY intersection
         if arcade_max > 0:
@@ -478,11 +556,19 @@ def build_street_detail_obj(
                         if nx_e * (emx - bx) + nz_e * (emz - bz) < 0.0:
                             nx_e, nz_e = -nx_e, -nz_e
                         f_rot = _rot_neg_z(nx_e, nz_e)
+                        fx_e, fz_e = ex / elen, ez / elen
                         ax_q, az_q = emx + nx_e * 0.018, emz + nz_e * 0.018
-                        if cam_blocked(ax_q, az_q, 0.045) or not claim_spot(ax_q, az_q, 0.08):
+                        if (cam_blocked(ax_q, az_q, 0.045)
+                                or hits_solid(ax_q, az_q, 0.038)
+                                or hits_solid(ax_q + fx_e * 0.030, az_q + fz_e * 0.030, 0.022)
+                                or hits_solid(ax_q - fx_e * 0.030, az_q - fz_e * 0.030, 0.022)
+                                or not claim_spot(ax_q, az_q, 0.08)):
                             continue
                         by0 = mesh_y(bx, bz) + 0.010
                         place("shopfront_arcade_unit.obj", ax_q, by0, az_q, rot_y=f_rot)
+                        add_solid(ax_q, az_q, 0.042)
+                        add_solid(ax_q + fx_e * 0.032, az_q + fz_e * 0.032, 0.028)
+                        add_solid(ax_q - fx_e * 0.032, az_q - fz_e * 0.032, 0.028)
                         sp = sign_palette[_hash_u32(ap_idx, arcades_here, 7) % len(sign_palette)]
                         alb = sp["albedo"]
                         em_v = float(sp["emission"])
@@ -540,6 +626,7 @@ def build_street_detail_obj(
                             ly_lamp = mesh_y(lx, lz) + lift + sw_h
                             rot_lamp = _rot_neg_z(-side * rx, -side * rz)
                             place("street_lamp_assembly.obj", lx, ly_lamp, lz, rot_y=rot_lamp)
+                            add_solid(lx, lz, 0.016)
                             if rw.hw_class >= 2 and (step_i % 3 == 0) and side == (1.0 if ((step_i // 3) & 1) == 0 else -1.0):
                                 place("street_lamp_sign_frame.obj", lx, ly_lamp, lz, rot_y=rot_lamp)
                                 place("street_lamp_sign_face.obj", lx, ly_lamp, lz, rot_y=rot_lamp)
@@ -549,7 +636,7 @@ def build_street_detail_obj(
                 s += lamp_step
             acc_lamp = s - seg_len
 
-            # Advance banyan street trees along sidewalks
+            # Advance multi-species Taipei street trees (banyan / camphor / royal palm) along sidewalks
             s = acc_tree
             while s <= seg_len:
                 px, pz = ax + ux * s, az + uz * s
@@ -557,20 +644,35 @@ def build_street_detail_obj(
                     for side in (-1.0, 1.0):
                         tx = px + rx * side * (hw + 0.026)
                         tz = pz + rz * side * (hw + 0.026)
-                        if not inside_building(tx, tz) and not in_any_carriageway(tx, tz, 0.005) and not cam_blocked(tx, tz, 0.020) and claim_spot(tx, tz, 0.065):
-                            sc = 0.88 + 0.24 * ((_hash_u32(r_idx, i, int(side > 0)) & 0xFF) / 255.0)
-                            yaw = float(_hash_u32(r_idx, step_i, int(s * 100)) % 360)
-                            place("tree_banyan_assembly.obj", tx, mesh_y(tx, tz) + lift + sw_h, tz, rot_y=yaw, scale=sc)
+                        if not inside_building(tx, tz) and not in_any_carriageway(tx, tz, 0.005) and not cam_blocked(tx, tz, 0.020) and not hits_solid(tx, tz, 0.024) and claim_spot(tx, tz, 0.065):
+                            th = _hash_u32(r_idx, step_i, int(s * 100) + int(side > 0) * 7)
+                            sc = 0.88 + 0.24 * ((th & 0xFF) / 255.0)
+                            yaw = float((th >> 8) % 360)
+                            t_roll = (th >> 16) % 10
+                            if has_med and t_roll < 4:
+                                t_obj = "tree_palm_taipei.obj"
+                            elif t_roll < 7:
+                                t_obj = "tree_banyan_assembly.obj"
+                            elif t_roll < 9:
+                                t_obj = "tree_camphor_tall.obj"
+                            else:
+                                t_obj = "tree_palm_taipei.obj"
+                            place(t_obj, tx, mesh_y(tx, tz) + lift + sw_h, tz, rot_y=yaw, scale=sc)
+                            add_solid(tx, tz, 0.026)
                 s += tree_step
             acc_tree = s - seg_len
 
-            # Median planter hedges on wide divided boulevards
+            # Median planter hedges + royal palms on wide divided boulevards
             if has_med:
                 s = acc_hedge
                 while s <= seg_len:
                     px, pz = ax + ux * s, az + uz * s
                     if not _near_river(px, pz) and not in_any_apron(px, pz, 0.03) and claim_spot(px, pz, 0.05):
-                        place("planter_hedge_unit.obj", px, mesh_y(px, pz) + lift + 0.0035, pz, rot_y=rot_dir)
+                        mh = _hash_u32(r_idx, i, int(s * 31) + 5)
+                        if (mh % 3) == 0:
+                            place("tree_palm_taipei.obj", px, mesh_y(px, pz) + lift + 0.0035, pz, rot_y=float(mh % 360), scale=0.95 + 0.16 * ((mh >> 8) & 0xFF) / 255.0)
+                        else:
+                            place("planter_hedge_unit.obj", px, mesh_y(px, pz) + lift + 0.0035, pz, rot_y=rot_dir)
                     s += hedge_step
                 acc_hedge = s - seg_len
 
@@ -583,44 +685,66 @@ def build_street_detail_obj(
                     side = 1.0 if (h & 1) == 0 else -1.0
                     sx = px + rx * side * (hw + 0.024)
                     sz = pz + rz * side * (hw + 0.024)
-                    if not inside_building(sx, sz) and not in_any_carriageway(sx, sz, 0.004) and not cam_blocked(sx, sz, 0.04) and claim_spot(sx, sz, 0.12):
+                    if not inside_building(sx, sz) and not in_any_carriageway(sx, sz, 0.004) and not cam_blocked(sx, sz, 0.04) and not hits_solid(sx, sz, 0.032) and claim_spot(sx, sz, 0.12):
                         if transit_data is None:
                             u_obj = "youbike_rack_unit.obj" if (h % 4 == 0) else "bus_shelter_unit.obj"
                             place(u_obj, sx, mesh_y(sx, sz) + lift + sw_h, sz, rot_y=_rot_neg_z(-side * rx, -side * rz))
+                            add_solid(sx, sz, 0.035)
                         elif (h % 4 == 0):
                             place("youbike_rack_unit.obj", sx, mesh_y(sx, sz) + lift + sw_h, sz, rot_y=_rot_neg_z(-side * rx, -side * rz))
+                            add_solid(sx, sz, 0.024)
                 s += shelter_step
             acc_sh = s - seg_len
 
-            # Distributed vehicles (taxis, sedans, buses, scooters) along active lanes city-wide
+            # Distributed vehicles (taxis, sedans, SUVs, buses, scooters) along active lanes city-wide
             s = acc_veh
             while s <= seg_len:
                 px, pz = ax + ux * s, az + uz * s
-                if not _near_river(px, pz) and not in_any_apron(px, pz, 0.04):
+                if not _near_river(px, pz) and not in_any_apron(px, pz, 0.08):
                     h = _hash_u32(r_idx, i, int(s * 50) + 19)
                     side = -1.0 if (oneway or (h & 1) == 0) else 1.0
                     vx = px + rx * side * (hw * 0.48)
                     vz = pz + rz * side * (hw * 0.48)
-                    if not cam_blocked(vx, vz, 0.035) and claim_spot(vx, vz, 0.07):
-                        v_obj = ("sedan_taxi_taipei.obj", "sedan_car_taipei.obj", "scooter_taipei.obj", "city_bus_taipei.obj")[h % 4]
-                        if v_obj == "city_bus_taipei.obj" and hw < 0.095:
-                            v_obj = "sedan_car_taipei.obj"
+                    v_obj = ("sedan_taxi_taipei.obj", "sedan_car_taipei.obj", "suv_van_taipei.obj", "scooter_taipei.obj", "city_bus_taipei.obj")[h % 5]
+                    if v_obj == "city_bus_taipei.obj" and hw < 0.095:
+                        v_obj = "suv_van_taipei.obj"
+                    bus_ok = True
+                    if v_obj == "city_bus_taipei.obj":
+                        if (hits_solid(vx + ux * 0.042, vz + uz * 0.042, 0.024)
+                                or hits_solid(vx - ux * 0.042, vz - uz * 0.042, 0.024)
+                                or in_any_apron(vx + ux * 0.042, vz + uz * 0.042, 0.04)
+                                or in_any_apron(vx - ux * 0.042, vz - uz * 0.042, 0.04)):
+                            bus_ok = False
+                    if bus_ok and not cam_blocked(vx, vz, 0.035) and not hits_solid(vx, vz, 0.028) and claim_spot(vx, vz, 0.07):
                         place(v_obj, vx, mesh_y(vx, vz) + lift, vz, rot_y=rot_dir if side > 0 else rot_rev)
+                        add_solid(vx, vz, 0.028 if v_obj != "city_bus_taipei.obj" else 0.042)
                 s += vehicle_step
             acc_veh = s - seg_len
 
-            # Periodic sidewalk hydrants / bins / utility boxes
+            # Periodic sidewalk hydrants / bins / utility boxes / postboxes / parked scooter rows
             s = acc_ut
             while s <= seg_len:
                 px, pz = ax + ux * s, az + uz * s
                 if not _near_river(px, pz) and not in_any_apron(px, pz, 0.04):
                     h = _hash_u32(r_idx, i, int(s * 20) + 73)
                     side = 1.0 if (h & 1) == 0 else -1.0
-                    ux_p = px + rx * side * (hw + 0.022)
-                    uz_p = pz + rz * side * (hw + 0.022)
-                    if not inside_building(ux_p, uz_p) and not in_any_carriageway(ux_p, uz_p, 0.004) and not cam_blocked(ux_p, uz_p, 0.015) and claim_spot(ux_p, uz_p, 0.06):
-                        place(("hydrant_taipei.obj", "trash_bin_taipei.obj", "utility_box_taipei.obj")[h % 3],
-                              ux_p, mesh_y(ux_p, uz_p) + lift + sw_h, uz_p, rot_y=rot_dir)
+                    u_obj = ("hydrant_taipei.obj", "trash_bin_taipei.obj", "utility_box_taipei.obj", "postbox_taipei.obj", "scooter_row_taipei.obj")[h % 5]
+                    if u_obj == "scooter_row_taipei.obj":
+                        ux_p = px + rx * side * (hw + 0.016)
+                        uz_p = pz + rz * side * (hw + 0.016)
+                        if (not inside_building(ux_p, uz_p) and not in_any_carriageway(ux_p, uz_p, 0.008)
+                                and not cam_blocked(ux_p, uz_p, 0.018) and not hits_solid(ux_p, uz_p, 0.025)
+                                and claim_spot(ux_p, uz_p, 0.06)):
+                            place(u_obj, ux_p, mesh_y(ux_p, uz_p) + lift + sw_h, uz_p, rot_y=_rot_neg_z(-side * rx, -side * rz))
+                            add_solid(ux_p, uz_p, 0.025)
+                    else:
+                        ux_p = px + rx * side * (hw + 0.022)
+                        uz_p = pz + rz * side * (hw + 0.022)
+                        if (not inside_building(ux_p, uz_p) and not in_any_carriageway(ux_p, uz_p, 0.004)
+                                and not cam_blocked(ux_p, uz_p, 0.015) and not hits_solid(ux_p, uz_p, 0.014)
+                                and claim_spot(ux_p, uz_p, 0.06)):
+                            place(u_obj, ux_p, mesh_y(ux_p, uz_p) + lift + sw_h, uz_p, rot_y=rot_dir)
+                            add_solid(ux_p, uz_p, 0.014)
                 s += utility_step
             acc_ut = s - seg_len
 
@@ -678,6 +802,7 @@ def build_street_detail_obj(
                 if sw3d:
                     y_e += 0.0015
             place("mrt_entrance_canopy.obj", ex, y_e, ez, rot_y=rot)
+            add_solid(ex, ez, 0.035)
 
         # Bus stations (major terminals/hubs -> long-corridor bus island canopy)
         for bs in bus_stations:
@@ -687,6 +812,7 @@ def build_street_detail_obj(
             hit = nearest_road(bx, bz, max_d=0.50)
             rot = _rot_pos_x(hit[3], hit[4]) if hit is not None else 0.0
             place("bus_island_station.obj", bx, mesh_y(bx, bz), bz, rot_y=rot)
+            add_solid(bx, bz, 0.038)
 
         # Real OSM bus stops (median bus-lane islands vs curbside shelters vs smart E-paper poles)
         island_max = 120 if profile == "showcase" else 600
@@ -718,12 +844,14 @@ def build_street_detail_obj(
             # Curbside bus shelter + smart E-paper pole (or smart pole alone on narrower streets)
             y_sw = mesh_y(sx, sz) + (0.0015 if sw3d else 0.0)
             if stop.has_shelter or hwc >= 3:
-                if claim_spot(sx, sz, 0.14):
+                if claim_spot(sx, sz, 0.14) and not hits_solid(sx, sz, 0.030):
                     place("bus_shelter_unit.obj", sx, y_sw, sz, rot_y=rot_face_rd)
                     place("bus_stop_pole.obj", sx + ux * 0.030, y_sw, sz + uz * 0.030, rot_y=rot_face_rd)
+                    add_solid(sx, sz, 0.035)
             else:
                 if claim_spot(sx, sz, 0.08):
                     place("bus_stop_pole.obj", sx, y_sw, sz, rot_y=rot_face_rd)
+                    add_solid(sx, sz, 0.012)
 
     # 2c. Generic residential alley streetlamps & parked scooters (full profile, even city-wide stride)
     if profile == "full":
@@ -756,6 +884,7 @@ def build_street_detail_obj(
                 ux, uz = dx / seg_len, dz / seg_len
                 rx, rz = -uz, ux
                 rot_dir = _rot_pos_x(ux, uz)
+                rot_rev = _rot_pos_x(-ux, -uz)
                 s = acc_l
                 while s <= seg_len and alley_lamps < max_alley_lamps:
                     px, pz = ax + ux * s, az + uz * s
@@ -766,6 +895,7 @@ def build_street_detail_obj(
                             and not cam_blocked(lx, lz, 0.015) and claim_spot(lx, lz, 0.06)):
                         place("street_lamp_assembly.obj", lx, mesh_y(lx, lz) + road_lift, lz,
                               rot_y=_rot_neg_z(-side * rx, -side * rz), scale=0.68)
+                        add_solid(lx, lz, 0.014)
                         alley_lamps += 1
                     s += 0.42
                 acc_l = s - seg_len
@@ -774,12 +904,28 @@ def build_street_detail_obj(
                 while s <= seg_len and alley_scooters < max_alley_scooters:
                     px, pz = ax + ux * s, az + uz * s
                     side = -1.0 if ((flip + int(s * 10)) & 1) == 0 else 1.0
-                    sx_p, sz_p = px + rx * side * (hw * 0.62), pz + rz * side * (hw * 0.62)
-                    if (not _near_river(sx_p, sz_p) and not in_any_apron(sx_p, sz_p)
-                            and not inside_building(sx_p, sz_p) and not cam_blocked(sx_p, sz_p, 0.015)
-                            and claim_spot(sx_p, sz_p, 0.045)):
-                        place("scooter_taipei.obj", sx_p, mesh_y(sx_p, sz_p) + road_lift, sz_p, rot_y=rot_dir)
-                        alley_scooters += 1
+                    want_row = ((r_idx + int(s * 10)) % 3 == 0)
+                    placed_sc = False
+                    if want_row:
+                        rx_p, rz_p = px + rx * side * (hw + 0.012), pz + rz * side * (hw + 0.012)
+                        if (not _near_river(rx_p, rz_p) and not in_any_apron(rx_p, rz_p)
+                                and not inside_building(rx_p, rz_p) and not in_any_carriageway(rx_p, rz_p, 0.006)
+                                and not cam_blocked(rx_p, rz_p, 0.018) and not hits_solid(rx_p, rz_p, 0.024)
+                                and claim_spot(rx_p, rz_p, 0.055)):
+                            place("scooter_row_taipei.obj", rx_p, mesh_y(rx_p, rz_p) + road_lift, rz_p,
+                                  rot_y=_rot_neg_z(-side * rx, -side * rz))
+                            add_solid(rx_p, rz_p, 0.024)
+                            alley_scooters += 1
+                            placed_sc = True
+                    if not placed_sc and hw >= 0.030:
+                        sx_p, sz_p = px + rx * side * (hw - 0.006), pz + rz * side * (hw - 0.006)
+                        if (not _near_river(sx_p, sz_p) and not in_any_apron(sx_p, sz_p)
+                                and not inside_building(sx_p, sz_p) and not cam_blocked(sx_p, sz_p, 0.015)
+                                and not hits_solid(sx_p, sz_p, 0.014) and claim_spot(sx_p, sz_p, 0.045)):
+                            place("scooter_taipei.obj", sx_p, mesh_y(sx_p, sz_p) + road_lift, sz_p,
+                                  rot_y=rot_dir if side > 0 else rot_rev)
+                            add_solid(sx_p, sz_p, 0.012)
+                            alley_scooters += 1
                     s += 0.32
                 acc_sc = s - seg_len
 
@@ -871,9 +1017,12 @@ def build_street_detail_obj(
 
         placed_per_park: dict[int, int] = {}
         cursor_per_park: dict[int, int] = {}
+        park_pavilions: set[int] = set()
+        park_benches = 0
+        park_lamps = 0
 
         def _fill_park_round(limit_per_park: int | None) -> None:
-            nonlocal park_trees
+            nonlocal park_trees, park_benches, park_lamps
             for p_idx, per_park_cap, px0, px1, pz0, pz1, poly, cells in park_states:
                 if park_trees >= max_park_trees:
                     break
@@ -895,13 +1044,31 @@ def build_street_detail_obj(
                         continue
                     if is_excluded_from_park_trees(tx, tz) or _near_water(tx, tz, 0.025) or _near_any_road(tx, tz):
                         continue
-                    if inside_building(tx, tz) or cam_blocked(tx, tz, 0.20) or not claim_spot(tx, tz, 0.11):
+                    if inside_building(tx, tz) or cam_blocked(tx, tz, 0.06) or not claim_spot(tx, tz, 0.11):
+                        continue
+                    # Place 1 traditional Taiwanese park pavilion in larger parks
+                    if p_idx not in park_pavilions and (px1 - px0) * (pz1 - pz0) > 0.12 and not _near_water(tx, tz, 0.05):
+                        place("park_pavilion_unit.obj", tx, mesh_y(tx, tz), tz, rot_y=float((h >> 20) % 360))
+                        park_pavilions.add(p_idx)
+                        per_park += 1
                         continue
                     sc = 0.85 + 0.60 * (((h >> 16) & 0xFF) / 255.0)
                     yaw = float((h >> 20) % 360)
-                    place("tree_banyan_assembly.obj", tx, mesh_y(tx, tz), tz, rot_y=yaw, scale=sc)
+                    pt_mod = (h >> 12) % 10
+                    pt_obj = "tree_banyan_assembly.obj" if pt_mod < 6 else ("tree_camphor_tall.obj" if pt_mod < 9 else "tree_palm_taipei.obj")
+                    place(pt_obj, tx, mesh_y(tx, tz), tz, rot_y=yaw, scale=sc)
                     park_trees += 1
                     per_park += 1
+                    if (h % 9) == 0 and park_benches < (600 if profile == "showcase" else 2200):
+                        bx_p, bz_p = tx + 0.045, tz + 0.025
+                        if not inside_building(bx_p, bz_p) and not _near_water(bx_p, bz_p, 0.02) and not _near_any_road(bx_p, bz_p):
+                            place("park_bench_taipei.obj", bx_p, mesh_y(bx_p, bz_p), bz_p, rot_y=yaw)
+                            park_benches += 1
+                    elif (h % 11) == 0 and park_lamps < (500 if profile == "showcase" else 1800):
+                        lx_p, lz_p = tx - 0.042, tz + 0.025
+                        if not inside_building(lx_p, lz_p) and not _near_water(lx_p, lz_p, 0.02) and not _near_any_road(lx_p, lz_p):
+                            place("park_lamp_globe.obj", lx_p, mesh_y(lx_p, lz_p), lz_p, rot_y=yaw)
+                            park_lamps += 1
                 placed_per_park[p_idx] = per_park
                 cursor_per_park[p_idx] = cur
 
@@ -909,28 +1076,40 @@ def build_street_detail_obj(
         _fill_park_round(round1_limit)
         _fill_park_round(None)
 
-    # 2e. City-wide street-corridor commercial storefronts, vertical signs & balconies across ALL 12 districts
+    # 2e. City-wide street-corridor commercial storefronts, awnings, signs & balconies across ALL 12 districts
     corridor_facades = 0
     if all_buildings:
         corr_cell = 0.30
-        corridor_grid: dict[tuple[int, int], list[tuple[float, float, float, float]]] = {}
+        corridor_grid: dict[tuple[int, int], list[tuple[float, float, float, float, float, float]]] = {}
         for rw in roads:
             if rw.is_tunnel or rw.layer > 0 or (rw.flags & 1) != 0 or rw.hw_class < 1 or rw.hw_class > 4:
                 continue
+            hw_r = max(0.030, (rw.width_m * 0.5) / 100.0)
+            pad_cr = hw_r + 0.19
             pts_cr = rw.pts_xz
             for i in range(len(pts_cr) - 1):
                 ax, az = pts_cr[i]
                 bx, bz = pts_cr[i + 1]
-                gx0 = int(math.floor((min(ax, bx) - 0.14) / corr_cell))
-                gx1 = int(math.floor((max(ax, bx) + 0.14) / corr_cell))
-                gz0 = int(math.floor((min(az, bz) - 0.14) / corr_cell))
-                gz1 = int(math.floor((max(az, bz) + 0.14) / corr_cell))
+                sdx, sdz = bx - ax, bz - az
+                l2 = sdx * sdx + sdz * sdz
+                if l2 < 1e-10:
+                    continue
+                inv_l2 = 1.0 / l2
+                gx0 = int(math.floor((min(ax, bx) - pad_cr) / corr_cell))
+                gx1 = int(math.floor((max(ax, bx) + pad_cr) / corr_cell))
+                gz0 = int(math.floor((min(az, bz) - pad_cr) / corr_cell))
+                gz1 = int(math.floor((max(az, bz) + pad_cr) / corr_cell))
+                entry = (ax, az, sdx, sdz, inv_l2, hw_r)
                 for gz in range(gz0, gz1 + 1):
                     for gx in range(gx0, gx1 + 1):
-                        corridor_grid.setdefault((gx, gz), []).append((ax, az, bx, bz))
+                        corridor_grid.setdefault((gx, gz), []).append(entry)
 
-        max_corridor_facades = 1400 if profile == "showcase" else 10000
-        b_order = list(range(len(all_buildings)))
+        max_corridor_facades = 2600 if profile == "showcase" else 18000
+        # Pre-filter buildings before sorting (skips tiny sheds & ultra-tall towers)
+        b_order = [
+            idx for idx, bb in enumerate(all_buildings)
+            if 5.5 <= bb.height_m <= 52.0 and len(bb.poly_xz) >= 3
+        ]
         def _corridor_tier(idx: int) -> tuple[int, int]:
             bb = all_buildings[idx]
             if bb.kind == "commercial":
@@ -945,11 +1124,8 @@ def build_street_detail_obj(
             if corridor_facades >= max_corridor_facades:
                 break
             b = all_buildings[bi]
-            if b.height_m < 5.5 or b.height_m > 42.0 or len(b.poly_xz) < 3:
-                continue
             bx_c, bz_c = b.center_xz
-            gx, gz = int(math.floor(bx_c / corr_cell)), int(math.floor(bz_c / corr_cell))
-            segs = corridor_grid.get((gx, gz))
+            segs = corridor_grid.get((int(math.floor(bx_c / corr_cell)), int(math.floor(bz_c / corr_cell))))
             if not segs:
                 continue
             max_edges = 2 if b.kind == "commercial" else 1
@@ -963,63 +1139,103 @@ def build_street_detail_obj(
                 p1x, p1z = poly[(ei + 1) % n_p]
                 ex, ez = p1x - p0x, p1z - p0z
                 elen = math.hypot(ex, ez)
-                if elen < 0.05 or elen > 0.35:
+                if elen < 0.035 or elen > 0.60:
                     continue
-                emx, emz = 0.5 * (p0x + p1x), 0.5 * (p0z + p1z)
-                nx_e, nz_e = ez / elen, -ex / elen
-                # Ensure normal points outward away from building centroid
-                if (emx - bx_c) * nx_e + (emz - bz_c) * nz_e < 0.0:
+                fx_e, fz_e = ex / elen, ez / elen
+                nx_e, nz_e = fz_e, -fx_e
+                mid_x, mid_z = 0.5 * (p0x + p1x), 0.5 * (p0z + p1z)
+                if (mid_x - bx_c) * nx_e + (mid_z - bz_c) * nz_e < 0.0:
                     nx_e, nz_e = -nx_e, -nz_e
-                best_d = 0.13
-                best_dot = -1.0
-                for ax, az, bx, bz in segs:
-                    sdx, sdz = bx - ax, bz - az
-                    l2 = sdx * sdx + sdz * sdz
-                    if l2 < 1e-10:
+                t_samples = (0.28, 0.72) if elen >= 0.24 else (0.5,)
+                for ts in t_samples:
+                    if placed_here >= max_edges or corridor_facades >= max_corridor_facades:
+                        break
+                    emx, emz = p0x + ex * ts, p0z + ez * ts
+                    best_dot = -1.0
+                    best_hw = 0.0
+                    for ax, az, sdx, sdz, inv_l2, hw_r in segs:
+                        t = ((emx - ax) * sdx + (emz - az) * sdz) * inv_l2
+                        if t < 0.0:
+                            t = 0.0
+                        elif t > 1.0:
+                            t = 1.0
+                        rx_q = (ax + t * sdx) - emx
+                        rz_q = (az + t * sdz) - emz
+                        d2 = rx_q * rx_q + rz_q * rz_q
+                        lim = hw_r + 0.18
+                        if d2 < lim * lim and d2 > 1e-8:
+                            dot = (rx_q * nx_e + rz_q * nz_e) / math.sqrt(d2)
+                            if dot > 0.35 and dot > best_dot:
+                                best_dot = dot
+                                best_hw = hw_r
+                    if best_dot <= 0.35:
                         continue
-                    t = max(0.0, min(1.0, ((emx - ax) * sdx + (emz - az) * sdz) / l2))
-                    qx, qz = ax + t * sdx, az + t * sdz
-                    dd = math.hypot(qx - emx, qz - emz)
-                    if dd < best_d and dd > 1e-4:
-                        dot = ((qx - emx) * nx_e + (qz - emz) * nz_e) / dd
-                        if dot > 0.35:
-                            best_d = dd
-                            best_dot = dot
-                if best_dot <= 0.35:
-                    continue
-                ax_q, az_q = emx + nx_e * 0.016, emz + nz_e * 0.016
-                if in_any_carriageway(ax_q, az_q, 0.002) or inside_building(ax_q, az_q) or cam_blocked(ax_q, az_q, 0.045):
-                    continue
-                if not claim_spot(ax_q, az_q, 0.11):
-                    continue
-                f_rot = _rot_neg_z(nx_e, nz_e)
-                by0 = mesh_y(emx, emz) + 0.002
-                place("shopfront_arcade_unit.obj", ax_q, by0, az_q, rot_y=f_rot)
-                bh = _hash_u32(bi, ei, 17)
-                sp = sign_palette[bh % len(sign_palette)]
-                alb = sp["albedo"]
-                em_v = float(sp["emission"])
-                raw_sy = min(b.height_m * 0.0055, 0.068 + 0.010 * (bh % 3))
-                sy = by0 + min(raw_sy, max(0.025, b.height_m * 0.01 - 0.018))
-                place("vertical_sign_frame.obj", emx + nx_e * 0.014, sy, emz + nz_e * 0.014, rot_y=f_rot)
-                place("vertical_sign_unit.obj", emx + nx_e * 0.014, sy, emz + nz_e * 0.014, rot_y=f_rot,
-                      extra=f"mat emissive albedo {alb[0]:.2f} {alb[1]:.2f} {alb[2]:.2f} emission {em_v:.2f}")
-                if b.height_m >= 12.0 and (bh & 1) == 0:
-                    place("balcony_bay_unit.obj", emx + nx_e * 0.002, by0 + 0.066, emz + nz_e * 0.002, rot_y=f_rot)
-                    place("ac_unit_taipei.obj", emx + nx_e * 0.002 + (ex / elen) * 0.012, by0 + 0.070, emz + nz_e * 0.002 + (ez / elen) * 0.012, rot_y=f_rot)
-                placed_here += 1
-                corridor_facades += 1
+                    ax_q, az_q = emx + nx_e * 0.016, emz + nz_e * 0.016
+                    if cam_blocked(ax_q, az_q, 0.045) or not claim_spot(ax_q, az_q, 0.10):
+                        continue
+                    f_rot = _rot_neg_z(nx_e, nz_e)
+                    by0 = mesh_y(emx, emz) + 0.002
+                    bh = _hash_u32(bi, ei + int(ts * 10), 17)
+                    can_arcade = (
+                        elen >= 0.085
+                        and not in_any_carriageway(ax_q, az_q, 0.018)
+                        and not inside_building(ax_q, az_q)
+                        and not hits_solid(ax_q, az_q, 0.038)
+                        and not hits_solid(ax_q + fx_e * 0.030, az_q + fz_e * 0.030, 0.022)
+                        and not hits_solid(ax_q - fx_e * 0.030, az_q - fz_e * 0.030, 0.022)
+                    )
+                    if can_arcade:
+                        place("shopfront_arcade_unit.obj", ax_q, by0, az_q, rot_y=f_rot)
+                        add_solid(ax_q, az_q, 0.042)
+                        add_solid(ax_q + fx_e * 0.032, az_q + fz_e * 0.032, 0.028)
+                        add_solid(ax_q - fx_e * 0.032, az_q - fz_e * 0.032, 0.028)
+                        if best_hw >= 0.065 or b.kind == "commercial":
+                            place("storefront_sign_horiz.obj", emx + nx_e * 0.020, by0, emz + nz_e * 0.020, rot_y=f_rot)
+                        elif (bh & 1) == 0:
+                            place("shop_awning_unit.obj", emx + nx_e * 0.018, by0, emz + nz_e * 0.018, rot_y=f_rot)
+                    else:
+                        # Flush wall-mounted awning or horizontal fascia sign for narrow alleys (e.g. Dihua St) & tight setbacks
+                        wx_q, wz_q = emx + nx_e * 0.004, emz + nz_e * 0.004
+                        if hits_solid(emx + nx_e * 0.010, emz + nz_e * 0.010, 0.018):
+                            continue
+                        if best_hw < 0.065:
+                            place("shop_awning_unit.obj", wx_q, by0, wz_q, rot_y=f_rot)
+                        else:
+                            place("storefront_sign_horiz.obj", wx_q, by0, wz_q, rot_y=f_rot)
+                    sp = sign_palette[bh % len(sign_palette)]
+                    alb = sp["albedo"]
+                    em_v = float(sp["emission"])
+                    raw_sy = min(b.height_m * 0.0055, 0.068 + 0.010 * (bh % 3))
+                    sy = by0 + min(raw_sy, max(0.025, b.height_m * 0.01 - 0.018))
+                    sx_v, sz_v = emx + nx_e * (0.014 if can_arcade else 0.008), emz + nz_e * (0.014 if can_arcade else 0.008)
+                    place("vertical_sign_frame.obj", sx_v, sy, sz_v, rot_y=f_rot)
+                    place("vertical_sign_unit.obj", sx_v, sy, sz_v, rot_y=f_rot,
+                          extra=f"mat emissive albedo {alb[0]:.2f} {alb[1]:.2f} {alb[2]:.2f} emission {em_v:.2f}")
+                    if b.height_m >= 12.0 and (bh & 1) == 0:
+                        place("balcony_bay_unit.obj", emx + nx_e * 0.002, by0 + 0.066, emz + nz_e * 0.002, rot_y=f_rot)
+                        place("ac_unit_taipei.obj", emx + nx_e * 0.002 + fx_e * 0.012, by0 + 0.070, emz + nz_e * 0.002 + fz_e * 0.012, rot_y=f_rot)
+                    placed_here += 1
+                    corridor_facades += 1
 
-    # 3. Deterministic stainless rooftop water tanks across all 12 districts (authentic Taipei skyline silhouette!)
+    # 3. Deterministic stainless rooftop water tanks & commercial HVAC units across all 12 districts
     tanks_added = 0
+    hvacs_added = 0
+    hvac_max = int(water_tank_max * 0.45)
     for bi, b in enumerate(all_buildings):
-        if tanks_added >= water_tank_max:
-            break
-        if b.height_m < 10.0 or b.height_m > 36.0:
-            continue
-        if (_hash_u32(bi, int(b.center_xz[0] * 10), int(b.center_xz[1] * 10)) % 17) != 0:
+        if b.height_m < 10.0:
             continue
         bx, bz = b.center_xz
+        h_rf = _hash_u32(bi, int(bx * 10), int(bz * 10))
+        if b.height_m >= 18.0 and (b.kind == "commercial" or b.height_m >= 28.0) and hvacs_added < hvac_max:
+            if (h_rf % 13) == 0:
+                ry = terrain.sample_y(bx, bz) + meters_to_world(b.height_m)
+                place("rooftop_hvac_unit.obj", bx, ry, bz, rot_y=float((bi * 37) % 360), scale=1.0)
+                hvacs_added += 1
+                continue
+        if tanks_added >= water_tank_max or b.height_m > 36.0:
+            continue
+        if (h_rf % 17) != 0:
+            continue
         ry = terrain.sample_y(bx, bz) + meters_to_world(b.height_m)
         place("rooftop_water_tank.obj", bx, ry, bz, rot_y=float((bi * 47) % 360), scale=0.95)
         tanks_added += 1
@@ -1037,7 +1253,7 @@ def build_street_detail_obj(
         for px in rp["lamp_xs"]:
             pz = float(rp["lamp_z"])
             py = max(terrain.sample_y(float(px), pz), float(rp["min_terrain_y"])) + float(rp["y_lift"])
-            place("street_lamp_assembly.obj", float(px), py, pz, rot_y=0.0)
+            place("park_lamp_globe.obj", float(px), py, pz, rot_y=0.0)
             place("bollard_post.obj", float(px) + 0.04, py, pz - 0.03)
             place("bollard_post.obj", float(px) - 0.04, py, pz - 0.03)
         for idx, (tx, tz, sc) in enumerate(rp["trees"]):
@@ -1057,5 +1273,5 @@ def build_street_detail_obj(
 
     tris = ob.write(out_dir / "street_detail.obj", "Generic riverside floodwall levees")
     (out_dir / "street_instances.scene").write_text("\n".join(lines) + "\n", encoding="utf-8")
-    print(f"[street_detail] profile={profile}: park_trees={park_trees}, corridor_facades={corridor_facades}, rooftop_tanks={tanks_added}, total_inst={inst_count}")
+    print(f"[street_detail] profile={profile}: park_trees={park_trees}, corridor_facades={corridor_facades}, rooftop_tanks={tanks_added}, rooftop_hvacs={hvacs_added}, total_inst={inst_count}")
     return tris, inst_count, cam_hints

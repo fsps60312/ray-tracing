@@ -222,3 +222,53 @@ illum 2
 newmtl prop_leaf_sun
 Kd 0.23 0.38 0.17
 illum 2
+
+newmtl prop_palm_trunk
+Kd 0.56 0.54 0.50
+illum 2
+
+newmtl prop_palm_crown
+Kd 0.14 0.34 0.16
+illum 2
+
+newmtl prop_awning_red
+Kd 0.72 0.18 0.16
+illum 2
+
+newmtl prop_awning_teal
+Kd 0.12 0.44 0.42
+illum 2
+
+newmtl prop_post_green
+Kd 0.09 0.42 0.22
+Ks 0.65 0.72 0.68
+Pm 0.20
+Pr 0.32
+illum 2
+
+newmtl prop_post_red
+Kd 0.76 0.13 0.11
+Ks 0.65 0.60 0.60
+Pm 0.20
+Pr 0.32
+illum 2
+
+newmtl prop_terracotta_roof
+Kd 0.66 0.27 0.18
+illum 2
+
+newmtl prop_suv_navy
+Kd 0.13 0.22 0.36
+Ks 0.90 0.92 0.96
+Pm 0.15
+Pr 0.18
+Ni 1.50
+illum 2
+
+newmtl prop_suv_white
+Kd 0.88 0.89 0.90
+Ks 0.90 0.92 0.94
+Pm 0.0
+Pr 0.18
+Ni 1.50
+illum 2

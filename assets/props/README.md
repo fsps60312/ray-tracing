@@ -26,7 +26,7 @@ World scale: `1.0` unit = `100.0` m (`0.0100` = `1.0` m, `0.0001` = `1` cm).
 
 ## Vegetation & Architectural Units
 - `tree_trunk_unit.obj` — granite tree-pit curb frame, soil bed, flared trunk, branching limbs & fine twigs
-- `tree_canopy_unit.obj` — organic 18-tuft broken-silhouette subtropical foliage cluster (4 natural greens), instanced 3× per tree at varied yaw/scale
+- `tree_canopy_unit.obj` — organic 13-cluster flat-faceted subtropical banyan crown (4 natural greens, ~260 tris)
 - `rooftop_water_tank.obj` — stainless cylindrical rooftop water tank (`白鐵水塔`) on 4 angled legs
 - `planter_hedge_unit.obj` — `4.5 m` granite median/sidewalk planter box with trimmed shrub hedge
 
@@ -45,3 +45,18 @@ World scale: `1.0` unit = `100.0` m (`0.0100` = `1.0` m, `0.0001` = `1` cm).
 - `drain_grate_unit.obj` — slotted cast-iron roadside storm-drain gutter grate (`水溝蓋`)
 - `manhole_cover_unit.obj` — circular cast-iron street manhole cover
 - `lane_arrow_unit.obj` — white thermoplastic straight lane-direction arrow (`+X`)
+
+## City-Wide Diverse Trees, Storefronts, Parks & Rooftops
+- `tree_palm_taipei.obj` — Taipei Royal Palm (`大王椰子`, `7.8 m` ringed trunk + emerald crownshaft + 10 arched fronds)
+- `tree_camphor_tall.obj` — tall upright Taiwanese boulevard Camphor (`樟樹`, `8.2 m`, 3.0 m clear trunk + asymmetric faceted crown)
+- `scooter_row_taipei.obj` — lean cluster of 4 staggered parked scooters (`3.2 × 1.5 m` curb bay, nose `+Z`, taillights `-Z`)
+- `shop_awning_unit.obj` — `4.8 m` striped retractable Taiwanese 1F storefront awning (`遮雨棚`, `-Z`)
+- `storefront_sign_horiz.obj` — `4.2 × 0.85 m` framed horizontal 1F commercial fascia signboard (`橫式招牌`, `-Z`)
+- `postbox_taipei.obj` — iconic Red & Green Twin Chunghwa Post Mailbox (`紅綠雙色郵筒`, `1.45 m`, `-Z`)
+- `park_bench_taipei.obj` — `1.8 m` wood-slat & cast-iron Taipei park bench (`-Z`)
+- `park_pavilion_unit.obj` — `5.2 m` octagonal Taiwanese park gazebo (`涼亭`) with crimson columns & upturned terracotta eaves
+- `street_barrier_rail.obj` — `3.0 m` galvanized tubular sidewalk pedestrian guardrail (`人行道護欄`)
+- `suv_van_taipei.obj` — `4.6 m` modern compact SUV / commercial delivery van with sloped hood & raked windshield (`+X`)
+- `rooftop_hvac_unit.obj` — `3.6 × 2.4 m` commercial rooftop chiller, twin cooling fans & ductwork
+- `park_lamp_globe.obj` — `3.8 m` Taipei park & riverside promenade dual-globe LED path lamp
+- `park_lamp_globe.obj` — `3.8 m` Taipei park & riverside promenade dual-globe LED path lamp

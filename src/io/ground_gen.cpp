@@ -201,21 +201,23 @@ void draw_capsule_world_tex(uint8_t* rgba, int w, int h,
 
             const float wx_m = (sub_x0 + fx * px_to_world) * 100.0f;
             if (is_paver) {
-                // World-locked 30 cm running-bond Taipei sidewalk pavers
-                const int ry = static_cast<int>(std::floor(wz_m / 0.30f));
-                const float shift = (ry & 1) ? 0.15f : 0.0f;
-                const float lx = (wx_m + shift) - std::floor((wx_m + shift) / 0.30f) * 0.30f;
-                const float lz = wz_m - static_cast<float>(ry) * 0.30f;
-                const int rx = static_cast<int>(std::floor((wx_m + shift) / 0.30f));
-                if (lx < 0.022f || lz < 0.022f) {
-                    blend_px(rgba, w, h, px, py, 78.0f, 78.0f, 76.0f, cov * 0.96f);
-                } else {
-                    const float ht = hash2f(rx, ry);
-                    const float grit = (smooth_noise2(wx_m * 6.0f, wz_m * 6.0f) - 0.5f) * 10.0f;
-                    const float tone = 132.0f + (ht - 0.5f) * 24.0f + grit;
-                    const float warm = (ht - 0.5f) * 6.0f;
-                    blend_px(rgba, w, h, px, py, tone + warm, tone + warm * 0.4f, tone - warm * 0.6f, cov * 0.96f);
+                // World-locked 60 cm running-bond Taipei granite sidewalk slabs (anti-aliased joints to prevent Moiré)
+                const float px_m = px_to_world * 100.0f;
+                const float j_fade = clamp01(1.0f - (px_m - 0.10f) / 0.28f);
+                const float jw = std::max(0.022f, px_m * 0.38f);
+                const int ry = static_cast<int>(std::floor(wz_m / 0.60f));
+                const float shift = (ry & 1) ? 0.30f : 0.0f;
+                const float lx = (wx_m + shift) - std::floor((wx_m + shift) / 0.60f) * 0.60f;
+                const float lz = wz_m - static_cast<float>(ry) * 0.60f;
+                const int rx = static_cast<int>(std::floor((wx_m + shift) / 0.60f));
+                const float ht = hash2f(rx, ry);
+                const float grit = (smooth_noise2(wx_m * 5.0f, wz_m * 5.0f) - 0.5f) * 9.0f;
+                const float warm = (ht - 0.5f) * 5.0f;
+                float tone = 140.0f + (ht - 0.5f) * 18.0f + grit;
+                if (j_fade > 0.02f && (lx < jw || lz < jw)) {
+                    tone -= 16.0f * j_fade;
                 }
+                blend_px(rgba, w, h, px, py, tone + warm, tone + warm * 0.4f, tone - warm * 0.6f, cov * 0.96f);
             } else if (is_asphalt) {
                 // World-locked weathered asphalt aggregate + subtle tire-wear tracks
                 const float u = d * inv_hw; // 0 centerline .. 1 edge
@@ -964,9 +966,14 @@ std::optional<ImageRgba8> rasterize_rtg_decoded(const RtgDecoded& decoded,
                     const float n2 = (smooth_noise2(x * 260.0f, z * 260.0f) - 0.5f) * 5.0f;
                     const float jx = std::fabs((x * 50.0f) - std::floor(x * 50.0f));
                     const float jz = std::fabs((z * 50.0f) - std::floor(z * 50.0f));
-                    const float joint = (jx < 0.025f || jz < 0.025f) ? -7.0f : 0.0f;
-                    const float tone = 142.0f + n1 + n2 + joint;
-                    col = {tone, tone - 1.5f, tone - 5.0f};
+                    const float px_m = px_to_world * 100.0f;
+                    const float j_fade = clamp01(1.0f - (px_m - 0.10f) / 0.28f);
+                    const int cx_p = static_cast<int>(std::floor(x * 50.0f));
+                    const int cz_p = static_cast<int>(std::floor(z * 50.0f));
+                    const float pave_var = (hash2f(cx_p, cz_p) - 0.5f) * 6.0f;
+                    const float joint = (j_fade > 0.02f && (jx < 0.025f || jz < 0.025f)) ? (-6.0f * j_fade) : 0.0f;
+                    const float tone = 136.0f + n1 + n2 + pave_var + joint;
+                    col = {tone, tone - 1.8f, tone - 5.2f};
                 } else if (med_street_mode) {
                     const float n1 = (smooth_noise2(x * 55.0f, z * 55.0f) - 0.5f) * 6.0f;
                     const float tone = 142.0f + n1;
@@ -1161,13 +1168,37 @@ std::optional<ImageRgba8> rasterize_rtg_decoded(const RtgDecoded& decoded,
                                               74.0f, 77.0f, 82.0f, 0.99f);
                     }
                 } else if (fine_street_mode) {
-                    const float inner_hw = (cls <= 6u) ? std::max(0.0f, rs.half_px - 0.55f * px_per_meter) : 0.0f;
+                    const float inner_hw = (cls <= 6u) ? std::max(0.0f, rs.half_px - 0.15f * px_per_meter) : 0.0f;
                     draw_capsule_world_tex(rgba, sz, sz, y0_strip, y1_strip, rs.x0, rs.y0, rs.x1, rs.y1,
                                            rs.half_px, sub_x0, sub_z0, px_to_world, false, true, base_col.r,
                                            (cls <= 6u) ? owner_ptr : nullptr, y0_strip, rs.my_id, inner_hw);
                 } else {
                     draw_capsule_aa(rgba, sz, sz, y0_strip, y1_strip, rs.x0, rs.y0, rs.x1, rs.y1,
                                     rs.half_px, base_col.r, base_col.g, base_col.b, alpha);
+                }
+            }
+        }
+
+        // Mask out intersection crosswalk & apron zones in strip_owner so red/white curb lines stop crisply outside crosswalks
+        if (fine_street_mode && owner_ptr != nullptr) {
+            for (const auto& jc : pre_juncs) {
+                if (jc.py1 < y0_strip || jc.py0 >= y1_strip) continue;
+                const float mask_rad = (jc.max_c >= 3u ? (jc.apron_m + 4.7f) : (jc.apron_m + 1.0f)) * px_per_meter;
+                const float mask_rad2 = mask_rad * mask_rad;
+                const int min_x = std::max(0, static_cast<int>(std::floor(jc.cx - mask_rad - 1.0f)));
+                const int max_x = std::min(sz - 1, static_cast<int>(std::ceil(jc.cx + mask_rad + 1.0f)));
+                const int min_y = std::max(y0_strip, static_cast<int>(std::floor(jc.cy - mask_rad - 1.0f)));
+                const int max_y = std::min(y1_strip - 1, static_cast<int>(std::ceil(jc.cy + mask_rad + 1.0f)));
+                for (int py = min_y; py <= max_y; ++py) {
+                    const float dy = (static_cast<float>(py) + 0.5f) - jc.cy;
+                    const float dy2 = dy * dy;
+                    uint16_t* row_p = owner_ptr + static_cast<size_t>(py - y0_strip) * static_cast<size_t>(sz);
+                    for (int px = min_x; px <= max_x; ++px) {
+                        const float dx = (static_cast<float>(px) + 0.5f) - jc.cx;
+                        if (dx * dx + dy2 <= mask_rad2) {
+                            row_p[px] = 0xFFFFu;
+                        }
+                    }
                 }
             }
         }
@@ -1238,14 +1269,26 @@ std::optional<ImageRgba8> rasterize_rtg_decoded(const RtgDecoded& decoded,
                     if (fine_street_mode || cls >= 2u) {
                         for (const float side : {-1.0f, 1.0f}) {
                             if (cls <= 5u) {
-                                const float off_r = (rs.half_w_m - edge_inset) * px_per_meter * side;
-                                draw_capsule_aa_masked(rgba, sz, sz, y0_strip, y1_strip,
-                                                       rs.x0 + nx * off_r, rs.y0 + ny * off_r,
-                                                       rs.x1 + nx * off_r, rs.y1 + ny * off_r,
-                                                       edge_w, 196.0f, 44.0f, 40.0f, 0.90f,
-                                                       owner_ptr, y0_strip, rs.my_id);
+                                const bool skip_median_red = (oneway && cls >= 3u && side < 0.0f);
+                                if (skip_median_red) {
+                                    // Inner median side of divided dual-carriageway: crisp white edge line, not red curb
+                                    const float off_me = (rs.half_w_m - 0.28f) * px_per_meter * side;
+                                    draw_capsule_aa_masked(rgba, sz, sz, y0_strip, y1_strip,
+                                                           rs.x0 + nx * off_me, rs.y0 + ny * off_me,
+                                                           rs.x1 + nx * off_me, rs.y1 + ny * off_me,
+                                                           std::max(0.50f, 0.07f * px_per_meter),
+                                                           232.0f, 232.0f, 226.0f, 0.88f,
+                                                           owner_ptr, y0_strip, rs.my_id);
+                                } else {
+                                    const float off_r = (rs.half_w_m - edge_inset) * px_per_meter * side;
+                                    draw_capsule_aa_masked(rgba, sz, sz, y0_strip, y1_strip,
+                                                           rs.x0 + nx * off_r, rs.y0 + ny * off_r,
+                                                           rs.x1 + nx * off_r, rs.y1 + ny * off_r,
+                                                           edge_w, 196.0f, 44.0f, 40.0f, 0.90f,
+                                                           owner_ptr, y0_strip, rs.my_id);
+                                }
                             }
-                            if (fine_street_mode && cls >= 3u) {
+                            if (fine_street_mode && cls >= 3u && !(oneway && side < 0.0f)) {
                                 const float off_w = (rs.half_w_m - 0.42f) * px_per_meter * side;
                                 draw_capsule_aa_masked(rgba, sz, sz, y0_strip, y1_strip,
                                                        rs.x0 + nx * off_w, rs.y0 + ny * off_w,
@@ -1256,7 +1299,25 @@ std::optional<ImageRgba8> rasterize_rtg_decoded(const RtgDecoded& decoded,
                             }
                         }
                     }
-                    if (cls == 1u) continue;
+                    if (cls == 1u) {
+                        // Authentic Taipei marked green pedestrian walkway (標線型人行道) along residential alleys
+                        if (fine_street_mode && rs.half_w_m >= 3.2f) {
+                            const float pw_off = (rs.half_w_m - 0.56f) * px_per_meter;
+                            draw_capsule_aa_masked(rgba, sz, sz, y0_strip, y1_strip,
+                                                   rs.x0 + nx * pw_off, rs.y0 + ny * pw_off,
+                                                   rs.x1 + nx * pw_off, rs.y1 + ny * pw_off,
+                                                   0.42f * px_per_meter, 56.0f, 128.0f, 82.0f, 0.86f,
+                                                   owner_ptr, y0_strip, rs.my_id);
+                            const float bw_off = (rs.half_w_m - 1.00f) * px_per_meter;
+                            draw_capsule_aa_masked(rgba, sz, sz, y0_strip, y1_strip,
+                                                   rs.x0 + nx * bw_off, rs.y0 + ny * bw_off,
+                                                   rs.x1 + nx * bw_off, rs.y1 + ny * bw_off,
+                                                   std::max(0.45f, 0.055f * px_per_meter),
+                                                   232.0f, 232.0f, 226.0f, 0.90f,
+                                                   owner_ptr, y0_strip, rs.my_id);
+                        }
+                        continue;
+                    }
                     if (has_median && rs.half_w_m >= 8.5f) {
                         draw_capsule_aa(rgba, sz, sz, y0_strip, y1_strip, rs.x0, rs.y0, rs.x1, rs.y1,
                                         std::max(1.2f, 0.65f * px_per_meter),
@@ -1344,12 +1405,26 @@ std::optional<ImageRgba8> rasterize_rtg_decoded(const RtgDecoded& decoded,
                                               234.0f, 234.0f, 228.0f, 0.96f);
                     }
                     if (fine_street_mode) {
-                        const float st0 = (jc.apron_m + 5.8f) * px_per_meter;
-                        const float st1 = (jc.apron_m + 6.3f) * px_per_meter;
-                        const float t_st_end = a.oneway ? (hpx - 0.4f * px_per_meter) : (-0.3f * px_per_meter);
+                        // Taipei scooter waiting box (機車停等區): front bar at 5.1m, car stop bar at 8.5m, side borders
+                        const float sc0 = (jc.apron_m + 5.1f) * px_per_meter;
+                        const float sc1 = (jc.apron_m + 5.5f) * px_per_meter;
+                        const float st0 = (jc.apron_m + 8.5f) * px_per_meter;
+                        const float st1 = (jc.apron_m + 8.9f) * px_per_meter;
+                        const float t_st_l = -hpx + 0.45f * px_per_meter;
+                        const float t_st_end = a.oneway ? (hpx - 0.45f * px_per_meter) : (-0.30f * px_per_meter);
                         draw_oriented_rect_aa(rgba, sz, sz, y0_strip, y1_strip, jc.cx, jc.cy, ux, uy,
-                                              st0, st1, -hpx + 0.4f * px_per_meter, t_st_end,
+                                              sc0, sc1, t_st_l, t_st_end,
+                                              234.0f, 234.0f, 228.0f, 0.94f);
+                        draw_oriented_rect_aa(rgba, sz, sz, y0_strip, y1_strip, jc.cx, jc.cy, ux, uy,
+                                              st0, st1, t_st_l, t_st_end,
                                               234.0f, 234.0f, 228.0f, 0.95f);
+                        const float bw = 0.14f * px_per_meter;
+                        draw_oriented_rect_aa(rgba, sz, sz, y0_strip, y1_strip, jc.cx, jc.cy, ux, uy,
+                                              sc0, st1, t_st_l, t_st_l + bw,
+                                              234.0f, 234.0f, 228.0f, 0.90f);
+                        draw_oriented_rect_aa(rgba, sz, sz, y0_strip, y1_strip, jc.cx, jc.cy, ux, uy,
+                                              sc0, st1, t_st_end - bw, t_st_end,
+                                              234.0f, 234.0f, 228.0f, 0.90f);
                         for (const float side : {-1.0f, 1.0f}) {
                             const float tw0 = side * (hw_m + 0.55f) * px_per_meter;
                             const float tw1 = side * (hw_m + 1.15f) * px_per_meter;

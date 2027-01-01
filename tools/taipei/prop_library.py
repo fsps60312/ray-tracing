@@ -218,6 +218,84 @@ def _add_ellipsoid(
                 ob.faces.append((mat, [k00, k11, k10]))
 
 
+def _add_foliage_clump(
+    ob: ObjBuilder,
+    mat: str,
+    cx: float,
+    cy: float,
+    cz: float,
+    rx: float,
+    ry: float,
+    rz: float,
+    seed: int = 0,
+) -> None:
+    """Jittered 12-vertex / 20-triangle icosahedron with flat per-triangle outward normals."""
+    phi = (1.0 + math.sqrt(5.0)) * 0.5
+    inv_len = 1.0 / math.sqrt(1.0 + phi * phi)
+    base_verts = (
+        (-1.0,  phi, 0.0), ( 1.0,  phi, 0.0), (-1.0, -phi, 0.0), ( 1.0, -phi, 0.0),
+        (0.0, -1.0,  phi), (0.0,  1.0,  phi), (0.0, -1.0, -phi), (0.0,  1.0, -phi),
+        ( phi, 0.0, -1.0), ( phi, 0.0,  1.0), (-phi, 0.0, -1.0), (-phi, 0.0,  1.0),
+    )
+    ico_faces = (
+        (0, 11, 5), (0, 5, 1), (0, 1, 7), (0, 7, 10), (0, 10, 11),
+        (1, 5, 9), (5, 11, 4), (11, 10, 2), (10, 7, 6), (7, 1, 8),
+        (3, 9, 4), (3, 4, 2), (3, 2, 6), (3, 6, 8), (3, 8, 9),
+        (4, 9, 5), (2, 4, 11), (6, 2, 10), (8, 6, 7), (9, 8, 1),
+    )
+    pts: list[tuple[float, float, float]] = []
+    for vi, (bx, by, bz) in enumerate(base_verts):
+        h = ((seed * 73856093) ^ (vi * 19349663) ^ 0x9E3779B9) & 0xFFFFFFFF
+        h = ((h ^ (h >> 16)) * 0x7FEB352D) & 0xFFFFFFFF
+        h = ((h ^ (h >> 15)) * 0x846CA68B) & 0xFFFFFFFF
+        j = 0.84 + 0.34 * ((h & 0xFFFF) / 65535.0)
+        pts.append((cx + bx * inv_len * rx * j, cy + by * inv_len * ry * j, cz + bz * inv_len * rz * j))
+    for i0, i1, i2 in ico_faces:
+        p0, p1, p2 = pts[i0], pts[i1], pts[i2]
+        e1x, e1y, e1z = p1[0] - p0[0], p1[1] - p0[1], p1[2] - p0[2]
+        e2x, e2y, e2z = p2[0] - p0[0], p2[1] - p0[1], p2[2] - p0[2]
+        nx = e1y * e2z - e1z * e2y
+        ny = e1z * e2x - e1x * e2z
+        nz = e1x * e2y - e1y * e2x
+        mx = (p0[0] + p1[0] + p2[0]) / 3.0 - cx
+        my = (p0[1] + p1[1] + p2[1]) / 3.0 - cy
+        mz = (p0[2] + p1[2] + p2[2]) / 3.0 - cz
+        if nx * mx + ny * my + nz * mz < 0.0:
+            ob.add_tri(mat, p0, p2, p1)
+        else:
+            ob.add_tri(mat, p0, p1, p2)
+
+
+def _add_trapezoid_x(
+    ob: ObjBuilder,
+    mat: str,
+    x0_bot: float,
+    x1_bot: float,
+    x0_top: float,
+    x1_top: float,
+    y0: float,
+    y1: float,
+    z_bot: float,
+    z_top: float,
+) -> None:
+    """Closed tapered prism extruded along Y with outward CCW quads (for raked windshields & hoods)."""
+    b00 = (x0_bot, y0, -z_bot)
+    b10 = (x1_bot, y0, -z_bot)
+    b11 = (x1_bot, y0,  z_bot)
+    b01 = (x0_bot, y0,  z_bot)
+    t00 = (x0_top, y1, -z_top)
+    t10 = (x1_top, y1, -z_top)
+    t11 = (x1_top, y1,  z_top)
+    t01 = (x0_top, y1,  z_top)
+    # Top (+Y), Bottom (-Y), Front (+X), Rear (-X), +Z side, -Z side
+    ob.add_quad(mat, t01, t11, t10, t00)
+    ob.add_quad(mat, b00, b10, b11, b01)
+    ob.add_quad(mat, b11, b10, t10, t11)
+    ob.add_quad(mat, b00, b01, t01, t00)
+    ob.add_quad(mat, b01, b11, t11, t01)
+    ob.add_quad(mat, b10, b00, t00, t10)
+
+
 def _write_props_mtl(out_dir: pathlib.Path) -> None:
     mtl = """# Shared zero-trademark materials for reusable 3D street-prop units (assets/props/)
 newmtl prop_concrete
@@ -442,6 +520,56 @@ illum 2
 
 newmtl prop_leaf_sun
 Kd 0.23 0.38 0.17
+illum 2
+
+newmtl prop_palm_trunk
+Kd 0.56 0.54 0.50
+illum 2
+
+newmtl prop_palm_crown
+Kd 0.14 0.34 0.16
+illum 2
+
+newmtl prop_awning_red
+Kd 0.72 0.18 0.16
+illum 2
+
+newmtl prop_awning_teal
+Kd 0.12 0.44 0.42
+illum 2
+
+newmtl prop_post_green
+Kd 0.09 0.42 0.22
+Ks 0.65 0.72 0.68
+Pm 0.20
+Pr 0.32
+illum 2
+
+newmtl prop_post_red
+Kd 0.76 0.13 0.11
+Ks 0.65 0.60 0.60
+Pm 0.20
+Pr 0.32
+illum 2
+
+newmtl prop_terracotta_roof
+Kd 0.66 0.27 0.18
+illum 2
+
+newmtl prop_suv_navy
+Kd 0.13 0.22 0.36
+Ks 0.90 0.92 0.96
+Pm 0.15
+Pr 0.18
+Ni 1.50
+illum 2
+
+newmtl prop_suv_white
+Kd 0.88 0.89 0.90
+Ks 0.90 0.92 0.94
+Pm 0.0
+Pr 0.18
+Ni 1.50
 illum 2
 """
     (out_dir / "props.mtl").write_text(mtl, encoding="utf-8")
@@ -849,49 +977,52 @@ def _gen_tree_trunk_unit(out_dir: pathlib.Path) -> int:
     _add_box_bounds(ob, "prop_concrete", -0.0092, 0.0092, 0.0, 0.0012, -0.0092, -0.0080)
     _add_box_bounds(ob, "prop_concrete", -0.0092, -0.0080, 0.0, 0.0012, -0.0080, 0.0080)
     _add_box_bounds(ob, "prop_concrete", 0.0080, 0.0092, 0.0, 0.0012, -0.0080, 0.0080)
-    # Flared root collar + organic tapered curved trunk + 3 upper limbs + 6 fine fork twigs
-    _add_prism(ob, "prop_bark", 0, 0, 0.0005, 0.0065, 0.0034, 0.0022, segs=8)
-    _add_tube_segment(ob, "prop_bark", (0.0, 0.0060, 0.0), (0.0008, 0.0200, -0.0005), 0.0022, 0.0017, segs=7)
-    _add_tube_segment(ob, "prop_bark", (0.0008, 0.0195, -0.0005), (0.0, 0.0320, 0.0004), 0.0017, 0.0013, segs=7)
+    # Flared root collar + tall 2.6 m clear trunk + organic spreading forked banyan limbs & twigs
+    _add_prism(ob, "prop_bark", 0, 0, 0.0005, 0.0070, 0.0036, 0.0022, segs=8)
+    _add_tube_segment(ob, "prop_bark", (0.0, 0.0065, 0.0), (0.0009, 0.0205, -0.0006), 0.0022, 0.0017, segs=7)
+    _add_tube_segment(ob, "prop_bark", (0.0009, 0.0200, -0.0006), (0.0, 0.0320, 0.0005), 0.0017, 0.0013, segs=7)
     limbs = (
-        ((0.0002, 0.0260, 0.0), (0.0110, 0.0390, 0.0070), 0.0011, 0.0006),
-        ((0.0, 0.0275, 0.0002), (-0.0105, 0.0410, 0.0055), 0.0010, 0.0006),
-        ((0.0, 0.0285, 0.0), (-0.0015, 0.0420, -0.0100), 0.0010, 0.0006),
+        ((0.0002, 0.0265, 0.0), (0.0135, 0.0395, 0.0075), 0.0011, 0.0006),
+        ((0.0, 0.0278, 0.0002), (-0.0128, 0.0415, 0.0062), 0.0010, 0.0006),
+        ((0.0, 0.0290, 0.0), (-0.0018, 0.0425, -0.0125), 0.0010, 0.0006),
+        ((0.0005, 0.0280, -0.0002), (0.0095, 0.0405, -0.0092), 0.0009, 0.0005),
     )
     twigs = (
-        ((0.0070, 0.0340, 0.0045), (0.0165, 0.0445, 0.0020)),
-        ((0.0085, 0.0360, 0.0055), (0.0095, 0.0460, 0.0135)),
-        ((-0.0065, 0.0355, 0.0035), (-0.0160, 0.0455, 0.0090)),
-        ((-0.0080, 0.0375, 0.0040), (-0.0135, 0.0470, -0.0030)),
-        ((-0.0010, 0.0370, -0.0060), (0.0065, 0.0465, -0.0135)),
-        ((-0.0012, 0.0385, -0.0075), (-0.0085, 0.0475, -0.0145)),
+        ((0.0080, 0.0345, 0.0045), (0.0185, 0.0455, 0.0022)),
+        ((0.0095, 0.0365, 0.0058), (0.0110, 0.0468, 0.0155)),
+        ((-0.0075, 0.0360, 0.0038), (-0.0178, 0.0460, 0.0102)),
+        ((-0.0088, 0.0380, 0.0044), (-0.0152, 0.0475, -0.0042)),
+        ((-0.0012, 0.0375, -0.0072), (0.0072, 0.0470, -0.0152)),
+        ((-0.0014, 0.0390, -0.0088), (-0.0102, 0.0480, -0.0160)),
     )
     for p0, p1, r0, r1 in limbs:
         _add_tube_segment(ob, "prop_bark", p0, p1, r0, r1, segs=6, cap_end=True)
     for p0, p1 in twigs:
         _add_tube_segment(ob, "prop_bark", p0, p1, 0.00050, 0.00025, segs=5, cap_end=True)
-    return ob.write(out_dir / "tree_trunk_unit.obj", "Granite tree pit + flared branching boulevard trunk with twigs")
+    return ob.write(out_dir / "tree_trunk_unit.obj", "Granite tree pit + flared branching boulevard trunk (2.6 m clear)")
 
 
 def _gen_tree_canopy_unit(out_dir: pathlib.Path) -> int:
     ob = _new_ob()
-    # Single complete sculpted 11-tuft spreading subtropical banyan crown (segs=8, rings=4 -> 528 tris total, zero nested cluster overlap!)
+    # Organic 13-cluster layered umbrella banyan crown with flat-faceted leaf clumps & sunlit air gaps (~260 tris)
     tufts = (
-        ("prop_leaf_deep",    0.0000, 0.0110,  0.0000, 0.0165, 0.0095, 0.0155),
-        ("prop_leaf_deep",   -0.0155, 0.0095, -0.0095, 0.0125, 0.0076, 0.0118),
-        ("prop_leaf_deep",    0.0158, 0.0098, -0.0090, 0.0122, 0.0074, 0.0115),
-        ("prop_leaf_dark",   -0.0195, 0.0138,  0.0085, 0.0120, 0.0082, 0.0114),
-        ("prop_leaf_dark",    0.0195, 0.0142,  0.0082, 0.0118, 0.0080, 0.0112),
-        ("prop_leaf_dark",    0.0012, 0.0148, -0.0188, 0.0124, 0.0082, 0.0112),
-        ("prop_leaf_bright",  0.0130, 0.0198,  0.0110, 0.0115, 0.0080, 0.0110),
-        ("prop_leaf_bright", -0.0128, 0.0204,  0.0118, 0.0114, 0.0078, 0.0108),
-        ("prop_leaf_bright",  0.0005, 0.0218, -0.0115, 0.0118, 0.0082, 0.0108),
-        ("prop_leaf_sun",    -0.0078, 0.0268,  0.0032, 0.0108, 0.0074, 0.0102),
-        ("prop_leaf_sun",     0.0082, 0.0272, -0.0038, 0.0105, 0.0072, 0.0100),
+        ("prop_leaf_deep",    0.0000, 0.0110,  0.0000, 0.0146, 0.0068, 0.0140),
+        ("prop_leaf_deep",   -0.0185, 0.0094, -0.0102, 0.0124, 0.0060, 0.0108),
+        ("prop_leaf_deep",    0.0190, 0.0098, -0.0094, 0.0118, 0.0058, 0.0112),
+        ("prop_leaf_dark",   -0.0218, 0.0142,  0.0096, 0.0116, 0.0066, 0.0108),
+        ("prop_leaf_dark",    0.0226, 0.0148,  0.0092, 0.0122, 0.0064, 0.0102),
+        ("prop_leaf_dark",    0.0018, 0.0144, -0.0214, 0.0124, 0.0068, 0.0108),
+        ("prop_leaf_dark",   -0.0032, 0.0138,  0.0204, 0.0128, 0.0062, 0.0104),
+        ("prop_leaf_bright",  0.0148, 0.0208,  0.0098, 0.0112, 0.0066, 0.0106),
+        ("prop_leaf_bright", -0.0156, 0.0214,  0.0104, 0.0114, 0.0064, 0.0102),
+        ("prop_leaf_bright",  0.0008, 0.0228, -0.0136, 0.0118, 0.0066, 0.0106),
+        ("prop_leaf_sun",    -0.0092, 0.0272,  0.0036, 0.0102, 0.0058, 0.0094),
+        ("prop_leaf_sun",     0.0096, 0.0278, -0.0046, 0.0098, 0.0056, 0.0090),
+        ("prop_leaf_sun",    -0.0012, 0.0298, -0.0012, 0.0092, 0.0052, 0.0086),
     )
-    for mat, cx, cy, cz, rx, ry, rz in tufts:
-        _add_ellipsoid(ob, mat, cx, cy, cz, rx, ry, rz, segs=8, rings=4)
-    return ob.write(out_dir / "tree_canopy_unit.obj", "Sculpted smooth 11-tuft spreading subtropical banyan crown (4 natural greens)")
+    for ti, (mat, cx, cy, cz, rx, ry, rz) in enumerate(tufts):
+        _add_foliage_clump(ob, mat, cx, cy, cz, rx, ry, rz, seed=101 + ti * 37)
+    return ob.write(out_dir / "tree_canopy_unit.obj", "Organic 13-cluster faceted subtropical banyan crown (4 natural greens)")
 
 
 def _build_sedan(out_dir: pathlib.Path, fname: str, body_mat: str, is_taxi: bool) -> int:
@@ -900,21 +1031,23 @@ def _build_sedan(out_dir: pathlib.Path, fname: str, body_mat: str, is_taxi: bool
     # 4 tires + alloy rims
     for wx in (-0.0135, 0.0135):
         for wz in (-0.0078, 0.0078):
-            _add_wheel_x(ob, "prop_rubber", "prop_steel_bright", wx, 0.0031, wz, 0.0031, 0.0018, 0.0010, segs=12)
+            _add_wheel_x(ob, "prop_rubber", "prop_steel_bright", wx, 0.0031, wz, 0.0031, 0.0018, 0.0010, segs=10)
     # Lower chassis skirt & bumpers
     _add_box_bounds(ob, "prop_signal_body", -0.0220, 0.0220, 0.0028, 0.0046, -0.0088, 0.0088)
     # Main sculpted sedan lower body
-    _add_box_bounds(ob, body_mat, -0.0216, 0.0216, 0.0044, 0.0088, -0.0086, 0.0086)
-    # Hood & trunk tapers
-    _add_box_bounds(ob, body_mat, 0.0090, 0.0212, 0.0084, 0.0094, -0.0082, 0.0082)
-    _add_box_bounds(ob, body_mat, -0.0212, -0.0115, 0.0084, 0.0094, -0.0082, 0.0082)
-    # Greenhouse cabin + tinted Coat windows
-    _add_box_bounds(ob, "prop_glass_tint", -0.0120, 0.0102, 0.0088, 0.0138, -0.0074, 0.0074)
-    # Roof panel + A/B/C pillars
-    _add_box_bounds(ob, body_mat, -0.0108, 0.0082, 0.0136, 0.0145, -0.0073, 0.0073)
-    for px in (-0.0114, -0.0008, 0.0092):
-        _add_box_bounds(ob, body_mat, px - 0.0006, px + 0.0006, 0.0088, 0.0140, -0.0075, -0.0070)
-        _add_box_bounds(ob, body_mat, px - 0.0006, px + 0.0006, 0.0088, 0.0140, 0.0070, 0.0075)
+    _add_box_bounds(ob, body_mat, -0.0216, 0.0216, 0.0044, 0.0086, -0.0086, 0.0086)
+    # Sloped hood nose & slightly tapered trunk deck
+    _add_trapezoid_x(ob, body_mat, 0.0088, 0.0218, 0.0088, 0.0206, 0.0082, 0.0094, 0.0084, 0.0079)
+    _add_trapezoid_x(ob, body_mat, -0.0216, -0.0110, -0.0206, -0.0110, 0.0082, 0.0093, 0.0084, 0.0079)
+    # Front dark grille inset
+    _add_box_bounds(ob, "prop_signal_body", 0.0215, 0.0221, 0.0048, 0.0070, -0.0044, 0.0044)
+    # Sleek raked-windshield greenhouse cabin (tapered inward toward roof)
+    _add_trapezoid_x(ob, "prop_glass_tint", -0.0135, 0.0108, -0.0092, 0.0046, 0.0088, 0.0140, 0.0078, 0.0068)
+    # Body-colored roof panel & slender A/C pillar accent trim
+    _add_trapezoid_x(ob, body_mat, -0.0094, 0.0048, -0.0090, 0.0044, 0.0138, 0.0146, 0.0069, 0.0066)
+    for px in (-0.0022,):
+        _add_box_bounds(ob, body_mat, px - 0.0005, px + 0.0005, 0.0090, 0.0138, -0.0073, -0.0068)
+        _add_box_bounds(ob, body_mat, px - 0.0005, px + 0.0005, 0.0090, 0.0138, 0.0068, 0.0073)
     # Side mirrors
     _add_box_bounds(ob, body_mat, 0.0068, 0.0084, 0.0092, 0.0104, -0.0096, -0.0078)
     _add_box_bounds(ob, body_mat, 0.0068, 0.0084, 0.0092, 0.0104, 0.0078, 0.0096)
@@ -927,10 +1060,10 @@ def _build_sedan(out_dir: pathlib.Path, fname: str, body_mat: str, is_taxi: bool
     _add_box_bounds(ob, "prop_white", 0.0216, 0.0221, 0.0046, 0.0058, -0.0020, 0.0020)
     # Roof illuminated taxi sign box for Taipei yellow taxi (小黃)
     if is_taxi:
-        _add_box_bounds(ob, "prop_signal_body", -0.0022, 0.0022, 0.0145, 0.0151, -0.0028, 0.0028)
-        _add_box_bounds(ob, "prop_lamp_glow", -0.0018, 0.0018, 0.0151, 0.0168, -0.0026, 0.0026)
-        _add_box_bounds(ob, "prop_signal_body", -0.0018, 0.0018, 0.0168, 0.0172, -0.0026, 0.0026)
-    label = "Taipei yellow taxi (小黃, faces +X)" if is_taxi else "Taipei commuter sedan (faces +X)"
+        _add_box_bounds(ob, "prop_signal_body", -0.0022, 0.0022, 0.0146, 0.0152, -0.0028, 0.0028)
+        _add_box_bounds(ob, "prop_lamp_glow", -0.0018, 0.0018, 0.0152, 0.0169, -0.0026, 0.0026)
+        _add_box_bounds(ob, "prop_signal_body", -0.0018, 0.0018, 0.0169, 0.0173, -0.0026, 0.0026)
+    label = "Taipei yellow taxi (小黃, raked cabin, faces +X)" if is_taxi else "Taipei commuter sedan (raked cabin, faces +X)"
     return ob.write(out_dir / fname, label)
 
 
@@ -1146,10 +1279,10 @@ def _gen_planter_hedge_unit(out_dir: pathlib.Path) -> int:
     # 4.5 m granite median/sidewalk planter box + trimmed multi-tone shrub hedge
     _add_box_bounds(ob, "prop_concrete", -0.0225, 0.0225, 0.0, 0.0040, -0.0065, 0.0065)
     _add_box_bounds(ob, "prop_soil", -0.0208, 0.0208, 0.0038, 0.0044, -0.0050, 0.0050)
-    _add_box_bounds(ob, "prop_leaf_dark", -0.0205, 0.0205, 0.0042, 0.0092, -0.0052, 0.0052)
-    for hx in (-0.014, -0.005, 0.005, 0.014):
-        _add_ellipsoid(ob, "prop_leaf_bright", hx, 0.0088, 0.0, 0.0070, 0.0042, 0.0062, segs=7, rings=3)
-    return ob.write(out_dir / "planter_hedge_unit.obj", "Granite median/sidewalk planter with trimmed shrub hedge (4.5 m)")
+    _add_box_bounds(ob, "prop_leaf_dark", -0.0205, 0.0205, 0.0042, 0.0088, -0.0052, 0.0052)
+    for hi, hx in enumerate((-0.014, -0.005, 0.005, 0.014)):
+        _add_foliage_clump(ob, "prop_leaf_bright", hx, 0.0090, 0.0, 0.0074, 0.0046, 0.0064, seed=401 + hi * 19)
+    return ob.write(out_dir / "planter_hedge_unit.obj", "Granite median/sidewalk planter with faceted shrub hedge (4.5 m)")
 
 
 def _gen_drain_grate_unit(out_dir: pathlib.Path) -> int:
@@ -1252,6 +1385,305 @@ def _merge_obj_parts(
                 if len(face_refs) >= 3:
                     ob.faces.append((use_mat, face_refs))
     return ob.write(out_dir / out_name, comment)
+
+
+def _gen_tree_palm_taipei(out_dir: pathlib.Path) -> int:
+    """Iconic Taipei Royal Palm (大王椰子, 7.8 m tall ringed trunk + emerald crownshaft + 10 arched fronds)."""
+    ob = _new_ob()
+    _add_box_bounds(ob, "prop_soil", -0.0068, 0.0068, 0.0, 0.0006, -0.0068, 0.0068)
+    _add_box_bounds(ob, "prop_concrete", -0.0076, 0.0076, 0.0, 0.0012, 0.0066, 0.0076)
+    _add_box_bounds(ob, "prop_concrete", -0.0076, 0.0076, 0.0, 0.0012, -0.0076, -0.0066)
+    _add_box_bounds(ob, "prop_concrete", -0.0076, -0.0066, 0.0, 0.0012, -0.0066, 0.0066)
+    _add_box_bounds(ob, "prop_concrete", 0.0066, 0.0076, 0.0, 0.0012, -0.0066, 0.0066)
+    # Slightly swollen ringed columnar Royal Palm trunk (0.0006 .. 0.0580)
+    rings_y = (
+        (0.0006, 0.0120, 0.0029, 0.0033),
+        (0.0120, 0.0280, 0.0033, 0.0028),
+        (0.0280, 0.0440, 0.0028, 0.0024),
+        (0.0440, 0.0580, 0.0024, 0.0020),
+    )
+    for y0, y1, r0, r1 in rings_y:
+        _add_prism(ob, "prop_palm_trunk", 0.0, 0.0, y0, y1, r0, r1, segs=8, cap_top=False)
+    # Smooth emerald crownshaft (5.8..7.0 m)
+    _add_prism(ob, "prop_palm_crown", 0.0, 0.0, 0.0580, 0.0700, 0.0021, 0.0017, segs=8, cap_top=True)
+    # 10 arched pinnate palm fronds radiating cleanly in two tiers
+    for i in range(10):
+        ang = (i / 10.0) * 2.0 * math.pi + (0.18 if (i & 1) else 0.0)
+        ca, sa = math.cos(ang), math.sin(ang)
+        px, pz = -sa, ca
+        y_base = 0.0685 + (0.0025 if (i & 1) else 0.0)
+        elev = 0.0080 if (i & 1) else 0.0032
+        mat = "prop_leaf_sun" if (i & 1) else ("prop_leaf_bright" if i % 3 == 0 else "prop_leaf_dark")
+        p0 = (0.0, y_base, 0.0)
+        p1 = (ca * 0.0110, y_base + elev, sa * 0.0110)
+        p2 = (ca * 0.0225, y_base + elev * 0.45 - 0.0030, sa * 0.0225)
+        p3 = (ca * 0.0305, y_base - 0.0095 + elev * 0.15, sa * 0.0305)
+        # Double-sided tapered frond blade ribbon
+        for qa, qb, wa, wb in ((p0, p1, 0.0014, 0.0038), (p1, p2, 0.0038, 0.0032), (p2, p3, 0.0032, 0.0005)):
+            a0 = (qa[0] - px * wa, qa[1], qa[2] - pz * wa)
+            a1 = (qa[0] + px * wa, qa[1], qa[2] + pz * wa)
+            b1 = (qb[0] + px * wb, qb[1], qb[2] + pz * wb)
+            b0 = (qb[0] - px * wb, qb[1], qb[2] - pz * wb)
+            ob.add_quad(mat, a0, a1, b1, b0)
+            ob.add_quad(mat, b0, b1, a1, a0)
+    return ob.write(out_dir / "tree_palm_taipei.obj", "Iconic Taipei Royal Palm boulevard tree (7.8 m, 10 arched fronds)")
+
+
+def _gen_tree_camphor_tall(out_dir: pathlib.Path) -> int:
+    """Tall upright Taiwanese boulevard Camphor tree (樟樹, 8.2 m, 3.0 m clear trunk + asymmetric faceted crown)."""
+    ob = _new_ob()
+    _add_box_bounds(ob, "prop_soil", -0.0080, 0.0080, 0.0, 0.0006, -0.0080, 0.0080)
+    _add_box_bounds(ob, "prop_concrete", -0.0090, 0.0090, 0.0, 0.0012, 0.0078, 0.0090)
+    _add_box_bounds(ob, "prop_concrete", -0.0090, 0.0090, 0.0, 0.0012, -0.0090, -0.0078)
+    _add_box_bounds(ob, "prop_concrete", -0.0090, -0.0078, 0.0, 0.0012, -0.0078, 0.0078)
+    _add_box_bounds(ob, "prop_concrete", 0.0078, 0.0090, 0.0, 0.0012, -0.0078, 0.0078)
+    _add_prism(ob, "prop_bark", 0, 0, 0.0005, 0.0085, 0.0031, 0.0021, segs=8)
+    _add_tube_segment(ob, "prop_bark", (0.0, 0.0080, 0.0), (-0.0008, 0.0305, 0.0005), 0.0021, 0.0016, segs=7)
+    _add_tube_segment(ob, "prop_bark", (-0.0008, 0.0298, 0.0005), (0.0004, 0.0470, -0.0004), 0.0016, 0.0009, segs=6)
+    for p0, p1 in (
+        ((-0.0005, 0.0320, 0.0), (0.0135, 0.0475, 0.0072)),
+        ((-0.0006, 0.0340, 0.0), (-0.0130, 0.0485, -0.0068)),
+        ((0.0, 0.0365, 0.0), (0.0018, 0.0505, 0.0125)),
+    ):
+        _add_tube_segment(ob, "prop_bark", p0, p1, 0.0010, 0.0004, segs=5, cap_end=True)
+    # Asymmetric broad faceted crown (9 clumps, ~180 tris total)
+    tufts = (
+        ("prop_leaf_deep",    0.0000, 0.0470,  0.0000, 0.0175, 0.0092, 0.0165),
+        ("prop_leaf_dark",   -0.0162, 0.0498,  0.0082, 0.0136, 0.0080, 0.0122),
+        ("prop_leaf_dark",    0.0168, 0.0510, -0.0078, 0.0132, 0.0078, 0.0118),
+        ("prop_leaf_dark",    0.0032, 0.0492, -0.0148, 0.0128, 0.0076, 0.0114),
+        ("prop_leaf_bright", -0.0098, 0.0598, -0.0072, 0.0134, 0.0084, 0.0122),
+        ("prop_leaf_bright",  0.0112, 0.0612,  0.0078, 0.0126, 0.0080, 0.0116),
+        ("prop_leaf_bright", -0.0022, 0.0628,  0.0115, 0.0122, 0.0078, 0.0112),
+        ("prop_leaf_sun",     0.0058, 0.0702, -0.0030, 0.0112, 0.0070, 0.0102),
+        ("prop_leaf_sun",    -0.0056, 0.0728,  0.0028, 0.0104, 0.0066, 0.0096),
+    )
+    for ti, (mat, cx, cy, cz, rx, ry, rz) in enumerate(tufts):
+        _add_foliage_clump(ob, mat, cx, cy, cz, rx, ry, rz, seed=709 + ti * 53)
+    return ob.write(out_dir / "tree_camphor_tall.obj", "Tall upright Taiwanese boulevard Camphor tree (8.2 m, faceted crown)")
+
+
+def _gen_shop_awning_unit(out_dir: pathlib.Path) -> int:
+    """4.8 m wide striped retractable Taiwanese 1F storefront awning (faces local -Z)."""
+    ob = _new_ob()
+    # 6 alternating canvas stripes sloped from y=3.0m wall (z=0) down to y=2.35m tip (z=-0.0155)
+    stripe_w = 0.0080
+    for i in range(6):
+        x0 = -0.0240 + i * stripe_w
+        x1 = x0 + stripe_w
+        mat = "prop_awning_red" if (i & 1) == 0 else "prop_white"
+        ob.add_quad(mat, (x0, 0.0235, -0.0155), (x1, 0.0235, -0.0155), (x1, 0.0300, 0.0), (x0, 0.0300, 0.0))
+        ob.add_quad(mat, (x0, 0.0300, 0.0), (x1, 0.0300, 0.0), (x1, 0.0235, -0.0155), (x0, 0.0235, -0.0155))
+        # Front vertical valance skirt (22 cm drop)
+        ob.add_quad(mat, (x0, 0.0213, -0.0155), (x1, 0.0213, -0.0155), (x1, 0.0235, -0.0155), (x0, 0.0235, -0.0155), normal=(0, 0, -1))
+        ob.add_quad(mat, (x1, 0.0213, -0.0154), (x0, 0.0213, -0.0154), (x0, 0.0235, -0.0154), (x1, 0.0235, -0.0154), normal=(0, 0, 1))
+    # Side triangular canvas flaps
+    for sx, nx in ((-0.0240, -1.0), (0.0240, 1.0)):
+        if nx < 0:
+            ob.add_tri("prop_awning_red", (sx, 0.0235, -0.0155), (sx, 0.0300, 0.0), (sx, 0.0235, 0.0), normal=(-1, 0, 0))
+        else:
+            ob.add_tri("prop_awning_red", (sx, 0.0235, 0.0), (sx, 0.0300, 0.0), (sx, 0.0235, -0.0155), normal=(1, 0, 0))
+    # Wall mounting bar & diagonal steel support arms
+    _add_box_bounds(ob, "prop_steel_dark", -0.0245, 0.0245, 0.0295, 0.0308, -0.0008, 0.0005)
+    for bx in (-0.022, 0.0, 0.022):
+        _add_tube_segment(ob, "prop_steel_dark", (bx, 0.0215, 0.0), (bx, 0.0235, -0.0148), 0.00035, 0.00035, segs=5)
+    return ob.write(out_dir / "shop_awning_unit.obj", "Striped retractable Taiwanese 1F storefront awning (4.8 m, -Z)")
+
+
+def _gen_storefront_sign_horiz(out_dir: pathlib.Path) -> int:
+    """4.2 m x 0.85 m framed horizontal 1F commercial fascia signboard (faces local -Z)."""
+    ob = _new_ob()
+    y0, y1 = 0.0355, 0.0440
+    hw, zf = 0.0210, -0.0028
+    # Outer galvanized frame box
+    _add_box_bounds(ob, "prop_steel_dark", -hw, hw, y1 - 0.0006, y1, zf, 0.0)
+    _add_box_bounds(ob, "prop_steel_dark", -hw, hw, y0, y0 + 0.0006, zf, 0.0)
+    _add_box_bounds(ob, "prop_steel_dark", -hw, -hw + 0.0006, y0, y1, zf, 0.0)
+    _add_box_bounds(ob, "prop_steel_dark", hw - 0.0006, hw, y0, y1, zf, 0.0)
+    # Recessed backlit signboard face
+    _add_box_bounds(ob, "prop_panel_glow", -hw + 0.0006, hw - 0.0006, y0 + 0.0006, y1 - 0.0006, zf + 0.0003, -0.0002)
+    # Top accent color stripe & stylized horizontal typography bars
+    ob.add_quad("prop_mrt_blue", (-hw + 0.0012, y1 - 0.0024, zf + 0.0002), (hw - 0.0012, y1 - 0.0024, zf + 0.0002),
+                (hw - 0.0012, y1 - 0.0010, zf + 0.0002), (-hw + 0.0012, y1 - 0.0010, zf + 0.0002), normal=(0, 0, -1))
+    ob.add_quad("prop_signal_body", (-0.0155, y0 + 0.0026, zf + 0.0002), (0.0145, y0 + 0.0026, zf + 0.0002),
+                (0.0145, y0 + 0.0044, zf + 0.0002), (-0.0155, y0 + 0.0044, zf + 0.0002), normal=(0, 0, -1))
+    return ob.write(out_dir / "storefront_sign_horiz.obj", "Framed horizontal 1F commercial fascia signboard (4.2 x 0.85 m, -Z)")
+
+
+def _gen_postbox_taipei(out_dir: pathlib.Path) -> int:
+    """Iconic Red & Green Twin Chunghwa Post Mailbox (紅綠雙色郵筒, 1.45 m tall, faces -Z)."""
+    ob = _new_ob()
+    # Concrete base pad
+    _add_box_bounds(ob, "prop_concrete", -0.0062, 0.0062, 0.0, 0.0008, -0.0036, 0.0036)
+    for sx, mat in ((-0.0028, "prop_post_red"), (0.0028, "prop_post_green")):
+        # Slim pedestal post
+        _add_prism(ob, "prop_steel_dark", sx, 0.0, 0.0008, 0.0062, 0.0007, 0.0007, segs=6, cap_top=True)
+        # Main rounded box body (0.62..1.38 m)
+        _add_box_bounds(ob, mat, sx - 0.0022, sx + 0.0022, 0.0062, 0.0138, -0.0022, 0.0022)
+        # Curved overhanging top cap
+        _add_box_bounds(ob, mat, sx - 0.0024, sx + 0.0024, 0.0138, 0.0146, -0.0024, 0.0024)
+        # Dark mail drop slot on front (-Z) & white address badge
+        _add_box_bounds(ob, "prop_signal_body", sx - 0.0014, sx + 0.0014, 0.0116, 0.0124, -0.0024, -0.0021)
+        _add_box_bounds(ob, "prop_white", sx - 0.0012, sx + 0.0012, 0.0086, 0.0102, -0.0023, -0.0021)
+    return ob.write(out_dir / "postbox_taipei.obj", "Iconic Red & Green Twin Taipei Post Mailbox (1.45 m, faces -Z)")
+
+
+def _gen_park_bench_taipei(out_dir: pathlib.Path) -> int:
+    """1.8 m wood-slat & cast-iron Taipei park bench (faces local -Z)."""
+    ob = _new_ob()
+    # Cast-iron side & center legs + curved armrests
+    for lx in (-0.0080, 0.0, 0.0080):
+        _add_box_bounds(ob, "prop_iron_dark", lx - 0.0004, lx + 0.0004, 0.0, 0.0044, -0.0024, 0.0024)
+        _add_box_bounds(ob, "prop_iron_dark", lx - 0.0004, lx + 0.0004, 0.0044, 0.0086, 0.0016, 0.0024)
+    for lx in (-0.0080, 0.0080):
+        _add_box_bounds(ob, "prop_iron_dark", lx - 0.0004, lx + 0.0004, 0.0062, 0.0068, -0.0022, 0.0020)
+        _add_box_bounds(ob, "prop_iron_dark", lx - 0.0004, lx + 0.0004, 0.0044, 0.0064, -0.0022, -0.0016)
+    # Wood seat slats
+    for sz in (-0.0020, -0.0006, 0.0008):
+        _add_box_bounds(ob, "prop_wood_slat", -0.0090, 0.0090, 0.0044, 0.0049, sz, sz + 0.0011)
+    # Wood backrest slats
+    for sy in (0.0058, 0.0074):
+        _add_box_bounds(ob, "prop_wood_slat", -0.0090, 0.0090, sy, sy + 0.0012, 0.0012, 0.0018)
+    return ob.write(out_dir / "park_bench_taipei.obj", "Taipei wood-slat & cast-iron park bench (1.8 m, faces -Z)")
+
+
+def _gen_park_pavilion_unit(out_dir: pathlib.Path) -> int:
+    """5.2 m octagonal Taiwanese park gazebo (涼亭) with crimson columns & terracotta upturned eaves."""
+    ob = _new_ob()
+    r_base = 0.0260
+    r_col = 0.0215
+    # Raised octagonal granite platform (28 cm)
+    _add_prism(ob, "prop_concrete", 0.0, 0.0, 0.0, 0.0028, r_base, r_base, segs=8, cap_top=True)
+    _add_prism(ob, "prop_curb_dark", 0.0, 0.0, 0.0, 0.0029, r_base + 0.0008, r_base + 0.0008, segs=8, cap_top=False)
+    # 8 crimson lacquer columns + wooden perimeter seat ring (leaving 2 opposite entry openings)
+    for i in range(8):
+        a = (i / 8.0) * 2.0 * math.pi
+        cx, cz = r_col * math.cos(a), r_col * math.sin(a)
+        _add_prism(ob, "prop_concrete", cx, cz, 0.0028, 0.0052, 0.0020, 0.0016, segs=6, cap_top=True)
+        _add_prism(ob, "prop_post_red", cx, cz, 0.0052, 0.0295, 0.0014, 0.0013, segs=8, cap_top=True)
+        if i % 4 != 0:
+            a1 = ((i + 1) / 8.0) * 2.0 * math.pi
+            p0 = (r_col * math.cos(a), 0.0074, r_col * math.sin(a))
+            p1 = (r_col * math.cos(a1), 0.0074, r_col * math.sin(a1))
+            _add_tube_segment(ob, "prop_wood_slat", p0, p1, 0.0014, 0.0014, segs=5, cap_end=True)
+    # Crimson upper ring beam
+    _add_prism(ob, "prop_post_red", 0.0, 0.0, 0.0278, 0.0308, r_col + 0.0016, r_col + 0.0016, segs=8, cap_top=True)
+    # Two-tier upturned octagonal terracotta tiled roof + brass finial
+    _add_prism(ob, "prop_terracotta_roof", 0.0, 0.0, 0.0298, 0.0410, 0.0335, 0.0155, segs=8, cap_top=True, cap_bot=True)
+    _add_prism(ob, "prop_terracotta_roof", 0.0, 0.0, 0.0410, 0.0505, 0.0175, 0.0020, segs=8, cap_top=True, cap_bot=True)
+    _add_prism(ob, "prop_youbike_yellow", 0.0, 0.0, 0.0505, 0.0545, 0.0020, 0.0005, segs=6, cap_top=True)
+    return ob.write(out_dir / "park_pavilion_unit.obj", "Octagonal Taiwanese park gazebo (涼亭, 5.2 m dia)")
+
+
+def _gen_street_barrier_rail(out_dir: pathlib.Path) -> int:
+    """3.0 m galvanized tubular Taipei pedestrian sidewalk guardrail (人行道護欄)."""
+    ob = _new_ob()
+    for px in (-0.0145, 0.0, 0.0145):
+        _add_prism(ob, "prop_galvanized", px, 0.0, 0.0, 0.0095, 0.0006, 0.0006, segs=6, cap_top=True)
+    _add_tube_segment(ob, "prop_steel_bright", (-0.0150, 0.0090, 0.0), (0.0150, 0.0090, 0.0), 0.00055, 0.00055, segs=6, cap_end=True)
+    _add_tube_segment(ob, "prop_steel_bright", (-0.0145, 0.0046, 0.0), (0.0145, 0.0046, 0.0), 0.00042, 0.00042, segs=6, cap_end=True)
+    return ob.write(out_dir / "street_barrier_rail.obj", "Galvanized tubular Taipei sidewalk pedestrian guardrail (3.0 m)")
+
+
+def _gen_suv_van_taipei(out_dir: pathlib.Path) -> int:
+    """4.6 m modern compact SUV / delivery van facing +X (sloped hood & raked cabin, taillights -X)."""
+    ob = _new_ob()
+    for wx in (-0.0142, 0.0142):
+        for wz in (-0.0084, 0.0084):
+            _add_wheel_x(ob, "prop_rubber", "prop_steel_bright", wx, 0.0036, wz, 0.0036, 0.0020, 0.0011, segs=10)
+    _add_box_bounds(ob, "prop_signal_body", -0.0230, 0.0230, 0.0032, 0.0052, -0.0094, 0.0094)
+    _add_box_bounds(ob, "prop_suv_navy", -0.0226, 0.0226, 0.0050, 0.0106, -0.0092, 0.0092)
+    # Sloped hood nose & dark front grille
+    _add_trapezoid_x(ob, "prop_suv_navy", 0.0110, 0.0226, 0.0110, 0.0212, 0.0102, 0.0114, 0.0090, 0.0084)
+    _add_box_bounds(ob, "prop_signal_body", 0.0224, 0.0230, 0.0056, 0.0088, -0.0048, 0.0048)
+    # Raked SUV/wagon greenhouse cabin (tapered inward toward roof, ~34 deg windshield rake)
+    _add_trapezoid_x(ob, "prop_glass_tint", -0.0218, 0.0115, -0.0192, 0.0052, 0.0106, 0.0172, 0.0086, 0.0074)
+    # Body-colored tapered roof panel & rear spoiler lip
+    _add_trapezoid_x(ob, "prop_suv_navy", -0.0194, 0.0054, -0.0190, 0.0050, 0.0170, 0.0180, 0.0075, 0.0072)
+    for px in (-0.0090, -0.0005):
+        _add_box_bounds(ob, "prop_suv_navy", px - 0.0006, px + 0.0006, 0.0108, 0.0170, -0.0080, -0.0074)
+        _add_box_bounds(ob, "prop_suv_navy", px - 0.0006, px + 0.0006, 0.0108, 0.0170, 0.0074, 0.0080)
+    # Side mirrors
+    _add_box_bounds(ob, "prop_suv_navy", 0.0074, 0.0090, 0.0110, 0.0124, -0.0104, -0.0084)
+    _add_box_bounds(ob, "prop_suv_navy", 0.0074, 0.0090, 0.0110, 0.0124, 0.0084, 0.0104)
+    # Roof rails
+    for rz in (-0.0058, 0.0058):
+        _add_box_bounds(ob, "prop_steel_bright", -0.0172, 0.0038, 0.0180, 0.0186, rz - 0.0004, rz + 0.0004)
+    # Headlights (+X) & glowing red taillights (-X)
+    for lz in (-0.0070, 0.0070):
+        ob.add_quad("prop_lamp_glow", (0.0228, 0.0076, lz + 0.0018), (0.0228, 0.0076, lz - 0.0018), (0.0228, 0.0094, lz - 0.0018), (0.0228, 0.0094, lz + 0.0018), normal=(1, 0, 0))
+        ob.add_quad("prop_signal_red", (-0.0228, 0.0080, lz - 0.0019), (-0.0228, 0.0080, lz + 0.0019), (-0.0228, 0.0102, lz + 0.0019), (-0.0228, 0.0102, lz - 0.0019), normal=(-1, 0, 0))
+    return ob.write(out_dir / "suv_van_taipei.obj", "Modern compact SUV / utility van (4.6 m, raked cabin, faces +X)")
+
+
+def _gen_scooter_row_taipei(out_dir: pathlib.Path) -> int:
+    """Lean cluster of 4 staggered parked scooters (3.2 m X x 1.5 m Z; front +Z onto sidewalk, red taillights -Z toward street)."""
+    ob = _new_ob()
+    # Each parked scooter uses 6-segment wheels & crisp body parts (~80 tris each -> ~320 faces total vs 1,116 old).
+    slots = (
+        (-0.0126, -0.0004, "prop_scooter_body",   "prop_scooter_accent"),
+        (-0.0042,  0.0006, "prop_car_silver",     "prop_signal_body"),
+        ( 0.0042, -0.0005, "prop_scooter_accent", "prop_scooter_body"),
+        ( 0.0126,  0.0004, "prop_scooter_body",   "prop_hydrant_red"),
+    )
+    for sx, sz, bmat, amat in slots:
+        # Front (+Z) and rear (-Z) tires (axle along X)
+        for wz in (-0.0052, 0.0050):
+            cx, cy, cz = sx, 0.0022, sz + wz
+            r, hw = 0.0022, 0.00065
+            segs = 6
+            for i in range(segs):
+                a0 = (i / segs) * 2.0 * math.pi
+                a1 = ((i + 1) / segs) * 2.0 * math.pi
+                y0, z0 = cy + r * math.sin(a0), cz + r * math.cos(a0)
+                y1, z1 = cy + r * math.sin(a1), cz + r * math.cos(a1)
+                ob.add_quad("prop_rubber", (cx - hw, y0, z0), (cx + hw, y0, z0), (cx + hw, y1, z1), (cx - hw, y1, z1))
+                ob.add_tri("prop_steel_bright", (cx + hw, cy, cz), (cx + hw, y0, z0), (cx + hw, y1, z1), normal=(1, 0, 0))
+                ob.add_tri("prop_steel_bright", (cx - hw, cy, cz), (cx - hw, y1, z1), (cx - hw, y0, z0), normal=(-1, 0, 0))
+        # Footrest floorboard
+        _add_box_bounds(ob, "prop_signal_body", sx - 0.0019, sx + 0.0019, 0.0022, 0.0033, sz - 0.0038, sz + 0.0038)
+        # Rear body panel (-Z side) + front leg-shield fairing (+Z side)
+        _add_box_bounds(ob, bmat, sx - 0.0022, sx + 0.0022, 0.0032, 0.0068, sz - 0.0072, sz - 0.0006)
+        _add_box_bounds(ob, amat, sx - 0.0020, sx + 0.0020, 0.0034, 0.0092, sz + 0.0030, sz + 0.0058)
+        # Saddle seat (-Z) + handlebar bar (+Z)
+        _add_box_bounds(ob, "prop_rubber", sx - 0.0018, sx + 0.0018, 0.0068, 0.0080, sz - 0.0064, sz + 0.0002)
+        _add_box_bounds(ob, "prop_steel_dark", sx - 0.0032, sx + 0.0032, 0.0096, 0.0103, sz + 0.0035, sz + 0.0043)
+        _add_box_bounds(ob, bmat, sx - 0.0016, sx + 0.0016, 0.0092, 0.0106, sz + 0.0033, sz + 0.0049)
+        # Glowing red taillight bar (-Z facing street) + rear white license plate
+        ob.add_quad("prop_signal_red", (sx + 0.0014, 0.0052, sz - 0.0073), (sx - 0.0014, 0.0052, sz - 0.0073),
+                    (sx - 0.0014, 0.0064, sz - 0.0073), (sx + 0.0014, 0.0064, sz - 0.0073), normal=(0, 0, -1))
+        _add_box_bounds(ob, "prop_white", sx - 0.0010, sx + 0.0010, 0.0032, 0.0044, sz - 0.0075, sz - 0.0072)
+    return ob.write(out_dir / "scooter_row_taipei.obj", "Lean cluster of 4 staggered parked scooters (3.2x1.5m, nose +Z, taillights -Z)")
+
+
+def _gen_rooftop_hvac_unit(out_dir: pathlib.Path) -> int:
+    """Commercial rooftop chiller, twin cooling fans & ductwork assembly (3.6 x 2.4 m)."""
+    ob = _new_ob()
+    _add_box_bounds(ob, "prop_concrete", -0.0185, 0.0185, 0.0, 0.0018, -0.0125, 0.0125)
+    _add_box_bounds(ob, "prop_galvanized", -0.0165, 0.0165, 0.0018, 0.0138, -0.0102, 0.0102)
+    # Louver grilles on long sides
+    for sz in (-0.0104, 0.0104):
+        for lx in (-0.010, 0.0, 0.010):
+            _add_box_bounds(ob, "prop_curb_dark", lx - 0.0038, lx + 0.0038, 0.0040, 0.0110, min(sz, sz * 0.98), max(sz, sz * 0.98))
+    # Twin top cooling fan shrouds
+    for fx in (-0.0078, 0.0078):
+        _add_prism(ob, "prop_steel_dark", fx, 0.0, 0.0138, 0.0162, 0.0056, 0.0056, segs=10, cap_top=True)
+        _add_prism(ob, "prop_signal_body", fx, 0.0, 0.0162, 0.0165, 0.0046, 0.0046, segs=10, cap_top=True)
+    # Side galvanized duct elbow
+    _add_box_bounds(ob, "prop_steel_bright", 0.0165, 0.0235, 0.0050, 0.0105, -0.0038, 0.0038)
+    return ob.write(out_dir / "rooftop_hvac_unit.obj", "Commercial rooftop chiller & twin cooling fan unit (3.6 x 2.4 m)")
+
+
+def _gen_park_lamp_globe(out_dir: pathlib.Path) -> int:
+    """3.8 m Taipei park & riverside promenade dual-globe LED path lamp."""
+    ob = _new_ob()
+    _add_prism(ob, "prop_iron_dark", 0.0, 0.0, 0.0, 0.0028, 0.0018, 0.0013, segs=8, cap_top=True)
+    _add_prism(ob, "prop_iron_dark", 0.0, 0.0, 0.0028, 0.0320, 0.00085, 0.00065, segs=8, cap_top=True)
+    _add_tube_segment(ob, "prop_iron_dark", (-0.0056, 0.0310, 0.0), (0.0056, 0.0310, 0.0), 0.00045, 0.00045, segs=6, cap_end=True)
+    for gx in (-0.0056, 0.0056):
+        _add_ellipsoid(ob, "prop_lamp_glow", gx, 0.0338, 0.0, 0.0023, 0.0023, 0.0023, segs=8, rings=4)
+        _add_prism(ob, "prop_iron_dark", gx, 0.0, 0.0358, 0.0366, 0.0024, 0.0008, segs=8, cap_top=True)
+    return ob.write(out_dir / "park_lamp_globe.obj", "Taipei park & riverside dual-globe LED path lamp (3.8 m)")
 
 
 def _gen_viaduct_pier_unit(out_dir: pathlib.Path) -> int:
@@ -1369,6 +1801,18 @@ def generate_prop_library(out_dir: pathlib.Path) -> dict[str, int]:
         ("viaduct_pier_unit.obj", _gen_viaduct_pier_unit),
         ("bus_stop_pole.obj", _gen_bus_stop_pole),
         ("bus_island_station.obj", _gen_bus_island_station),
+        ("tree_palm_taipei.obj", _gen_tree_palm_taipei),
+        ("tree_camphor_tall.obj", _gen_tree_camphor_tall),
+        ("shop_awning_unit.obj", _gen_shop_awning_unit),
+        ("storefront_sign_horiz.obj", _gen_storefront_sign_horiz),
+        ("postbox_taipei.obj", _gen_postbox_taipei),
+        ("park_bench_taipei.obj", _gen_park_bench_taipei),
+        ("park_pavilion_unit.obj", _gen_park_pavilion_unit),
+        ("street_barrier_rail.obj", _gen_street_barrier_rail),
+        ("suv_van_taipei.obj", _gen_suv_van_taipei),
+        ("scooter_row_taipei.obj", _gen_scooter_row_taipei),
+        ("rooftop_hvac_unit.obj", _gen_rooftop_hvac_unit),
+        ("park_lamp_globe.obj", _gen_park_lamp_globe),
     )
     stats: dict[str, int] = {}
     for fname, fn in generators:

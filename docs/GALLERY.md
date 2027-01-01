@@ -4,6 +4,52 @@ Example renders generated headlessly from the exact same `ScenePreset` definitio
 
 ---
 
+## v0.34.0 — 2027-01-02
+
+***4 new iconic Taipei viewpoints + 12 new reusable Taipei 3D props + 2 iterations of generic city-wide visual realism & performance fixes:** expanded `assets/props/` from 44 to **56 reusable OBJ units** (`12,610` unique tris, `326,889` city-wide instances across `125,952` buildings), added **anti-aliased `0.60 m` granite sidewalks**, **crosswalk-masked red curbs**, **Taipei scooter waiting boxes (`機車停等區`)**, **green marked residential walkways (`標線型人行道`)**, **sky-reflecting daytime architectural glass**, **flat-faceted botanical tree crowns (`_add_foliage_clump`)**, **raked-windshield sedans/taxis/SUVs (`_add_trapezoid_x`)**, **curb-aligned lean 4-scooter rows**, **metric `solid_grid` prop clearance**, **flush wall-mounted shophouse awnings**, and **tightened angular/distance TLAS culling** (`street_detail`: `42.51 s → 35.40 s`; `taipei_dome`: `62.05 s → 37.98 s`). `build/taipei/taipei_city.rtp` (**`14.76 MB`**, `43.78 MB` raw, **`326,889` instances**); `assets/taipei/taipei_city.rtb` (**`19.24 MB`**, `67.32 MB` raw, **`577,968` tris**, **`9,115` inst**); **29 official Taipei views** at **128 SPP** (`final` preserves 512 SPP).*
+
+### Ren'ai Rd Sec. 4 & Dunhua S Rd Grand Boulevard (`taipei_renai_roundabout`, Afternoon Sun, 128 SPP)
+![Taipei Renai Roundabout](renders/taipei_renai_roundabout.png)
+* **Version:** `v0.34.0` | **Settings:** `800x450`, 128 SPP, 8 bounces, `afternoon_sun`, `--ground-res 4096`, `q=2.989`, `tri=1,399,934/1,850,000`, `inst=11,357/345,652` in **`43.13 s`** (`render=46.60 s`).
+* **Showcases:** Wide divided grand boulevard crosswalks, scooter waiting box, emerald crosswalks with crosswalk-masked red curbs, cantilever traffic masts & bilingual signs, royal palms, banyan/camphor canopies, sky-reflecting towers, buses, SUVs, and hydrants.
+
+### Zhongxiao E Rd Sec. 4 Commercial Shopping Corridor (`taipei_zhongxiao_east`, Afternoon Sun, 128 SPP)
+![Taipei Zhongxiao East](renders/taipei_zhongxiao_east.png)
+* **Version:** `v0.34.0` | **Settings:** `800x450`, 128 SPP, 8 bounces, `afternoon_sun`, `--ground-res 4096`, `q=2.989`, `tri=1,351,272/1,850,000`, `inst=10,978/345,652` in **`44.03 s`** (`render=47.55 s`).
+* **Showcases:** Commercial corridor lined with horizontal fascia signs, vertical backlit signboards, balconies, pedestrian sidewalk guardrails, city bus clear of crosswalks, and crisp red curb terminations.
+
+### Minsheng Community / Fujin St Leafy Residential Street (`taipei_minsheng_fujin`, Afternoon Sun, 128 SPP)
+![Taipei Minsheng Fujin](renders/taipei_minsheng_fujin.png)
+* **Version:** `v0.34.0` | **Settings:** `800x450`, 128 SPP, 8 bounces, `afternoon_sun`, `--ground-res 4096`, `q=2.989`, `tri=1,060,820/1,850,000`, `inst=9,169/345,652` in **`36.75 s`** (`render=39.93 s`).
+* **Showcases:** Unobstructed residential street view featuring Taipei green marked pedestrian walkway (`標線型人行道`), storefront arcade & vertical signs, neighborhood park with octagonal crimson-and-terracotta gazebo (`涼亭`), dual-globe park lamp, royal palm, and faceted botanical banyan/camphor trees.
+
+### Civic Boulevard Elevated Expressway & Viaduct Canyon (`taipei_civic_blvd`, Afternoon Sun, 128 SPP)
+![Taipei Civic Blvd](renders/taipei_civic_blvd.png)
+* **Version:** `v0.34.0` | **Settings:** `800x450`, 128 SPP, 8 bounces, `afternoon_sun`, `--ground-res 4096`, `q=2.989`, `tri=1,487,863/1,850,000`, `inst=8,498/345,652` in **`61.60 s`** (`render=64.78 s`).
+* **Showcases:** Elevated Civic Blvd concrete expressway viaduct on hammerhead piers spanning above the surface frontage road, emerald crosswalk, yellow tactile tiles, reflective bollards, cantilever traffic signals, raked-windshield SUV, and storefronts clear of street trees.
+
+### Taipei Dome & Guangfu S Rd (`taipei_dome`, Afternoon Sun, 128 SPP)
+![Taipei Dome](renders/taipei_dome.png)
+* **Version:** `v0.34.0` | **Settings:** `800x450`, 128 SPP, 8 bounces, `afternoon_sun`, `--ground-res 4096`, `q=2.989`, `tri=1,357,527/1,850,000`, `inst=8,071/345,652` in **`34.74 s`** (`render=37.98 s`, `-39%` after TLAS culling tuning).
+* **Showcases:** Smooth titanium elliptical Taipei Dome, raked-windshield navy SUV (`suv_van_taipei.obj`), royal palm (`tree_palm_taipei.obj`), faceted camphor/banyan trees, clean anti-aliased median pavers, and no inner-median red curb stripe.
+
+### Nanjing E & Songjiang (Zhongshan) (`taipei_zhongshan_street`, Afternoon Sun, 128 SPP)
+![Taipei Zhongshan Street](renders/taipei_zhongshan_street.png)
+* **Version:** `v0.34.0` | **Settings:** `800x450`, 128 SPP, 8 bounces, `afternoon_sun`, `--ground-res 4096`, `q=2.989`, `tri=1,843,987/1,850,000`, `inst=13,703/345,652` in **`50.86 s`** (`render=54.47 s`).
+* **Showcases:** Crosswalk-masked red curbs (zero L-corner overlap), striped retractable storefront awnings (`shop_awning_unit.obj`), sky-reflecting daytime glass, vertical signs, balconies, and clean faceted trees.
+
+### Ximending Exit 6 & Hanzhong St Pedestrian Plaza (`taipei_ximending`, Afternoon Sun, 128 SPP)
+![Taipei Ximending Plaza](renders/taipei_ximending.png)
+* **Version:** `v0.34.0` | **Settings:** `800x450`, 128 SPP, 8 bounces, `afternoon_sun`, `--ground-res 4096`, `q=2.989`, `tri=1,089,150/1,850,000`, `inst=12,522/345,652` in **`46.85 s`** (`render=50.16 s`).
+* **Showcases:** Anti-aliased `0.60 m` granite sidewalks (zero Moiré), raked-windshield yellow taxi, scooter, storefront arcades, horizontal fascia signs, and projecting vertical signs.
+
+### Dihua Street Sec 1 — Historic Shophouse Corridor (`taipei_dihua_street`, Afternoon Sun, 128 SPP)
+![Taipei Dihua Street](renders/taipei_dihua_street.png)
+* **Version:** `v0.34.0` | **Settings:** `800x450`, 128 SPP, 8 bounces, `afternoon_sun`, `--ground-res 4096`, `q=2.989`, `tri=1,284,298/1,850,000`, `inst=12,499/345,652` in **`35.10 s`** (`render=38.68 s`).
+* **Showcases:** Curb-aligned lean 4-scooter row (`scooter_row_taipei.obj`) parked outside the driving lane with taillights facing the street, green marked pedestrian walkway (`標線型人行道`), toned urban courtyard stone, and crisp red curb line.
+
+---
+
 ## v0.20.0 — 2027-01-01
 
 ***4 new iconic Taipei viewpoints + micro-sliver building filter + fair 2-round park canopy + smooth curved landmark shells + 2 heritage landmarks:** eliminated **2,280** tall toothpick/micro-sliver OSM buildings city-wide (`128,358 → 126,078`), distributed **24,000** shade trees across **all 1,584** real OSM parks (fair Round-1 seed + Round-2 mega-park top-up), added exact per-vertex outward normals to **TPAC**'s cantilevered silver orb and a **32×4 smooth titanium elliptical Taipei Dome**, and added **Sun Yat-sen Memorial Hall** + **Bangka Longshan Temple**. `build/taipei/taipei_city.rtp` (**`13.43 MB`**, **`126,078` buildings**, **`230,577` instances**); `assets/taipei/taipei_city.rtb` (**`16.42 MB`**, **`506,637` tris**); **25 official Taipei views** at **128 SPP** (`final` preserves 512 SPP).*
