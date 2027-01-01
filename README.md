@@ -1,4 +1,4 @@
-# DIY C++23 Ray Tracer (`v0.12.0`)
+# DIY C++23 Ray Tracer (`v0.13.0`)
 
 A zero-external-dependency **C++23** GPU/CPU path tracer supporting open/portable **`.obj` / `.mtl` / `.png` / `.scene`** assets with BVH acceleration, an OpenGL 4.3 compute backend, a matching pure-C++ CPU debug tracer (`Shift + LMB` / `Space` pixel inspector), a DIY immediate-mode UI, a multi-scene render gallery, and a self-contained **WebGPU / WebGL 2** browser preview.
 
@@ -21,13 +21,13 @@ A zero-external-dependency **C++23** GPU/CPU path tracer supporting open/portabl
 | :---: | :---: | :---: |
 | ![Taipei Boulevard Twilight](docs/renders/taipei_street_twilight.png) | ![Taipei Main Station Street](docs/renders/taipei_main_station_street.png) | ![Taipei Zhongshan Street](docs/renders/taipei_zhongshan_street.png) |
 
-| Dazhi Bridge → Grand Hotel (`taipei_dazhi_bridge`) | Wenhu Line MRT Viaduct (`taipei_mrt_viaduct`) | Crystal Shrine (`crystal_shrine` — OBJ/MTL/PNG/BVH) |
+| Dazhi Bridge → Grand Hotel (`taipei_dazhi_bridge`) | Wenhu Line MRT Viaduct (`taipei_mrt_viaduct`) | Nanjing Fuxing MRT Station (`taipei_mrt_station`) |
 | :---: | :---: | :---: |
-| ![Taipei Dazhi Bridge](docs/renders/taipei_dazhi_bridge.png) | ![Taipei MRT Viaduct](docs/renders/taipei_mrt_viaduct.png) | ![Crystal Shrine](docs/renders/crystal_shrine.png) |
+| ![Taipei Dazhi Bridge](docs/renders/taipei_dazhi_bridge.png) | ![Taipei MRT Viaduct](docs/renders/taipei_mrt_viaduct.png) | ![Taipei MRT Station](docs/renders/taipei_mrt_station.png) |
 
-| Studio Spheres (`showcase`) | Prism Atrium (`cornell_orbs`) | |
+| Crystal Shrine (`crystal_shrine` — OBJ/MTL/PNG/BVH) | Studio Spheres (`showcase`) | Prism Atrium (`cornell_orbs`) |
 | :---: | :---: | :---: |
-| ![Studio Spheres](docs/renders/showcase.png) | ![Prism Atrium](docs/renders/cornell_orbs.png) | |
+| ![Crystal Shrine](docs/renders/crystal_shrine.png) | ![Studio Spheres](docs/renders/showcase.png) | ![Prism Atrium](docs/renders/cornell_orbs.png) |
 
 See [docs/GALLERY.md](docs/GALLERY.md) for render specs, [docs/DATA_LICENSES.md](docs/DATA_LICENSES.md) for open-data attributions (ODbL v1.0 / OGDL v1.0), and [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) for architecture & memory layout details.
 
@@ -42,8 +42,8 @@ See [docs/GALLERY.md](docs/GALLERY.md) for render specs, [docs/DATA_LICENSES.md]
 | `make test` | Run CPU tracer unit & `constexpr` layout tests |
 | `make test-san` | Run CPU tracer tests under ASan + UBSan |
 | `make render-examples` | Headlessly render all registered scenes (GPU-accelerated 512 SPP) to `docs/renders/*.png` |
-| `make taipei-fetch` / `make taipei-showcase` / `make taipei-full` | Fetch open-data Taipei OSM & Mapzen/SRTM DEM in parallel (`data/taipei/`, gitignored, incl. elevated rail, skybridges & floodwalls) and build showcase (`assets/taipei/taipei_city.rtb`, 25,040 bldgs, **49,545** TLAS/BLAS instances, **15.59 MB** RTB v3) or full city (`build/taipei/taipei_city.rtb`, **159,303** real OSM bldgs, **144,554** instances incl. **18,344** variable-height piers, **47.95 MB** RTB v3, pure terrain-texture `RTG1` `7.8 cm/px` surface roads + procedural C++ `proc_mesh` elevated viaducts/MRT/skybridges/floodwalls/medians) |
-| `make preview-taipei-views` / `make render-taipei-views` | Replay JSON-configured Taipei views (`assets/scenes/taipei_views.json`, **8 views** incl. `taipei_mrt_viaduct` & `taipei_zhongshan_street`) at 64 SPP preview or 512 SPP official quality (`--cli build/render_cli.exe` for native WGL GL 4.3 Compute) |
+| `make taipei-fetch` / `make taipei-showcase` / `make taipei-full` | Fetch open-data Taipei OSM & Mapzen/SRTM DEM in parallel (`data/taipei/`, gitignored, incl. elevated rail, skybridges, floodwalls & transit) and build showcase (`assets/taipei/taipei_city.rtb`, 25,040 bldgs, **51,038** instances, **17.00 MB** RTB v3) or full city (`build/taipei/taipei_city.rtb`, **159,303** real OSM bldgs, **5,703** 3D `15 cm` raised sidewalks, **61** elevated MRT stations, **149,148** instances, **49.53 MB** RTB v3) reusing **41** `assets/props/` units |
+| `make preview-taipei-views` / `make render-taipei-views` | Replay JSON-configured Taipei views (`assets/scenes/taipei_views.json`, **9 views** incl. `taipei_mrt_station` & `taipei_mrt_viaduct`) at 64 SPP preview or 512 SPP official quality (`--cli build/render_cli.exe` for native WGL GL 4.3 Compute) |
 | `./build/raytracer path/to/model.{obj,scene,rtb}` | Open any standalone `.obj`, `.scene`, or prebuilt-BVH `.rtb` file directly (also supports `render_cli --file <path>`) |
 | `make web` | Extract and validate `web/blogspot-embed.html` from `web/index.html` |
 | `make dashboard` | Launch local dev progress dashboard at `http://127.0.0.1:8765` (live halfway render preview + `/live` pop-out, CPU/RAM/GPU telemetry, task progress % & ETA, logs, renders + side-by-side compare, local `/web/` preview) |

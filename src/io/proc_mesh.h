@@ -17,6 +17,7 @@ struct ProcSweepDesc {
         UGuideway,  // Elevated rail/MRT concrete U-trough + dual running/guide rails
         Skybridge,  // Pedestrian overpass / covered glass skywalk with optional canopy & portal ribs
         Wall,       // Tapered retaining wall, river floodwall/levee, or raised boulevard median
+        Sidewalk,   // Raised 15 cm sidewalk slab + chiseled granite curb + barrier-free end ramps
     };
 
     Profile profile = Profile::BoxDeck;
@@ -55,8 +56,23 @@ struct ProcPillarDesc {
     int mat_trim = 0;
 };
 
+struct ProcStationDesc {
+    Vec3 ground_pos{};        // World-space ground centerline beneath station
+    float deck_h = 0.105f;    // Platform deck height above ground_pos
+    float length = 0.72f;     // Station hall length along local Z
+    float width = 0.22f;      // Station hall width along local X
+    float rot_y_deg = 0.0f;   // Yaw around +Y aligning local Z with viaduct tangent
+    int mat_side = 0;         // Structural concrete deck & columns
+    int mat_trim = 0;         // Dark concrete collars / plinths
+    int mat_glass = 0;        // Curtain wall glazing
+    int mat_roof = 0;         // Canopy roof slab
+    int mat_rail = 0;         // Dark steel structural portal ribs / frames
+    int mat_accent = 0;       // Metro accent fascia band
+};
+
 struct ProcBlasCache {
     std::unordered_map<std::string, int> pillar_blas;
+    std::unordered_map<std::string, int> station_blas;
 };
 
 // Appends mitered swept geometry with true geometric outward normals into `scene.triangles`.
@@ -65,5 +81,9 @@ void generate_proc_sweep(Scene& scene, const ProcSweepDesc& desc);
 // Reuses (or builds once) a quantized local-space BLAS mesh for the pillar style/height/width
 // and appends a PendingInstance seated flush at `desc.top_pos`.
 void generate_proc_pillar(Scene& scene, const ProcPillarDesc& desc, ProcBlasCache& cache);
+
+// Reuses (or builds once) a quantized local-space BLAS mesh for an elevated steel-and-glass
+// transit station hall and appends a PendingInstance seated at `desc.ground_pos`.
+void generate_proc_station(Scene& scene, const ProcStationDesc& desc, ProcBlasCache& cache);
 
 } // namespace rt

@@ -476,6 +476,33 @@ void generate_proc_sweep(Scene& scene, const ProcSweepDesc& desc) {
         emit_quad(tris, desc.mat_side, rb[0], lb[0], lt[0], rt[0], {0, 0}, {1, 0}, {1, 1}, {0, 1});
         const size_t e = n - 1u;
         emit_quad(tris, desc.mat_side, lb[e], rb[e], rt[e], lt[e], {0, 0}, {1, 0}, {1, 1}, {0, 1});
+    } else if (desc.profile == ProcSweepDesc::Profile::Sidewalk) {
+        // Raised 15 cm sidewalk slab: left edge (-hw) faces the road with a granite curb riser,
+        // right edge (+hw) sits against buildings with a below-terrain embed skirt.
+        // Smooth barrier-free tapered end ramps (15 cm -> 0 cm) at both ends for crosswalks.
+        const float sw_h = (desc.wall_h > 1e-4f) ? desc.wall_h : 0.0015f;
+        const float embed = std::max(0.0020f, desc.depth);
+        const float tot_len = s_cum.back();
+        const float ramp_l = std::min(0.018f, tot_len * 0.25f);
+        std::vector<Vec3> lt(n), rt(n), lb(n), rb(n);
+        for (size_t i = 0u; i < n; ++i) {
+            const float s = s_cum[i];
+            float f = 1.0f;
+            if (ramp_l > 1e-4f) {
+                f = std::min(f, std::clamp(s / ramp_l, 0.0f, 1.0f));
+                f = std::min(f, std::clamp((tot_len - s) / ramp_l, 0.0f, 1.0f));
+            }
+            const float yt = pts[i].y + sw_h * f;
+            const float yb = pts[i].y - embed;
+            lt[i] = {pts[i].x - miter[i].x * hw, yt, pts[i].z - miter[i].y * hw};
+            rt[i] = {pts[i].x + miter[i].x * hw, yt, pts[i].z + miter[i].y * hw};
+            lb[i] = {pts[i].x - miter[i].x * hw, yb, pts[i].z - miter[i].y * hw};
+            rb[i] = {pts[i].x + miter[i].x * hw, yb, pts[i].z + miter[i].y * hw};
+        }
+        // Top paver surface (world-locked scale), road-facing granite curb riser, outer building-side skirt
+        emit_ribbon(tris, desc.mat_top, lt, rt, s_cum, 0.0f, std::max(0.5f, desc.width * 41.7f), 41.7f, false);
+        emit_ribbon(tris, desc.mat_parapet, lb, lt, s_cum, 0.0f, 1.0f, 31.2f, false);
+        emit_ribbon(tris, desc.mat_side, rt, rb, s_cum, 0.0f, 1.0f, 20.0f, false);
     }
 
     scene.dirty = true;
@@ -562,6 +589,120 @@ void generate_proc_pillar(Scene& scene, const ProcPillarDesc& desc, ProcBlasCach
     scene.pending_instances.push_back(Scene::PendingInstance{
         .blas_index = blas_idx,
         .pos = desc.top_pos,
+        .scale = 1.0f,
+        .rot_y_deg = desc.rot_y_deg,
+        .mat_override = -1,
+    });
+    scene.dirty = true;
+}
+
+void generate_proc_station(Scene& scene, const ProcStationDesc& desc, ProcBlasCache& cache) {
+    // Quantize station dimensions so all ~35 elevated MRT stations share only a handful of BLAS meshes.
+    const float len_q = std::clamp(std::round(desc.length / 0.20f) * 0.20f, 0.60f, 1.20f);
+    const float wid_q = std::clamp(std::round(desc.width / 0.04f) * 0.04f, 0.18f, 0.28f);
+    const float dh_q = std::clamp(std::round(desc.deck_h / 0.02f) * 0.02f, 0.08f, 0.16f);
+
+    char key_buf[128];
+    std::snprintf(key_buf, sizeof(key_buf), "%d|%d|%d|%d|%d|%d|%d|%d|%d",
+                  static_cast<int>(std::round(len_q * 100.0f)),
+                  static_cast<int>(std::round(wid_q * 100.0f)),
+                  static_cast<int>(std::round(dh_q * 100.0f)),
+                  desc.mat_side, desc.mat_trim, desc.mat_glass,
+                  desc.mat_roof, desc.mat_rail, desc.mat_accent);
+    const std::string key(key_buf);
+
+    int blas_idx = -1;
+    if (const auto it = cache.station_blas.find(key); it != cache.station_blas.end()) {
+        blas_idx = it->second;
+    } else {
+        Scene::BlasMesh bm{};
+        auto& out = bm.triangles;
+        const float hl = len_q * 0.5f;
+        const float hw = wid_q * 0.5f;
+        const float conc_y = std::max(0.040f, dh_q - 0.042f);
+        const float plat_y = dh_q;
+        const float roof_y = plat_y + 0.056f;
+        const float conc_hw = hw * 0.86f;
+
+        // Heavy portal support piers descending cleanly -2.5 m into terrain
+        for (float zf : {-0.34f, 0.0f, 0.34f}) {
+            const float pz = len_q * zf;
+            emit_box_local(out, desc.mat_side, -hw * 0.72f, hw * 0.72f, conc_y - 0.012f, conc_y, pz - 0.010f, pz + 0.010f);
+            for (float sx : {-1.0f, 1.0f}) {
+                const float cx = sx * hw * 0.44f;
+                emit_prism_local(out, desc.mat_side, cx, pz, -0.025f, conc_y - 0.012f, 0.011f, 0.011f, 8, false, true);
+                emit_prism_local(out, desc.mat_trim, cx, pz, -0.025f, -0.012f, 0.013f, 0.013f, 8, true, false);
+            }
+        }
+
+        // Concourse deck slab & upper platform hall deck slab
+        emit_box_local(out, desc.mat_side, -conc_hw, conc_hw, conc_y, conc_y + 0.009f, -hl * 0.90f, hl * 0.90f);
+        emit_box_local(out, desc.mat_side, -hw, hw, plat_y - 0.009f, plat_y + 0.004f, -hl, hl);
+
+        // Translucent blue-tinted glass curtain walls flanking concourse + platform hall
+        for (float sx : {-1.0f, 1.0f}) {
+            const float gx_c = sx * (conc_hw - 0.002f);
+            const float gx_p = sx * (hw - 0.002f);
+            emit_box_local(out, desc.mat_glass, gx_c - 0.0018f, gx_c + 0.0018f, conc_y + 0.009f, plat_y - 0.009f, -hl * 0.88f, hl * 0.88f);
+            emit_box_local(out, desc.mat_glass, gx_p - 0.0018f, gx_p + 0.0018f, plat_y + 0.004f, roof_y - 0.004f, -hl * 0.96f, hl * 0.96f);
+        }
+
+        // Dark steel structural portal ribs wrapping the platform hall (~9 m spacing)
+        const int n_ribs = std::max(4, static_cast<int>(std::round(len_q / 0.14f)));
+        for (int i = 0; i <= n_ribs; ++i) {
+            const float t = static_cast<float>(i) / static_cast<float>(n_ribs);
+            const float rz = -hl * 0.94f + (hl * 1.88f) * t;
+            emit_box_local(out, desc.mat_rail, -hw - 0.004f, -hw + 0.002f, conc_y + 0.009f, roof_y, rz - 0.003f, rz + 0.003f);
+            emit_box_local(out, desc.mat_rail, hw - 0.002f, hw + 0.004f, conc_y + 0.009f, roof_y, rz - 0.003f, rz + 0.003f);
+            emit_box_local(out, desc.mat_rail, -hw - 0.014f, hw + 0.014f, roof_y - 0.004f, roof_y + 0.001f, rz - 0.003f, rz + 0.003f);
+        }
+
+        // Sleek overhanging white/silver station canopy roof + Metro accent fascia band
+        const float rhw = hw + 0.018f;
+        emit_box_local(out, desc.mat_roof, -rhw, rhw, roof_y, roof_y + 0.006f, -hl - 0.012f, hl + 0.012f);
+        for (float sx : {-1.0f, 1.0f}) {
+            const float fx = sx * (rhw + 0.001f);
+            emit_box_local(out, desc.mat_accent, fx - 0.0015f, fx + 0.0015f, roof_y - 0.002f, roof_y + 0.005f, -hl - 0.013f, hl + 0.013f);
+        }
+        // End accent fascia strips
+        for (float sz : {-1.0f, 1.0f}) {
+            const float fz = sz * (hl + 0.013f);
+            emit_box_local(out, desc.mat_accent, -rhw, rhw, roof_y - 0.002f, roof_y + 0.005f, fz - 0.0015f, fz + 0.0015f);
+        }
+
+        // Twin glass-enclosed escalator/stairway shafts reaching ground level on opposite sides
+        for (float sx : {-1.0f, 1.0f}) {
+            const float ex = sx * (hw + 0.016f);
+            const float ez = sx * (hl * 0.42f);
+            emit_box_local(out, desc.mat_glass, ex - 0.014f, ex + 0.014f, 0.0f, conc_y + 0.018f, ez - 0.032f, ez + 0.032f);
+            emit_box_local(out, desc.mat_rail, ex - 0.016f, ex + 0.016f, conc_y + 0.018f, conc_y + 0.023f, ez - 0.034f, ez + 0.034f);
+            emit_box_local(out, desc.mat_accent, ex - 0.017f, ex + 0.017f, 0.026f, 0.030f, ez - 0.035f, ez + 0.035f);
+        }
+
+        if (out.empty()) return;
+        bm.bmin = {1e30f, 1e30f, 1e30f};
+        bm.bmax = {-1e30f, -1e30f, -1e30f};
+        for (const GpuTriangle& tri : out) {
+            const Vec3 p0 = tri.v0_u0.xyz();
+            const Vec3 p1 = p0 + tri.e1_v0.xyz();
+            const Vec3 p2 = p0 + tri.e2_u1.xyz();
+            for (const Vec3& p : {p0, p1, p2}) {
+                bm.bmin.x = std::min(bm.bmin.x, p.x);
+                bm.bmin.y = std::min(bm.bmin.y, p.y);
+                bm.bmin.z = std::min(bm.bmin.z, p.z);
+                bm.bmax.x = std::max(bm.bmax.x, p.x);
+                bm.bmax.y = std::max(bm.bmax.y, p.y);
+                bm.bmax.z = std::max(bm.bmax.z, p.z);
+            }
+        }
+        blas_idx = static_cast<int>(scene.blas_meshes.size());
+        scene.blas_meshes.push_back(std::move(bm));
+        cache.station_blas[key] = blas_idx;
+    }
+
+    scene.pending_instances.push_back(Scene::PendingInstance{
+        .blas_index = blas_idx,
+        .pos = desc.ground_pos,
         .scale = 1.0f,
         .rot_y_deg = desc.rot_y_deg,
         .mat_override = -1,

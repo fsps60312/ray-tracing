@@ -46,6 +46,7 @@ from tools.taipei.loaders import (
     load_osm_floodwalls,
     load_osm_polygons,
     load_osm_skybridges,
+    load_osm_transit,
 )
 from tools.taipei.materials import generate_taipei_materials
 from tools.taipei.prop_library import generate_prop_library
@@ -570,15 +571,22 @@ def main(argv: list[str] | None = None) -> int:
     elevated_rails = load_osm_elevated_rail(OSM_DIR)
     skybridges = load_osm_skybridges(OSM_DIR)
     floodwalls = load_osm_floodwalls(OSM_DIR)
+    transit_data = load_osm_transit(OSM_DIR)
+    mrt_stations, mrt_entrances, bus_stops, bus_stations = transit_data
+    # Precompute likely median bus-island station coords so raised concrete medians leave clean cutouts
+    bus_island_zones = [n.pos_xz for n in bus_stations]
+    bus_island_zones.extend(n.pos_xz for n in bus_stops if n.has_shelter)
     elev_stats = build_elevated_structures_scene(
         out_dir, roads, elevated_rails, skybridges, floodwalls, upgraded_aprons, mesh_y, args.profile,
+        mrt_stations=mrt_stations, bus_island_zones=bus_island_zones,
     )
     print(
         f"[taipei] Elevated structures (proc_mesh): "
-        f"expressways={elev_stats['expressway_sweeps']}, mrt={elev_stats['mrt_sweeps']}, "
+        f"expressways={elev_stats['expressway_sweeps']}, mrt={elev_stats['mrt_sweeps']} (stations={elev_stats['mrt_stations']}), "
         f"skybridges={elev_stats['skybridge_sweeps']}, floodwalls={elev_stats['floodwall_sweeps']}, "
-        f"medians={elev_stats['median_sweeps']}, pillars={elev_stats['pillars']}"
+        f"medians={elev_stats['median_sweeps']}, sidewalks_3d={elev_stats['sidewalk_sweeps']}, pillars={elev_stats['pillars']}"
     )
+    print(f"[taipei] Transit OSM: mrt_stations={len(mrt_stations)}, entrances={len(mrt_entrances)}, bus_stops={len(bus_stops)}, bus_stations={len(bus_stations)}")
 
     # Gather real OSM buildings across all 12 districts for O(1) collision avoidance & street-facing dressing
     all_osm_blds: list[BuildingFootprint] = []
@@ -593,7 +601,7 @@ def main(argv: list[str] | None = None) -> int:
     s_tris, s_inst, cam_hints = build_street_detail_obj(
         out_dir, _ROOT / "assets" / "props", terrain, t_nx, t_nz, TERRAIN_X0, TERRAIN_X1, TERRAIN_Z0, TERRAIN_Z1,
         roads=roads, aprons=upgraded_aprons, all_buildings=all_osm_blds, profile=args.profile, config_path=street_cfg,
-        viaduct_piers=None,
+        viaduct_piers=None, transit_data=transit_data,
     )
     print(f"[taipei] Context: terrain={t_tris} tri, rivers={r_tris} tri, bridges={b_tris} tri, landmarks={l_tris} tri, intersections={len(upgraded_aprons)}, floodwalls_obj={s_tris} tri (+{s_inst} TLAS/BLAS prop instances)")
     rd_tris = 0

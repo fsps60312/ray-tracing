@@ -219,6 +219,33 @@ def fetch_elevated_structures(force: bool, workers: int = 3) -> None:
             fut.result()
 
 
+def fetch_transit_nodes(force: bool, workers: int = 3) -> None:
+    """Download real OSM MRT stations, subway entrances, bus stops, and bus stations."""
+    del workers
+    out_path = OSM_DIR / "taipei_transit.json"
+    if out_path.exists() and not force:
+        print(f"[fetch] Cached: {out_path.relative_to(_ROOT)}", flush=True)
+        return
+    s, w, n, e = TAIPEI_CITY_BBOX
+    ql = (
+        f"[out:json][timeout:90];("
+        f'node["railway"="station"]({s},{w},{n},{e});'
+        f'way["railway"="station"]({s},{w},{n},{e});'
+        f'node["railway"="subway_entrance"]({s},{w},{n},{e});'
+        f'node["highway"="bus_stop"]({s},{w},{n},{e});'
+        f'node["amenity"="bus_station"]({s},{w},{n},{e});'
+        f'way["amenity"="bus_station"]({s},{w},{n},{e});'
+        f'node["public_transport"="platform"]["bus"="yes"]({s},{w},{n},{e});'
+        f'way["public_transport"="platform"]["bus"="yes"]({s},{w},{n},{e});'
+        f");out center;"
+    )
+    print("[fetch] Downloading Taipei MRT stations, entrances & bus stops/stations...", flush=True)
+    data = overpass_query(ql, mirror_offset=1)
+    count = len(data.get("elements", []))
+    out_path.write_text(json.dumps(data, separators=(",", ":")), encoding="utf-8")
+    print(f"[fetch] Saved {out_path.relative_to(_ROOT)} ({count} elements, {out_path.stat().st_size} bytes)", flush=True)
+
+
 def _latlon_to_tile(lat: float, lon: float, z: int) -> tuple[int, int]:
     n = 1 << z
     tx = int((lon + 180.0) / 360.0 * n)
@@ -262,6 +289,7 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument("--skip-context", action="store_true", help="Skip rivers & parks.")
     ap.add_argument("--roads-only", action="store_true", help="Download detailed roads only.")
     ap.add_argument("--elevated-only", action="store_true", help="Download elevated rail, skybridges, and floodwalls only.")
+    ap.add_argument("--transit-only", action="store_true", help="Download MRT stations, entrances, and bus stops/stations only.")
     ap.add_argument("--workers", type=int, default=3, help="Concurrent Overpass mirror workers (capped to mirror count).")
     args = ap.parse_args(argv)
 
@@ -283,10 +311,15 @@ def main(argv: list[str] | None = None) -> int:
         fetch_elevated_structures(args.force, workers=args.workers)
         return 0
 
+    if args.transit_only:
+        fetch_transit_nodes(args.force, workers=args.workers)
+        return 0
+
     if not args.skip_context:
         fetch_rivers_and_parks(args.force)
         fetch_roads(args.force, targets, workers=args.workers)
         fetch_elevated_structures(args.force, workers=args.workers)
+        fetch_transit_nodes(args.force, workers=args.workers)
         fetch_dem_tiles(args.force)
 
     max_w = max(1, min(args.workers, len(MIRRORS), len(targets)))

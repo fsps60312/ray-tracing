@@ -155,6 +155,17 @@
         "target": [27.27, 0.215, -3.50],
         "fov": 64.0
       }
+    },
+    {
+      "id": "taipei_mrt_station",
+      "title": "Nanjing Fuxing — Elevated MRT Station, Bus Shelter & 3D Raised Sidewalk",
+      "lighting": "afternoon_sun",
+      "camera": {
+        "mode": "look_at",
+        "eye": [27.16, 0.114, -3.35],
+        "target": [27.29, 0.210, -4.58],
+        "fov": 66.0
+      }
     }
   ]
 }

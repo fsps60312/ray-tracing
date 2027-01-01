@@ -926,3 +926,85 @@ def load_osm_floodwalls(osm_dir: pathlib.Path) -> list[FloodwallWay]:
                     height_m = hv
         out.append(FloodwallWay(pts_xz=pts, height_m=height_m, width_m=2.4))
     return out
+
+
+@dataclass
+class TransitNode:
+    pos_xz: tuple[float, float]
+    kind: str  # "mrt_station" | "mrt_entrance" | "bus_stop" | "bus_station"
+    name: str
+    has_shelter: bool
+    is_elevated: bool
+
+
+def load_osm_transit(osm_dir: pathlib.Path) -> tuple[list[TransitNode], list[TransitNode], list[TransitNode], list[TransitNode]]:
+    """Load deduplicated OSM MRT stations, subway entrances, bus stops, and bus stations."""
+    fp = osm_dir / "taipei_transit.json"
+    if not fp.exists():
+        return [], [], [], []
+    data = json.loads(fp.read_text(encoding="utf-8"))
+    mrt_stations: list[TransitNode] = []
+    mrt_entrances: list[TransitNode] = []
+    bus_stops_raw: list[TransitNode] = []
+    bus_stations: list[TransitNode] = []
+    seen_ids: set[tuple[str, int]] = set()
+
+    for el in data.get("elements", []):
+        et = str(el.get("type", ""))
+        eid = int(el.get("id", -1))
+        if eid >= 0:
+            if (et, eid) in seen_ids:
+                continue
+            seen_ids.add((et, eid))
+        tags = el.get("tags") or {}
+        if et == "node" and "lat" in el and "lon" in el:
+            lat, lon = float(el["lat"]), float(el["lon"])
+        elif "center" in el:
+            lat, lon = float(el["center"]["lat"]), float(el["center"]["lon"])
+        else:
+            continue
+        px, pz = wgs84_to_world_xz(lat, lon)
+        name = str(tags.get("name", ""))
+        rw = str(tags.get("railway", "")).lower()
+        hw = str(tags.get("highway", "")).lower()
+        am = str(tags.get("amenity", "")).lower()
+        pt = str(tags.get("public_transport", "")).lower()
+        has_shelter = str(tags.get("shelter", "")).lower() in ("yes", "true", "1")
+        is_elev = (
+            str(tags.get("layer", "")).strip() in ("1", "2", "3", "4")
+            or str(tags.get("location", "")).lower() in ("overground", "elevated")
+            or str(tags.get("station", "")).lower() == "light_rail"
+        )
+        if rw == "station":
+            mrt_stations.append(TransitNode((px, pz), "mrt_station", name, True, is_elev))
+        elif rw == "subway_entrance":
+            mrt_entrances.append(TransitNode((px, pz), "mrt_entrance", name, True, False))
+        elif am == "bus_station":
+            bus_stations.append(TransitNode((px, pz), "bus_station", name, True, False))
+        elif hw == "bus_stop" or (pt == "platform" and str(tags.get("bus", "")).lower() == "yes"):
+            bus_stops_raw.append(TransitNode((px, pz), "bus_stop", name, has_shelter, False))
+
+    # Deduplicate overlapping bus stop / platform nodes within 12 m (keep sheltered ones first)
+    bus_stops_raw.sort(key=lambda n: (not n.has_shelter, n.name == ""))
+    cell = 0.14
+    grid: dict[tuple[int, int], list[tuple[float, float]]] = {}
+    bus_stops: list[TransitNode] = []
+    for n in bus_stops_raw:
+        px, pz = n.pos_xz
+        gx, gz = int(math.floor(px / cell)), int(math.floor(pz / cell))
+        dup = False
+        for dz in (-1, 0, 1):
+            for dx in (-1, 0, 1):
+                for ox, oz in grid.get((gx + dx, gz + dz), ()):
+                    if math.hypot(px - ox, pz - oz) <= 0.12:
+                        dup = True
+                        break
+                if dup:
+                    break
+            if dup:
+                break
+        if not dup:
+            bus_stops.append(n)
+            grid.setdefault((gx, gz), []).append((px, pz))
+
+    return mrt_stations, mrt_entrances, bus_stops, bus_stations

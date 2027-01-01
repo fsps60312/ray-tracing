@@ -356,15 +356,18 @@ int main() {
             "sweep profile u_guideway width 0.092 depth 0.018 wall_h 0.014 mat_top taipei_roof_concrete mat_side taipei_bridge_deck mat_parapet taipei_curb mat_rail taipei_pole_metal pts -0.4,0.11,0.0;0.0,0.11,0.05;0.4,0.11,0.0\n"
             "sweep profile skybridge width 0.040 depth 0.006 wall_h 0.012 roof_h 0.028 mat_top taipei_sidewalk mat_side taipei_pole_metal mat_glass taipei_glass_blue mat_roof taipei_modern_white mat_rail taipei_spire pts -0.3,0.06,0.22;0.3,0.06,0.22\n"
             "sweep profile wall width 0.024 top_width 0.010 depth 0.020 wall_h 0.060 mat_side taipei_bridge_deck mat_top taipei_curb pts -0.4,0.0,0.38;0.4,0.0,0.38\n"
+            "sweep profile sidewalk width 0.032 depth 0.0025 wall_h 0.0015 mat_top taipei_sidewalk mat_parapet taipei_curb mat_side taipei_curb pts -0.4,0.0,0.46;0.0,0.0,0.46;0.4,0.0,0.46\n"
             "pillar style hammerhead pos -0.15 0.092 0.02 height 0.10 cap_w 0.08 rot 0 mat taipei_bridge_deck mat_trim taipei_curb\n"
             "pillar style hammerhead pos 0.15 0.092 0.02 height 0.102 cap_w 0.08 rot 0 mat taipei_bridge_deck mat_trim taipei_curb\n"
             "pillar style portal pos 0.0 0.074 -0.25 height 0.09 cap_w 0.14 rot 0 mat taipei_bridge_deck mat_trim taipei_curb\n"
-            "pillar style column pos 0.0 0.054 0.22 height 0.07 cap_w 0.036 rot 0 mat taipei_pole_metal mat_trim taipei_curb\n";
+            "pillar style column pos 0.0 0.054 0.22 height 0.07 cap_w 0.036 rot 0 mat taipei_pole_metal mat_trim taipei_curb\n"
+            "station pos -0.2 0.0 0.05 deck_h 0.105 length 0.72 width 0.22 rot 90 mat_side taipei_bridge_deck mat_trim taipei_curb mat_glass taipei_glass_blue mat_roof taipei_modern_white mat_rail taipei_pole_metal mat_accent taipei_landmark_beacon\n"
+            "station pos 0.2 0.0 -0.10 deck_h 0.105 length 0.74 width 0.22 rot 0 mat_side taipei_bridge_deck mat_trim taipei_curb mat_glass taipei_glass_blue mat_roof taipei_modern_white mat_rail taipei_pole_metal mat_accent taipei_landmark_beacon\n";
         std::string perr;
         auto psc = load_scene_from_text(proc_text, ".", &perr);
-        require(psc.has_value(), "load procedural sweep+pillar .scene");
-        require(psc->triangles.size() > 200u, "procedural sweeps+pillars emit triangles");
-        require(psc->instances.size() == 4u, "procedural pillars emit 4 GpuInstances");
+        require(psc.has_value(), "load procedural sweep+pillar+station .scene");
+        require(psc->triangles.size() > 200u, "procedural sweeps+pillars+stations emit triangles");
+        require(psc->instances.size() == 6u, "procedural pillars+stations emit 6 GpuInstances");
         // Two hammerheads within 0.5m bucket share one BLAS (4 instances -> 3 unique BLASes -> fewer tris than unshared)
         for (const auto& t : psc->triangles) {
             require(std::isfinite(t.n0_v1.x) && std::isfinite(t.n0_v1.y) && std::isfinite(t.n0_v1.z),

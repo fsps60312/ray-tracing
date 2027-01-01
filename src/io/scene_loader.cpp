@@ -253,6 +253,7 @@ void auto_frame_scene(Scene& scene) noexcept {
                         else if (pn == "u_guideway") d.profile = ProcSweepDesc::Profile::UGuideway;
                         else if (pn == "skybridge") d.profile = ProcSweepDesc::Profile::Skybridge;
                         else if (pn == "wall") d.profile = ProcSweepDesc::Profile::Wall;
+                        else if (pn == "sidewalk") d.profile = ProcSweepDesc::Profile::Sidewalk;
                     }
                 } else if (tok == "width") iss >> d.width;
                 else if (tok == "top_width") iss >> d.top_width;
@@ -314,6 +315,33 @@ void auto_frame_scene(Scene& scene) noexcept {
                 else if (tok == "mat_trim") { std::string n; if (iss >> n) p.mat_trim = resolve_named_mat(scene, cache, n); }
             }
             generate_proc_pillar(scene, p, proc_cache);
+        } else if (cmd == "station") {
+            ProcStationDesc st{};
+            if (scene.materials.empty()) {
+                scene.materials.push_back(GpuMaterial{
+                    .albedo_type = Vec4(0.62f, 0.63f, 0.65f, static_cast<float>(std::to_underlying(MaterialType::Diffuse))),
+                    .params = Vec4(0.8f, 1.5f, 0.0f, 0.0f),
+                    .tex_rect = Vec4(0.0f, 0.0f, 1.0f, 1.0f),
+                    .emissive_rect = Vec4(0.0f, 0.0f, 0.0f, 0.0f),
+                });
+                scene.material_tex_index.push_back(-1);
+                scene.material_emissive_tex_index.push_back(-1);
+            }
+            std::string tok;
+            while (iss >> tok) {
+                if (tok == "pos") iss >> st.ground_pos.x >> st.ground_pos.y >> st.ground_pos.z;
+                else if (tok == "deck_h") iss >> st.deck_h;
+                else if (tok == "length") iss >> st.length;
+                else if (tok == "width") iss >> st.width;
+                else if (tok == "rot") iss >> st.rot_y_deg;
+                else if (tok == "mat_side") { std::string n; if (iss >> n) st.mat_side = resolve_named_mat(scene, cache, n); }
+                else if (tok == "mat_trim") { std::string n; if (iss >> n) st.mat_trim = resolve_named_mat(scene, cache, n); }
+                else if (tok == "mat_glass") { std::string n; if (iss >> n) st.mat_glass = resolve_named_mat(scene, cache, n); }
+                else if (tok == "mat_roof") { std::string n; if (iss >> n) st.mat_roof = resolve_named_mat(scene, cache, n); }
+                else if (tok == "mat_rail") { std::string n; if (iss >> n) st.mat_rail = resolve_named_mat(scene, cache, n); }
+                else if (tok == "mat_accent") { std::string n; if (iss >> n) st.mat_accent = resolve_named_mat(scene, cache, n); }
+            }
+            generate_proc_station(scene, st, proc_cache);
         } else if (cmd == "mesh" || cmd == "instance") {
             const bool is_inst = (cmd == "instance");
             std::string rel;

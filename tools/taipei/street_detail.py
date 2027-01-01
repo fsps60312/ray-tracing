@@ -13,8 +13,9 @@ import os
 import pathlib
 
 from .coords import meters_to_world, wgs84_to_world_xz
+from .elevated_structures import has_3d_sidewalk
 from .geometry import ObjBuilder
-from .loaders import BuildingFootprint, MAJOR_RIVER_CHANNELS, RoadWay, TerrainSampler
+from .loaders import BuildingFootprint, MAJOR_RIVER_CHANNELS, RoadWay, TerrainSampler, TransitNode
 from .road_network import (
     APRON_LIFT,
     CLS_LIFT,
@@ -175,6 +176,7 @@ def build_street_detail_obj(
     profile: str = "showcase",
     config_path: pathlib.Path | None = None,
     viaduct_piers: list[tuple[float, float, float, float]] | None = None,
+    transit_data: tuple[list[TransitNode], list[TransitNode], list[TransitNode], list[TransitNode]] | None = None,
 ) -> tuple[int, int, dict[str, str]]:
     """Populate EVERY upgraded intersection and arterial road city-wide using TLAS/BLAS `instance`s.
 
@@ -466,6 +468,7 @@ def build_street_detail_obj(
         hw = max(0.045, (rw.width_m * 0.5) / 100.0)
         has_med = (rw.flags & 4) != 0 and hw >= 0.085
         oneway = (rw.flags & 2) != 0
+        sw_h = 0.0015 if has_3d_sidewalk(rw) else 0.0
         lift = road_lift + cls_lift.get(rw.hw_class, 0.0)
 
         acc_lamp = 0.0
@@ -494,14 +497,14 @@ def build_street_detail_obj(
                 px, pz = ax + ux * s, az + uz * s
                 if not _near_river(px, pz) and not in_any_apron(px, pz):
                     y_rd = mesh_y(px, pz) + lift
-                    y_sw = y_rd + curb_h
+                    y_sw = y_rd + sw_h
                     for side in (-1.0, 1.0):
                         lx = px + rx * side * (hw + 0.017)
                         lz = pz + rz * side * (hw + 0.017)
                         if not inside_building(lx, lz) and not cam_blocked(lx, lz, 0.015) and claim_spot(lx, lz, 0.055):
                             place("street_lamp_assembly.obj", lx, y_sw, lz, rot_y=_rot_neg_z(-side * rx, -side * rz))
                     if has_med and (step_i % 2 == 0) and claim_spot(px, pz, 0.06):
-                        place("street_lamp_median_assembly.obj", px, y_sw, pz, rot_y=_rot_neg_z(rx, rz))
+                        place("street_lamp_median_assembly.obj", px, y_rd + 0.0035, pz, rot_y=_rot_neg_z(rx, rz))
                     step_i += 1
                 s += lamp_step
             acc_lamp = s - seg_len
@@ -511,7 +514,7 @@ def build_street_detail_obj(
             while s <= seg_len:
                 px, pz = ax + ux * s, az + uz * s
                 if not _near_river(px, pz) and not in_any_apron(px, pz, 0.03):
-                    y_sw = mesh_y(px, pz) + lift + curb_h
+                    y_sw = mesh_y(px, pz) + lift + sw_h
                     for side in (-1.0, 1.0):
                         tx = px + rx * side * (hw + 0.026)
                         tz = pz + rz * side * (hw + 0.026)
@@ -528,11 +531,11 @@ def build_street_detail_obj(
                 while s <= seg_len:
                     px, pz = ax + ux * s, az + uz * s
                     if not _near_river(px, pz) and not in_any_apron(px, pz, 0.03) and claim_spot(px, pz, 0.05):
-                        place("planter_hedge_unit.obj", px, mesh_y(px, pz) + lift + curb_h, pz, rot_y=rot_dir)
+                        place("planter_hedge_unit.obj", px, mesh_y(px, pz) + lift + 0.0035, pz, rot_y=rot_dir)
                     s += hedge_step
                 acc_hedge = s - seg_len
 
-            # Bus shelters & YouBike 2.0 docks along primary/secondary boulevards
+            # YouBike 2.0 docks (plus fallback shelters only when real OSM transit_data is absent)
             s = acc_sh
             while s <= seg_len:
                 px, pz = ax + ux * s, az + uz * s
@@ -542,8 +545,11 @@ def build_street_detail_obj(
                     sx = px + rx * side * (hw + 0.024)
                     sz = pz + rz * side * (hw + 0.024)
                     if not inside_building(sx, sz) and not cam_blocked(sx, sz, 0.04) and claim_spot(sx, sz, 0.12):
-                        u_obj = "youbike_rack_unit.obj" if (h % 4 == 0) else "bus_shelter_unit.obj"
-                        place(u_obj, sx, mesh_y(px, pz) + lift + curb_h, sz, rot_y=_rot_neg_z(-side * rx, -side * rz))
+                        if transit_data is None:
+                            u_obj = "youbike_rack_unit.obj" if (h % 4 == 0) else "bus_shelter_unit.obj"
+                            place(u_obj, sx, mesh_y(px, pz) + lift + sw_h, sz, rot_y=_rot_neg_z(-side * rx, -side * rz))
+                        elif (h % 4 == 0):
+                            place("youbike_rack_unit.obj", sx, mesh_y(px, pz) + lift + sw_h, sz, rot_y=_rot_neg_z(-side * rx, -side * rz))
                 s += shelter_step
             acc_sh = s - seg_len
 
@@ -575,9 +581,110 @@ def build_street_detail_obj(
                     uz_p = pz + rz * side * (hw + 0.022)
                     if not inside_building(ux_p, uz_p) and not cam_blocked(ux_p, uz_p, 0.015) and claim_spot(ux_p, uz_p, 0.06):
                         place(("hydrant_taipei.obj", "trash_bin_taipei.obj", "utility_box_taipei.obj")[h % 3],
-                              ux_p, mesh_y(px, pz) + lift + curb_h, uz_p, rot_y=rot_dir)
+                              ux_p, mesh_y(px, pz) + lift + sw_h, uz_p, rot_y=rot_dir)
                 s += utility_step
             acc_ut = s - seg_len
+
+    # 2b. Real OSM Taipei MRT entrances, dedicated bus-lane island stations, bus shelters & smart E-paper poles
+    if transit_data is not None:
+        _, mrt_entrances, bus_stops, bus_stations = transit_data
+        rd_cell = 0.35
+        rd_grid: dict[tuple[int, int], list[tuple[float, float, float, float, int, int, float, bool]]] = {}
+        for rw in roads:
+            if rw.is_tunnel or rw.layer > 0 or (rw.flags & 1) != 0 or rw.hw_class < 2:
+                continue
+            pts_r = rw.pts_xz
+            sw3d = has_3d_sidewalk(rw)
+            for i in range(len(pts_r) - 1):
+                ax, az = pts_r[i]
+                bx, bz = pts_r[i + 1]
+                mnx, mxx = min(ax, bx) - 0.10, max(ax, bx) + 0.10
+                mnz, mxz = min(az, bz) - 0.10, max(az, bz) + 0.10
+                for gx in range(int(math.floor(mnx / rd_cell)), int(math.floor(mxx / rd_cell)) + 1):
+                    for gz in range(int(math.floor(mnz / rd_cell)), int(math.floor(mxz / rd_cell)) + 1):
+                        rd_grid.setdefault((gx, gz), []).append((ax, az, bx, bz, rw.hw_class, rw.flags, rw.width_m, sw3d))
+
+        def nearest_road(px: float, pz: float, max_d: float = 0.30):
+            gx, gz = int(math.floor(px / rd_cell)), int(math.floor(pz / rd_cell))
+            best = None
+            best_d = max_d
+            for dx_i in (-1, 0, 1):
+                for dz_i in (-1, 0, 1):
+                    for ax, az, bx, bz, hwc, flg, wm, sw3d in rd_grid.get((gx + dx_i, gz + dz_i), ()):
+                        dx, dz = bx - ax, bz - az
+                        l2 = dx * dx + dz * dz
+                        if l2 < 1e-8:
+                            continue
+                        t = max(0.0, min(1.0, ((px - ax) * dx + (pz - az) * dz) / l2))
+                        qx, qz = ax + dx * t, az + dz * t
+                        d = math.hypot(px - qx, pz - qz)
+                        if d < best_d:
+                            best_d = d
+                            slen = math.sqrt(l2)
+                            ux, uz = dx / slen, dz / slen
+                            best = (d, qx, qz, ux, uz, hwc, flg, wm, sw3d)
+            return best
+
+        # Underground MRT glass-and-steel entrance canopies
+        for ent in mrt_entrances:
+            ex, ez = ent.pos_xz
+            if inside_building(ex, ez) or cam_blocked(ex, ez, 0.04) or _near_river(ex, ez):
+                continue
+            hit = nearest_road(ex, ez, max_d=0.45)
+            rot = 0.0
+            y_e = mesh_y(ex, ez)
+            if hit is not None:
+                _, _, _, ux, uz, _, _, _, sw3d = hit
+                rot = _rot_pos_x(ux, uz)
+                if sw3d:
+                    y_e += 0.0015
+            place("mrt_entrance_canopy.obj", ex, y_e, ez, rot_y=rot)
+
+        # Bus stations (major terminals/hubs -> long-corridor bus island canopy)
+        for bs in bus_stations:
+            bx, bz = bs.pos_xz
+            if inside_building(bx, bz) or cam_blocked(bx, bz, 0.06) or _near_river(bx, bz):
+                continue
+            hit = nearest_road(bx, bz, max_d=0.50)
+            rot = _rot_pos_x(hit[3], hit[4]) if hit is not None else 0.0
+            place("bus_island_station.obj", bx, mesh_y(bx, bz), bz, rot_y=rot)
+
+        # Real OSM bus stops (median bus-lane islands vs curbside shelters vs smart E-paper poles)
+        island_max = 120 if profile == "showcase" else 600
+        stop_cap = 1100 if profile == "showcase" else len(bus_stops)
+        islands_placed = 0
+        for st_i, stop in enumerate(bus_stops):
+            if st_i >= stop_cap:
+                break
+            sx, sz = stop.pos_xz
+            if inside_building(sx, sz) or cam_blocked(sx, sz, 0.03) or _near_river(sx, sz):
+                continue
+            hit = nearest_road(sx, sz, max_d=0.25)
+            if hit is None:
+                continue
+            d_rd, qx, qz, ux, uz, hwc, flg, wm, sw3d = hit
+            rx, rz = -uz, ux
+            side_dot = (sx - qx) * rx + (sz - qz) * rz
+            side = 1.0 if side_dot >= 0.0 else -1.0
+            rot_along = _rot_pos_x(ux, uz)
+            rot_face_rd = _rot_neg_z(-side * rx, -side * rz)
+
+            # Dedicated bus-lane median island station on dual-carriageway arterials
+            if ((flg & 4) != 0 and hwc in (3, 4, 5) and d_rd <= 0.048 and not in_any_apron(qx, qz, 0.06)
+                    and islands_placed < island_max and claim_spot(qx, qz, 0.22)):
+                place("bus_island_station.obj", qx, mesh_y(qx, qz), qz, rot_y=rot_along)
+                islands_placed += 1
+                continue
+
+            # Curbside bus shelter + smart E-paper pole (or smart pole alone on narrower streets)
+            y_sw = mesh_y(sx, sz) + (0.0015 if sw3d else 0.0)
+            if stop.has_shelter or hwc >= 3:
+                if claim_spot(sx, sz, 0.14):
+                    place("bus_shelter_unit.obj", sx, y_sw, sz, rot_y=rot_face_rd)
+                    place("bus_stop_pole.obj", sx + ux * 0.030, y_sw, sz + uz * 0.030, rot_y=rot_face_rd)
+            else:
+                if claim_spot(sx, sz, 0.08):
+                    place("bus_stop_pole.obj", sx, y_sw, sz, rot_y=rot_face_rd)
 
     # 3. Deterministic stainless rooftop water tanks across all 12 districts (authentic Taipei skyline silhouette!)
     tanks_added = 0

@@ -15,8 +15,18 @@ import math
 import pathlib
 
 from .bridges import is_excluded_by_bridge
-from .loaders import MAJOR_RIVER_CHANNELS, ElevatedRailWay, FloodwallWay, RoadWay, SkybridgeWay
+from .loaders import MAJOR_RIVER_CHANNELS, ElevatedRailWay, FloodwallWay, RoadWay, SkybridgeWay, TransitNode
 from .road_network import IntersectionApron, _clean_polyline, _clip_segment_outside_circles, _simplify_poly, _split_long_segs
+
+
+def has_3d_sidewalk(rw: RoadWay) -> bool:
+    """True for arterial boulevards that receive physical 15 cm raised 3D sidewalks & granite curbs."""
+    return (
+        not rw.is_tunnel
+        and rw.layer == 0
+        and (rw.flags & 1) == 0
+        and (rw.hw_class >= 4 or (rw.hw_class == 3 and rw.width_m >= 16.0))
+    )
 
 
 def _near_river(x: float, z: float, pad: float = 0.05) -> bool:
@@ -165,6 +175,7 @@ def _emit_pillar_line(
     mat_trim: str,
     min_doff: float = 0.032,
     skip_river: bool = False,
+    station_excl: list[tuple[float, float, float]] | None = None,
 ) -> int:
     count = 0
     next_p = spacing * 0.5
@@ -183,7 +194,8 @@ def _emit_pillar_line(
             px = ax + dx * t
             pz = az + dz * t
             doff = deck_offs[i] + (deck_offs[i + 1] - deck_offs[i]) * t
-            if doff >= min_doff and (not skip_river or not _near_river(px, pz, pad=0.04)):
+            in_station = bool(station_excl) and any(math.hypot(px - sx, pz - sz) < sr for sx, sz, sr in station_excl)
+            if doff >= min_doff and not in_station and (not skip_river or not _near_river(px, pz, pad=0.04)):
                 gy = mesh_y(px, pz)
                 y_top = gy + doff - depth
                 h_pier = max(0.025, doff - depth + 0.025)
@@ -206,6 +218,8 @@ def build_elevated_structures_scene(
     aprons: list[IntersectionApron],
     mesh_y,
     profile: str,
+    mrt_stations: list[TransitNode] | None = None,
+    bus_island_zones: list[tuple[float, float]] | None = None,
 ) -> dict[str, int]:
     """Write `out_dir/elevated_structures.scene` referencing `taipei_city.mtl`."""
     lines: list[str] = [
@@ -244,9 +258,11 @@ def build_elevated_structures_scene(
     stats = {
         "expressway_sweeps": 0,
         "mrt_sweeps": 0,
+        "mrt_stations": 0,
         "skybridge_sweeps": 0,
         "floodwall_sweeps": 0,
         "median_sweeps": 0,
+        "sidewalk_sweeps": 0,
         "pillars": 0,
     }
 
@@ -303,8 +319,49 @@ def build_elevated_structures_scene(
                 pier_style, cap_w, "taipei_bridge_deck", "taipei_curb", min_doff=0.032, skip_river=False,
             )
 
-    # 2. Elevated MRT & Rail Viaducts (dual-track concrete U-guideway + acoustic walls + steel rails + piers)
+    # 2. Elevated MRT & Rail Viaducts (dual-track concrete U-guideway + acoustic walls + steel rails + stations + piers)
     dedup_rails = _dedup_parallel_rail(elevated_rails)
+
+    # Match OSM railway=station nodes against elevated rail viaducts to emit quantized station halls
+    station_excl: list[tuple[float, float, float]] = []
+    if mrt_stations and dedup_rails:
+        for st in mrt_stations:
+            sx, sz = st.pos_xz
+            best_d = 0.38 if not st.is_elevated else 0.75
+            best_hit: tuple[float, float, float, float, float, int] | None = None
+            for rw in dedup_rails:
+                pts = rw.pts_xz
+                for i in range(len(pts) - 1):
+                    ax, az = pts[i]
+                    bx, bz = pts[i + 1]
+                    dx, dz = bx - ax, bz - az
+                    l2 = dx * dx + dz * dz
+                    if l2 < 1e-8:
+                        continue
+                    t = max(0.0, min(1.0, ((sx - ax) * dx + (sz - az) * dz) / l2))
+                    qx, qz = ax + dx * t, az + dz * t
+                    d = math.hypot(sx - qx, sz - qz)
+                    if d < best_d:
+                        best_d = d
+                        slen = math.sqrt(l2)
+                        best_hit = (qx, qz, dx / slen, dz / slen, rw.width_m, rw.layer)
+            if best_hit is None:
+                continue
+            qx, qz, tx, tz, rw_w, layer = best_hit
+            rot_y = math.degrees(math.atan2(tx, tz))
+            deck_h = 0.105 if layer <= 1 else 0.160
+            st_len = 0.74 if rw_w <= 9.6 else 0.96
+            st_wid = 0.22
+            gy = mesh_y(qx, qz)
+            lines.append(
+                f"station pos {qx:.3f} {gy:.4f} {qz:.3f} deck_h {deck_h:.3f} "
+                f"length {st_len:.2f} width {st_wid:.2f} rot {rot_y:.1f} "
+                f"mat_side taipei_bridge_deck mat_trim taipei_curb mat_glass taipei_glass_blue "
+                f"mat_roof taipei_modern_white mat_rail taipei_pole_metal mat_accent taipei_landmark_roof_blue"
+            )
+            station_excl.append((qx, qz, st_len * 0.52))
+            stats["mrt_stations"] += 1
+
     mrt_eps = 0.13 if profile == "full" else 0.18
     mrt_seg = 1.30 if profile == "full" else 1.80
     mrt_pier_sp = 0.30 if profile == "full" else 0.42
@@ -331,6 +388,7 @@ def build_elevated_structures_scene(
             stats["pillars"] += _emit_pillar_line(
                 lines, pts, deck_offs, depth, s_cum, mrt_pier_sp, mesh_y,
                 "hammerhead", cap_w, "taipei_bridge_deck", "taipei_curb", min_doff=0.045, skip_river=False,
+                station_excl=station_excl,
             )
 
     # 3. Pedestrian Overpasses & Covered Xinyi Skywalk Skybridges
@@ -422,6 +480,10 @@ def build_elevated_structures_scene(
                         rc = ap.apron_r + 0.09
                         if ap.cx + rc >= mnx and ap.cx - rc <= mxx and ap.cz + rc >= mnz and ap.cz - rc <= mxz:
                             circles.append((ap.cx, ap.cz, rc))
+            if bus_island_zones:
+                for bx_z, bz_z in bus_island_zones:
+                    if mnx <= bx_z <= mxx and mnz <= bz_z <= mxz:
+                        circles.append((bx_z, bz_z, 0.11))
             for t0, t1 in _clip_segment_outside_circles(ax, az, bx, bz, circles):
                 p0 = (ax + (bx - ax) * t0, az + (bz - az) * t0)
                 p1 = (ax + (bx - ax) * t1, az + (bz - az) * t1)
@@ -444,6 +506,150 @@ def build_elevated_structures_scene(
                 f"mat_side taipei_curb mat_top taipei_park pts {_fmt_pts(pts3)}"
             )
             stats["median_sweeps"] += 1
+
+    # 6. True 3D Raised 15 cm Sidewalks with granite curbs & barrier-free end ramps (major arterials)
+    # Build spatial index of ALL crossing surface streets (hw_class >= 1) so curbs never block alleys/driveways.
+    sw_cell = 0.40
+    all_road_segs: dict[tuple[int, int], list[tuple[int, float, float, float, float, float]]] = {}
+    par_grid: dict[tuple[int, int], list[tuple[int, float, float, float, float, float]]] = {}
+    for rid, rw in enumerate(roads):
+        if rw.is_tunnel or rw.layer > 0 or (rw.flags & 1) != 0 or rw.hw_class < 1:
+            continue
+        hw_r = max(0.032, (rw.width_m * 0.5) / 100.0)
+        pts_r = rw.pts_xz
+        for i in range(len(pts_r) - 1):
+            ax, az = pts_r[i]
+            bx, bz = pts_r[i + 1]
+            dx, dz = bx - ax, bz - az
+            slen = math.hypot(dx, dz)
+            if slen < 1e-4:
+                continue
+            tx, tz = dx / slen, dz / slen
+            mnx, mxx = min(ax, bx) - 0.10, max(ax, bx) + 0.10
+            mnz, mxz = min(az, bz) - 0.10, max(az, bz) + 0.10
+            for gx in range(int(math.floor(mnx / sw_cell)), int(math.floor(mxx / sw_cell)) + 1):
+                for gz in range(int(math.floor(mnz / sw_cell)), int(math.floor(mxz / sw_cell)) + 1):
+                    all_road_segs.setdefault((gx, gz), []).append((rid, ax, az, bx, bz, hw_r))
+                    if rw.hw_class >= 3:
+                        par_grid.setdefault((gx, gz), []).append((rid, 0.5 * (ax + bx), 0.5 * (az + bz), tx, tz, hw_r))
+
+    def has_parallel_twin(rid: int, px: float, pz: float, nx: float, nz: float, hw_self: float) -> bool:
+        lim = hw_self * 2.0 + 0.08
+        gx, gz = int(math.floor(px / sw_cell)), int(math.floor(pz / sw_cell))
+        for dx_i in (-1, 0, 1):
+            for dz_i in (-1, 0, 1):
+                for orid, ox, oz, otx, otz, _ in par_grid.get((gx + dx_i, gz + dz_i), ()):
+                    if orid == rid:
+                        continue
+                    vx, vz = ox - px, oz - pz
+                    dist = math.hypot(vx, vz)
+                    if dist < 0.015 or dist > lim:
+                        continue
+                    # Twin carriageway sits on this side (dot with outward normal > 0.6) and runs parallel
+                    if (vx * nx + vz * nz) / dist > 0.60 and abs(otx * (-nz) + otz * nx) > 0.85:
+                        return True
+        return False
+
+    sw_eps = 0.14 if profile == "full" else 0.18
+    for rid, rw in enumerate(roads):
+        if not has_3d_sidewalk(rw) or len(rw.pts_xz) < 2:
+            continue
+        hw = max(0.055, (rw.width_m * 0.5) / 100.0)
+        sw_w = 0.032 if rw.hw_class >= 4 else 0.026
+        pts = _clean_polyline(_simplify_poly(rw.pts_xz, sw_eps))
+        if len(pts) < 2:
+            continue
+        for side in (-1.0, 1.0):
+            cur_sw: list[tuple[float, float]] = []
+            chains_sw: list[list[tuple[float, float]]] = []
+            for i in range(len(pts) - 1):
+                ax, az = pts[i]
+                bx, bz = pts[i + 1]
+                dx, dz = bx - ax, bz - az
+                slen = math.hypot(dx, dz)
+                if slen < 0.04:
+                    continue
+                rx, rz = -dz / slen, dx / slen
+                nx_s, nz_s = rx * side, rz * side
+                mx, mz = 0.5 * (ax + bx), 0.5 * (az + bz)
+                if _near_river(mx, mz, pad=0.05) or has_parallel_twin(rid, mx, mz, nx_s, nz_s, hw):
+                    if len(cur_sw) >= 2:
+                        chains_sw.append(cur_sw)
+                    cur_sw = []
+                    continue
+
+                # Offset centerline to sidewalk middle
+                lat_off = hw + sw_w * 0.5 + 0.002
+                sax, saz = ax + nx_s * lat_off, az + nz_s * lat_off
+                sbx, sbz = bx + nx_s * lat_off, bz + nz_s * lat_off
+
+                mnx, mxx = min(sax, sbx) - 0.25, max(sax, sbx) + 0.25
+                mnz, mxz = min(saz, sbz) - 0.25, max(saz, sbz) + 0.25
+                circles_sw: list[tuple[float, float, float]] = []
+                seen_ap: set[int] = set()
+                for gx in range(int(math.floor(mnx / ap_cell)), int(math.floor(mxx / ap_cell)) + 1):
+                    for gz in range(int(math.floor(mnz / ap_cell)), int(math.floor(mxz / ap_cell)) + 1):
+                        for ap in ap_grid.get((gx, gz), ()):
+                            aid = id(ap)
+                            if aid in seen_ap:
+                                continue
+                            seen_ap.add(aid)
+                            rc = ap.apron_r + 0.055
+                            if ap.cx + rc >= mnx and ap.cx - rc <= mxx and ap.cz + rc >= mnz and ap.cz - rc <= mxz:
+                                circles_sw.append((ap.cx, ap.cz, rc))
+
+                # Clip against any crossing surface street (hw_class >= 1) intersecting this sidewalk segment
+                s_dx, s_dz = sbx - sax, sbz - saz
+                s_l2 = s_dx * s_dx + s_dz * s_dz
+                for gx in range(int(math.floor(min(sax, sbx) / sw_cell)), int(math.floor(max(sax, sbx) / sw_cell)) + 1):
+                    for gz in range(int(math.floor(min(saz, sbz) / sw_cell)), int(math.floor(max(saz, sbz) / sw_cell)) + 1):
+                        for orid, ox0, oz0, ox1, oz1, ohw in all_road_segs.get((gx, gz), ()):
+                            if orid == rid:
+                                continue
+                            odx, odz = ox1 - ox0, oz1 - oz0
+                            denom = s_dx * odz - s_dz * odx
+                            if abs(denom) < 1e-8:
+                                continue
+                            # Require non-parallel crossing (>= ~20 deg)
+                            ol = math.hypot(odx, odz)
+                            if ol < 1e-4 or abs(denom) / (slen * ol) < 0.34:
+                                continue
+                            t = ((ox0 - sax) * odz - (oz0 - saz) * odx) / denom
+                            u = ((ox0 - sax) * s_dz - (oz0 - saz) * s_dx) / denom
+                            if -0.05 <= t <= 1.05 and -0.05 <= u <= 1.05:
+                                ix_p = sax + s_dx * max(0.0, min(1.0, t))
+                                iz_p = saz + s_dz * max(0.0, min(1.0, t))
+                                circles_sw.append((ix_p, iz_p, ohw + 0.042))
+
+                for t0, t1 in _clip_segment_outside_circles(sax, saz, sbx, sbz, circles_sw):
+                    if s_l2 < 1e-8:
+                        continue
+                    p0 = (sax + s_dx * t0, saz + s_dz * t0)
+                    p1 = (sax + s_dx * t1, saz + s_dz * t1)
+                    if math.hypot(p1[0] - p0[0], p1[1] - p0[1]) < 0.04:
+                        continue
+                    if cur_sw and math.hypot(p0[0] - cur_sw[-1][0], p0[1] - cur_sw[-1][1]) < 1e-3:
+                        cur_sw.append(p1)
+                    else:
+                        if len(cur_sw) >= 2:
+                            chains_sw.append(cur_sw)
+                        cur_sw = [p0, p1]
+            if len(cur_sw) >= 2:
+                chains_sw.append(cur_sw)
+
+            for ch in chains_sw:
+                if _cum_len(ch)[-1] < 0.08:
+                    continue
+                # Ensure local -hw (granite curb face) points toward the road centerline!
+                # Going forward (+side=right) has -miter pointing LEFT (toward road);
+                # going reversed (-side=left) has -miter pointing RIGHT (toward road).
+                ordered = ch if side > 0.0 else list(reversed(ch))
+                pts3 = [(x, mesh_y(x, z), z) for x, z in ordered]
+                lines.append(
+                    f"sweep profile sidewalk width {sw_w:.3f} depth 0.0025 wall_h 0.0015 "
+                    f"mat_top taipei_sidewalk mat_parapet taipei_curb mat_side taipei_curb pts {_fmt_pts(pts3)}"
+                )
+                stats["sidewalk_sweeps"] += 1
 
     out_path = out_dir / "elevated_structures.scene"
     out_path.write_text("\n".join(lines) + "\n", encoding="utf-8")

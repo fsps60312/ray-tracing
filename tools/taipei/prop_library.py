@@ -1161,6 +1161,62 @@ def _gen_viaduct_pier_unit(out_dir: pathlib.Path) -> int:
     return ob.write(out_dir / "viaduct_pier_unit.obj", "Reusable concrete hammerhead viaduct pier (origin at top deck soffit)")
 
 
+def _gen_bus_stop_pole(out_dir: pathlib.Path) -> int:
+    """Taipei smart E-paper solar bus stop sign pole (2.9 m tall, faces local -Z)."""
+    ob = _new_ob()
+    # Cast base plinth + slim vertical stanchion
+    _add_prism(ob, "prop_curb_dark", 0.0, 0.0, 0.0, 0.0014, 0.0016, 0.0013, segs=8, cap_top=True)
+    _add_prism(ob, "prop_steel_dark", 0.0, 0.0, 0.0014, 0.0285, 0.00055, 0.00055, segs=8, cap_top=False)
+    # Recessed E-paper route/arrival timetable display panel (1.1..2.1 m)
+    _add_box_bounds(ob, "prop_steel_dark", -0.0020, 0.0020, 0.0108, 0.0218, -0.0010, 0.0010)
+    _add_box_bounds(ob, "prop_panel_glow", -0.0016, 0.0016, 0.0116, 0.0196, -0.0012, -0.0009)
+    _add_box_bounds(ob, "prop_panel_glow", -0.0016, 0.0016, 0.0116, 0.0196, 0.0009, 0.0012)
+    _add_box_bounds(ob, "prop_mrt_blue", -0.0018, 0.0018, 0.0198, 0.0215, -0.0012, 0.0012)
+    # Top blue circular bus icon disc
+    _add_box_bounds(ob, "prop_mrt_blue", -0.0026, 0.0026, 0.0230, 0.0276, -0.0006, 0.0006)
+    _add_box_bounds(ob, "prop_white", -0.0018, 0.0018, 0.0242, 0.0266, -0.0008, 0.0008)
+    # Compact top solar panel cap (2.9 m)
+    _add_box_bounds(ob, "prop_steel_dark", -0.0024, 0.0024, 0.0285, 0.0294, -0.0018, 0.0018)
+    return ob.write(out_dir / "bus_stop_pole.obj", "Taipei smart E-paper solar bus stop sign pole (2.9 m)")
+
+
+def _gen_bus_island_station(out_dir: pathlib.Path) -> int:
+    """Taipei dedicated bus-lane median island station (16.0 m X x 2.3 m Z, 20 cm raised platform)."""
+    ob = _new_ob()
+    # Embedded concrete platform (-0.0025 .. +0.0020) with yellow tactile boarding strips on both sides
+    _add_box_bounds(ob, "prop_concrete", -0.0680, 0.0680, -0.0025, 0.0020, -0.0115, 0.0115)
+    _add_box_bounds(ob, "prop_curb_dark", -0.0685, 0.0685, -0.0025, 0.0021, -0.0118, -0.0108)
+    _add_box_bounds(ob, "prop_curb_dark", -0.0685, 0.0685, -0.0025, 0.0021, 0.0108, 0.0118)
+    _add_box_bounds(ob, "prop_yellow_tactile", -0.0620, 0.0620, 0.0020, 0.0022, -0.0102, -0.0080)
+    _add_box_bounds(ob, "prop_yellow_tactile", -0.0620, 0.0620, 0.0020, 0.0022, 0.0080, 0.0102)
+    # Barrier-free end ramp aprons (1.2 m taper at +/-X ends)
+    for sx in (-1.0, 1.0):
+        x_in = sx * 0.0680
+        x_out = sx * 0.0800
+        if sx > 0:
+            ob.add_quad("prop_concrete", (x_in, 0.0020, 0.0115), (x_out, 0.0001, 0.0115), (x_out, 0.0001, -0.0115), (x_in, 0.0020, -0.0115))
+        else:
+            ob.add_quad("prop_concrete", (x_out, 0.0001, 0.0115), (x_in, 0.0020, 0.0115), (x_in, 0.0020, -0.0115), (x_out, 0.0001, -0.0115))
+    # 5 slim steel support columns carrying long-corridor canopy (12.6 m span, 2.85 m headroom)
+    for px in (-0.056, -0.028, 0.0, 0.028, 0.056):
+        _add_box_bounds(ob, "prop_steel_dark", px - 0.0010, px + 0.0010, 0.0020, 0.0285, -0.0012, 0.0012)
+    # Sleek cantilevered roof deck + skylight glass + blue transit fascia trim
+    _add_box_bounds(ob, "prop_steel_dark", -0.0630, 0.0630, 0.0285, 0.0308, -0.0125, 0.0125)
+    _add_box_bounds(ob, "prop_glass_tint", -0.0600, 0.0600, 0.0308, 0.0314, -0.0105, 0.0105)
+    _add_box_bounds(ob, "prop_mrt_blue", -0.0632, 0.0632, 0.0288, 0.0304, -0.0128, -0.0124)
+    _add_box_bounds(ob, "prop_mrt_blue", -0.0632, 0.0632, 0.0288, 0.0304, 0.0124, 0.0128)
+    # Central frosted safety glass windscreen + slatted benches
+    _add_box_bounds(ob, "prop_glass_tint", -0.0540, 0.0540, 0.0045, 0.0245, -0.0004, 0.0004)
+    for bx in (-0.042, 0.014):
+        _add_box_bounds(ob, "prop_wood_slat", bx, bx + 0.026, 0.0064, 0.0070, 0.0014, 0.0052)
+        _add_box_bounds(ob, "prop_wood_slat", bx, bx + 0.026, 0.0064, 0.0070, -0.0052, -0.0014)
+    # Glowing real-time LED arrival totem at +X boarding end
+    _add_box_bounds(ob, "prop_steel_dark", 0.0610, 0.0645, 0.0020, 0.0278, -0.0045, 0.0045)
+    _add_box_bounds(ob, "prop_panel_glow", 0.0608, 0.0647, 0.0080, 0.0238, -0.0034, 0.0034)
+    _add_box_bounds(ob, "prop_mrt_blue", 0.0607, 0.0648, 0.0240, 0.0272, -0.0042, 0.0042)
+    return ob.write(out_dir / "bus_island_station.obj", "Taipei dedicated bus-lane median island station (16 m platform + canopy)")
+
+
 def generate_prop_library(out_dir: pathlib.Path) -> dict[str, int]:
     """Generate all reusable street-prop units + 4 composite assemblies and return {filename: tri_count}."""
     out_dir.mkdir(parents=True, exist_ok=True)
@@ -1201,6 +1257,8 @@ def generate_prop_library(out_dir: pathlib.Path) -> dict[str, int]:
         ("manhole_cover_unit.obj", _gen_manhole_cover_unit),
         ("lane_arrow_unit.obj", _gen_lane_arrow_unit),
         ("viaduct_pier_unit.obj", _gen_viaduct_pier_unit),
+        ("bus_stop_pole.obj", _gen_bus_stop_pole),
+        ("bus_island_station.obj", _gen_bus_island_station),
     )
     stats: dict[str, int] = {}
     for fname, fn in generators:

@@ -7,6 +7,20 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.13.0] - 2027-01-01
+
+### Added
+- **True 3D procedural `15 cm` raised sidewalks with granite curbs & barrier-free ramps (`src/io/proc_mesh.{h,cpp}`, `tools/taipei/elevated_structures.py`):**
+  - Added `ProcSweepDesc::Profile::Sidewalk` emitting `15 cm` raised sidewalk slabs with world-locked 30 cm interlocking paver tops, road-facing chiseled granite curb risers, `25 cm` below-terrain embed skirts, and smooth barrier-free tapered end ramps (`15 cm → 0 cm`).
+  - Clipped arterial 3D sidewalks (`hw_class >= 4`, wide `hw_class == 3`) against **all** crossing surface streets (`hw_class >= 1`) and upgraded aprons while suppressing inner curbs between split dual-carriageway twins (**`5,703`** raised 3D sidewalks in `full`, **`5,608`** in `showcase`), lifting sidewalk props by `+15 cm`.
+- **Real OSM Taipei MRT stations, underground entrances, dedicated bus-lane islands & smart E-paper bus stop poles:**
+  - Added parallel `--transit-only` Overpass fetch (`tools/taipei/fetch_open_data.py`) & `load_osm_transit()` (`tools/taipei/loaders.py`) downloading `taipei_transit.json` (**6,783** elements: **134** MRT/rail stations, **457** subway entrances, **5,828** deduplicated bus stops incl. **1,000** sheltered, **22** bus stations).
+  - Added `ProcStationDesc` / `generate_proc_station()` (`src/io/proc_mesh.{h,cpp}`) and `.scene` `station` directive (`src/io/scene_loader.cpp`) building quantized local-space steel-and-glass elevated station halls (concourse + platform decks, portal columns, blue-tinted glass curtain walls, steel portal frame ribs, overhanging canopy with **Taipei Metro blue** fascia band, twin ground-reaching glass escalator shafts) — matched automatically to **`61` elevated MRT/rail stations** while suppressing overlapping viaduct piers.
+  - Added 2 new zero-trademark reusable props (`tools/taipei/prop_library.py`, now **41** units, `9,541` unique tris): `bus_stop_pole.obj` (2.9 m smart E-paper solar bus stop pole, **`4,012`** placed) and `bus_island_station.obj` (16 m dedicated bus-lane median island station with 20 cm raised platform, ramps, tactile strips, benches & canopy, **`42`** placed), plus **`294`** underground `mrt_entrance_canopy.obj` exits.
+  - Extended unit test #13 (`tests/test_cpu_tracer.cpp`) covering `profile sidewalk` and `station` quantized BLAS reuse (ASan+UBSan clean).
+- **9th official 512 SPP showcase view (`taipei_mrt_station`):**
+  - Added Nanjing Fuxing street-level view showcasing the elevated Wenhu Line steel-and-glass station hall (royal-blue fascia), viaduct + T-piers, bus shelter, 3D raised sidewalk, and glowing `map_Ke` windows (`assets/scenes/taipei_views.json`, `docs/renders/taipei_mrt_station.png`).
+
 ## [0.12.0] - 2027-01-01
 
 ### Added
