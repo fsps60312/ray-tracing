@@ -12,6 +12,18 @@
         resCurrent: 0,
         centerXZ: [1e9, 1e9],
         baseVersion: 0,
+        dirty: true
+      });
+    }
+    return rings;
+  }
+
+  function createEmptyDecalRings() {
+    const rings = [];
+    for (let i = 0; i < DETAIL_RING_COUNT; i++) {
+      rings.push({
+        w: 1, h: 1,
+        worldRect: [0, 0, 0, 0],
         canvasSource: null,
         dirty: true
       });

@@ -791,7 +791,12 @@ void gfx_blit_sparse_tonemapped(GfxContext& ctx,
                                 int fb_width,
                                 int fb_height,
                                 float exposure,
-                                bool use_coarse) {
+                                bool use_coarse,
+                                const GpuTexture* depth_tex,
+                                const GpuTexture* const decal_tex[3],
+                                const Vec4 decal_rect[3],
+                                const GpuCamera* cam,
+                                bool decal_enabled) {
     if (!present_prog || !sparse_ssbo || src_w <= 0 || src_h <= 0 ||
         fb_width <= 0 || fb_height <= 0) {
         return;
@@ -807,6 +812,35 @@ void gfx_blit_sparse_tonemapped(GfxContext& ctx,
     rt_gl::glActiveTexture(GL_TEXTURE0);
     glBindTexture(GL_TEXTURE_2D, coarse_tex ? coarse_tex.id() : 0u);
     rt_gl::glUniform1i(rt_gl::glGetUniformLocation(pid, "u_coarse"), 0);
+    rt_gl::glActiveTexture(GL_TEXTURE1);
+    glBindTexture(GL_TEXTURE_2D, (depth_tex && *depth_tex) ? depth_tex->id() : 0u);
+    rt_gl::glUniform1i(rt_gl::glGetUniformLocation(pid, "u_depth"), 1);
+
+    static constexpr const char* kDecalTexUniforms[3] = {"u_decal_tex0", "u_decal_tex1", "u_decal_tex2"};
+    static constexpr const char* kDecalRectUniforms[3] = {"u_decal_rect0", "u_decal_rect1", "u_decal_rect2"};
+    for (int r = 0; r < 3; ++r) {
+        rt_gl::glActiveTexture(static_cast<GLenum>(GL_TEXTURE0 + 2 + r));
+        const GLuint tid = (decal_tex && decal_tex[r] && *decal_tex[r]) ? decal_tex[r]->id() : 0u;
+        glBindTexture(GL_TEXTURE_2D, tid);
+        rt_gl::glUniform1i(rt_gl::glGetUniformLocation(pid, kDecalTexUniforms[r]), 2 + r);
+        const Vec4 dr = (decal_rect && tid != 0u) ? decal_rect[r] : Vec4{0.0f, 0.0f, 0.0f, 0.0f};
+        rt_gl::glUniform4f(rt_gl::glGetUniformLocation(pid, kDecalRectUniforms[r]), dr.x, dr.y, dr.z, dr.w);
+    }
+    rt_gl::glActiveTexture(GL_TEXTURE0);
+
+    const bool use_decals = decal_enabled && depth_tex && *depth_tex && cam != nullptr;
+    rt_gl::glUniform1i(rt_gl::glGetUniformLocation(pid, "u_decal_enabled"), use_decals ? 1 : 0);
+    if (cam != nullptr) {
+        rt_gl::glUniform4f(rt_gl::glGetUniformLocation(pid, "u_cam_origin_fov"),
+                           cam->origin_fov.x, cam->origin_fov.y, cam->origin_fov.z, cam->origin_fov.w);
+        rt_gl::glUniform4f(rt_gl::glGetUniformLocation(pid, "u_cam_forward_aspect"),
+                           cam->forward_aspect.x, cam->forward_aspect.y, cam->forward_aspect.z, cam->forward_aspect.w);
+        rt_gl::glUniform4f(rt_gl::glGetUniformLocation(pid, "u_cam_right"),
+                           cam->right_pad.x, cam->right_pad.y, cam->right_pad.z, cam->right_pad.w);
+        rt_gl::glUniform4f(rt_gl::glGetUniformLocation(pid, "u_cam_up"),
+                           cam->up_pad.x, cam->up_pad.y, cam->up_pad.z, cam->up_pad.w);
+    }
+
     rt_gl::glUniform1i(rt_gl::glGetUniformLocation(pid, "u_width"), src_w);
     rt_gl::glUniform1i(rt_gl::glGetUniformLocation(pid, "u_height"), src_h);
     rt_gl::glUniform1f(rt_gl::glGetUniformLocation(pid, "u_exposure"), exposure);

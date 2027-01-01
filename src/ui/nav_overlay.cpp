@@ -1126,6 +1126,7 @@ static void draw_compass_dial(UiContext& ui, float cx, float cy, float radius, f
 static void stamp_capsule_rgba(uint8_t* rgba, int w, int h,
                                float x0, float y0, float x1, float y1,
                                float half_w, uint8_t cr, uint8_t cg, uint8_t cb, float alpha) noexcept {
+    // Porter-Duff "over" blending into premultiplied RGBA8 decal buffer
     const float pad = half_w + 1.0f;
     const int min_x = std::max(0, static_cast<int>(std::floor(std::min(x0, x1) - pad)));
     const int max_x = std::min(w - 1, static_cast<int>(std::ceil(std::max(x0, x1) + pad)));
@@ -1147,13 +1148,14 @@ static void stamp_capsule_rgba(uint8_t* rgba, int w, int h,
             }
             const float d2 = ex * ex + ey * ey;
             if (d2 >= max_d2) continue;
-            const float cov = clampf(half_w + 0.5f - std::sqrt(d2), 0.0f, 1.0f) * alpha;
-            if (cov <= 0.005f) continue;
+            const float sa = clampf(half_w + 0.5f - std::sqrt(d2), 0.0f, 1.0f) * alpha;
+            if (sa <= 0.005f) continue;
             const size_t off = (static_cast<size_t>(py) * static_cast<size_t>(w) + static_cast<size_t>(px)) * 4u;
-            const float ia = 1.0f - cov;
-            rgba[off + 0u] = static_cast<uint8_t>(std::clamp(static_cast<float>(rgba[off + 0u]) * ia + static_cast<float>(cr) * cov, 0.0f, 255.0f));
-            rgba[off + 1u] = static_cast<uint8_t>(std::clamp(static_cast<float>(rgba[off + 1u]) * ia + static_cast<float>(cg) * cov, 0.0f, 255.0f));
-            rgba[off + 2u] = static_cast<uint8_t>(std::clamp(static_cast<float>(rgba[off + 2u]) * ia + static_cast<float>(cb) * cov, 0.0f, 255.0f));
+            const float ia = 1.0f - sa;
+            rgba[off + 0u] = static_cast<uint8_t>(std::clamp(static_cast<float>(rgba[off + 0u]) * ia + static_cast<float>(cr) * sa, 0.0f, 255.0f));
+            rgba[off + 1u] = static_cast<uint8_t>(std::clamp(static_cast<float>(rgba[off + 1u]) * ia + static_cast<float>(cg) * sa, 0.0f, 255.0f));
+            rgba[off + 2u] = static_cast<uint8_t>(std::clamp(static_cast<float>(rgba[off + 2u]) * ia + static_cast<float>(cb) * sa, 0.0f, 255.0f));
+            rgba[off + 3u] = static_cast<uint8_t>(std::clamp(static_cast<float>(rgba[off + 3u]) * ia + 255.0f * sa, 0.0f, 255.0f));
         }
     }
 }
@@ -1188,7 +1190,7 @@ static void stamp_text_rotated_rgba(uint8_t* rgba, int w, int h,
         return ((kFont8x8[static_cast<size_t>(idx)][static_cast<size_t>(gy)] >> (7 - gx)) & 1u) != 0u;
     };
 
-    const float halo = std::max(1.0f, scale * 0.7f);
+    const float halo = std::max(1.0f, scale * 0.8f);
     for (int py = min_y; py <= max_y; ++py) {
         const float dy = static_cast<float>(py) + 0.5f - cy;
         for (int px = min_x; px <= max_x; ++px) {
@@ -1201,11 +1203,13 @@ static void stamp_text_rotated_rgba(uint8_t* rgba, int w, int h,
                 rgba[off + 0u] = fr;
                 rgba[off + 1u] = fg;
                 rgba[off + 2u] = fb;
+                rgba[off + 3u] = 255u;
             } else if (sample_glyph(lx - halo, ly) || sample_glyph(lx + halo, ly) ||
                        sample_glyph(lx, ly - halo) || sample_glyph(lx, ly + halo)) {
-                rgba[off + 0u] = static_cast<uint8_t>(rgba[off + 0u] / 4u + 4u);
-                rgba[off + 1u] = static_cast<uint8_t>(rgba[off + 1u] / 4u + 6u);
-                rgba[off + 2u] = static_cast<uint8_t>(rgba[off + 2u] / 4u + 11u);
+                rgba[off + 0u] = 15u;
+                rgba[off + 1u] = 23u;
+                rgba[off + 2u] = 42u;
+                rgba[off + 3u] = 245u;
             }
         }
     }
@@ -1221,15 +1225,22 @@ bool update_road_texture_overlay(Scene& scene,
         uint32_t last_hovered = UINT32_MAX;
         float last_yaw = 1e9f;
     };
+    static constexpr std::array<int, Scene::kDetailRingCount> kDecalRes = {{1024, 768, 512}};
     static std::array<RingCache, Scene::kDetailRingCount> s_cache{};
+    scene.decals_enabled = enabled;
+    if (!enabled) return false; // instant off — ZERO accumulation reset!
+
     const Vec3 rgt = scene.camera.right();
     const float yaw = scene.camera.yaw;
     bool any_changed = false;
 
     for (int r = 0; r < Scene::kDetailRingCount; ++r) {
-        auto& ring = scene.detail_rings[static_cast<size_t>(r)];
+        const auto& ring = scene.detail_rings[static_cast<size_t>(r)];
+        auto& dr = scene.decal_rings[static_cast<size_t>(r)];
         auto& c = s_cache[static_cast<size_t>(r)];
-        if (ring.uv_rect.z <= 0.0f || ring.base_rgba.size() != ring.rgba.size() || ring.base_rgba.empty()) {
+        if (ring.uv_rect.z <= 0.0f || ring.world_rect.z <= ring.world_rect.x ||
+            ring.world_rect.w <= ring.world_rect.y) {
+            dr.world_rect = {0.0f, 0.0f, 0.0f, 0.0f};
             c.last_gen = ring.content_gen;
             c.last_enabled = false;
             c.last_hovered = UINT32_MAX;
@@ -1237,12 +1248,18 @@ bool update_road_texture_overlay(Scene& scene,
         }
         const float dyaw = std::fabs(std::remainder(yaw - c.last_yaw, kTwoPi));
         const bool need = (ring.content_gen != c.last_gen) ||
-                          (enabled != c.last_enabled) ||
-                          (enabled && (hovered_nid != c.last_hovered || dyaw > 0.55f));
+                          !c.last_enabled ||
+                          (hovered_nid != c.last_hovered) ||
+                          (dyaw > 0.61f);
         if (!need) continue;
 
-        std::memcpy(ring.rgba.data(), ring.base_rgba.data(), ring.base_rgba.size());
-        if (enabled && roads.loaded()) {
+        const int dw = kDecalRes[static_cast<size_t>(r)];
+        dr.width = dw;
+        dr.height = dw;
+        dr.world_rect = ring.world_rect;
+        dr.rgba.assign(static_cast<size_t>(dw) * static_cast<size_t>(dw) * 4u, 0u);
+
+        if (roads.loaded()) {
             const float wx0 = ring.world_rect.x;
             const float wz0 = ring.world_rect.y;
             const float wx1 = ring.world_rect.z;
@@ -1250,30 +1267,30 @@ bool update_road_texture_overlay(Scene& scene,
             if (hovered_nid != UINT32_MAX) {
                 std::vector<ScreenSegment> segs;
                 float half_w_px = 4.0f;
-                roads.query_tile_road_highlight(hovered_nid, wx0, wz0, wx1, wz1, ring.width, segs, half_w_px);
+                roads.query_tile_road_highlight(hovered_nid, wx0, wz0, wx1, wz1, dw, segs, half_w_px);
                 for (const auto& s : segs) {
-                    stamp_capsule_rgba(ring.rgba.data(), ring.width, ring.height,
-                                       s.x0, s.y0, s.x1, s.y1, half_w_px * 1.45f, 251u, 191u, 36u, 0.58f);
+                    stamp_capsule_rgba(dr.rgba.data(), dw, dw,
+                                       s.x0, s.y0, s.x1, s.y1, half_w_px * 1.45f, 251u, 191u, 36u, 0.56f);
                 }
                 for (const auto& s : segs) {
-                    stamp_capsule_rgba(ring.rgba.data(), ring.width, ring.height,
-                                       s.x0, s.y0, s.x1, s.y1, half_w_px * 0.55f, 254u, 249u, 195u, 0.90f);
+                    stamp_capsule_rgba(dr.rgba.data(), dw, dw,
+                                       s.x0, s.y0, s.x1, s.y1, half_w_px * 0.55f, 254u, 249u, 195u, 0.86f);
                 }
             }
             std::vector<TileRoadLabel> labels;
-            roads.query_tile_road_labels(wx0, wz0, wx1, wz1, ring.width, rgt.x, rgt.z, 24u, labels);
+            roads.query_tile_road_labels(wx0, wz0, wx1, wz1, dw, rgt.x, rgt.z, 24u, labels);
             const auto& names = roads.names();
             for (const auto& l : labels) {
                 const bool is_hov = (l.name_idx == hovered_nid);
                 const std::string text = truncate_ascii(names[l.name_idx].primary, 22u);
-                stamp_text_rotated_rgba(ring.rgba.data(), ring.width, ring.height,
+                stamp_text_rotated_rgba(dr.rgba.data(), dw, dw,
                                         l.px, l.py, text, l.angle_rad, l.font_px,
-                                        is_hov ? 254u : 248u, is_hov ? 240u : 250u, is_hov ? 138u : 252u);
+                                        is_hov ? 255u : 248u, is_hov ? 255u : 250u, is_hov ? 255u : 252u);
             }
         }
-        ring.dirty = true;
+        dr.dirty = true;
         c.last_gen = ring.content_gen;
-        c.last_enabled = enabled;
+        c.last_enabled = true;
         c.last_hovered = hovered_nid;
         c.last_yaw = yaw;
         any_changed = true;

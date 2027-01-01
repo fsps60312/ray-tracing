@@ -980,10 +980,7 @@ int main(int argc, char** argv) {
                     hovered_nid = road_labels.pick_road_at_screen_pos(
                         ui.mouse_x, ui.mouse_y, scene.camera, vp, ground);
                 }
-                if (update_road_texture_overlay(scene, road_labels, show_nav_overlay, hovered_nid)) {
-                    gpu_tracer.reset_accumulation();
-                    cpu_tracer.reset_accumulation();
-                }
+                (void)update_road_texture_overlay(scene, road_labels, show_nav_overlay, hovered_nid);
             }
             if (show_nav_overlay) {
                 const std::string_view disp_name = custom_scene_path.empty()

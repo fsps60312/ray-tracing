@@ -202,9 +202,6 @@ struct Scene {
         int width = 1;
         int height = 1;
         std::vector<uint8_t> rgba{255u, 255u, 255u, 0u};
-#ifndef __wasm__
-        std::vector<uint8_t> base_rgba; // un-stamped clean road pixels for fast desktop re-stamping
-#endif
         Vec4 uv_rect{0.0f, 0.0f, 0.0f, 0.0f};    // z > 0 => ring active
         Vec4 world_rect{0.0f, 0.0f, 0.0f, 0.0f}; // x0, z0, x1, z1 in world units
         int res_current = 0;                     // 0 (inactive/empty) | 512 (draft) .. 2048 (fine)
@@ -212,7 +209,16 @@ struct Scene {
         uint32_t content_gen = 0u;
         bool dirty = false;
     };
+    struct SurfaceDecalRing {
+        int width = 1;
+        int height = 1;
+        std::vector<uint8_t> rgba{0u, 0u, 0u, 0u}; // premultiplied RGBA8 (alpha=0 => transparent)
+        Vec4 world_rect{0.0f, 0.0f, 0.0f, 0.0f};   // x0, z0, x1, z1 in world units
+        bool dirty = false;
+    };
     std::array<GroundDetailRing, kDetailRingCount> detail_rings{};
+    std::array<SurfaceDecalRing, kDetailRingCount> decal_rings{};
+    bool decals_enabled = false;
     int detail_mat_index = -1;
     int detail_lod_tier = -1;     // finest active ring 0..2, or 3 = global-only
     int detail_res_current = 0;   // resolution of finest active ring

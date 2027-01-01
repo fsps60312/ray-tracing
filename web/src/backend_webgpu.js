@@ -263,6 +263,7 @@ fn main(@builtin(global_invocation_id) gid: vec3<u32>) {
   var tp = vec3<f32>(1.0); var rad = vec3<f32>(0.0);
   var allow_sun = true;
   var first_hit_t = 1e20;
+  var first_hit_is_decal = false;
   let sun_dir_n = normalize(u.sun_haze.xyz);
   let sun_col = eval_sun_col(sun_dir_n);
   let max_b = i32(u.misc.x);
@@ -429,7 +430,11 @@ fn main(@builtin(global_invocation_id) gid: vec3<u32>) {
       hn = select(-on, on, front);
       huv = vec2<f32>(tg.v0.w, tg.e1.w) * bw + vec2<f32>(tg.e2.w, ts.n0.w) * best_u + vec2<f32>(ts.n1.w, ts.n2.w) * best_v;
     }
-    if (b == 0) { first_hit_t = select(1e20, best_t, best_t < 1e29); }
+    if (b == 0) {
+      first_hit_t = select(1e20, best_t, best_t < 1e29);
+      let dm0 = i32(u.counts.w) - 1;
+      first_hit_is_decal = is_tri && dm0 >= 0 && idx == dm0 && best_t < 1e15;
+    }
     if (idx < 0) { rad += tp * sky(rd, u.misc.y, sun_dir_n, u.misc.z, allow_sun); break; }
     if (u.sun_haze.w > 0.0) {
       let trans = exp(-best_t * u.sun_haze.w);
@@ -544,8 +549,9 @@ fn main(@builtin(global_invocation_id) gid: vec3<u32>) {
   let qb = u32(rad.b * 4096.0 + 0.5);
   let pi = out_py * w + out_px;
   let base = pi * 4u;
+  let d_packed = (bitcast<u32>(first_hit_t) & 0xFFFFFFFEu) | select(0u, 1u, first_hit_is_decal);
   if (sparse) {
-    atomicMin(&depth_buf[pi], bitcast<u32>(first_hit_t));
+    atomicMin(&depth_buf[pi], d_packed);
     atomicAdd(&accum[base + 0u], qr);
     atomicAdd(&accum[base + 1u], qg);
     atomicAdd(&accum[base + 2u], qb);
@@ -555,7 +561,7 @@ fn main(@builtin(global_invocation_id) gid: vec3<u32>) {
     atomicStore(&accum[base + 1u], qg);
     atomicStore(&accum[base + 2u], qb);
     atomicStore(&accum[base + 3u], 1u);
-    atomicStore(&depth_buf[pi], bitcast<u32>(first_hit_t));
+    atomicStore(&depth_buf[pi], d_packed);
   } else {
     atomicAdd(&accum[base + 0u], qr);
     atomicAdd(&accum[base + 1u], qg);
@@ -614,7 +620,8 @@ fn main(@builtin(global_invocation_id) gid: vec3<u32>) {
   if ((hh & 3u) == 0u) { return; }
   let d_bits = prev_depth[pi];
   if (d_bits == 0x7F800000u) { return; }
-  let d = bitcast<f32>(d_bits);
+  let is_decal = (d_bits & 1u) != 0u;
+  let d = bitcast<f32>(d_bits & 0xFFFFFFFEu);
   let prev_uv = vec2<f32>((f32(gid.x) + 0.5) / f32(w), 1.0 - (f32(gid.y) + 0.5) / f32(h));
   let pndc = prev_uv * 2.0 - 1.0;
   let p_hh = tan(r.prev_o.w * (3.14159265359 / 360.0));
@@ -644,7 +651,7 @@ fn main(@builtin(global_invocation_id) gid: vec3<u32>) {
   let nx = u32(cur_uv.x * f32(w));
   let ny = u32((1.0 - cur_uv.y) * f32(h));
   if (nx >= w || ny >= h) { return; }
-  let new_d_bits = bitcast<u32>(select(new_d, 1e20, is_sky));
+  let new_d_bits = (bitcast<u32>(select(new_d, 1e20, is_sky)) & 0xFFFFFFFEu) | select(0u, 1u, is_decal && !is_sky);
   let npi = ny * w + nx;
   let old_d_bits = atomicMin(&cur_depth[npi], new_d_bits);
   if (new_d_bits > old_d_bits) { return; }
@@ -817,11 +824,20 @@ fn main(@builtin(global_invocation_id) gid: vec3<u32>) {
 `;
 
   const WGSL_DISP = /* wgsl */`
-struct DU { w: u32, h: u32, exp: f32, use_coarse: u32 };
+struct DU {
+  w: u32, h: u32, exp: f32, use_coarse: u32,
+  cam_o: vec4<f32>, cam_f: vec4<f32>, cam_r: vec4<f32>, cam_u: vec4<f32>,
+  decal_r0: vec4<f32>, decal_r1: vec4<f32>, decal_r2: vec4<f32>,
+  decal_flags: vec4<u32>
+};
 @group(0) @binding(0) var<uniform> d : DU;
 @group(0) @binding(1) var<storage, read> accum_px : array<vec4<u32>>;
 @group(0) @binding(2) var coarse_tex : texture_2d<f32>;
 @group(0) @binding(3) var samp : sampler;
+@group(0) @binding(4) var<storage, read> depth_buf : array<u32>;
+@group(0) @binding(5) var decal_tex0 : texture_2d<f32>;
+@group(0) @binding(6) var decal_tex1 : texture_2d<f32>;
+@group(0) @binding(7) var decal_tex2 : texture_2d<f32>;
 @vertex fn vs(@builtin(vertex_index) vid: u32) -> @builtin(position) vec4<f32> {
   let pos = array<vec2<f32>, 3>(vec2<f32>(-1.0,-1.0), vec2<f32>(3.0,-1.0), vec2<f32>(-1.0,3.0));
   return vec4<f32>(pos[vid], 0.0, 1.0);
@@ -885,7 +901,68 @@ struct DU { w: u32, h: u32, exp: f32, use_coarse: u32 };
   }
   var c = max(out_rgb, vec3<f32>(0.0)) * d.exp;
   c = clamp((c*(2.51*c+0.03))/(c*(2.43*c+0.59)+0.14), vec3<f32>(0.0), vec3<f32>(1.0));
-  return vec4<f32>(pow(c, vec3<f32>(1.0/2.2)), 1.0);
+  var srgb = pow(c, vec3<f32>(1.0/2.2));
+  if (d.decal_flags.x != 0u) {
+    var db = depth_buf[py * d.w + px];
+    if (db == 0x7F800000u) {
+      let ix = i32(px); let iy = i32(py);
+      let iw = i32(d.w) - 1; let ih = i32(d.h) - 1;
+      for (var dy = -1; dy <= 1; dy++) {
+        let sy = u32(clamp(iy + dy, 0, ih));
+        let row = sy * d.w;
+        for (var dx = -1; dx <= 1; dx++) {
+          let nb = depth_buf[row + u32(clamp(ix + dx, 0, iw))];
+          if (nb < db) { db = nb; }
+        }
+      }
+    }
+    if (db != 0x7F800000u && (db & 1u) != 0u) {
+      let hit_t = bitcast<f32>(db & 0xFFFFFFFEu);
+      let uv_cam = vec2<f32>((f32(px) + 0.5) / f32(d.w), 1.0 - (f32(py) + 0.5) / f32(d.h));
+      let ndc = uv_cam * 2.0 - 1.0;
+      let hh = tan(d.cam_o.w * (3.14159265359 / 360.0));
+      let hw = hh * d.cam_f.w;
+      let rd = normalize(d.cam_f.xyz + d.cam_r.xyz * (ndc.x * hw) + d.cam_u.xyz * (ndc.y * hh));
+      let wp = d.cam_o.xyz + rd * hit_t;
+      var dec = vec4<f32>(0.0);
+      var w_rem = 1.0;
+      if (d.decal_r0.z > 0.0) {
+        let duv = (wp.xz - d.decal_r0.xy) * d.decal_r0.zw;
+        if (duv.x >= 0.0 && duv.x <= 1.0 && duv.y >= 0.0 && duv.y <= 1.0) {
+          let e = min(min(duv.x, 1.0 - duv.x), min(duv.y, 1.0 - duv.y));
+          let fade = smoothstep(0.0, 0.06, e);
+          let s0 = textureSampleLevel(decal_tex0, samp, duv, 0.0);
+          dec += s0 * (w_rem * fade);
+          w_rem *= (1.0 - fade * s0.a);
+        }
+      }
+      if (w_rem > 0.004 && d.decal_r1.z > 0.0) {
+        let duv = (wp.xz - d.decal_r1.xy) * d.decal_r1.zw;
+        if (duv.x >= 0.0 && duv.x <= 1.0 && duv.y >= 0.0 && duv.y <= 1.0) {
+          let e = min(min(duv.x, 1.0 - duv.x), min(duv.y, 1.0 - duv.y));
+          let fade = smoothstep(0.0, 0.06, e);
+          let s1 = textureSampleLevel(decal_tex1, samp, duv, 0.0);
+          dec += s1 * (w_rem * fade);
+          w_rem *= (1.0 - fade * s1.a);
+        }
+      }
+      if (w_rem > 0.004 && d.decal_r2.z > 0.0) {
+        let duv = (wp.xz - d.decal_r2.xy) * d.decal_r2.zw;
+        if (duv.x >= 0.0 && duv.x <= 1.0 && duv.y >= 0.0 && duv.y <= 1.0) {
+          let e = min(min(duv.x, 1.0 - duv.x), min(duv.y, 1.0 - duv.y));
+          let fade = smoothstep(0.0, 0.06, e);
+          let s2 = textureSampleLevel(decal_tex2, samp, duv, 0.0);
+          dec += s2 * (w_rem * fade);
+        }
+      }
+      if (dec.a > 0.004) {
+        let lum = dot(srgb, vec3<f32>(0.299, 0.587, 0.114));
+        let shade = clamp(0.48 + lum * 1.40, 0.48, 1.15);
+        srgb = srgb * (1.0 - clamp(dec.a, 0.0, 1.0)) + clamp(dec.rgb * shade, vec3<f32>(0.0), vec3<f32>(1.0));
+      }
+    }
+  }
+  return vec4<f32>(srgb, 1.0);
 }
 `;
 
@@ -907,7 +984,7 @@ struct DU { w: u32, h: u32, exp: f32, use_coarse: u32 };
     const uBuf = device.createBuffer({ size: 192, usage: GPUBufferUsage.UNIFORM | GPUBufferUsage.COPY_DST });
     const clearUBuf = device.createBuffer({ size: 16, usage: GPUBufferUsage.UNIFORM | GPUBufferUsage.COPY_DST });
     const reprojUBuf = device.createBuffer({ size: 144, usage: GPUBufferUsage.UNIFORM | GPUBufferUsage.COPY_DST });
-    const dBuf = device.createBuffer({ size: 16, usage: GPUBufferUsage.UNIFORM | GPUBufferUsage.COPY_DST });
+    const dBuf = device.createBuffer({ size: 144, usage: GPUBufferUsage.UNIFORM | GPUBufferUsage.COPY_DST });
 
     const accumBuf = [
       device.createBuffer({ size: totalPx * 16, usage: GPUBufferUsage.STORAGE }),
@@ -1042,15 +1119,32 @@ struct DU { w: u32, h: u32, exp: f32, use_coarse: u32 };
         })
       });
     }
-    const renBG = [0, 1].map((cur) => device.createBindGroup({
-      layout: renPipe.getBindGroupLayout(0),
-      entries: [
-        { binding: 0, resource: { buffer: dBuf } },
-        { binding: 1, resource: { buffer: accumBuf[cur] } },
-        { binding: 2, resource: pyrLevels[0].pushView },
-        { binding: 3, resource: pyrSamp }
-      ]
-    }));
+    const decalTex = [0, 1, 2].map(() => {
+      const t = device.createTexture({
+        size: [1, 1], format: "rgba8unorm",
+        usage: GPUTextureUsage.TEXTURE_BINDING | GPUTextureUsage.COPY_DST | GPUTextureUsage.RENDER_ATTACHMENT
+      });
+      device.queue.writeTexture({ texture: t }, new Uint8Array([0, 0, 0, 0]), { bytesPerRow: 4 }, [1, 1]);
+      return t;
+    });
+    const decalW = [1, 1, 1], decalH = [1, 1, 1];
+    let renBG = [];
+    const rebuildRenBG = () => {
+      renBG = [0, 1].map((cur) => device.createBindGroup({
+        layout: renPipe.getBindGroupLayout(0),
+        entries: [
+          { binding: 0, resource: { buffer: dBuf } },
+          { binding: 1, resource: { buffer: accumBuf[cur] } },
+          { binding: 2, resource: pyrLevels[0].pushView },
+          { binding: 3, resource: pyrSamp },
+          { binding: 4, resource: { buffer: depthBuf[cur] } },
+          { binding: 5, resource: decalTex[0].createView() },
+          { binding: 6, resource: decalTex[1].createView() },
+          { binding: 7, resource: decalTex[2].createView() }
+        ]
+      }));
+    };
+    rebuildRenBG();
 
     const uploadRgbaTex = (tex, tw, th, data) => {
       const rawBpr = tw * 4;
@@ -1094,26 +1188,15 @@ struct DU { w: u32, h: u32, exp: f32, use_coarse: u32 };
         const ring = state.detailRings[r];
         if (!detailTex[r] || forceAll || ring.dirty) {
           anyUpdated = true;
-          const uploadRing = () => {
-            if (ring.canvasSource) {
-              device.queue.copyExternalImageToTexture(
-                { source: ring.canvasSource },
-                { texture: detailTex[r] },
-                [ring.w, ring.h]
-              );
-            } else {
-              uploadRgbaTex(detailTex[r], ring.w, ring.h, ring.data);
-            }
-          };
           if (detailTex[r] && ring.w === detailW[r] && ring.h === detailH[r]) {
-            uploadRing();
+            uploadRgbaTex(detailTex[r], ring.w, ring.h, ring.data);
           } else {
             if (detailTex[r]) detailTex[r].destroy();
             detailTex[r] = device.createTexture({
               size: [ring.w, ring.h], format: "rgba8unorm",
-              usage: GPUTextureUsage.TEXTURE_BINDING | GPUTextureUsage.COPY_DST | GPUTextureUsage.RENDER_ATTACHMENT
+              usage: GPUTextureUsage.TEXTURE_BINDING | GPUTextureUsage.COPY_DST
             });
-            uploadRing();
+            uploadRgbaTex(detailTex[r], ring.w, ring.h, ring.data);
             detailW[r] = ring.w; detailH[r] = ring.h;
             needBG = true;
           }
@@ -1121,6 +1204,37 @@ struct DU { w: u32, h: u32, exp: f32, use_coarse: u32 };
         }
       }
       return { needBG, anyUpdated };
+    };
+
+    const syncDecalRings = () => {
+      if (!state.decalRings) return;
+      let needRenBG = false;
+      for (let r = 0; r < DETAIL_RING_COUNT; r++) {
+        const ring = state.decalRings[r];
+        if (!ring || !ring.dirty) continue;
+        const tw = ring.canvasSource ? Math.max(1, ring.w | 0) : 1;
+        const th = ring.canvasSource ? Math.max(1, ring.h | 0) : 1;
+        if (tw !== decalW[r] || th !== decalH[r]) {
+          decalTex[r].destroy();
+          decalTex[r] = device.createTexture({
+            size: [tw, th], format: "rgba8unorm",
+            usage: GPUTextureUsage.TEXTURE_BINDING | GPUTextureUsage.COPY_DST | GPUTextureUsage.RENDER_ATTACHMENT
+          });
+          decalW[r] = tw; decalH[r] = th;
+          needRenBG = true;
+        }
+        if (ring.canvasSource) {
+          device.queue.copyExternalImageToTexture(
+            { source: ring.canvasSource },
+            { texture: decalTex[r], premultipliedAlpha: true },
+            [tw, th]
+          );
+        } else {
+          device.queue.writeTexture({ texture: decalTex[r] }, new Uint8Array([0, 0, 0, 0]), { bytesPerRow: 4 }, [1, 1]);
+        }
+        ring.dirty = false;
+      }
+      if (needRenBG) rebuildRenBG();
     };
 
     const rebuildGeo = () => {
@@ -1158,7 +1272,7 @@ struct DU { w: u32, h: u32, exp: f32, use_coarse: u32 };
 
     const uF = new Float32Array(48), uU = new Uint32Array(uF.buffer);
     const reprojF = new Float32Array(36), reprojU = new Uint32Array(reprojF.buffer);
-    const dA = new ArrayBuffer(16), dU = new Uint32Array(dA), dF = new Float32Array(dA);
+    const dA = new ArrayBuffer(144), dU = new Uint32Array(dA), dF = new Float32Array(dA);
 
     // Adaptive 60 FPS state + ping-pong + GPU queue backpressure
     let curIdx = 0;
@@ -1280,10 +1394,26 @@ struct DU { w: u32, h: u32, exp: f32, use_coarse: u32 };
           device.queue.writeBuffer(reprojUBuf, 0, reprojF);
         }
 
+        // Sync deferred world-space decals WITHOUT resetting path-tracer accumulation!
+        syncDecalRings();
         // Stationary Direct Bypass: skip Pull-Push once >= 4.0 avg SPP accumulated on a still camera
         const nextAccumRays = accumRays + raysThisFrame;
         const useCoarse = useSparse && (camMoved || (nextAccumRays < totalPx * 4));
         dU[0]=w; dU[1]=h; dF[2]=state.exposure; dU[3]=useCoarse ? 1 : 0;
+        dF.set(cam.origin_fov, 4); dF.set(cam.forward_aspect, 8); dF.set(cam.right, 12); dF.set(cam.up, 16);
+        for (let r = 0; r < DETAIL_RING_COUNT; r++) {
+          const dr = state.decalRings && state.decalRings[r];
+          const base = 20 + r * 4;
+          if (state.decalsEnabled && dr && dr.worldRect && dr.worldRect[2] > dr.worldRect[0] && dr.worldRect[3] > dr.worldRect[1]) {
+            dF[base + 0] = dr.worldRect[0];
+            dF[base + 1] = dr.worldRect[1];
+            dF[base + 2] = 1.0 / (dr.worldRect[2] - dr.worldRect[0]);
+            dF[base + 3] = 1.0 / (dr.worldRect[3] - dr.worldRect[1]);
+          } else {
+            dF[base + 0] = 0; dF[base + 1] = 0; dF[base + 2] = 0; dF[base + 3] = 0;
+          }
+        }
+        dU[32] = state.decalsEnabled ? 1 : 0; dU[33] = 0; dU[34] = 0; dU[35] = 0;
         device.queue.writeBuffer(dBuf, 0, dA);
 
         const enc = device.createCommandEncoder();

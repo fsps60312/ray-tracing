@@ -64,6 +64,8 @@
     detailLodTier: 3,
     detailResCurrent: 0,
     detailRings: createEmptyDetailRings(),
+    decalRings: createEmptyDecalRings(),
+    decalsEnabled: false,
     triBudget: 1050000,
     geoDirty: true,
     lastMoveAt: 0,
@@ -147,9 +149,10 @@
       worldRect: r.worldRect ? r.worldRect.slice() : [0, 0, 0, 0],
       resCurrent: r.resCurrent, centerXZ: r.centerXZ.slice(),
       baseVersion: r.baseVersion || 0,
-      canvasSource: r.canvasSource || null,
       dirty: true
     })) : createEmptyDetailRings();
+    state.decalRings = createEmptyDecalRings();
+    state.decalsEnabled = false;
     state.detailMatIndex = (typeof sc.detailMatIndex === "number") ? sc.detailMatIndex : -1;
     state.detailLodTier = (typeof sc.detailLodTier === "number") ? sc.detailLodTier : DETAIL_RING_COUNT;
     state.detailResCurrent = sc.detailResCurrent || 0;

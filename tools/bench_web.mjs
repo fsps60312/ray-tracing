@@ -350,11 +350,20 @@ function buildBodyHarness(mode, cfg) {
         throw new Error("Expected Ring 0 road texture labels > 0: " + JSON.stringify(out.roadTexStats));
       }
 
-      // Let ray tracer accumulate cleanly after Ring 0 stamping before raw capture
-      await sleep(1600);
+      // Let ray tracer accumulate cleanly BEFORE testing hover/unhover/off zero-reset!
+      const parseSpp = (s) => {
+        const m = /SPP:\\s*([\\d.]+)/.exec(s || "");
+        return m ? parseFloat(m[1]) : 0;
+      };
+      const spDeadline = Date.now() + 8000;
+      while (Date.now() < spDeadline) {
+        if (parseSpp(statsEl.textContent || "") >= 1.0) break;
+        await sleep(150);
+      }
+      const sppBeforeHover = parseSpp(statsEl.textContent || "");
       await captureShot("exp_road_tex_labels.png");
 
-      // Sweep pointer across lower-center road surface to trigger terrain raymarch hover pick & direct texture highlight
+      // Sweep pointer across lower-center road surface to trigger terrain raymarch hover pick & ZERO-RESET decal highlight
       const cr = canvasEl.getBoundingClientRect();
       let pickedHover = -1;
       const probes = [[0.50, 0.52], [0.50, 0.62], [0.46, 0.58], [0.54, 0.58], [0.50, 0.45], [0.42, 0.65], [0.58, 0.65]];
@@ -369,28 +378,47 @@ function buildBodyHarness(mode, cfg) {
           break;
         }
       }
+      await sleep(250);
+      const sppAfterHover = parseSpp(statsEl.textContent || "");
       out.roadHighlight = {
         hoveredNid: pickedHover,
         roadReadout: (navRoad.textContent || "").trim(),
         lastHoverMs: window.__rtRoadTexStats ? window.__rtRoadTexStats.lastHoverMs : -1,
         lastPickMs: window.__rtRoadTexStats ? window.__rtRoadTexStats.lastPickMs : -1,
+        sppBeforeHover,
+        sppAfterHover,
+        sppAfterUnhover: -1,
+        sppAfterOff: -1,
       };
       if (pickedHover < 0) {
         throw new Error("Hover raymarch did not pick any road: " + JSON.stringify(out.roadHighlight));
       }
-      await sleep(1000);
+      if (sppAfterHover < sppBeforeHover) {
+        throw new Error("Hover reset path-tracer accumulation! " + JSON.stringify(out.roadHighlight));
+      }
+      await sleep(200);
       await captureShot("exp_road_tex_hover.png");
-      await log("RoadTex hover OK: " + JSON.stringify(out.roadHighlight));
 
       canvasEl.dispatchEvent(new PointerEvent("pointerleave", { bubbles: false, pointerType: "mouse" }));
-      await sleep(120);
+      await sleep(250);
       const afterLeave = window.__rtRoadTexStats ? window.__rtRoadTexStats.hoveredNid : -99;
       if (afterLeave !== -1) throw new Error("Expected hoveredNid=-1 after pointerleave, got " + afterLeave);
+      const sppAfterUnhover = parseSpp(statsEl.textContent || "");
+      out.roadHighlight.sppAfterUnhover = sppAfterUnhover;
+      if (sppAfterUnhover < sppAfterHover) {
+        throw new Error("Unhover reset path-tracer accumulation! " + JSON.stringify(out.roadHighlight));
+      }
 
-      // Turn overlay back OFF cleanly and confirm clean restore
+      // Turn overlay back OFF cleanly and confirm ZERO reset
       overlayBtn.click();
-      await sleep(120);
+      await sleep(250);
       if (getComputedStyle(navOv).display !== "none") throw new Error("Overlay failed to hide on toggle OFF");
+      const sppAfterOff = parseSpp(statsEl.textContent || "");
+      out.roadHighlight.sppAfterOff = sppAfterOff;
+      if (sppAfterOff < sppAfterUnhover) {
+        throw new Error("Overlay OFF reset path-tracer accumulation! " + JSON.stringify(out.roadHighlight));
+      }
+      await log("Zero-reset Decal Hover OK: " + JSON.stringify(out.roadHighlight));
       await captureShot("wasm_taipei_street.png");
 
       // Export button -> JSON blob round-trip check

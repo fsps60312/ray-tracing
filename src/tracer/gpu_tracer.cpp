@@ -52,6 +52,11 @@ struct GpuTracer::Impl {
     int detail_tex_w[Scene::kDetailRingCount][2]{{0, 0}, {0, 0}, {0, 0}};
     int detail_tex_h[Scene::kDetailRingCount][2]{{0, 0}, {0, 0}, {0, 0}};
     int active_detail[Scene::kDetailRingCount]{0, 0, 0};
+    GpuTexture decal_tex[Scene::kDetailRingCount];
+    int decal_tex_w[Scene::kDetailRingCount]{0, 0, 0};
+    int decal_tex_h[Scene::kDetailRingCount]{0, 0, 0};
+    Vec4 decal_rect[Scene::kDetailRingCount]{};
+    bool decals_enabled = false;
     GpuTexture accum_tex;
     GpuTexture nav_tex;
     std::vector<PyrLevel> pyr;
@@ -191,6 +196,31 @@ struct GpuTracer::Impl {
                 }
                 active_detail[r] = next_d;
                 ring.dirty = false;
+            }
+        }
+        // Sync deferred world-space surface decals WITHOUT resetting accumulation!
+        decals_enabled = scene.decals_enabled;
+        for (int r = 0; r < Scene::kDetailRingCount; ++r) {
+            auto& dr = scene.decal_rings[static_cast<size_t>(r)];
+            if (dr.world_rect.z > dr.world_rect.x && dr.world_rect.w > dr.world_rect.y) {
+                decal_rect[r] = {
+                    dr.world_rect.x,
+                    dr.world_rect.y,
+                    1.0f / (dr.world_rect.z - dr.world_rect.x),
+                    1.0f / (dr.world_rect.w - dr.world_rect.y),
+                };
+            } else {
+                decal_rect[r] = {0.0f, 0.0f, 0.0f, 0.0f};
+            }
+            if ((!decal_tex[r] || dr.dirty) && !dr.rgba.empty()) {
+                if (decal_tex[r] && dr.width == decal_tex_w[r] && dr.height == decal_tex_h[r]) {
+                    gfx_upload_texture_rgba8(decal_tex[r], dr.width, dr.height, dr.rgba);
+                } else {
+                    decal_tex[r] = gfx_create_texture_rgba8(dr.width, dr.height, dr.rgba);
+                    decal_tex_w[r] = dr.width;
+                    decal_tex_h[r] = dr.height;
+                }
+                dr.dirty = false;
             }
         }
     }
@@ -607,12 +637,22 @@ void GpuTracer::present_sparse(GfxContext& gfx, int fb_width, int fb_height, flo
     if (!impl_ || !impl_->sparse_present_prog || impl_->width <= 0 || impl_->height <= 0) return;
     static const GpuTexture kEmpty{};
     const GpuTexture& coarse = (!impl_->last_bypassed && !impl_->pyr.empty()) ? impl_->pyr[0].tex : kEmpty;
+    const GpuTexture* dtex[3]{
+        &impl_->decal_tex[0],
+        &impl_->decal_tex[1],
+        &impl_->decal_tex[2],
+    };
     gfx_blit_sparse_tonemapped(gfx, impl_->sparse_present_prog,
                                impl_->sparse_ssbo[impl_->active_sparse],
                                coarse,
                                impl_->width, impl_->height,
                                fb_width, fb_height,
-                               exposure, !impl_->last_bypassed);
+                               exposure, !impl_->last_bypassed,
+                               &impl_->depth_tex[impl_->active_sparse],
+                               dtex,
+                               impl_->decal_rect,
+                               impl_->has_prev_cam ? &impl_->prev_cam : nullptr,
+                               impl_->decals_enabled);
 }
 
 const GpuTexture& GpuTracer::texture() const noexcept {

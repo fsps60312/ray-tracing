@@ -1,6 +1,7 @@
-  // Experimental branch: road names & hover highlight painted directly onto the ray-traced Ground-Detail textures
-  // using the C++23 Wasm SSOT nav core (zero shader changes, true occlusion & GI shading).
+  // Zero-reset deferred world-space surface decals: road names & hover highlights are rendered onto transparent
+  // per-ring canvases via C++23 Wasm SSOT and composited in WGSL_DISP using depth_buf (ZERO accumulation reset!).
   const RT_CARDINALS = ["N", "NE", "E", "SE", "S", "SW", "W", "NW"];
+  const RT_DECAL_RES = [1536, 1024, 512];
 
   let rtRoadLoadState = "idle"; // idle | loading | ready | fallback
   let rtNavDemUploaded = false;
@@ -12,8 +13,7 @@
   let rtLastOverlayAt = 0;
   let rtLastPickAt = 0;
 
-  const rtRingTexCache = [0, 1, 2].map(() => ({
-    baseCanvas: null,
+  const rtDecalCache = [0, 1, 2].map(() => ({
     workCanvas: null,
     w: 0,
     h: 0,
@@ -76,7 +76,7 @@
     if (rtHoveredRoadNid !== -1) {
       rtHoveredRoadNid = -1;
       if (typeof window !== "undefined" && window.__rtRoadTexStats) window.__rtRoadTexStats.hoveredNid = -1;
-      rtSyncRoadTextureOverlay(true);
+      rtSyncRoadTextureOverlay(true, true);
     }
   }
 
@@ -108,9 +108,20 @@
   }
 
   function rtSyncRoadTextureOverlay(force = false, isHoverChange = false) {
-    if (!state.detailRings || !rtIsTaipeiScene()) return false;
+    if (!state.detailRings || !state.decalRings || !rtIsTaipeiScene()) {
+      state.decalsEnabled = false;
+      return false;
+    }
     const ex = rtWasmExports;
     const enabled = !!state.overlayEnabled && !!ex && rtEnsureNavWasmReady();
+    state.decalsEnabled = enabled;
+    if (!enabled) {
+      if (typeof window !== "undefined" && window.__rtRoadTexStats) {
+        window.__rtRoadTexStats.stampedLabelCounts = [0, 0, 0];
+      }
+      return false; // instant off — ZERO accumulation reset!
+    }
+
     const t0 = performance.now();
     const yaw = state.yaw;
     const camRight = computeCamera(canvas.width / Math.max(1, canvas.height)).right;
@@ -118,11 +129,15 @@
 
     for (let r = 0; r < DETAIL_RING_COUNT; r++) {
       const ring = state.detailRings[r];
-      const cache = rtRingTexCache[r];
-      if (!ring || !ring.uvRect || ring.uvRect[2] <= 0 || ring.w < 32 || ring.h < 32 ||
+      const dr = state.decalRings[r];
+      const cache = rtDecalCache[r];
+      if (!ring || !ring.uvRect || ring.uvRect[2] <= 0 ||
           !ring.worldRect || ring.worldRect[2] <= ring.worldRect[0]) {
         cache.lastEnabled = false;
         cache.baseVersion = -1;
+        dr.worldRect = [0, 0, 0, 0];
+        dr.canvasSource = null;
+        dr.dirty = true;
         if (typeof window !== "undefined" && window.__rtRoadTexStats) window.__rtRoadTexStats.stampedLabelCounts[r] = 0;
         continue;
       }
@@ -130,47 +145,29 @@
       const yawMoved = rtWrapAngleDiff(yaw, cache.lastYaw) > 0.61; // ~35 deg
       const needStamp = force ||
         (ring.baseVersion !== cache.baseVersion) ||
-        (enabled !== cache.lastEnabled) ||
-        (enabled && (rtHoveredRoadNid !== cache.lastHovered || yawMoved));
+        !cache.lastEnabled ||
+        (rtHoveredRoadNid !== cache.lastHovered) ||
+        yawMoved;
       if (!needStamp) continue;
 
-      if (!cache.baseCanvas || cache.w !== ring.w || cache.h !== ring.h) {
-        cache.baseCanvas = rtMakeCanvas(ring.w, ring.h);
-        cache.workCanvas = rtMakeCanvas(ring.w, ring.h);
-        cache.w = ring.w;
-        cache.h = ring.h;
-        cache.baseVersion = -1;
-      }
-
-      if (ring.baseVersion !== cache.baseVersion) {
-        const bctx = cache.baseCanvas.getContext("2d");
-        const clamped = new Uint8ClampedArray(ring.data.buffer, ring.data.byteOffset, ring.w * ring.h * 4);
-        bctx.putImageData(new ImageData(clamped, ring.w, ring.h), 0, 0);
-        cache.baseVersion = ring.baseVersion;
-      }
-
-      if (!enabled) {
-        ring.canvasSource = null;
-        ring.dirty = true;
-        cache.lastEnabled = false;
-        cache.lastHovered = -1;
-        cache.lastYaw = yaw;
-        if (typeof window !== "undefined" && window.__rtRoadTexStats) window.__rtRoadTexStats.stampedLabelCounts[r] = 0;
-        anyChanged = true;
-        continue;
+      const dw = RT_DECAL_RES[r];
+      const dh = RT_DECAL_RES[r];
+      if (!cache.workCanvas || cache.w !== dw || cache.h !== dh) {
+        cache.workCanvas = rtMakeCanvas(dw, dh);
+        cache.w = dw;
+        cache.h = dh;
       }
 
       const wctx = cache.workCanvas.getContext("2d");
       wctx.setTransform(1, 0, 0, 1, 0, 0);
-      wctx.clearRect(0, 0, ring.w, ring.h);
-      wctx.drawImage(cache.baseCanvas, 0, 0);
+      wctx.clearRect(0, 0, dw, dh); // transparent clear — no base asphalt copy needed!
 
       const [wx0, wz0, wx1, wz1] = ring.worldRect;
 
-      // 1. Paint hovered road highlight directly onto the road asphalt texture
+      // 1. Draw hovered road highlight onto transparent decal layer
       if (rtHoveredRoadNid >= 0) {
         const hwPtr = rtNavPosePtr; // reuse 4 bytes of Wasm scratch
-        const nSegs = ex.rt_nav_tile_highlight(rtHoveredRoadNid >>> 0, wx0, wz0, wx1, wz1, ring.w, hwPtr);
+        const nSegs = ex.rt_nav_tile_highlight(rtHoveredRoadNid >>> 0, wx0, wz0, wx1, wz1, dw, hwPtr);
         if (nSegs > 0) {
           const hwPx = Math.max(2.5, new Float32Array(ex.memory.buffer, hwPtr, 1)[0]);
           const segPtr = ex.rt_nav_tile_hl_ptr();
@@ -185,12 +182,10 @@
             }
             wctx.lineCap = "round";
             wctx.lineJoin = "round";
-            // Outer warm amber road glow
-            wctx.strokeStyle = "rgba(251, 191, 36, 0.58)";
+            wctx.strokeStyle = "rgba(251, 191, 36, 0.56)";
             wctx.lineWidth = hwPx * 2.35;
             wctx.stroke();
-            // Bright yellow-cream core strip
-            wctx.strokeStyle = "rgba(254, 249, 195, 0.88)";
+            wctx.strokeStyle = "rgba(254, 249, 195, 0.86)";
             wctx.lineWidth = hwPx * 0.90;
             wctx.stroke();
             wctx.restore();
@@ -198,9 +193,9 @@
         }
       }
 
-      // 2. Paint bilingual oriented road names directly onto the asphalt texture
+      // 2. Draw crisp bilingual oriented road names onto transparent decal layer
       const maxLbl = (r === 0) ? 28 : (r === 1 ? 26 : 18);
-      const nLbl = ex.rt_nav_tile_labels(wx0, wz0, wx1, wz1, ring.w, camRight[0], camRight[2], maxLbl);
+      const nLbl = ex.rt_nav_tile_labels(wx0, wz0, wx1, wz1, dw, camRight[0], camRight[2], maxLbl);
       if (nLbl > 0) {
         const lptr = ex.rt_nav_tile_labels_ptr();
         const lbuf = lptr ? new Float32Array(ex.memory.buffer, lptr, nLbl * 6) : null;
@@ -224,19 +219,19 @@
             wctx.translate(px, py);
             wctx.rotate(ang);
             wctx.font = `700 ${fpx.toFixed(1)}px "Noto Sans TC", "Microsoft JhengHei", ui-sans-serif, system-ui, sans-serif`;
-            wctx.lineWidth = Math.max(isHov ? 3.5 : 2.5, fpx * (isHov ? 0.30 : 0.24));
-            wctx.strokeStyle = isHov ? "rgba(15, 23, 42, 0.96)" : "rgba(15, 23, 42, 0.92)";
+            wctx.lineWidth = Math.max(isHov ? 3.5 : 2.6, fpx * (isHov ? 0.32 : 0.25));
+            wctx.strokeStyle = "rgba(15, 23, 42, 0.96)";
             wctx.fillStyle = isHov ? "#ffffff" : "#f8fafc";
-            const showEn = (r === 0 && !!sName && fpx >= 18);
+            const showEn = (r === 0 && !!sName && fpx >= 14);
             const pyMain = showEn ? -fpx * 0.42 : 0;
             wctx.strokeText(primary, 0, pyMain);
             wctx.fillText(primary, 0, pyMain);
             if (showEn) {
-              const epx = Math.max(10, fpx * 0.52);
+              const epx = Math.max(9, fpx * 0.52);
               wctx.font = `600 ${epx.toFixed(1)}px ui-sans-serif, system-ui, sans-serif`;
-              wctx.lineWidth = Math.max(isHov ? 2.4 : 1.8, epx * (isHov ? 0.30 : 0.24));
+              wctx.lineWidth = Math.max(isHov ? 2.4 : 1.8, epx * (isHov ? 0.32 : 0.25));
               wctx.strokeText(sName, 0, fpx * 0.48);
-              wctx.fillStyle = isHov ? "#ffffff" : "#dbeafe";
+              wctx.fillStyle = isHov ? "#fef08a" : "#dbeafe";
               wctx.fillText(sName, 0, fpx * 0.48);
             }
             wctx.restore();
@@ -244,8 +239,12 @@
         }
       }
 
-      ring.canvasSource = cache.workCanvas;
-      ring.dirty = true;
+      dr.w = dw;
+      dr.h = dh;
+      dr.worldRect = ring.worldRect.slice();
+      dr.canvasSource = cache.workCanvas;
+      dr.dirty = true;
+      cache.baseVersion = ring.baseVersion;
       cache.lastEnabled = true;
       cache.lastHovered = rtHoveredRoadNid;
       cache.lastYaw = yaw;
@@ -261,7 +260,7 @@
         if (isHoverChange) window.__rtRoadTexStats.lastHoverMs = Number(dt.toFixed(2));
         window.__rtRoadTexStats.hoveredNid = rtHoveredRoadNid;
       }
-      state.frame = 0;
+      // Intentionally DO NOT touch state.frame or state.sceneResetSeq — ZERO accumulation reset!
     }
     return anyChanged;
   }
@@ -348,7 +347,6 @@
     rtLastOverlayKey = key;
     rtLastOverlayAt = now;
 
-    // Keep floating 2D DOM pins and 2D highlight canvas hidden on this experimental branch
     if (roadLabelsEl) roadLabelsEl.style.display = "none";
     if (roadHlCanvas) roadHlCanvas.style.display = "none";
 
