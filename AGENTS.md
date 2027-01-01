@@ -3,13 +3,14 @@
 Zero-dependency **C++23** GPU/CPU path tracer (OpenGL 4.3 compute + pure-C++ debug tracer + DIY UI + WebGPU/Wasm preview).
 
 ## Standing Principles
-1. **Capture skill notes:** Record non-obvious bugs, compiler/OS quirks, and workflow tips in `.agents/skills/<name>/SKILL.md` (or `references/`) so future AI sessions never rediscover them.
-2. **Document every folder:** Every directory at every level must have a concise `README.md` (`.github/ABOUT.md` for `.github/`, `SKILL.md` for skill leaf folders) — enforced by `tools/check_docs.py`.
-3. **Automate to save tokens:** Favor zero-dep `tools/` scripts, `Makefile` gates, lean `AGENTS.md` pointers, and on-demand skills over prose repeated in prompts.
-4. **Showcase every new feature:** When adding rendering features, materials, lights, or geometry, add/update a `ScenePreset` (C++ & Web), run `make render-examples` (GPU 512 SPP), visually inspect PNGs, and append to `docs/GALLERY.md` + `README.md`.
-5. **Proactive safe commits:** When a change is safe and passes `make check`, commit and push to `origin/main` proactively.
-6. **Proactive SemVer bumps:** Bump `VERSION` via `tools/bump_version.py <patch|minor|major>`, update `CHANGELOG.md` / `README.md` / `docs/GALLERY.md`, tag `vX.Y.Z`, and push whenever shipping meaningful milestones or fixes.
-7. **Measure every stage:** Log wall-clock timing for every build/pack/render stage and inspect any stage running significantly slower than expected.
+1. **Capture skill notes:** Record non-obvious bugs, quirks, and tips in `.agents/skills/<name>/SKILL.md` so future sessions never rediscover them.
+2. **Document every folder:** Every directory needs a concise `README.md` (`.github/ABOUT.md` for `.github/`, `SKILL.md` for skill leaves) — enforced by `tools/check_docs.py`.
+3. **Automate to save tokens:** Favor zero-dep `tools/` scripts, `Makefile` gates, lean `AGENTS.md` pointers, and on-demand skills.
+4. **Showcase every new feature:** Add/update a `ScenePreset` (C++ & Web), run `make render-examples` (GPU 512 SPP), inspect PNGs, and update `docs/GALLERY.md` + `README.md`.
+5. **Proactive safe commits:** When safe and `make check` passes, commit and push to `origin/main` proactively.
+6. **Proactive SemVer bumps:** Bump `VERSION` via `tools/bump_version.py <patch|minor|major>`, update `CHANGELOG.md`/docs, tag `vX.Y.Z`, and push on milestones/fixes.
+7. **Measure every stage:** Log wall-clock timing for build/pack/render stages and inspect slow outliers.
+8. **Deduplicate via Wasm SSOT:** When C++ and Web share non-trivial logic (loaders, geometry, math, spatial/nav), implement once in C++23 and expose via `src/wasm/wasm_api.cpp` instead of duplicating in JS.
 
 ## Key Paths
 - `VERSION` / `src/version.h` / `CHANGELOG.md` — SemVer 2.0.0 (`tools/bump_version.py`).

@@ -2,6 +2,7 @@
 #include "math/math.h"
 #include "ui/font8x8.h"
 
+#include <cmath>
 #include <cstdarg>
 #include <cstdio>
 #include <span>
@@ -328,6 +329,35 @@ void ui_draw_rect(UiContext& ui, float x, float y, float w, float h,
     draw_rect(ui, x, y, w, h, r, g, b, a);
 }
 
+void ui_draw_tri(UiContext& ui, float x0, float y0, float x1, float y1, float x2, float y2,
+                 float r, float g, float b, float a) {
+    constexpr float kSolidUV = 127.5f / static_cast<float>(kFontAtlasSize);
+    ui.verts.push_back({x0, y0, kSolidUV, kSolidUV, r, g, b, a});
+    ui.verts.push_back({x1, y1, kSolidUV, kSolidUV, r, g, b, a});
+    ui.verts.push_back({x2, y2, kSolidUV, kSolidUV, r, g, b, a});
+}
+
+void ui_draw_line(UiContext& ui, float x0, float y0, float x1, float y1, float thickness,
+                  float r, float g, float b, float a) {
+    const float dx = x1 - x0;
+    const float dy = y1 - y0;
+    const float len = std::sqrt(dx * dx + dy * dy);
+    if (len < 1e-4f) return;
+    const float hw = thickness * 0.5f;
+    const float nx = (-dy / len) * hw;
+    const float ny = (dx / len) * hw;
+    constexpr float kSolidUV = 127.5f / static_cast<float>(kFontAtlasSize);
+    const std::array<UiVertex, 6> v = {{
+        {x0 + nx, y0 + ny, kSolidUV, kSolidUV, r, g, b, a},
+        {x1 + nx, y1 + ny, kSolidUV, kSolidUV, r, g, b, a},
+        {x1 - nx, y1 - ny, kSolidUV, kSolidUV, r, g, b, a},
+        {x0 + nx, y0 + ny, kSolidUV, kSolidUV, r, g, b, a},
+        {x1 - nx, y1 - ny, kSolidUV, kSolidUV, r, g, b, a},
+        {x0 - nx, y0 - ny, kSolidUV, kSolidUV, r, g, b, a},
+    }};
+    ui.verts.insert(ui.verts.end(), v.begin(), v.end());
+}
+
 void ui_draw_text(UiContext& ui, std::string_view text, float x, float y,
                   float scale, float r, float g, float b, float a) {
     draw_text(ui, text, x, y, scale, r, g, b, a);
@@ -349,6 +379,74 @@ void ui_draw_badge(UiContext& ui, float cx, float bottom_y, std::string_view tex
     draw_rect(ui, x, y, 1.0f, h, 0.49f, 0.82f, 0.99f, 0.55f);
     draw_rect(ui, x + w - 1.0f, y, 1.0f, h, 0.49f, 0.82f, 0.99f, 0.55f);
     draw_text(ui, text, x + pad_x, y + pad_y, scale, 0.96f, 0.98f, 1.0f, 1.0f);
+}
+
+void ui_draw_badge_rotated(UiContext& ui, float cx, float cy, std::string_view text,
+                           float angle_rad, float scale, bool highlighted) {
+    if (text.empty()) return;
+    const float gw = 8.0f * scale;
+    const float tw = static_cast<float>(text.size()) * gw;
+    const float pad_x = 6.0f;
+    const float pad_y = 4.0f;
+    const float hw = (tw + pad_x * 2.0f) * 0.5f;
+    const float hh = (gw + pad_y * 2.0f) * 0.5f;
+    const float c = std::cos(angle_rad);
+    const float s = std::sin(angle_rad);
+
+    auto push_rot_quad = [&](float lx0, float ly0, float lx1, float ly1,
+                             float u0, float v0, float u1, float v1,
+                             float r, float g, float b, float a) {
+        const float x00 = cx + lx0 * c - ly0 * s, y00 = cy + lx0 * s + ly0 * c;
+        const float x10 = cx + lx1 * c - ly0 * s, y10 = cy + lx1 * s + ly0 * c;
+        const float x11 = cx + lx1 * c - ly1 * s, y11 = cy + lx1 * s + ly1 * c;
+        const float x01 = cx + lx0 * c - ly1 * s, y01 = cy + lx0 * s + ly1 * c;
+        const std::array<UiVertex, 6> v = {{
+            {x00, y00, u0, v0, r, g, b, a},
+            {x10, y10, u1, v0, r, g, b, a},
+            {x11, y11, u1, v1, r, g, b, a},
+            {x00, y00, u0, v0, r, g, b, a},
+            {x11, y11, u1, v1, r, g, b, a},
+            {x01, y01, u0, v1, r, g, b, a},
+        }};
+        ui.verts.insert(ui.verts.end(), v.begin(), v.end());
+    };
+
+    constexpr float kSolidUV = 127.5f / static_cast<float>(kFontAtlasSize);
+    const float bg_r = highlighted ? 0.14f : 0.05f;
+    const float bg_g = highlighted ? 0.10f : 0.06f;
+    const float bg_b = highlighted ? 0.03f : 0.09f;
+    const float bg_a = highlighted ? 0.92f : 0.80f;
+    const float bd_r = highlighted ? 0.98f : 0.49f;
+    const float bd_g = highlighted ? 0.75f : 0.82f;
+    const float bd_b = highlighted ? 0.14f : 0.99f;
+    const float bd_a = highlighted ? 0.96f : 0.55f;
+    const float bt = highlighted ? 1.5f : 1.0f;
+
+    push_rot_quad(-hw, -hh, hw, hh, kSolidUV, kSolidUV, kSolidUV, kSolidUV, bg_r, bg_g, bg_b, bg_a);
+    push_rot_quad(-hw, -hh, hw, -hh + bt, kSolidUV, kSolidUV, kSolidUV, kSolidUV, bd_r, bd_g, bd_b, bd_a);
+    push_rot_quad(-hw, hh - bt, hw, hh, kSolidUV, kSolidUV, kSolidUV, kSolidUV, bd_r, bd_g, bd_b, bd_a);
+    push_rot_quad(-hw, -hh, -hw + bt, hh, kSolidUV, kSolidUV, kSolidUV, kSolidUV, bd_r, bd_g, bd_b, bd_a);
+    push_rot_quad(hw - bt, -hh, hw, hh, kSolidUV, kSolidUV, kSolidUV, kSolidUV, bd_r, bd_g, bd_b, bd_a);
+
+    constexpr float kInvAtlas = 1.0f / static_cast<float>(kFontAtlasSize);
+    float lx = -hw + pad_x;
+    const float ly = -hh + pad_y;
+    const float tr = highlighted ? 1.0f : 0.96f;
+    const float tg = highlighted ? 0.95f : 0.98f;
+    const float tb = highlighted ? 0.78f : 1.0f;
+    for (const char ch : text) {
+        int idx = static_cast<int>(ch) - 32;
+        if (idx < 0 || idx >= static_cast<int>(kFont8x8.size())) idx = 0;
+        if (idx > 0) {
+            const float gx = static_cast<float>((idx % 16) * 8);
+            const float gy = static_cast<float>((idx / 16) * 8);
+            push_rot_quad(lx, ly, lx + gw, ly + gw,
+                          gx * kInvAtlas, gy * kInvAtlas,
+                          (gx + 8.0f) * kInvAtlas, (gy + 8.0f) * kInvAtlas,
+                          tr, tg, tb, 1.0f);
+        }
+        lx += gw;
+    }
 }
 
 } // namespace rt

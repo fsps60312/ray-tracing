@@ -7,6 +7,25 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.29.0] - 2027-01-01
+
+### Added
+- **Visual compass rose, 3D-road-oriented tilted labels, and interactive hover road highlighting (`tools/taipei/build_road_labels.py`, `assets/taipei/road_labels.json`, `src/ui/nav_overlay.{h,cpp}`, `src/ui/ui.{h,cpp}`, `web/src/{markup.html,styles.css,overlay.js,app.js,controls.js}`):**
+  - Upgraded `assets/taipei/road_labels.json` to **v2**: 6-int anchors `(nid, hw, x100, z100, tx100, tz100)` with local unit road tangents + RDP-simplified (`4 m` tolerance) per-way centerlines `lines` (`5,865` unique bilingual names, `33,490` anchors, `16,702` ways / `52,602` pts, `1647.6 KB` raw / `578.6 KB` zlib).
+  - **Compass dial:** Web preview upgrades the HUD card to a `44×44` inline SVG compass rose (`N`/`E`/`S`/`W` ticks & labels + rotating red/white needle + pivot hub); C++ desktop renders a matching vector compass dial inside the top-right HUD card via new `ui_draw_tri` and `ui_draw_line` primitives.
+  - **3D-perspective-tilted road labels:** Both Web and C++ project local road tangents (`±0.25` world units) through the camera frustum so floating road names tilt naturally to match road orientation (kept upright, clamped to `[-78°, 78°]`).
+  - **Hover road highlighting:** Hovering a road pin highlights the pin in gold/amber and renders its full near-plane-clipped (`zc >= 0.25`) centerline polyline in layered amber glow (`<canvas class="rt-road-hl">` on Web with drag/wheel forwarding through `roadLabelsEl`; rotated OBB hit-testing + 2-pass `ui_draw_line` on C++ desktop).
+
+### Changed
+- **Deduplicated navigation & overlay core via C++23→Wasm SSOT (`src/ui/nav_overlay.{h,cpp}`, `src/wasm/wasm_api.cpp`, `web/src/overlay.js`, `Makefile`):**
+  - Moved TWD97↔WGS84 conversion, heading/pitch, DEM sampling (`NavDemGrid`/`NavGroundSampler`), `RoadLabelIndex` v2 JSON parsing (including `\uXXXX` UTF-8 decoding), 19-road offline fallback, nearest-road lookup, perspective label tilt projection, and near-plane-clipped highlight projection into shared C++23 compiled into `build/rt_core.wasm` (**358,336 B** raw / **137,633 B** zlib, still **3 WASI imports**, `initMem=2 MB`).
+  - Exposed `rt_nav_*` exports in `src/wasm/wasm_api.cpp` and slimmed `web/src/overlay.js` into a thin DOM/Canvas2D presenter with zero duplicated math.
+  - **Measured verification:** `make check` (`ALL CHECKS PASSED`, `jobs=8`, `54 s`), `test_wasm.mjs` `NAV load=13.4 ms` (`anchors=33490`, `lines=16702`, `labels=12`, `hlSegs=39`), Chrome WebGPU Intel Iris Xe **Taipei Overview `62.8 FPS`**, **Taipei Street `68.5 FPS`** (`maxTilt=23.9°`, `hlPixelsOn=10745`, `hlPixelsOff=0`, Export `err=0`, `CLEANUP_REMAINING=0`).
+- **Documented Wasm SSOT maintainability preference (`AGENTS.md`, `.agents/skills/maintain-docs-and-skills/SKILL.md`, `docs/ARCHITECTURE.md`):**
+  - Added Standing Principle 8 in `AGENTS.md` (`3,925/4,096 B`), Standing Rule 4 in `maintain-docs-and-skills/SKILL.md`, and a dedicated section + updated module rows in `docs/ARCHITECTURE.md` (also removing stale WebGL 2 fallback references).
+- **Extended deterministic test suites (`tests/test_cpu_tracer.cpp`, `tools/test_wasm.mjs`, `tools/bench_web.mjs`):**
+  - Added tangent unit-length, polyline, tilted-label, and finite highlight-segment assertions in C++ Test 20 and Wasm Test 3, plus automated tilt-angle, hover-highlight pixel, and compass-rose screenshot compositing checks in `tools/bench_web.mjs`.
+
 ## [0.28.0] - 2027-01-01
 
 ### Added

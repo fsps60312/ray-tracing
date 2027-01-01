@@ -881,10 +881,47 @@ int main() {
         rt::RoadLabelIndex rli;
         require(rli.load_from_file("assets/taipei/road_labels.json"), "load assets/taipei/road_labels.json");
         require(rli.name_count() > 2000u && rli.anchor_count() > 10000u, "road label index populated");
+        require(rli.line_count() > 5000u, "road label highlight polylines populated");
+        bool tangents_ok = true;
+        for (size_t i = 0u; i < rli.anchor_count(); i += 97u) {
+            const auto& a = rli.anchors()[i];
+            if (std::fabs(std::hypot(a.tx, a.tz) - 1.0f) >= 0.06f) {
+                tangents_ok = false;
+                break;
+            }
+        }
+        require(tangents_ok, "road label anchor tangents are unit length");
         const auto nr = rli.find_nearest(16.1f, 11.4f);
         require(nr.found && !nr.primary.empty() && nr.primary_dist_m < 150.0f, "nearest road near Daan found");
-        std::printf("[test] Nav overlay OK (names=%zu anchors=%zu near='%.*s' %.0fm)\n",
-                    rli.name_count(), rli.anchor_count(),
+        require(!rli.lines_for_name(nr.primary_name_idx).empty(), "nearest road has highlight polyline");
+
+        rt::OrbitCamera st_cam{};
+        st_cam.target = {16.1f, 0.25f, 11.4f};
+        st_cam.yaw = -0.5f; st_cam.pitch = 0.06f; st_cam.distance = 1.2f; st_cam.fov_deg = 45.0f;
+        rt::NavViewport vp{};
+        vp.width = 1280.0f; vp.height = 720.0f; vp.max_labels = 12u;
+        rt::NavGroundSampler ground{};
+        std::vector<rt::ProjectedRoadLabel> labels;
+        rli.project_road_labels(st_cam, 25.0f, vp, ground, labels);
+        require(!labels.empty(), "projected street road labels non-empty");
+        bool any_tilted = false;
+        for (const auto& l : labels) {
+            if (std::fabs(l.angle_rad) > 0.02f) { any_tilted = true; break; }
+        }
+        require(any_tilted, "projected street labels include perspective road tilt");
+        std::vector<rt::ScreenSegment> segs;
+        rli.project_road_highlight(labels[0].name_idx, st_cam, vp, ground, segs);
+        bool segs_finite = !segs.empty();
+        for (const auto& s : segs) {
+            if (!std::isfinite(s.x0) || !std::isfinite(s.y0) || !std::isfinite(s.x1) || !std::isfinite(s.y1)) {
+                segs_finite = false;
+                break;
+            }
+        }
+        require(segs_finite, "projected road highlight segments non-empty and finite");
+        std::printf("[test] Nav overlay OK (names=%zu anchors=%zu lines=%zu labels=%zu hl_segs=%zu near='%.*s' %.0fm)\n",
+                    rli.name_count(), rli.anchor_count(), rli.line_count(),
+                    labels.size(), segs.size(),
                     static_cast<int>(nr.primary.size()), nr.primary.data(),
                     static_cast<double>(nr.primary_dist_m));
     }

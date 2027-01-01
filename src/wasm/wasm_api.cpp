@@ -3,7 +3,9 @@
 #include "io/rtp_loader.h"
 #include "scene/camera_script.h"
 #include "scene/scene.h"
+#include "ui/nav_overlay.h"
 
+#include <algorithm>
 #include <cmath>
 #include <cstdint>
 #include <cstdlib>
@@ -26,6 +28,12 @@ static std::vector<std::unique_ptr<WasmSceneSlot>> g_scenes;
 static std::vector<std::unique_ptr<rt::CameraScript>> g_scripts;
 static std::string g_last_error;
 static std::string g_export_json;
+static rt::RoadLabelIndex g_nav_roads;
+static rt::NavDemGrid g_nav_dem;
+static std::vector<rt::ProjectedRoadLabel> g_nav_labels_tmp;
+static std::vector<float> g_nav_labels_buf;
+static std::vector<rt::ScreenSegment> g_nav_hl_tmp;
+static std::vector<float> g_nav_hl_buf;
 
 void set_error(std::string msg) {
     g_last_error = std::move(msg);
@@ -560,4 +568,185 @@ uint32_t rt_camera_export_json(const float* cam_and_light_14,
 RT_EXPORT(rt_export_buf_ptr)
 const char* rt_export_buf_ptr() {
     return g_export_json.c_str();
+}
+
+// --- Navigation & Taipei Road Overlay SSOT C ABI ---
+RT_EXPORT(rt_nav_set_dem)
+void rt_nav_set_dem(const float* heights_m, int32_t nx, int32_t nz,
+                    float x0, float x1, float z0, float z1) {
+    if (!heights_m || nx < 2 || nz < 2 || x1 <= x0 || z1 <= z0) return;
+    const size_t n = static_cast<size_t>(nx) * static_cast<size_t>(nz);
+    g_nav_dem.heights_m.assign(heights_m, heights_m + n);
+    g_nav_dem.nx = nx;
+    g_nav_dem.nz = nz;
+    g_nav_dem.x0 = x0;
+    g_nav_dem.x1 = x1;
+    g_nav_dem.z0 = z0;
+    g_nav_dem.z1 = z1;
+}
+
+RT_EXPORT(rt_nav_load_json)
+int32_t rt_nav_load_json(const uint8_t* ptr, uint32_t len) {
+    if (!ptr || len == 0u) return 0;
+    if (!g_nav_roads.load_from_json(safe_sv(ptr, len), false)) return 0;
+    return static_cast<int32_t>(g_nav_roads.anchor_count());
+}
+
+RT_EXPORT(rt_nav_load_fallback)
+int32_t rt_nav_load_fallback() {
+    g_nav_roads.load_fallback_taipei(false);
+    return static_cast<int32_t>(g_nav_roads.anchor_count());
+}
+
+RT_EXPORT(rt_nav_anchor_count)
+uint32_t rt_nav_anchor_count() {
+    return static_cast<uint32_t>(g_nav_roads.anchor_count());
+}
+
+RT_EXPORT(rt_nav_line_count)
+uint32_t rt_nav_line_count() {
+    return static_cast<uint32_t>(g_nav_roads.line_count());
+}
+
+RT_EXPORT(rt_nav_name_primary_ptr)
+const char* rt_nav_name_primary_ptr(uint32_t nid) {
+    const auto& ns = g_nav_roads.names();
+    return (nid < ns.size()) ? ns[nid].primary.c_str() : "";
+}
+RT_EXPORT(rt_nav_name_primary_len)
+uint32_t rt_nav_name_primary_len(uint32_t nid) {
+    const auto& ns = g_nav_roads.names();
+    return (nid < ns.size()) ? static_cast<uint32_t>(ns[nid].primary.size()) : 0u;
+}
+RT_EXPORT(rt_nav_name_secondary_ptr)
+const char* rt_nav_name_secondary_ptr(uint32_t nid) {
+    const auto& ns = g_nav_roads.names();
+    return (nid < ns.size()) ? ns[nid].secondary.c_str() : "";
+}
+RT_EXPORT(rt_nav_name_secondary_len)
+uint32_t rt_nav_name_secondary_len(uint32_t nid) {
+    const auto& ns = g_nav_roads.names();
+    return (nid < ns.size()) ? static_cast<uint32_t>(ns[nid].secondary.size()) : 0u;
+}
+
+RT_EXPORT(rt_nav_query_pose)
+void rt_nav_query_pose(float tx, float ty, float tz,
+                       float yaw, float pitch, float dist, float fov,
+                       int32_t is_taipei, double* out12) {
+    if (!out12) return;
+    std::memset(out12, 0, sizeof(double) * 12u);
+    rt::OrbitCamera cam{};
+    cam.target = {tx, ty, tz};
+    cam.yaw = yaw;
+    cam.pitch = pitch;
+    cam.distance = dist;
+    cam.fov_deg = fov;
+    const rt::Vec3 eye = cam.position();
+    const rt::CameraHeading hdg = rt::compute_camera_heading(cam);
+    out12[0] = static_cast<double>(hdg.heading_deg);
+    out12[1] = static_cast<double>(hdg.pitch_deg);
+    out12[2] = static_cast<double>(hdg.cardinal_idx);
+    out12[3] = static_cast<double>(eye.x);
+    out12[4] = static_cast<double>(eye.y);
+    out12[5] = static_cast<double>(eye.z);
+    out12[9] = -1.0;
+    out12[11] = -1.0;
+    if (is_taipei != 0) {
+        const rt::GeoLatLon ll = rt::world_xz_to_wgs84(eye.x, eye.z);
+        const float gy = g_nav_dem.sample_y(eye.x, eye.z);
+        const float alt_m = std::max(0.0f, (eye.y - gy) * 100.0f);
+        out12[6] = ll.lat;
+        out12[7] = ll.lon;
+        out12[8] = static_cast<double>(alt_m);
+        if (g_nav_roads.loaded()) {
+            const rt::NearestRoadResult nr = g_nav_roads.find_nearest(eye.x, eye.z);
+            if (nr.found) {
+                out12[9] = static_cast<double>(nr.primary_name_idx);
+                out12[10] = static_cast<double>(nr.primary_dist_m);
+                if (nr.has_cross) out12[11] = static_cast<double>(nr.cross_name_idx);
+            }
+        }
+    }
+}
+
+RT_EXPORT(rt_nav_project_labels)
+int32_t rt_nav_project_labels(float tx, float ty, float tz,
+                              float yaw, float pitch, float dist, float fov,
+                              float alt_m,
+                              float vp_left, float vp_top, float vp_w, float vp_h,
+                              int32_t max_labels) {
+    if (!g_nav_roads.loaded() || max_labels <= 0) {
+        g_nav_labels_buf.clear();
+        return 0;
+    }
+    rt::OrbitCamera cam{};
+    cam.target = {tx, ty, tz};
+    cam.yaw = yaw;
+    cam.pitch = pitch;
+    cam.distance = dist;
+    cam.fov_deg = fov;
+    rt::NavViewport vp{};
+    vp.left = vp_left;
+    vp.top = vp_top;
+    vp.width = vp_w;
+    vp.height = vp_h;
+    vp.min_sep_x = 118.0f;
+    vp.min_sep_y = 28.0f;
+    vp.max_labels = static_cast<size_t>(max_labels);
+    const rt::NavGroundSampler ground{nullptr, &g_nav_dem};
+    g_nav_roads.project_road_labels(cam, alt_m, vp, ground, g_nav_labels_tmp);
+    g_nav_labels_buf.resize(g_nav_labels_tmp.size() * 5u);
+    constexpr float kRadToDeg = 180.0f / 3.14159265358979323846f;
+    for (size_t i = 0u; i < g_nav_labels_tmp.size(); ++i) {
+        const auto& l = g_nav_labels_tmp[i];
+        g_nav_labels_buf[i * 5u + 0u] = static_cast<float>(l.name_idx);
+        g_nav_labels_buf[i * 5u + 1u] = static_cast<float>(l.hw_class);
+        g_nav_labels_buf[i * 5u + 2u] = l.sx;
+        g_nav_labels_buf[i * 5u + 3u] = l.sy;
+        g_nav_labels_buf[i * 5u + 4u] = l.angle_rad * kRadToDeg;
+    }
+    return static_cast<int32_t>(g_nav_labels_tmp.size());
+}
+
+RT_EXPORT(rt_nav_labels_ptr)
+const float* rt_nav_labels_ptr() {
+    return g_nav_labels_buf.empty() ? nullptr : g_nav_labels_buf.data();
+}
+
+RT_EXPORT(rt_nav_project_highlight)
+int32_t rt_nav_project_highlight(uint32_t nid,
+                                 float tx, float ty, float tz,
+                                 float yaw, float pitch, float dist, float fov,
+                                 float vp_left, float vp_top, float vp_w, float vp_h) {
+    if (!g_nav_roads.loaded()) {
+        g_nav_hl_buf.clear();
+        return 0;
+    }
+    rt::OrbitCamera cam{};
+    cam.target = {tx, ty, tz};
+    cam.yaw = yaw;
+    cam.pitch = pitch;
+    cam.distance = dist;
+    cam.fov_deg = fov;
+    rt::NavViewport vp{};
+    vp.left = vp_left;
+    vp.top = vp_top;
+    vp.width = vp_w;
+    vp.height = vp_h;
+    const rt::NavGroundSampler ground{nullptr, &g_nav_dem};
+    g_nav_roads.project_road_highlight(nid, cam, vp, ground, g_nav_hl_tmp);
+    g_nav_hl_buf.resize(g_nav_hl_tmp.size() * 4u);
+    for (size_t i = 0u; i < g_nav_hl_tmp.size(); ++i) {
+        const auto& s = g_nav_hl_tmp[i];
+        g_nav_hl_buf[i * 4u + 0u] = s.x0;
+        g_nav_hl_buf[i * 4u + 1u] = s.y0;
+        g_nav_hl_buf[i * 4u + 2u] = s.x1;
+        g_nav_hl_buf[i * 4u + 3u] = s.y1;
+    }
+    return static_cast<int32_t>(g_nav_hl_tmp.size());
+}
+
+RT_EXPORT(rt_nav_hl_ptr)
+const float* rt_nav_hl_ptr() {
+    return g_nav_hl_buf.empty() ? nullptr : g_nav_hl_buf.data();
 }

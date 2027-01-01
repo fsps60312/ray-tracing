@@ -12,6 +12,7 @@ description: >-
 1. **Every folder at every depth** must contain a concise `README.md` (`.github/` uses `ABOUT.md` so it never overrides root `README.md`; skill leaf folders under `.agents/skills/<name>/` use `SKILL.md`).
 2. **Keep `AGENTS.md` lean (< 4 KB)** so always-on context stays cheap; put detailed procedures and learned edge cases in `.agents/skills/<name>/SKILL.md` (or `references/`).
 3. **Zero-dependency tools:** Prefer small stdlib-only Python scripts in `tools/` or C++23 CLI utilities wired into `Makefile` so repetitive tasks become one command.
+4. **Prefer Wasm SSOT over JS duplication:** When adding features shared by C++ desktop and Web, place core logic in C++23 (guarding file I/O with `#ifndef __wasm__` so WASI imports stay minimal) and expose a thin C ABI in `src/wasm/wasm_api.cpp` with a thin DOM/Canvas presenter in `web/src/`.
 
 ## Checklist When Adding a Folder or Discovering a Pitfall
 1. Add a concise `README.md` (10–25 lines) with:

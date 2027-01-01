@@ -175,11 +175,71 @@ async function main() {
     ex.rt_scene_destroy(h);
   }
 
+  // Test 3: Wasm SSOT Navigation Overlay (road_labels.json v2, TWD97->WGS84, tilted labels, highlight segments)
+  const labelsPath = path.resolve("assets/taipei/road_labels.json");
+  if (fs.existsSync(labelsPath)) {
+    const lb = fs.readFileSync(labelsPath);
+    const lp = ex.rt_alloc(lb.length);
+    new Uint8Array(ex.memory.buffer).set(lb, lp);
+    const tn0 = performance.now();
+    const anchorCount = ex.rt_nav_load_json(lp, lb.length);
+    const navLoadMs = performance.now() - tn0;
+    ex.rt_free(lp);
+    const lineCount = ex.rt_nav_line_count();
+    assert(anchorCount > 10000, `Expected >10000 nav anchors, got ${anchorCount}`);
+    assert(lineCount > 5000, `Expected >5000 nav highlight ways, got ${lineCount}`);
+
+    const qPtr = ex.rt_alloc(12 * 8);
+    ex.rt_nav_query_pose(0.0, 0.5, -1.0, 0.0, 0.0, 1.0, 45.0, 1, qPtr);
+    const q0 = new Float64Array(ex.memory.buffer, qPtr, 12);
+    assert(Math.abs(q0[6] - 25.0478) < 1e-4 && Math.abs(q0[7] - 121.5170) < 1e-4, `Taipei origin mismatch: ${q0[6]}, ${q0[7]}`);
+    assert(q0[2] === 0, `Expected heading cardinal 0 (N), got ${q0[2]}`);
+
+    ex.rt_nav_query_pose(16.1, 0.25, 11.4, -0.5, 0.06, 1.2, 45.0, 1, qPtr);
+    const q1 = new Float64Array(ex.memory.buffer, qPtr, 12);
+    const pNid = Math.round(q1[9]);
+    assert(pNid >= 0 && q1[10] < 150.0, `Expected nearest road near Daan, got nid=${pNid} dist=${q1[10]}`);
+    const pPtr = ex.rt_nav_name_primary_ptr(pNid >>> 0);
+    const pLen = ex.rt_nav_name_primary_len(pNid >>> 0);
+    const pName = dec.decode(new Uint8Array(ex.memory.buffer, pPtr, pLen));
+    assert(pName.length > 0, "Nearest road primary name must be non-empty UTF-8");
+    ex.rt_free(qPtr);
+
+    const nLbl = ex.rt_nav_project_labels(16.1, 0.25, 11.4, -0.5, 0.06, 1.2, 45.0, 25.0, 0, 0, 1280, 720, 12);
+    assert(nLbl > 0, `Expected projected street labels > 0, got ${nLbl}`);
+    const lblArr = new Float32Array(ex.memory.buffer, ex.rt_nav_labels_ptr(), nLbl * 5);
+    let anyTilted = false;
+    for (let i = 0; i < nLbl; i++) {
+      if (Math.abs(lblArr[i * 5 + 4]) > 1.0) { anyTilted = true; break; }
+    }
+    assert(anyTilted, "Expected at least one tilted street label (>1 deg)");
+
+    const firstNid = lblArr[0] >>> 0;
+    const nSegs = ex.rt_nav_project_highlight(firstNid, 16.1, 0.25, 11.4, -0.5, 0.06, 1.2, 45.0, 0, 0, 1280, 720);
+    assert(nSegs > 0, `Expected highlight segments > 0, got ${nSegs}`);
+    const segArr = new Float32Array(ex.memory.buffer, ex.rt_nav_hl_ptr(), nSegs * 4);
+    for (let i = 0; i < segArr.length; i++) {
+      assert(Number.isFinite(segArr[i]), `Non-finite highlight coordinate at ${i}`);
+    }
+    report.nav = {
+      loadMs: Number(navLoadMs.toFixed(1)),
+      anchors: anchorCount,
+      lines: lineCount,
+      projectedLabels: nLbl,
+      highlightSegs: nSegs,
+      near: pName,
+    };
+  }
+
   report.ok = true;
   if (flagJson) {
     console.log(JSON.stringify(report));
   } else {
     console.log(`[test_wasm] OK compile=${report.compileInitMs}ms initMem=${report.initMemMB}MB imports=${report.imports.length} exports=${report.exportCount} camErr=${report.cameraRoundTripMaxErr}`);
+    if (report.nav) {
+      const n = report.nav;
+      console.log(`[test_wasm] NAV load=${n.loadMs}ms anchors=${n.anchors} lines=${n.lines} labels=${n.projectedLabels} hlSegs=${n.highlightSegs} near='${n.near}'`);
+    }
     if (report.rtp) {
       const r = report.rtp;
       console.log(`[test_wasm] RTP load=${r.loadMs}ms (${r.overviewTris} tri) | lod=${r.lodMs}ms (${r.streetTris} tri, dMem=${r.rebuildDeltaMB}MB) | gnd3=${r.ground3RingMs}ms (T${r.detailTier} ${r.detailRes}px) | peakMem=${r.finalMemMB}MB`);

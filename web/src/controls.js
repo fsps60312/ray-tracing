@@ -124,11 +124,14 @@
     state.overlayEnabled = !!enabled;
     if (navOverlayEl) navOverlayEl.style.display = state.overlayEnabled ? "flex" : "none";
     if (roadLabelsEl) roadLabelsEl.style.display = state.overlayEnabled ? "block" : "none";
+    if (roadHlCanvas) roadHlCanvas.style.display = state.overlayEnabled ? "block" : "none";
     if (overlayBtn) overlayBtn.setAttribute("aria-pressed", state.overlayEnabled ? "true" : "false");
     if (overlayChk) overlayChk.checked = state.overlayEnabled;
     if (state.overlayEnabled) {
       if (rtIsTaipeiScene()) ensureRoadLabelsLoaded();
       updateNavOverlay(true);
+    } else if (typeof rtClearHoveredRoad === "function") {
+      rtClearHoveredRoad();
     }
     if (announce) showToast(state.overlayEnabled ? "Overlay: On" : "Overlay: Off");
   }
@@ -264,7 +267,7 @@
   };
   canvas.addEventListener("contextmenu", e => e.preventDefault());
   canvas.addEventListener("dblclick", () => loadScene(state.sceneId));
-  canvas.addEventListener("pointerdown", e => {
+  const onCanvasPointerDown = e => {
     canvas.focus({ preventScroll: true });
     try { canvas.setPointerCapture(e.pointerId); } catch {}
     pointers.set(e.pointerId, { x: e.clientX, y: e.clientY });
@@ -276,7 +279,9 @@
     } else if (pointers.size >= 3) {
       pointerButtonPan = false; downMoved = true; updateThreeFingerAnchor();
     }
-  });
+  };
+  canvas.addEventListener("pointerdown", onCanvasPointerDown);
+  if (roadLabelsEl) roadLabelsEl.addEventListener("pointerdown", onCanvasPointerDown);
   canvas.addEventListener("pointermove", e => {
     const prev = pointers.get(e.pointerId); if (!prev) return;
     const dx = e.clientX - prev.x, dy = e.clientY - prev.y;
@@ -322,7 +327,7 @@
   };
   canvas.addEventListener("pointerup", endPointer);
   canvas.addEventListener("pointercancel", endPointer);
-  canvas.addEventListener("wheel", e => {
+  const onCanvasWheel = e => {
     e.preventDefault();
     const sc = e.deltaMode === 1 ? 16 : (e.deltaMode === 2 ? 320 : 1);
     const dx = e.deltaX * sc, dy = e.deltaY * sc;
@@ -332,7 +337,9 @@
       if (dx !== 0) panCamera(-dx * 0.65, 0);
       if (dy !== 0) zoomCamera(-Math.max(-2.5, Math.min(2.5, dy / 100.0)));
     }
-  }, { passive: false });
+  };
+  canvas.addEventListener("wheel", onCanvasWheel, { passive: false });
+  if (roadLabelsEl) roadLabelsEl.addEventListener("wheel", onCanvasWheel, { passive: false });
 
   const heldKeys = new Set(); let shiftHeld = false;
   const isTyping = el => el && (el.tagName === "INPUT" || el.tagName === "SELECT" || el.tagName === "TEXTAREA");

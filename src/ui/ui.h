@@ -55,8 +55,14 @@ bool ui_slider_int(UiContext& ui, std::string_view label, int& value, int min_v,
 // Non-interactive HUD drawing primitives (do not block viewport mouse input)
 void ui_draw_rect(UiContext& ui, float x, float y, float w, float h,
                   float r, float g, float b, float a);
+void ui_draw_tri(UiContext& ui, float x0, float y0, float x1, float y1, float x2, float y2,
+                 float r, float g, float b, float a);
+void ui_draw_line(UiContext& ui, float x0, float y0, float x1, float y1, float thickness,
+                  float r, float g, float b, float a);
 void ui_draw_text(UiContext& ui, std::string_view text, float x, float y,
                   float scale, float r, float g, float b, float a = 1.0f);
 void ui_draw_badge(UiContext& ui, float cx, float bottom_y, std::string_view text, float scale = 1.25f);
+void ui_draw_badge_rotated(UiContext& ui, float cx, float cy, std::string_view text,
+                           float angle_rad, float scale = 1.25f, bool highlighted = false);
 
 } // namespace rt

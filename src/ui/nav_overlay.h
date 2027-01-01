@@ -11,6 +11,7 @@
 namespace rt {
 
 struct UiContext;
+struct RtgDecoded;
 
 struct GeoLatLon {
     double lat = 0.0;
@@ -20,28 +21,93 @@ struct GeoLatLon {
 struct CameraHeading {
     float heading_deg = 0.0f; // 0=N, 90=E, 180=S, 270=W (+X=East, -Z=North)
     float pitch_deg = 0.0f;
+    int cardinal_idx = 0;     // 0=N, 1=NE, 2=E, 3=SE, 4=S, 5=SW, 6=W, 7=NW
     const char* cardinal = "N";
+};
+
+struct NavDemGrid {
+    std::vector<float> heights_m;
+    int nx = 0;
+    int nz = 0;
+    float x0 = 0.0f;
+    float x1 = 0.0f;
+    float z0 = 0.0f;
+    float z1 = 0.0f;
+
+    [[nodiscard]] float sample_y(float x, float z) const noexcept;
+};
+
+struct NavGroundSampler {
+    const RtgDecoded* rtg = nullptr;
+    const NavDemGrid* grid = nullptr;
+
+    [[nodiscard]] float sample_y(float x, float z) const noexcept;
+};
+
+struct RoadName {
+    std::string primary;
+    std::string secondary;
 };
 
 struct NearestRoadResult {
     std::string_view primary;
+    std::string_view primary_en;
+    uint32_t primary_name_idx = 0u;
     float primary_dist_m = 0.0f;
     std::string_view cross;
+    uint32_t cross_name_idx = 0u;
     float cross_dist_m = 0.0f;
+    bool has_cross = false;
     bool found = false;
 };
 
+struct ProjectedRoadLabel {
+    uint32_t name_idx = 0u;
+    uint8_t hw_class = 0u;
+    float sx = 0.0f;
+    float sy = 0.0f;
+    float angle_rad = 0.0f;
+    float score = 0.0f;
+};
+
+struct NavViewport {
+    float left = 0.0f;
+    float top = 0.0f;
+    float width = 1280.0f;
+    float height = 720.0f;
+    float min_x = 0.0f;
+    float avoid_right_x = 1e9f;
+    float avoid_top_y = -1e9f;
+    float min_sep_x = 118.0f;
+    float min_sep_y = 28.0f;
+    size_t max_labels = 12u;
+};
+
+struct ScreenSegment {
+    float x0 = 0.0f;
+    float y0 = 0.0f;
+    float x1 = 0.0f;
+    float y1 = 0.0f;
+};
+
 [[nodiscard]] GeoLatLon world_xz_to_wgs84(float x, float z) noexcept;
+[[nodiscard]] int compute_cardinal_index(float heading_deg) noexcept;
 [[nodiscard]] CameraHeading compute_camera_heading(const OrbitCamera& cam) noexcept;
 
 class RoadLabelIndex {
 public:
-    bool load_from_file(const std::string& path);
-    bool load_default_taipei();
+    bool load_from_json(std::string_view json, bool ascii_only = true);
+    void load_fallback_taipei(bool ascii_only = true);
+
+#ifndef __wasm__
+    bool load_from_file(const std::string& path, bool ascii_only = true);
+    bool load_default_taipei(bool ascii_only = true);
+#endif
 
     [[nodiscard]] bool loaded() const noexcept { return !anchors_.empty(); }
     [[nodiscard]] size_t name_count() const noexcept { return names_.size(); }
     [[nodiscard]] size_t anchor_count() const noexcept { return anchors_.size(); }
+    [[nodiscard]] size_t line_count() const noexcept { return line_count_; }
     [[nodiscard]] NearestRoadResult find_nearest(float ex, float ez) const;
 
     struct Anchor {
@@ -49,12 +115,34 @@ public:
         uint8_t hw_class = 0u;
         float x = 0.0f;
         float z = 0.0f;
+        float tx = 1.0f;
+        float tz = 0.0f;
     };
 
-    [[nodiscard]] const std::vector<std::string>& names() const noexcept { return names_; }
+    struct Polyline {
+        std::vector<float> xz; // interleaved x0, z0, x1, z1, ... in world units
+    };
+
+    [[nodiscard]] const std::vector<RoadName>& names() const noexcept { return names_; }
     [[nodiscard]] const std::vector<Anchor>& anchors() const noexcept { return anchors_; }
     [[nodiscard]] const std::vector<uint32_t>& major_indices() const noexcept { return major_indices_; }
     [[nodiscard]] const std::unordered_map<int64_t, std::vector<uint32_t>>& grid() const noexcept { return grid_; }
+    [[nodiscard]] const std::vector<Polyline>& lines_for_name(uint32_t name_idx) const noexcept {
+        static const std::vector<Polyline> kEmpty;
+        return name_idx < lines_by_name_.size() ? lines_by_name_[name_idx] : kEmpty;
+    }
+
+    void project_road_labels(const OrbitCamera& cam,
+                             float alt_m,
+                             const NavViewport& vp,
+                             const NavGroundSampler& ground,
+                             std::vector<ProjectedRoadLabel>& out) const;
+
+    void project_road_highlight(uint32_t name_idx,
+                                const OrbitCamera& cam,
+                                const NavViewport& vp,
+                                const NavGroundSampler& ground,
+                                std::vector<ScreenSegment>& out) const;
 
     static constexpr float kCellSize = 2.0f; // 200 m spatial hash buckets
     [[nodiscard]] static int64_t cell_key(int cx, int cz) noexcept {
@@ -62,12 +150,18 @@ public:
     }
 
 private:
-    std::vector<std::string> names_;
+    void clear();
+    void add_anchor_internal(uint32_t name_idx, uint8_t hw_class, float x, float z, float tx, float tz);
+
+    std::vector<RoadName> names_;
     std::vector<Anchor> anchors_;
     std::vector<uint32_t> major_indices_;
     std::unordered_map<int64_t, std::vector<uint32_t>> grid_;
+    std::vector<std::vector<Polyline>> lines_by_name_;
+    size_t line_count_ = 0u;
 };
 
+#if !defined(RT_NAV_NO_UI) && !defined(__wasm__)
 void draw_nav_overlay(UiContext& ui,
                       const Scene& scene,
                       std::string_view scene_name,
@@ -76,5 +170,6 @@ void draw_nav_overlay(UiContext& ui,
                       int fb_width,
                       int fb_height,
                       float left_panel_right_x = 344.0f);
+#endif
 
 } // namespace rt

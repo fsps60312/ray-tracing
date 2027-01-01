@@ -333,16 +333,43 @@ function buildBodyHarness(mode, cfg) {
       await log("Taipei Street replay=" + out.timings.streetReplayReadyMs + "ms | steady=\\"" + out.stats.taipeiStreetSteady + "\\"");
 
       const stPins = Array.from(document.querySelectorAll(".rt-road-pin")).filter((el) => el.style.display !== "none");
+      const pinAngles = stPins.map((el) => parseFloat(el.dataset.angle || "0"));
+      const maxAbsTiltDeg = pinAngles.reduce((m, a) => Math.max(m, Math.abs(a)), 0);
       out.overlayStreet = {
         heading: (navHeading.textContent || "").trim(),
         pos: (navPos.textContent || "").trim(),
         road: (navRoad.textContent || "").trim(),
         visiblePins: stPins.length,
-        pinSample: stPins.slice(0, 5).map((el) => (el.textContent || "").trim()),
+        maxAbsTiltDeg: Number(maxAbsTiltDeg.toFixed(1)),
+        pinSample: stPins.slice(0, 5).map((el) => (el.textContent || "").trim() + "@" + (el.dataset.angle || "0") + "deg"),
       };
-      await log("Overlay ON (street): " + out.overlayStreet.heading + " | " + out.overlayStreet.road + " | pins=" + stPins.length + " " + JSON.stringify(out.overlayStreet.pinSample));
+      if (!(stPins.length > 0 && maxAbsTiltDeg > 1.0)) {
+        throw new Error("Expected tilted road pins (>1 deg) on Taipei Street: " + JSON.stringify(out.overlayStreet));
+      }
+      await log("Overlay ON (street): " + out.overlayStreet.heading + " | " + out.overlayStreet.road + " | pins=" + stPins.length + " maxTilt=" + out.overlayStreet.maxAbsTiltDeg + "deg " + JSON.stringify(out.overlayStreet.pinSample));
 
-      // Composite WebGPU canvas + overlay card & projected road pins into wasm_taipei_overlay.png for visual inspection
+      // Test interactive hover road highlighting on the first visible road pin
+      const hlCanvas = document.querySelector('[data-role="road-hl"]');
+      if (!hlCanvas) throw new Error("Missing [data-role=road-hl] highlight canvas");
+      const countHlPixels = () => {
+        if (!hlCanvas.width || !hlCanvas.height) return 0;
+        const hctx = hlCanvas.getContext("2d");
+        const imgd = hctx.getImageData(0, 0, hlCanvas.width, hlCanvas.height).data;
+        let nz = 0;
+        for (let i = 3; i < imgd.length; i += 4) if (imgd[i] > 16) nz++;
+        return nz;
+      };
+      const hoverPin = stPins[0];
+      hoverPin.dispatchEvent(new PointerEvent("pointerenter", { bubbles: false, pointerType: "mouse" }));
+      await sleep(120);
+      const hlPixelsOn = countHlPixels();
+      const hoverClassOn = hoverPin.classList.contains("rt-road-pin-hover");
+      out.roadHighlight = { hoveredPin: (hoverPin.textContent || "").trim(), hoverClassOn, hlPixelsOn, hlPixelsOff: -1 };
+      if (!hoverClassOn || hlPixelsOn <= 20) {
+        throw new Error("Hover road highlight failed to render: " + JSON.stringify(out.roadHighlight));
+      }
+
+      // Composite WebGPU canvas + road-hl canvas + tilted road pins + compass-rose nav card into wasm_taipei_overlay.png
       if (CFG.captureShots && typeof GPUQueue !== "undefined") {
         const bgUrl = await new Promise((resolve) => {
           const timer = setTimeout(() => { window.__rtShotResolve = null; resolve(""); }, 3000);
@@ -356,49 +383,88 @@ function buildBodyHarness(mode, cfg) {
           cc.width = img.width; cc.height = img.height;
           const g = cc.getContext("2d");
           g.drawImage(img, 0, 0);
+          if (hlCanvas.width > 0 && hlCanvas.height > 0) {
+            g.drawImage(hlCanvas, 0, 0, cc.width, cc.height);
+          }
           const sr = stageEl.getBoundingClientRect();
           const sx = img.width / Math.max(1, sr.width);
           const sy = img.height / Math.max(1, sr.height);
-          // Draw projected road pins
-          g.font = "600 13px ui-sans-serif, system-ui, sans-serif";
+          // Draw rotated road pins
           g.textAlign = "center";
           for (const el of stPins) {
+            const isHov = el.classList.contains("rt-road-pin-hover");
+            const tf = el.style.transform || "";
+            const tm = /translate\\(([-\\d.]+)px,\\s*([-\\d.]+)px\\)/.exec(tf);
             const pr = el.getBoundingClientRect();
-            const px = (pr.left - sr.left + pr.width * 0.5) * sx;
-            const py = (pr.top - sr.top + pr.height * 0.5) * sy;
+            const px = (tm ? parseFloat(tm[1]) : (pr.left - sr.left + pr.width * 0.5)) * sx;
+            const py = (tm ? parseFloat(tm[2]) : (pr.top - sr.top + pr.height * 0.5)) * sy;
+            const angRad = (parseFloat(el.dataset.angle || "0") * Math.PI) / 180.0;
             const zh = (el.children[0]?.textContent || "").trim();
             const en = (el.children[1]?.textContent || "").trim();
+            g.font = "600 13px ui-sans-serif, system-ui, sans-serif";
             const w = Math.max(g.measureText(zh).width, en ? g.measureText(en).width * 0.85 : 0) + 18;
             const h = en ? 34 : 22;
-            g.fillStyle = "rgba(11,14,20,0.78)";
-            g.strokeStyle = "rgba(125,211,252,0.55)";
-            g.lineWidth = 1.5;
-            g.beginPath(); g.roundRect(px - w * 0.5, py - h * 0.5, w, h, 6); g.fill(); g.stroke();
-            g.fillStyle = "#f8fafc";
-            g.fillText(zh, px, en ? py - 3 : py + 4);
-            if (en) { g.fillStyle = "#bae6fd"; g.font = "400 10.5px ui-sans-serif, system-ui, sans-serif"; g.fillText(en, px, py + 11); g.font = "600 13px ui-sans-serif, system-ui, sans-serif"; }
+            g.save();
+            g.translate(px, py);
+            g.rotate(angRad);
+            g.fillStyle = isHov ? "rgba(28,22,10,0.92)" : "rgba(11,14,20,0.78)";
+            g.strokeStyle = isHov ? "rgba(251,191,36,0.96)" : "rgba(125,211,252,0.55)";
+            g.lineWidth = isHov ? 2.2 : 1.5;
+            g.beginPath(); g.roundRect(-w * 0.5, -h * 0.5, w, h, 6); g.fill(); g.stroke();
+            g.fillStyle = isHov ? "#fef3c7" : "#f8fafc";
+            g.fillText(zh, 0, en ? -3 : 4);
+            if (en) { g.fillStyle = isHov ? "#fde68a" : "#bae6fd"; g.font = "400 10.5px ui-sans-serif, system-ui, sans-serif"; g.fillText(en, 0, 11); }
+            g.restore();
           }
-          // Draw top-left nav card matching wrapped HTML card
+          // Draw top-left nav card with compass rose
           const zhLine = navRoad.firstChild && navRoad.firstChild.nodeType === 3 ? navRoad.firstChild.textContent : out.overlayStreet.road;
           const enEl = navRoad.querySelector(".rt-nav-road-en");
           const enLine = enEl ? enEl.textContent : "";
           g.textAlign = "left";
           g.font = "600 13px ui-monospace, monospace";
-          const cardW = Math.min(540, Math.max(410, g.measureText(zhLine).width + 32, g.measureText(out.overlayStreet.pos).width + 32, enLine ? g.measureText(enLine).width + 32 : 0));
-          const cardH = enLine ? 92 : 74;
+          const textX = 82;
+          const cardW = Math.min(580, Math.max(430, textX + g.measureText(zhLine).width + 24, textX + g.measureText(out.overlayStreet.pos).width + 24, enLine ? textX + g.measureText(enLine).width + 24 : 0));
+          const cardH = enLine ? 96 : 80;
           g.fillStyle = "rgba(11,14,20,0.82)";
           g.strokeStyle = "rgba(58,74,102,0.9)";
+          g.lineWidth = 1.5;
           g.beginPath(); g.roundRect(14, 14, cardW, cardH, 10); g.fill(); g.stroke();
+          // Compass rose inside card
+          const cx = 48, cy = 14 + cardH * 0.5, cr = 23;
+          g.fillStyle = "rgba(15,23,42,0.90)";
+          g.strokeStyle = "rgba(148,163,184,0.70)";
+          g.beginPath(); g.arc(cx, cy, cr, 0, Math.PI * 2); g.fill(); g.stroke();
+          g.font = "700 8.5px ui-sans-serif, sans-serif"; g.textAlign = "center";
+          g.fillStyle = "#f87171"; g.fillText("N", cx, cy - cr + 10);
+          g.fillStyle = "#94a3b8"; g.fillText("S", cx, cy + cr - 4);
+          g.fillText("E", cx + cr - 6, cy + 3); g.fillText("W", cx - cr + 6, cy + 3);
+          const hMatch = /(\\d{3})\\u00b0/.exec(out.overlayStreet.heading);
+          const hRad = ((hMatch ? parseInt(hMatch[1], 10) : 0) * Math.PI) / 180.0;
+          g.save(); g.translate(cx, cy); g.rotate(hRad);
+          g.fillStyle = "#f87171"; g.beginPath(); g.moveTo(0, -13); g.lineTo(4, 0); g.lineTo(0, -2.5); g.lineTo(-4, 0); g.closePath(); g.fill();
+          g.fillStyle = "#cbd5e1"; g.beginPath(); g.moveTo(0, 13); g.lineTo(4, 0); g.lineTo(0, 2.5); g.lineTo(-4, 0); g.closePath(); g.fill();
+          g.fillStyle = "#f8fafc"; g.beginPath(); g.arc(0, 0, 2.2, 0, Math.PI * 2); g.fill();
+          g.restore();
+          // Text telemetry
+          g.textAlign = "left";
           g.fillStyle = "#f1f5f9"; g.font = "700 15px ui-monospace, monospace";
-          g.fillText(out.overlayStreet.heading, 28, 36);
+          g.fillText(out.overlayStreet.heading, textX, 36);
           g.fillStyle = "#cbd5e1"; g.font = "400 13px ui-monospace, monospace";
-          g.fillText(out.overlayStreet.pos, 28, 56);
+          g.fillText(out.overlayStreet.pos, textX, 56);
           g.fillStyle = "#7dd3fc"; g.font = "600 13px ui-monospace, monospace";
-          g.fillText(zhLine, 28, 76);
-          if (enLine) { g.fillStyle = "#bae6fd"; g.font = "400 11.5px ui-monospace, monospace"; g.fillText(enLine, 28, 94); }
+          g.fillText(zhLine, textX, 76);
+          if (enLine) { g.fillStyle = "#bae6fd"; g.font = "400 11.5px ui-monospace, monospace"; g.fillText(enLine, textX, 94); }
           await postJson("/__bench_shot?name=wasm_taipei_overlay.png", { dataUrl: cc.toDataURL("image/png") });
         }
       }
+
+      hoverPin.dispatchEvent(new PointerEvent("pointerleave", { bubbles: false, pointerType: "mouse" }));
+      await sleep(80);
+      out.roadHighlight.hlPixelsOff = countHlPixels();
+      if (out.roadHighlight.hlPixelsOff !== 0) {
+        throw new Error("Hover road highlight failed to clear on pointerleave: " + JSON.stringify(out.roadHighlight));
+      }
+      await log("Hover highlight OK: " + JSON.stringify(out.roadHighlight));
 
       // Turn overlay back OFF cleanly and confirm hidden
       overlayBtn.click();

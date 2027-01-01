@@ -30,6 +30,7 @@ OBJ_WASM := build/obj/wasm
 
 WASM_SRCS := \
 	src/wasm/wasm_api.cpp \
+	src/ui/nav_overlay.cpp \
 	src/scene/scene.cpp \
 	src/scene/bvh.cpp \
 	src/scene/camera_script.cpp \

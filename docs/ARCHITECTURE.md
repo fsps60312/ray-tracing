@@ -19,17 +19,19 @@ A minimal, zero-dependency C++23 path tracer engineered around **1:1 GPU/CPU/Web
 | `src/gfx/gl_defs.h`, `gl_loader.h` | Shared GL 3.3–4.3 constants, X-macro function lists, shader/texture helpers, and desktop loader (no GLAD/GLEW). |
 | `src/gfx/gfx.h`, `gfx_gl.cpp` | Thin GPU interface (`GpuBuffer`, `GpuTexture`, `GpuProgram`, `std::span`), ACES tonemap blit, UI draw. |
 | `src/ui/font8x8.h` | Compile-time `constexpr` 128x128 ASCII 8x8 bitmap font atlas. |
-| `src/ui/ui.h/.cpp` | Immediate-mode widgets rendered in a single batched draw call. |
+| `src/ui/ui.h/.cpp` | Immediate-mode widgets and non-interactive HUD drawing primitives (`ui_draw_rect`/`tri`/`line`/`text`/`badge`/`badge_rotated`) rendered in a single batched draw call. |
+| `src/ui/nav_overlay.h/.cpp` | Shared C++23 navigation & road overlay core (compiled into both desktop and `rt_core.wasm` SSOT): TWD97↔WGS84 inverse, heading/pitch, `NavDemGrid`/`NavGroundSampler`, `RoadLabelIndex` v2 JSON parser/spatial hash, 3D-perspective-tilted label projection, near-plane-clipped road highlight projection, plus desktop compass dial & hover highlight. |
+| `src/wasm/wasm_api.cpp` | Thin `wasm32-wasi` C-ABI reactor wrapper exposing loaders, adaptive LOD, BVH/TLAS, ground detail clipmap, `CameraScript`, and `rt_nav_*` overlay core to Web with minimal 3-import WASI surface. |
 | `src/tracer/tracer.h`, `shader_sources.h` | `GpuTracer` (Pimpl + RAII), `CpuTracer`, shared `cpu_trace_sample()`, and SSOT GLSL shader library. |
 | `src/tracer/gpu_tracer.cpp` | GLSL 430 compute path tracer built from `shader_sources.h` (`std430` SSBO + `image2D` accumulation). |
 | `src/tracer/cpu_tracer.cpp` | Pure-C++ matching path tracer with `static constexpr` sRGB LUT, pop-time BVH distance culling, deferred hit interpolation, trig-free Marsaglia RNG, unbiased Russian Roulette, `16×16` tiled CLI stepping & `inspect_pixel()`. |
 | `tools/render_cli.cpp`, `render_egl.h/.cpp` | Headless CLI + GPU backend (Linux EGL: GL 4.3 Compute → GL 3.3 FBO; Windows `render_cli.exe`: native Win32 WGL GL 4.3 Core Compute with adaptive pass batching & `-g` VTune symbols). |
 | `tools/png_util.py`, `ppm_to_png.py` | Zero-dependency stdlib (`zlib`/`struct`) RGB/RGBA PNG encoder/decoder and PPM → PNG converter. |
 | `tools/pack_rtb.cpp`, `compress_rtb.py` | Packs any `.scene`/`.obj` into compact `RTB1` v3 binary (PNG atlas w/ albedo + `map_Ke` emissive maps + zlib-compressed indexed verts + static BVH + BLAS/TLAS + `GpuInstance[]`). |
-| `tools/build_web.py` | Bundles `web/src/` + GLSL (`shader_sources.h`) + presets (`preset_scenes.h`) into self-contained `web/index.html` & `web/blogspot-embed.html`. |
+| `tools/build_web.py` | Bundles `web/src/` + zlib-compressed `build/rt_core.wasm` + presets (`preset_scenes.h`) into self-contained `web/index.html` & `web/blogspot-embed.html`. |
 | `tools/bump_version.py` | SemVer 2.0.0 bumper & drift checker (`--check`). |
 | `tools/check_docs.py` | Verifies every folder has `README.md` (or `SKILL.md`) and `AGENTS.md` stays <= 4 KB. |
-| `web/src/` → `web/index.html` | Modular web sources bundled into single-file WebGPU compute + WebGL 2 fallback preview (GitHub Pages). |
+| `web/src/` → `web/index.html` | Modular web sources bundled into single-file WebGPU Compute + Wasm SSOT preview (GitHub Pages & Blogspot embed). |
 
 ## Render Dataflow
 
@@ -61,7 +63,11 @@ All structs are verified with `static_assert` for `std::is_trivially_copyable_v`
 
 `MaterialType`: `0 = Diffuse`, `1 = Metal`, `2 = Emissive`, `3 = Dielectric`, `4 = Coat` (Schlick Fresnel clearcoat over diffuse/textured albedo; standard `.mtl` `illum 2` with `max(Ks) > 0.5 && Pm < 0.5`). Scene-level lighting uses `vec4 u_sun_dir_haze` (`xyz` = sun direction, `w` = exponential distance haze density) and `float u_sun_direct` (opt-in 1-shadow-ray NEE direct sunlight; `0.0` preserves bit-exact parity).
 
+## Wasm SSOT Maintainability Principle
+
+When C++ desktop and Web share non-trivial logic — binary/JSON loaders, geometry & LOD generation, BVH/TLAS building, coordinate/projection math, `CameraScript` evaluation, or navigation/road spatial indexing — implement it **once** in C++23 (guarding native-only `<fstream>`/`<thread>`/UI code with `#ifndef __wasm__` so WASI imports stay minimal) and expose a thin C ABI in `src/wasm/wasm_api.cpp`. Keep `web/src/` focused on WebGPU rendering, DOM events, and Canvas2D/SVG presentation so parity bugs and duplicated maintenance cost stay at zero.
+
 ## Porting Notes
 
 * **Android:** Add `src/platform/platform_android.cpp` (NDK `android_native_app_glue` + EGL) and compile compute shader with `#version 310 es`.
-* **Web (Native C++ / Emscripten):** Add `src/platform/platform_web.cpp` and `src/gfx/gfx_webgpu.cpp` implementing `src/gfx/gfx.h`. (The current `web/index.html` already runs the same `GpuSphere` layout natively via WGSL compute + WebGL 2 fallback with zero Emscripten toolchain required.)
+* **Web (Native C++ / Emscripten):** Add `src/platform/platform_web.cpp` and `src/gfx/gfx_webgpu.cpp` implementing `src/gfx/gfx.h`. (The current `web/index.html` already runs the same `GpuSphere` layout natively via WGSL WebGPU compute + Zig-compiled `wasm32-wasi` C++23 SSOT core with zero Emscripten toolchain required.)

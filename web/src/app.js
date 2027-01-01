@@ -5,6 +5,7 @@
 
   const stage = root.querySelector('[data-role="stage"]');
   const canvas = root.querySelector(".rt-canvas");
+  const roadHlCanvas = root.querySelector('[data-role="road-hl"]');
   const backendEl = root.querySelector('[data-role="backend"]');
   const statsEl = root.querySelector('[data-role="stats"]');
   const errorEl = root.querySelector('[data-role="error"]');
@@ -129,6 +130,7 @@
     state.sunDirect = sc.sunDirect || 0.0;
     state.frame = 0;
     state.sceneResetSeq++;
+    if (typeof rtClearHoveredRoad === "function") rtClearHoveredRoad();
     if (btnRealTaipei) {
       btnRealTaipei.style.display = (canFetchAssets && (id === "taipei_city" || id === "__real_taipei")) ? "" : "none";
       btnRealTaipei.textContent = (id === "__real_taipei") ? "Real OSM Loaded" : "Load Real OSM";
