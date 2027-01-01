@@ -376,9 +376,25 @@ def _synthesize_urban_infill(
             continue
         if _point_near_river(cx, cz, pad=1.55):
             continue
-        if any(pb[0] <= cx <= pb[2] and pb[1] <= cz <= pb[3] and _point_in_poly_2d(cx, cz, poly) for pb, poly in park_polys):
+        park_probes = (
+            (cx, cz),
+            (cx - 0.14, cz - 0.14),
+            (cx + 0.14, cz - 0.14),
+            (cx + 0.14, cz + 0.14),
+            (cx - 0.14, cz + 0.14),
+        )
+        water_probes = (
+            (cx, cz),
+            (cx - 0.50, cz),
+            (cx + 0.50, cz),
+            (cx, cz - 0.50),
+            (cx, cz + 0.50),
+            (cx - 0.35, cz - 0.35),
+            (cx + 0.35, cz + 0.35),
+        )
+        if any(pb[0] <= qx <= pb[2] and pb[1] <= qz <= pb[3] and _point_in_poly_2d(qx, qz, poly) for qx, qz in park_probes for pb, poly in park_polys):
             continue
-        if any(wb[0] <= cx <= wb[2] and wb[1] <= cz <= wb[3] and _point_in_poly_2d(cx, cz, poly) for wb, poly in water_polys):
+        if any(wb[0] <= qx <= wb[2] and wb[1] <= qz <= wb[3] and _point_in_poly_2d(qx, qz, poly) for qx, qz in water_probes for wb, poly in water_polys):
             continue
         yc = terrain.sample_y(cx, cz)
         if yc >= 0.36:
@@ -695,10 +711,18 @@ def main(argv: list[str] | None = None) -> int:
         elif p_sum.exists():
             all_osm_blds.extend(load_osm_buildings(p_sum, d_info.default_height_m))
 
+    water_polys_ctx: list[list[tuple[float, float]]] = []
+    water_p = OSM_DIR / "taipei_water.json"
+    if water_p.exists():
+        water_polys_ctx = load_osm_polygons(
+            water_p,
+            lambda t: t.get("natural") == "water" or t.get("water") == "river" or t.get("waterway") == "riverbank",
+        )
     s_tris, s_inst, cam_hints = build_street_detail_obj(
         out_dir, _ROOT / "assets" / "props", terrain, t_nx, t_nz, TERRAIN_X0, TERRAIN_X1, TERRAIN_Z0, TERRAIN_Z1,
         roads=roads, aprons=upgraded_aprons, all_buildings=all_osm_blds, profile=args.profile, config_path=street_cfg,
         viaduct_piers=None, transit_data=transit_data,
+        park_polys=park_polys, water_polys=water_polys_ctx, cycleways=cycleways,
     )
     print(f"[taipei] Context: terrain={t_tris} tri, rivers={r_tris} tri, bridges={b_tris} tri, landmarks={l_tris} tri, intersections={len(upgraded_aprons)}, floodwalls_obj={s_tris} tri (+{s_inst} TLAS/BLAS prop instances)")
     rd_tris = 0

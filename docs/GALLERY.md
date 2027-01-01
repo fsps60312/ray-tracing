@@ -4,6 +4,51 @@ Example renders generated headlessly from the exact same `ScenePreset` definitio
 
 ---
 
+## v0.17.0 — 2027-01-01
+
+***4 new iconic Taipei views + heritage landmarks + 5 generic city-wide realism upgrades:** added **Liberty Square Paifang + National Concert Hall + National Theater + upgraded CKS Memorial Hall**, **Beimen (North Gate)**, **rose-granite pyramid Shin Kong Life Tower**, **Dadaocheng Wharf PIER5**, global layered RTG road rendering + intersection clearing, LOD 0 architectural rooftop parapets + OBB-aligned crowns, generic indirect-bounce emission clamping (`5.5`) + streetlight pools, upgraded 8 major river bridges (`2,046 tri`), **7,500** organic trees across all **1,584** real OSM parks, and curb-inset residential alley lamps/scooters. `build/taipei/taipei_city.rtp` (**`14.70 MB`**, **`191,870` buildings**, **`160,588` instances**); **13 official Taipei views** at **128 SPP** (`final` preserves 512 SPP).*
+
+### Liberty Square & Chiang Kai-shek Memorial Hall (`taipei_cks_memorial`, Afternoon Sun, 128 SPP)
+![Taipei CKS Memorial](renders/taipei_cks_memorial.png)
+* **Version:** `v0.17.0` | **Settings:** `800x450`, 128 SPP, 8 bounces, `afternoon_sun`, `--ground-res 4096`.
+* **Showcases:** Slender 5-bay white marble Liberty Square Paifang with glazed sapphire-blue roofs, twin crimson/gold-roof National Concert Hall & National Theater, sapphire octagonal CKS Memorial Hall rising center-frame on warm light-grey granite plaza, with Taipei 101 peeking over the distant skyline.
+
+### Beimen (North Gate) & Shin Kong Life Tower (`taipei_beimen`, Afternoon Sun, 128 SPP)
+![Taipei Beimen North Gate](renders/taipei_beimen.png)
+* **Version:** `v0.17.0` | **Settings:** `800x450`, 128 SPP, 8 bounces, `afternoon_sun`, `--ground-res 4096`, `12.55 s`.
+* **Showcases:** 1884 Qing Dynasty Beimen (andesite stone arch, weathered red-brick blockhouse, 3 symmetrical defensive windows, Minnan xieshan roof) on flush granite plaza framing rose-granite pyramid **Shin Kong Life Tower** and **Taipei Main Station** terracotta palace roof.
+
+### Songren Rd Lane 253 — Iconic Alley View of Taipei 101 (`taipei_101_lane`, Blue-Hour Alley, 128 SPP)
+![Taipei 101 Lane 253](renders/taipei_101_lane.png)
+* **Version:** `v0.17.0` | **Settings:** `800x450`, 128 SPP, 8 bounces, `blue_hour_alley` (`exposure 1.95`), `--ground-res 4096`, **`11.32 s`**.
+* **Showcases:** Narrow residential lane framing glowing Taipei 101 dead-center under indigo twilight with curb-inset alley streetlamps and parked scooters.
+
+### Dadaocheng Wharf & Tamsui River Sunset (`taipei_dadaocheng_sunset`, Dusk, 128 SPP)
+![Taipei Dadaocheng Sunset](renders/taipei_dadaocheng_sunset.png)
+* **Version:** `v0.17.0` | **Settings:** `800x450`, 128 SPP, 8 bounces, `xiangshan_dusk` (`exposure 1.48`), `--ground-res 4096`, **`4.46 s`**.
+* **Showcases:** Sleek PIER5 timber boardwalk with warm glowing shipping containers, upgraded **Zhongxiao Bridge** (asphalt deck, parapets, evenly spaced piers, dusk streetlights), gleaming Tamsui River sunset reflection, and zero stray riverbank buildings.
+
+### Taipei City — Basin Panorama (`taipei_city`, Golden Hour, 128 SPP)
+![Taipei City](renders/taipei_city.png)
+* **Version:** `v0.17.0` | **Settings:** `800x450`, 128 SPP, 8 bounces, `golden_hour`, `--ground-res 4096`, **`6.34 s`**.
+
+### Taipei City — Nanjing E & Songjiang (`taipei_zhongshan_street`, Afternoon Sun, 128 SPP)
+![Taipei Zhongshan Street](renders/taipei_zhongshan_street.png)
+* **Version:** `v0.17.0` | **Settings:** `800x450`, 128 SPP, 8 bounces, `afternoon_sun`, `--ground-res 4096`.
+* **Showcases:** Global layered RTG road rendering, concrete rooftop parapet coping rims, brick-red urban bike lanes, and emerald crosswalk.
+
+### Taipei City — Zhongxiao W & Guanqian / Taipei Main Station (`taipei_main_station_street`, Afternoon Sun, 128 SPP)
+![Taipei Main Station Street](renders/taipei_main_station_street.png)
+* **Version:** `v0.17.0` | **Settings:** `800x450`, 128 SPP, 8 bounces, `afternoon_sun`, `--ground-res 4096`.
+* **Showcases:** Rose-pink terracotta **Shin Kong Life Tower** anchoring the right skyline, **Taipei Main Station** terracotta palace roof on the left, clean crosswalks, MRT entrance, buses, and bollards.
+
+### Taipei City — Xinyi Boulevard Twilight (`taipei_street_twilight`, Blue Hour, 128 SPP)
+![Taipei Boulevard Twilight](renders/taipei_street_twilight.png)
+* **Version:** `v0.17.0` | **Settings:** `800x450`, 128 SPP, 8 bounces, `blue_hour_twilight`, `--ground-res 4096`, **`23.73 s`**.
+* **Showcases:** Generic indirect-bounce emission clamping (`min(em, 5.5)`) paired with high-output streetlight/arcade emitters.
+
+---
+
 ## v0.16.0 — 2027-01-01
 
 ***Real-life Taipei photo-comparison fidelity pass & street-view TLAS speedup:** upgraded Taiwanese ceramic `二丁掛` facades + true story/bay UV scale, deep urban river water with flush seamless real OSM river multipolygons (`y_offset=0.016`), opaque deterministic park turf (zero overlap/`u_detail_tex`/halo seams), brick-red urban bike lanes vs charcoal riverside paths, Taipei Main Station double-eave terracotta palace roof, smooth radial-normal 4-cluster banyan foliage, vivid crimson Dazhi Bridge stay cables (`cable_w = 0.0110`), and clamped view-cone/angular prop culling (`q_inst`). `build/taipei/taipei_city.rtp` (**`14.24 MB`**, **`193,051` buildings**); `assets/taipei/taipei_city.rtb` (**`14.20 MB`**, `522,642` tris). Fast-iteration `official` profile renders at **128 SPP** (`final` preserves 512 SPP).*

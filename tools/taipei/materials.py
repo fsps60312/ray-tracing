@@ -484,7 +484,7 @@ def generate_taipei_materials(out_dir: pathlib.Path, tex_size: int = 256) -> Non
         mullion_u=0.09, mullion_v=0.16, lit_prob=0.06,
         lit_rgb=(0.74, 0.72, 0.64),
         emissive_path=tex_dir / "glass_blue_emissive.png",
-        em_lit_prob=0.28, em_seed=1, style="curtain",
+        em_lit_prob=0.26, em_seed=1, style="curtain",
     )
     _gen_window_grid(
         tex_dir / "glass_bronze.png", tex_size, cols=8, rows=12,
@@ -494,7 +494,7 @@ def generate_taipei_materials(out_dir: pathlib.Path, tex_size: int = 256) -> Non
         mullion_u=0.10, mullion_v=0.16, lit_prob=0.06,
         lit_rgb=(0.74, 0.68, 0.58),
         emissive_path=tex_dir / "glass_bronze_emissive.png",
-        em_lit_prob=0.30, em_seed=2, style="curtain",
+        em_lit_prob=0.26, em_seed=2, style="curtain",
     )
     _gen_window_grid(
         tex_dir / "modern_white.png", tex_size, cols=6, rows=10,
@@ -514,7 +514,7 @@ def generate_taipei_materials(out_dir: pathlib.Path, tex_size: int = 256) -> Non
         mullion_u=0.17, mullion_v=0.26, lit_prob=0.05,
         lit_rgb=(0.70, 0.67, 0.60),
         emissive_path=tex_dir / "commercial_facade_emissive.png",
-        em_lit_prob=0.26, em_seed=4, style="commercial",
+        em_lit_prob=0.20, em_seed=4, style="commercial",
     )
     _gen_window_grid(
         tex_dir / "residential_cream.png", tex_size, cols=5, rows=8,
@@ -556,6 +556,16 @@ def generate_taipei_materials(out_dir: pathlib.Path, tex_size: int = 256) -> Non
         emissive_path=tex_dir / "landmark_teal_emissive.png",
         em_lit_prob=0.34, em_seed=8, style="curtain",
     )
+    _gen_window_grid(
+        tex_dir / "shinkong_rose.png", tex_size, cols=6, rows=10,
+        frame_rgb=(0.68, 0.48, 0.44),
+        glass_a=(0.24, 0.28, 0.34),
+        glass_b=(0.14, 0.18, 0.24),
+        mullion_u=0.18, mullion_v=0.28, lit_prob=0.06,
+        lit_rgb=(0.74, 0.68, 0.58),
+        emissive_path=tex_dir / "shinkong_rose_emissive.png",
+        em_lit_prob=0.28, em_seed=9, style="commercial",
+    )
     _gen_noise_tex(tex_dir / "park_foliage.png", tex_size, (0.20, 0.38, 0.20), (0.26, 0.44, 0.23), 3.0, 4.0)
     _gen_noise_tex(tex_dir / "river_water.png", tex_size, (0.07, 0.14, 0.16), (0.12, 0.20, 0.22), 2.0, 4.0)
     _gen_roof_tex(tex_dir / "roof_concrete.png", 64, (0.62, 0.61, 0.58), (0.72, 0.71, 0.68), (0.50, 0.50, 0.48))
@@ -580,7 +590,7 @@ illum 2
 newmtl taipei_glass_blue
 Kd 1.0 1.0 1.0
 Ks 0.90 0.95 1.0
-Ke 1.15 0.90 0.50
+Ke 0.92 0.72 0.40
 Pm 0.0
 Pr 0.10
 Ni 1.52
@@ -591,7 +601,7 @@ illum 2
 newmtl taipei_glass_bronze
 Kd 1.0 1.0 1.0
 Ks 0.92 0.86 0.78
-Ke 1.22 0.94 0.50
+Ke 0.96 0.74 0.40
 Pm 0.0
 Pr 0.10
 Ni 1.52
@@ -608,7 +618,7 @@ illum 2
 
 newmtl taipei_commercial
 Kd 1.0 1.0 1.0
-Ke 0.85 0.66 0.36
+Ke 0.62 0.48 0.26
 map_Kd textures/commercial_facade.png
 map_Ke textures/commercial_facade_emissive.png
 illum 2
@@ -679,7 +689,11 @@ Pr 0.14
 illum 3
 
 newmtl taipei_landmark_roof_blue
-Kd 0.14 0.30 0.62
+Kd 0.10 0.26 0.60
+Ks 0.55 0.68 0.90
+Pm 0.0
+Pr 0.22
+Ni 1.50
 illum 2
 
 newmtl taipei_dome_shell
@@ -870,6 +884,37 @@ Kd 0.56 0.30 0.22
 Ks 0.20 0.16 0.14
 Pm 0.0
 Pr 0.58
+illum 2
+
+newmtl taipei_plaza_stone
+Kd 0.62 0.61 0.58
+illum 2
+
+newmtl taipei_beimen_brick
+Kd 0.52 0.16 0.11
+illum 2
+
+newmtl taipei_shinkong_rose
+Kd 1.0 1.0 1.0
+Ks 0.52 0.46 0.44
+Ke 0.78 0.60 0.34
+Pm 0.0
+Pr 0.18
+Ni 1.50
+map_Kd textures/shinkong_rose.png
+map_Ke textures/shinkong_rose_emissive.png
+illum 2
+
+newmtl taipei_pier_wood
+Kd 0.46 0.31 0.20
+illum 2
+
+newmtl taipei_container_teal
+Kd 0.12 0.44 0.50
+illum 2
+
+newmtl taipei_container_navy
+Kd 0.14 0.22 0.38
 illum 2
 """
     (out_dir / "taipei_city.mtl").write_text(mtl, encoding="utf-8")

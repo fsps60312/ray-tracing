@@ -177,6 +177,9 @@ def build_street_detail_obj(
     config_path: pathlib.Path | None = None,
     viaduct_piers: list[tuple[float, float, float, float]] | None = None,
     transit_data: tuple[list[TransitNode], list[TransitNode], list[TransitNode], list[TransitNode]] | None = None,
+    park_polys: list[list[tuple[float, float]]] | None = None,
+    water_polys: list[list[tuple[float, float]]] | None = None,
+    cycleways: list[RoadWay] | None = None,
 ) -> tuple[int, int, dict[str, str]]:
     """Populate EVERY upgraded intersection and arterial road city-wide using TLAS/BLAS `instance`s.
 
@@ -686,6 +689,157 @@ def build_street_detail_obj(
                 if claim_spot(sx, sz, 0.08):
                     place("bus_stop_pole.obj", sx, y_sw, sz, rot_y=rot_face_rd)
 
+    # 2c. Generic residential alley streetlamps & parked scooters (full profile, even city-wide stride)
+    if profile == "full":
+        alley_roads = [
+            (r_i, rw)
+            for r_i, rw in enumerate(roads)
+            if not rw.is_tunnel and rw.hw_class == 1 and rw.layer == 0 and (rw.flags & 1) == 0 and len(rw.pts_xz) >= 2
+        ]
+        # Deterministic scatter so all 12 districts receive lamps & scooters before hitting the cap
+        alley_roads.sort(key=lambda t: (t[0] * 7919) % 100003)
+        alley_lamps = 0
+        alley_scooters = 0
+        max_alley_lamps = 12000
+        max_alley_scooters = 9000
+        for r_idx, rw in alley_roads:
+            if alley_lamps >= max_alley_lamps and alley_scooters >= max_alley_scooters:
+                break
+            pts = rw.pts_xz
+            hw = max(0.024, (rw.width_m * 0.5) / 100.0)
+            acc_l = 0.08
+            acc_sc = 0.06
+            flip = r_idx & 1
+            for i in range(len(pts) - 1):
+                ax, az = pts[i]
+                bx, bz = pts[i + 1]
+                dx, dz = bx - ax, bz - az
+                seg_len = math.hypot(dx, dz)
+                if seg_len < 0.02:
+                    continue
+                ux, uz = dx / seg_len, dz / seg_len
+                rx, rz = -uz, ux
+                rot_dir = _rot_pos_x(ux, uz)
+                s = acc_l
+                while s <= seg_len and alley_lamps < max_alley_lamps:
+                    px, pz = ax + ux * s, az + uz * s
+                    side = 1.0 if ((flip + int(s * 10)) & 1) == 0 else -1.0
+                    lx, lz = px + rx * side * (hw * 0.80), pz + rz * side * (hw * 0.80)
+                    if (not _near_river(lx, lz) and not in_any_apron(lx, lz)
+                            and not inside_building(lx, lz) and not cam_blocked(lx, lz, 0.015)
+                            and claim_spot(lx, lz, 0.06)):
+                        place("street_lamp_assembly.obj", lx, mesh_y(lx, lz) + road_lift, lz,
+                              rot_y=_rot_neg_z(-side * rx, -side * rz), scale=0.68)
+                        alley_lamps += 1
+                    s += 0.42
+                acc_l = s - seg_len
+
+                s = acc_sc
+                while s <= seg_len and alley_scooters < max_alley_scooters:
+                    px, pz = ax + ux * s, az + uz * s
+                    side = -1.0 if ((flip + int(s * 10)) & 1) == 0 else 1.0
+                    sx_p, sz_p = px + rx * side * (hw * 0.62), pz + rz * side * (hw * 0.62)
+                    if (not _near_river(sx_p, sz_p) and not in_any_apron(sx_p, sz_p)
+                            and not inside_building(sx_p, sz_p) and not cam_blocked(sx_p, sz_p, 0.015)
+                            and claim_spot(sx_p, sz_p, 0.045)):
+                        place("scooter_taipei.obj", sx_p, mesh_y(sx_p, sz_p) + road_lift, sz_p, rot_y=rot_dir)
+                        alley_scooters += 1
+                    s += 0.32
+                acc_sc = s - seg_len
+
+    # 2d. Generic city-wide subtropical park canopy across ALL 1,584 real OSM park polygons
+    if park_polys:
+        from .landmarks import is_excluded_from_park_trees
+        rd_c = 0.25
+        clr_grid: dict[tuple[int, int], list[tuple[float, float, float, float, float]]] = {}
+        def _reg_seg(ax: float, az: float, bx: float, bz: float, pad_m: float) -> None:
+            pad_w = pad_m * 0.01
+            gx0 = int(math.floor((min(ax, bx) - pad_w) / rd_c))
+            gx1 = int(math.floor((max(ax, bx) + pad_w) / rd_c))
+            gz0 = int(math.floor((min(az, bz) - pad_w) / rd_c))
+            gz1 = int(math.floor((max(az, bz) + pad_w) / rd_c))
+            for gz in range(gz0, gz1 + 1):
+                for gx in range(gx0, gx1 + 1):
+                    clr_grid.setdefault((gx, gz), []).append((ax, az, bx, bz, pad_w))
+        for rw in roads:
+            if rw.is_tunnel or rw.layer > 0 or (rw.flags & 1) != 0:
+                continue
+            pad_m = max(4.5, rw.width_m * 0.5 + 3.0)
+            for i in range(len(rw.pts_xz) - 1):
+                _reg_seg(rw.pts_xz[i][0], rw.pts_xz[i][1], rw.pts_xz[i + 1][0], rw.pts_xz[i + 1][1], pad_m)
+        if cycleways:
+            for cw in cycleways:
+                for i in range(len(cw.pts_xz) - 1):
+                    _reg_seg(cw.pts_xz[i][0], cw.pts_xz[i][1], cw.pts_xz[i + 1][0], cw.pts_xz[i + 1][1], 5.5)
+
+        def _near_any_road(px: float, pz: float) -> bool:
+            gx, gz = int(math.floor(px / rd_c)), int(math.floor(pz / rd_c))
+            for ax, az, bx, bz, pw in clr_grid.get((gx, gz), ()):
+                ex, ez = bx - ax, bz - az
+                l2 = ex * ex + ez * ez
+                if l2 < 1e-8:
+                    continue
+                t = max(0.0, min(1.0, ((px - ax) * ex + (pz - az) * ez) / l2))
+                if math.hypot(px - (ax + t * ex), pz - (az + t * ez)) < pw:
+                    return True
+            return False
+
+        w_bboxes: list[tuple[float, float, float, float, list[tuple[float, float]]]] = []
+        if water_polys:
+            for wp in water_polys:
+                if len(wp) < 3:
+                    continue
+                xs = [q[0] for q in wp]
+                zs = [q[1] for q in wp]
+                w_bboxes.append((min(xs), min(zs), max(xs), max(zs), wp))
+
+        def _in_water(px: float, pz: float) -> bool:
+            return any(wb0 <= px <= wb2 and wb1 <= pz <= wb3 and _point_in_poly_2d(px, pz, wp) for wb0, wb1, wb2, wb3, wp in w_bboxes)
+
+        park_order = list(enumerate(park_polys))
+        park_order.sort(key=lambda t: (t[0] * 7919) % 100003)
+        max_park_trees = 1800 if profile == "showcase" else 7500
+        park_trees = 0
+        grid_step = 0.28
+        for p_idx, poly in park_order:
+            if park_trees >= max_park_trees or len(poly) < 3:
+                break
+            xs = [q[0] for q in poly]
+            zs = [q[1] for q in poly]
+            px0, px1 = min(xs), max(xs)
+            pz0, pz1 = min(zs), max(zs)
+            if (px1 - px0) < 0.14 or (pz1 - pz0) < 0.14:
+                continue
+            ix0 = int(math.floor(px0 / grid_step))
+            ix1 = int(math.floor(px1 / grid_step))
+            iz0 = int(math.floor(pz0 / grid_step))
+            iz1 = int(math.floor(pz1 / grid_step))
+            # Cap dense mega-parks per-pass so every district's parks share the tree budget evenly
+            per_park = 0
+            per_park_cap = 140 if profile == "showcase" else 420
+            for iz in range(iz0, iz1 + 1):
+                if park_trees >= max_park_trees or per_park >= per_park_cap:
+                    break
+                for ix in range(ix0, ix1 + 1):
+                    if park_trees >= max_park_trees or per_park >= per_park_cap:
+                        break
+                    h = _hash_u32(p_idx, ix, iz)
+                    tx = (ix + 0.2 + 0.6 * ((h & 0xFF) / 255.0)) * grid_step
+                    tz = (iz + 0.2 + 0.6 * (((h >> 8) & 0xFF) / 255.0)) * grid_step
+                    if not (px0 <= tx <= px1 and pz0 <= tz <= pz1):
+                        continue
+                    if not _point_in_poly_2d(tx, tz, poly):
+                        continue
+                    if is_excluded_from_park_trees(tx, tz) or _in_water(tx, tz) or _near_any_road(tx, tz):
+                        continue
+                    if inside_building(tx, tz) or cam_blocked(tx, tz, 0.20) or not claim_spot(tx, tz, 0.14):
+                        continue
+                    sc = 0.85 + 0.60 * (((h >> 16) & 0xFF) / 255.0)
+                    yaw = float((h >> 20) % 360)
+                    place("tree_banyan_assembly.obj", tx, mesh_y(tx, tz), tz, rot_y=yaw, scale=sc)
+                    park_trees += 1
+                    per_park += 1
+
     # 3. Deterministic stainless rooftop water tanks across all 12 districts (authentic Taipei skyline silhouette!)
     tanks_added = 0
     for bi, b in enumerate(all_buildings):
@@ -719,6 +873,17 @@ def build_street_detail_obj(
         for idx, (tx, tz, sc) in enumerate(rp["trees"]):
             ty = max(terrain.sample_y(float(tx), float(tz)), 0.14) + 0.010
             place("tree_banyan_assembly.obj", float(tx), ty, float(tz), rot_y=float((idx * 53) % 360), scale=float(sc))
+
+    # Dadaocheng Wharf riverside promenade lamps & bollards along Tamsui bank
+    lines.append("# Dadaocheng Wharf waterfront promenade lamps & bollards")
+    for k in range(6):
+        t = k / 5.0
+        px = -9.68 + t * (-10.15 - (-9.68))
+        pz = -9.40 + t * (-6.60 - (-9.40))
+        py = min(terrain.sample_y(px, pz), 0.14) + 0.022
+        place("street_lamp_assembly.obj", px, py, pz, rot_y=90.0)
+        place("bollard_post.obj", px - 0.03, py, pz - 0.02)
+        place("bollard_post.obj", px - 0.03, py, pz + 0.02)
 
     tris = ob.write(out_dir / "street_detail.obj", "Generic riverside floodwall levees")
     (out_dir / "street_instances.scene").write_text("\n".join(lines) + "\n", encoding="utf-8")

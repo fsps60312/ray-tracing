@@ -362,7 +362,6 @@ building y0 -0.0707 y1 0.2693 roof flat wall taipei_residential_slate roof_mat t
 building y0 -0.0781 y1 0.5679 roof flat wall taipei_commercial roof_mat taipei_roof_concrete uv_u 0.22 uv_v 0.34 pts -15.866,30.175;-15.861,30.180;-15.914,30.239;-15.840,30.303;-15.791,30.248;-15.801,30.240;-15.721,30.150;-15.711,30.159;-15.675,30.118;-15.749,30.052;-15.801,30.111;-15.806,30.107;-15.828,30.132;-15.823,30.137;-15.839,30.153;-15.843,30.149;-15.866,30.175
 building y0 -0.0769 y1 0.3311 roof flat wall taipei_residential_warm roof_mat taipei_roof_concrete uv_u 0.19 uv_v 0.26 pts -16.442,30.197;-16.422,30.228;-16.420,30.226;-16.405,30.248;-16.399,30.244;-16.384,30.267;-16.335,30.234;-16.345,30.220;-16.311,30.198;-16.352,30.137;-16.408,30.174;-16.437,30.194;-16.442,30.197
 building y0 -0.0707 y1 0.2693 roof flat wall taipei_residential_cream roof_mat taipei_roof_concrete uv_u 0.19 uv_v 0.26 pts -15.286,20.626;-15.440,20.655;-15.464,20.529;-15.310,20.499;-15.286,20.626
-building y0 -0.0982 y1 0.1058 roof flat wall taipei_residential_slate roof_mat taipei_roof_green uv_u 0.19 uv_v 0.26 pts -5.916,0.136;-5.887,0.027;-5.814,0.046;-5.741,0.065;-5.770,0.175;-5.843,0.156;-5.862,0.151;-5.916,0.136
 building y0 -0.1035 y1 0.3725 roof flat wall taipei_residential_warm roof_mat taipei_roof_concrete uv_u 0.19 uv_v 0.26 pts -8.365,0.377;-8.361,0.378;-8.377,0.447;-8.095,0.511;-8.045,0.291;-8.089,0.281;-8.090,0.285;-8.157,0.270;-8.125,0.129;-8.293,0.091;-8.295,0.097;-8.377,0.078;-8.408,0.214;-8.398,0.216;-8.415,0.289;-8.352,0.303;-8.359,0.334;-8.363,0.341;-8.365,0.348;-8.367,0.355;-8.367,0.363;-8.367,0.370;-8.365,0.377
 building y0 -0.0930 y1 0.4170 roof flat wall taipei_residential_warm roof_mat taipei_roof_concrete uv_u 0.19 uv_v 0.26 pts -21.113,21.055;-21.095,21.017;-21.139,20.998;-21.156,21.035;-21.113,21.055
 building y0 -0.0906 y1 0.2154 roof flat wall taipei_residential_slate roof_mat taipei_roof_concrete uv_u 0.19 uv_v 0.26 pts -17.716,30.243;-17.729,30.358;-17.715,30.360;-17.717,30.378;-17.641,30.386;-17.640,30.371;-17.645,30.370;-17.644,30.362;-17.706,30.355;-17.694,30.250;-17.702,30.249;-17.701,30.245;-17.716,30.243
@@ -1639,8 +1638,8 @@ building y0 -0.0720 y1 0.5740 roof flat wall taipei_modern_white roof_mat taipei
 building y0 -0.0738 y1 0.5722 roof flat wall taipei_modern_white roof_mat taipei_roof_green uv_u 0.22 uv_v 0.34 pts -11.995,23.975;-12.035,23.989;-12.011,24.060;-11.971,24.047;-11.995,23.975
 building y0 -0.0709 y1 0.1331 roof flat wall taipei_modern_white roof_mat taipei_roof_green uv_u 0.22 uv_v 0.34 pts -6.686,4.547;-6.659,4.527;-6.663,4.493;-6.677,4.487;-6.694,4.480;-6.703,4.486;-6.722,4.500;-6.718,4.527;-6.718,4.534;-6.702,4.540;-6.697,4.542;-6.686,4.547
 building y0 -0.0737 y1 0.5383 roof flat wall taipei_modern_white roof_mat taipei_roof_concrete uv_u 0.22 uv_v 0.34 pts -12.035,23.989;-12.050,23.993;-12.025,24.065;-12.011,24.060;-12.035,23.989
+building y0 -0.0706 y1 0.2694 roof flat wall taipei_residential_cream roof_mat taipei_roof_concrete uv_u 0.19 uv_v 0.26 pts -10.797,14.743;-10.478,14.135;-10.603,14.091;-10.635,14.092;-10.664,14.103;-10.844,14.453;-10.948,14.665;-10.797,14.743
 building y0 -0.0672 y1 0.2951 roof flat wall taipei_residential_warm roof_mat taipei_roof_concrete uv_u 0.19 uv_v 0.26 pts -6.255,4.742;-6.085,4.742;-6.085,4.916;-6.255,4.916
-building y0 -0.1261 y1 0.2514 roof flat wall taipei_glass_bronze roof_mat taipei_roof_concrete uv_u 0.22 uv_v 0.34 pts -29.523,33.818;-29.345,33.818;-29.345,34.000;-29.523,34.000
 building y0 -0.0699 y1 0.2302 roof flat wall taipei_residential_warm roof_mat taipei_roof_concrete uv_u 0.19 uv_v 0.26 pts -5.019,6.438;-4.865,6.438;-4.865,6.572;-5.019,6.572
 building y0 -0.0705 y1 0.2831 roof flat wall taipei_residential_cream roof_mat taipei_roof_concrete uv_u 0.19 uv_v 0.26 pts -23.757,23.944;-23.575,23.944;-23.575,24.114;-23.757,24.114
 building y0 -0.0987 y1 0.1912 roof flat wall taipei_residential_cream roof_mat taipei_roof_green uv_u 0.19 uv_v 0.26 pts -9.105,-4.359;-8.916,-4.359;-8.916,-4.207;-9.105,-4.207
@@ -1666,14 +1665,12 @@ building y0 -0.0707 y1 0.2411 roof flat wall taipei_residential_slate roof_mat t
 building y0 -0.1247 y1 0.2702 roof flat wall taipei_glass_bronze roof_mat taipei_roof_concrete uv_u 0.22 uv_v 0.34 pts -11.016,-1.980;-10.861,-1.980;-10.861,-1.826;-11.016,-1.826
 building y0 -0.0631 y1 0.3211 roof flat wall taipei_commercial roof_mat taipei_roof_concrete uv_u 0.22 uv_v 0.34 pts -14.643,11.019;-14.506,11.019;-14.506,11.191;-14.643,11.191
 building y0 -0.0905 y1 0.2101 roof flat wall taipei_residential_cream roof_mat taipei_roof_green uv_u 0.19 uv_v 0.26 pts -20.631,17.972;-20.485,17.972;-20.485,18.126;-20.631,18.126
-building y0 -0.0588 y1 0.2718 roof flat wall taipei_residential_cream roof_mat taipei_roof_concrete uv_u 0.19 uv_v 0.26 pts -7.455,18.482;-7.285,18.482;-7.285,18.632;-7.455,18.632
 building y0 -0.0858 y1 0.2795 roof flat wall taipei_residential_slate roof_mat taipei_roof_concrete uv_u 0.19 uv_v 0.26 pts -8.154,7.183;-7.970,7.183;-7.970,7.323;-8.154,7.323
 building y0 -0.0538 y1 0.3324 roof flat wall taipei_modern_white roof_mat taipei_roof_green uv_u 0.22 uv_v 0.34 pts -15.862,9.315;-15.695,9.315;-15.695,9.464;-15.862,9.464
 building y0 -0.0843 y1 0.2112 roof flat wall taipei_residential_cream roof_mat taipei_roof_concrete uv_u 0.19 uv_v 0.26 pts -6.028,7.687;-5.865,7.687;-5.865,7.828;-6.028,7.828
 building y0 -0.0647 y1 0.2589 roof flat wall taipei_residential_warm roof_mat taipei_roof_concrete uv_u 0.19 uv_v 0.26 pts -9.573,20.619;-9.415,20.619;-9.415,20.807;-9.573,20.807
 building y0 -0.1236 y1 0.2708 roof flat wall taipei_modern_white roof_mat taipei_roof_green uv_u 0.22 uv_v 0.34 pts -25.468,-4.126;-25.305,-4.126;-25.305,-3.992;-25.468,-3.992
 building y0 -0.0857 y1 0.2022 roof flat wall taipei_residential_cream roof_mat taipei_roof_concrete uv_u 0.19 uv_v 0.26 pts -6.690,14.387;-6.531,14.387;-6.531,14.527;-6.690,14.527
-building y0 -0.0510 y1 0.2781 roof flat wall taipei_residential_slate roof_mat taipei_roof_concrete uv_u 0.19 uv_v 0.26 pts -13.693,7.154;-13.560,7.154;-13.560,7.344;-13.693,7.344
 building y0 -0.0715 y1 0.2398 roof flat wall taipei_residential_slate roof_mat taipei_roof_concrete uv_u 0.19 uv_v 0.26 pts -11.308,13.154;-11.145,13.154;-11.145,13.288;-11.308,13.288
 building y0 -0.0907 y1 0.2063 roof flat wall taipei_residential_cream roof_mat taipei_roof_concrete uv_u 0.19 uv_v 0.26 pts -19.680,22.076;-19.540,22.076;-19.540,22.230;-19.680,22.230
 building y0 -0.1137 y1 0.2042 roof flat wall taipei_residential_cream roof_mat taipei_roof_green uv_u 0.19 uv_v 0.26 pts -9.114,-1.689;-8.931,-1.689;-8.931,-1.516;-9.114,-1.516
@@ -1684,7 +1681,6 @@ building y0 -0.0813 y1 0.2968 roof flat wall taipei_glass_bronze roof_mat taipei
 building y0 -0.0818 y1 0.2748 roof flat wall taipei_residential_slate roof_mat taipei_roof_concrete uv_u 0.19 uv_v 0.26 pts -15.370,30.413;-15.235,30.413;-15.235,30.597;-15.370,30.597
 building y0 -0.0638 y1 0.3071 roof flat wall taipei_commercial roof_mat taipei_roof_concrete uv_u 0.22 uv_v 0.34 pts -5.010,3.810;-4.851,3.810;-4.851,3.968;-5.010,3.968
 building y0 -0.1036 y1 0.2474 roof flat wall taipei_residential_warm roof_mat taipei_roof_green uv_u 0.19 uv_v 0.26 pts -9.391,-4.601;-9.230,-4.601;-9.230,-4.461;-9.391,-4.461
-building y0 -0.1217 y1 0.1743 roof flat wall taipei_residential_warm roof_mat taipei_roof_concrete uv_u 0.19 uv_v 0.26 pts -29.736,33.544;-29.581,33.544;-29.581,33.706;-29.736,33.706
 building y0 -0.0923 y1 0.2602 roof flat wall taipei_residential_cream roof_mat taipei_roof_green uv_u 0.19 uv_v 0.26 pts -8.167,9.786;-8.030,9.786;-8.030,9.928;-8.167,9.928
 building y0 -0.0941 y1 0.2968 roof flat wall taipei_commercial roof_mat taipei_roof_green uv_u 0.22 uv_v 0.34 pts -21.813,18.953;-21.656,18.953;-21.656,19.097;-21.813,19.097
 building y0 -0.0824 y1 0.2427 roof flat wall taipei_residential_slate roof_mat taipei_roof_concrete uv_u 0.19 uv_v 0.26 pts -15.130,15.310;-14.995,15.310;-14.995,15.444;-15.130,15.444
@@ -1754,7 +1750,6 @@ building y0 -0.0978 y1 0.1747 roof flat wall taipei_residential_cream roof_mat t
 building y0 -0.0565 y1 0.2273 roof flat wall taipei_residential_cream roof_mat taipei_roof_concrete uv_u 0.19 uv_v 0.26 pts -5.791,21.067;-5.630,21.067;-5.630,21.215;-5.791,21.215
 building y0 -0.1119 y1 0.2692 roof flat wall taipei_commercial roof_mat taipei_roof_green uv_u 0.22 uv_v 0.34 pts -8.634,-1.234;-8.450,-1.234;-8.450,-1.060;-8.634,-1.060
 building y0 -0.0660 y1 0.2555 roof flat wall taipei_residential_slate roof_mat taipei_roof_concrete uv_u 0.19 uv_v 0.26 pts -9.825,20.336;-9.636,20.336;-9.636,20.522;-9.825,20.522
-building y0 -0.1375 y1 0.1366 roof flat wall taipei_residential_cream roof_mat taipei_roof_concrete uv_u 0.19 uv_v 0.26 pts -26.865,-0.725;-26.676,-0.725;-26.676,-0.593;-26.865,-0.593
 building y0 -0.0510 y1 0.2608 roof flat wall taipei_residential_cream roof_mat taipei_roof_concrete uv_u 0.19 uv_v 0.26 pts -13.416,7.373;-13.260,7.373;-13.260,7.557;-13.416,7.557
 building y0 -0.0539 y1 0.2905 roof flat wall taipei_residential_slate roof_mat taipei_roof_green uv_u 0.19 uv_v 0.26 pts -12.001,9.800;-11.860,9.800;-11.860,9.962;-12.001,9.962
 building y0 -0.0832 y1 0.2093 roof flat wall taipei_residential_slate roof_mat taipei_roof_concrete uv_u 0.19 uv_v 0.26 pts -15.585,14.809;-15.435,14.809;-15.435,14.986;-15.585,14.986
@@ -1780,7 +1775,6 @@ building y0 -0.0732 y1 0.2662 roof flat wall taipei_residential_cream roof_mat t
 building y0 -0.0873 y1 0.2342 roof flat wall taipei_residential_warm roof_mat taipei_roof_concrete uv_u 0.19 uv_v 0.26 pts -19.185,17.757;-18.996,17.757;-18.996,17.901;-19.185,17.901
 building y0 -0.0707 y1 0.2610 roof flat wall taipei_residential_cream roof_mat taipei_roof_concrete uv_u 0.19 uv_v 0.26 pts -15.339,22.559;-15.185,22.559;-15.185,22.691;-15.339,22.691
 building y0 -0.0917 y1 0.2196 roof flat wall taipei_residential_cream roof_mat taipei_roof_concrete uv_u 0.19 uv_v 0.26 pts -31.708,31.166;-31.545,31.166;-31.545,31.340;-31.708,31.340
-building y0 -0.0590 y1 0.2915 roof flat wall taipei_residential_warm roof_mat taipei_roof_concrete uv_u 0.19 uv_v 0.26 pts -6.018,18.199;-5.850,18.199;-5.850,18.371;-6.018,18.371
 building y0 -0.0713 y1 0.2150 roof flat wall taipei_residential_slate roof_mat taipei_roof_green uv_u 0.19 uv_v 0.26 pts -13.674,17.755;-13.491,17.755;-13.491,17.919;-13.674,17.919
 building y0 -0.0658 y1 0.3056 roof flat wall taipei_commercial roof_mat taipei_roof_green uv_u 0.22 uv_v 0.34 pts -9.822,19.896;-9.671,19.896;-9.671,20.074;-9.822,20.074
 building y0 -0.1201 y1 0.1636 roof flat wall taipei_residential_warm roof_mat taipei_roof_concrete uv_u 0.19 uv_v 0.26 pts -26.911,-3.850;-26.750,-3.850;-26.750,-3.692;-26.911,-3.692
@@ -1806,13 +1800,10 @@ building y0 -0.0633 y1 0.3056 roof flat wall taipei_residential_cream roof_mat t
 building y0 -0.0807 y1 0.2474 roof flat wall taipei_residential_slate roof_mat taipei_roof_concrete uv_u 0.19 uv_v 0.26 pts -18.709,10.779;-18.560,10.779;-18.560,10.951;-18.709,10.951
 building y0 -0.0962 y1 0.2717 roof flat wall taipei_residential_slate roof_mat taipei_roof_green uv_u 0.19 uv_v 0.26 pts -6.951,10.973;-6.806,10.973;-6.806,11.141;-6.951,11.141
 building y0 -0.0752 y1 0.2203 roof flat wall taipei_residential_cream roof_mat taipei_roof_green uv_u 0.19 uv_v 0.26 pts -6.748,6.438;-6.585,6.438;-6.585,6.628;-6.748,6.628
-building y0 -0.0597 y1 0.2486 roof flat wall taipei_residential_warm roof_mat taipei_roof_green uv_u 0.19 uv_v 0.26 pts -10.785,8.352;-10.635,8.352;-10.635,8.482;-10.785,8.482
 building y0 -0.0682 y1 0.2038 roof flat wall taipei_residential_cream roof_mat taipei_roof_concrete uv_u 0.19 uv_v 0.26 pts -10.050,22.740;-9.891,22.740;-9.891,22.894;-10.050,22.894
 building y0 -0.1028 y1 0.2865 roof flat wall taipei_glass_bronze roof_mat taipei_roof_concrete uv_u 0.22 uv_v 0.34 pts -5.041,-0.989;-4.860,-0.989;-4.860,-0.825;-5.041,-0.825
-building y0 -0.0700 y1 0.2026 roof flat wall taipei_residential_slate roof_mat taipei_roof_concrete uv_u 0.19 uv_v 0.26 pts -11.262,17.931;-11.111,17.931;-11.111,18.103;-11.262,18.103
 building y0 -0.0863 y1 0.2831 roof flat wall taipei_residential_slate roof_mat taipei_roof_concrete uv_u 0.19 uv_v 0.26 pts -18.957,17.475;-18.775,17.475;-18.775,17.624;-18.957,17.624
 building y0 -0.0707 y1 0.2294 roof flat wall taipei_residential_slate roof_mat taipei_roof_concrete uv_u 0.19 uv_v 0.26 pts -15.579,22.773;-15.425,22.773;-15.425,22.909;-15.579,22.909
-building y0 -0.0601 y1 0.3231 roof flat wall taipei_modern_white roof_mat taipei_roof_green uv_u 0.22 uv_v 0.34 pts -5.739,18.000;-5.586,18.000;-5.586,18.146;-5.739,18.146
 building y0 -0.0521 y1 0.3443 roof flat wall taipei_modern_white roof_mat taipei_roof_green uv_u 0.22 uv_v 0.34 pts -14.412,5.952;-14.280,5.952;-14.280,6.130;-14.412,6.130
 building y0 -0.0994 y1 0.1899 roof flat wall taipei_residential_slate roof_mat taipei_roof_concrete uv_u 0.19 uv_v 0.26 pts -20.166,34.297;-20.030,34.297;-20.030,34.441;-20.166,34.441
 building y0 -0.0697 y1 0.2538 roof flat wall taipei_residential_cream roof_mat taipei_roof_concrete uv_u 0.19 uv_v 0.26 pts -15.813,11.487;-15.655,11.487;-15.655,11.651;-15.813,11.651
@@ -1833,7 +1824,6 @@ building y0 -0.0749 y1 0.2604 roof flat wall taipei_residential_warm roof_mat ta
 building y0 -0.0714 y1 0.2537 roof flat wall taipei_residential_slate roof_mat taipei_roof_concrete uv_u 0.19 uv_v 0.26 pts -12.730,13.846;-12.595,13.846;-12.595,14.028;-12.730,14.028
 building y0 -0.0679 y1 0.2847 roof flat wall taipei_residential_slate roof_mat taipei_roof_concrete uv_u 0.19 uv_v 0.26 pts -22.567,26.138;-22.430,26.138;-22.430,26.296;-22.567,26.296
 building y0 -0.0827 y1 0.2194 roof flat wall taipei_residential_slate roof_mat taipei_roof_concrete uv_u 0.19 uv_v 0.26 pts -19.194,12.454;-19.011,12.454;-19.011,12.612;-19.194,12.612
-building y0 -0.1264 y1 0.1686 roof flat wall taipei_residential_warm roof_mat taipei_roof_concrete uv_u 0.19 uv_v 0.26 pts -29.536,33.348;-29.365,33.348;-29.365,33.479;-29.536,33.479
 building y0 -0.0743 y1 0.2084 roof flat wall taipei_residential_warm roof_mat taipei_roof_green uv_u 0.19 uv_v 0.26 pts -5.047,6.931;-4.870,6.931;-4.870,7.079;-5.047,7.079
 building y0 -0.0666 y1 0.3201 roof flat wall taipei_modern_white roof_mat taipei_roof_concrete uv_u 0.22 uv_v 0.34 pts -16.290,10.998;-16.131,10.998;-16.131,11.180;-16.290,11.180
 building y0 -0.0710 y1 0.2408 roof flat wall taipei_residential_cream roof_mat taipei_roof_concrete uv_u 0.19 uv_v 0.26 pts -16.056,19.649;-15.900,19.649;-15.900,19.793;-16.056,19.793
@@ -1860,7 +1850,6 @@ building y0 -0.0707 y1 0.3237 roof flat wall taipei_modern_white roof_mat taipei
 building y0 -0.0888 y1 0.2154 roof flat wall taipei_residential_cream roof_mat taipei_roof_concrete uv_u 0.19 uv_v 0.26 pts -6.222,14.864;-6.070,14.864;-6.070,14.995;-6.222,14.995
 building y0 -0.0760 y1 0.2302 roof flat wall taipei_residential_cream roof_mat taipei_roof_concrete uv_u 0.19 uv_v 0.26 pts -14.397,13.396;-14.216,13.396;-14.216,13.542;-14.397,13.542
 building y0 -0.0789 y1 0.1982 roof flat wall taipei_residential_cream roof_mat taipei_roof_concrete uv_u 0.19 uv_v 0.26 pts -18.237,11.263;-18.095,11.263;-18.095,11.427;-18.237,11.427
-building y0 -0.0704 y1 0.3174 roof flat wall taipei_commercial roof_mat taipei_roof_concrete uv_u 0.22 uv_v 0.34 pts -11.994,17.717;-11.851,17.717;-11.851,17.901;-11.994,17.901
 building y0 -0.0542 y1 0.3366 roof flat wall taipei_modern_white roof_mat taipei_roof_concrete uv_u 0.22 uv_v 0.34 pts -11.493,8.115;-11.336,8.115;-11.336,8.303;-11.493,8.303
 building y0 -0.0647 y1 0.3312 roof flat wall taipei_modern_white roof_mat taipei_roof_green uv_u 0.22 uv_v 0.34 pts -12.720,11.258;-12.581,11.258;-12.581,11.448;-12.720,11.448
 building y0 -0.0728 y1 0.2737 roof flat wall taipei_residential_slate roof_mat taipei_roof_concrete uv_u 0.19 uv_v 0.26 pts -10.095,12.703;-9.925,12.703;-9.925,12.891;-10.095,12.891
@@ -1913,7 +1902,6 @@ building y0 -0.0927 y1 0.2727 roof flat wall taipei_residential_warm roof_mat ta
 building y0 -0.0625 y1 0.3044 roof flat wall taipei_residential_slate roof_mat taipei_roof_concrete uv_u 0.19 uv_v 0.26 pts -14.191,10.990;-14.030,10.990;-14.030,11.148;-14.191,11.148
 building y0 -0.0979 y1 0.2878 roof flat wall taipei_commercial roof_mat taipei_roof_concrete uv_u 0.22 uv_v 0.34 pts -8.170,-2.433;-7.995,-2.433;-7.995,-2.277;-8.170,-2.277
 building y0 -0.0722 y1 0.3130 roof flat wall taipei_glass_bronze roof_mat taipei_roof_concrete uv_u 0.22 uv_v 0.34 pts -12.957,12.698;-12.775,12.698;-12.775,12.832;-12.957,12.832
-building y0 -0.0671 y1 0.2839 roof flat wall taipei_residential_cream roof_mat taipei_roof_concrete uv_u 0.19 uv_v 0.26 pts -9.151,16.759;-8.990,16.759;-8.990,16.915;-9.151,16.915
 building y0 -0.0797 y1 0.2800 roof flat wall taipei_residential_warm roof_mat taipei_roof_green uv_u 0.19 uv_v 0.26 pts -18.225,11.734;-18.076,11.734;-18.076,11.884;-18.225,11.884
 building y0 -0.0687 y1 0.2120 roof flat wall taipei_residential_slate roof_mat taipei_roof_concrete uv_u 0.19 uv_v 0.26 pts -12.708,11.748;-12.561,11.748;-12.561,11.886;-12.708,11.886
 building y0 -0.0652 y1 0.2165 roof flat wall taipei_residential_slate roof_mat taipei_roof_green uv_u 0.19 uv_v 0.26 pts -5.772,4.729;-5.640,4.729;-5.640,4.906;-5.772,4.906
@@ -1922,7 +1910,6 @@ building y0 -0.1191 y1 0.2044 roof flat wall taipei_residential_slate roof_mat t
 building y0 -0.0839 y1 0.1912 roof flat wall taipei_residential_slate roof_mat taipei_roof_green uv_u 0.19 uv_v 0.26 pts -15.133,30.224;-14.960,30.224;-14.960,30.378;-15.133,30.378
 building y0 -0.0747 y1 0.2779 roof flat wall taipei_residential_warm roof_mat taipei_roof_green uv_u 0.19 uv_v 0.26 pts -17.047,22.518;-16.910,22.518;-16.910,22.700;-17.047,22.700
 building y0 -0.0575 y1 0.2196 roof flat wall taipei_residential_slate roof_mat taipei_roof_concrete uv_u 0.19 uv_v 0.26 pts -16.317,9.324;-16.175,9.324;-16.175,9.462;-16.317,9.462
-building y0 -0.1148 y1 0.1792 roof flat wall taipei_residential_warm roof_mat taipei_roof_concrete uv_u 0.19 uv_v 0.26 pts -7.428,28.066;-7.241,28.066;-7.241,28.232;-7.428,28.232
 building y0 -0.0708 y1 0.2186 roof flat wall taipei_residential_warm roof_mat taipei_roof_green uv_u 0.19 uv_v 0.26 pts -12.246,18.678;-12.110,18.678;-12.110,18.812;-12.246,18.812
 building y0 -0.0642 y1 0.3221 roof flat wall taipei_glass_bronze roof_mat taipei_roof_concrete uv_u 0.22 uv_v 0.34 pts -9.382,23.035;-9.215,23.035;-9.215,23.199;-9.382,23.199
 building y0 -0.0696 y1 0.2906 roof flat wall taipei_residential_cream roof_mat taipei_roof_concrete uv_u 0.19 uv_v 0.26 pts -12.481,11.984;-12.340,11.984;-12.340,12.146;-12.481,12.146
@@ -1938,7 +1925,6 @@ building y0 -0.0813 y1 0.2346 roof flat wall taipei_residential_warm roof_mat ta
 building y0 -0.0911 y1 0.2115 roof flat wall taipei_residential_cream roof_mat taipei_roof_concrete uv_u 0.19 uv_v 0.26 pts -20.886,18.218;-20.711,18.218;-20.711,18.400;-20.886,18.400
 building y0 -0.0719 y1 0.3032 roof flat wall taipei_commercial roof_mat taipei_roof_concrete uv_u 0.22 uv_v 0.34 pts -11.493,19.844;-11.336,19.844;-11.336,20.030;-11.493,20.030
 building y0 -0.0714 y1 0.2898 roof flat wall taipei_residential_cream roof_mat taipei_roof_concrete uv_u 0.19 uv_v 0.26 pts -11.751,13.189;-11.565,13.189;-11.565,13.365;-11.751,13.365
-building y0 -0.0723 y1 0.2410 roof flat wall taipei_residential_warm roof_mat taipei_roof_green uv_u 0.19 uv_v 0.26 pts -7.933,33.799;-7.800,33.799;-7.800,33.947;-7.933,33.947
 building y0 -0.1105 y1 0.2574 roof flat wall taipei_residential_slate roof_mat taipei_roof_green uv_u 0.19 uv_v 0.26 pts -8.631,-1.692;-8.486,-1.692;-8.486,-1.538;-8.631,-1.538
 building y0 -0.0843 y1 0.1908 roof flat wall taipei_residential_warm roof_mat taipei_roof_concrete uv_u 0.19 uv_v 0.26 pts -15.613,15.298;-15.440,15.298;-15.440,15.481;-15.613,15.481
 building y0 -0.0925 y1 0.3014 roof flat wall taipei_glass_bronze roof_mat taipei_roof_green uv_u 0.22 uv_v 0.34 pts -8.416,1.173;-8.245,1.173;-8.245,1.334;-8.416,1.334
@@ -1959,3 +1945,17 @@ building y0 -0.1193 y1 0.1599 roof flat wall taipei_residential_slate roof_mat t
 building y0 -0.0748 y1 0.2773 roof flat wall taipei_residential_warm roof_mat taipei_roof_concrete uv_u 0.19 uv_v 0.26 pts -16.315,11.959;-16.170,11.959;-16.170,12.091;-16.315,12.091
 building y0 -0.0769 y1 0.2838 roof flat wall taipei_residential_warm roof_mat taipei_roof_concrete uv_u 0.19 uv_v 0.26 pts -16.813,28.047;-16.680,28.047;-16.680,28.195;-16.813,28.195
 building y0 -0.0987 y1 0.2870 roof flat wall taipei_glass_bronze roof_mat taipei_roof_concrete uv_u 0.22 uv_v 0.34 pts -7.930,-2.222;-7.755,-2.222;-7.755,-2.056;-7.930,-2.056
+building y0 -0.0856 y1 0.2787 roof flat wall taipei_residential_warm roof_mat taipei_roof_concrete uv_u 0.19 uv_v 0.26 pts -7.444,7.384;-7.305,7.384;-7.305,7.546;-7.444,7.546
+building y0 -0.0857 y1 0.2032 roof flat wall taipei_residential_slate roof_mat taipei_roof_green uv_u 0.19 uv_v 0.26 pts -18.714,17.237;-18.570,17.237;-18.570,17.421;-18.714,17.421
+building y0 -0.0510 y1 0.3031 roof flat wall taipei_residential_cream roof_mat taipei_roof_green uv_u 0.19 uv_v 0.26 pts -13.929,8.572;-13.755,8.572;-13.755,8.751;-13.929,8.751
+building y0 -0.0707 y1 0.2120 roof flat wall taipei_residential_slate roof_mat taipei_roof_concrete uv_u 0.19 uv_v 0.26 pts -14.167,23.696;-13.990,23.696;-13.990,23.866;-14.167,23.866
+building y0 -0.0773 y1 0.2788 roof flat wall taipei_residential_warm roof_mat taipei_roof_concrete uv_u 0.19 uv_v 0.26 pts -15.838,26.825;-15.695,26.825;-15.695,26.970;-15.838,26.970
+building y0 -0.0748 y1 0.2181 roof flat wall taipei_residential_cream roof_mat taipei_roof_concrete uv_u 0.19 uv_v 0.26 pts -32.877,29.989;-32.735,29.989;-32.735,30.125;-32.877,30.125
+building y0 -0.0583 y1 0.2433 roof flat wall taipei_residential_warm roof_mat taipei_roof_concrete uv_u 0.19 uv_v 0.26 pts -7.696,19.883;-7.565,19.883;-7.565,20.039;-7.696,20.039
+building y0 -0.0716 y1 0.2407 roof flat wall taipei_residential_slate roof_mat taipei_roof_concrete uv_u 0.19 uv_v 0.26 pts -11.988,12.929;-11.840,12.929;-11.840,13.090;-11.988,13.090
+building y0 -0.0898 y1 0.2317 roof flat wall taipei_residential_cream roof_mat taipei_roof_concrete uv_u 0.19 uv_v 0.26 pts -23.025,21.554;-22.836,21.554;-22.836,21.688;-23.025,21.688
+building y0 -0.0682 y1 0.2986 roof flat wall taipei_residential_warm roof_mat taipei_roof_concrete uv_u 0.19 uv_v 0.26 pts -14.671,11.499;-14.510,11.499;-14.510,11.663;-14.671,11.663
+building y0 -0.1110 y1 0.2228 roof flat wall taipei_residential_warm roof_mat taipei_roof_concrete uv_u 0.19 uv_v 0.26 pts -9.834,-4.602;-9.651,-4.602;-9.651,-4.444;-9.834,-4.444
+building y0 -0.0528 y1 0.3222 roof flat wall taipei_glass_bronze roof_mat taipei_roof_concrete uv_u 0.22 uv_v 0.34 pts -15.813,8.843;-15.656,8.843;-15.656,8.999;-15.813,8.999
+building y0 -0.0876 y1 0.2604 roof flat wall taipei_residential_cream roof_mat taipei_roof_green uv_u 0.19 uv_v 0.26 pts -8.152,7.643;-8.005,7.643;-8.005,7.831;-8.152,7.831
+building y0 -0.0896 y1 0.2284 roof flat wall taipei_residential_warm roof_mat taipei_roof_concrete uv_u 0.19 uv_v 0.26 pts -20.634,17.478;-20.451,17.478;-20.451,17.652;-20.634,17.652

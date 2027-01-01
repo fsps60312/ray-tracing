@@ -7,6 +7,31 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.17.0] - 2027-01-01
+
+## [0.17.0] - 2027-01-01
+
+### Added
+- **4 new iconic real-life Taipei viewpoints (`assets/scenes/taipei_views.json`, now 13 official views):**
+  - `taipei_cks_memorial` — Liberty Square & Chiang Kai-shek Memorial Hall (Afternoon Sun)
+  - `taipei_beimen` — Beimen (North Gate) & Shin Kong Life Tower Skyline (Afternoon Sun)
+  - `taipei_101_lane` — Songren Rd Lane 253 Iconic Alley View of Taipei 101 (`blue_hour_alley` preset)
+  - `taipei_dadaocheng_sunset` — Dadaocheng Wharf & Tamsui River Sunset toward Zhongxiao Bridge
+- **Heritage & skyline landmark upgrades (`tools/taipei/landmarks.py`, `materials.py`):**
+  - Rebuilt full **Liberty Square Complex** along exact OSM plaza axis (`yaw = +27.74°`): light-grey granite plaza (`taipei_plaza_stone`), slender 5-bay **Liberty Square Paifang** (`自由廣場門`) with open sightline arches & glazed sapphire-blue tile roofs, twin **National Concert Hall** & **National Theater** (vermilion colonnades + double-eave golden-yellow glazed palace roofs), and upgraded **Chiang Kai-shek Memorial Hall** (3-tier white marble podium, 89-step staircase, double-eave octagonal sapphire roof).
+  - Added **Beimen (North Gate / 承恩門)** at exact OSM coords (`25.04772, 121.51121`): flush granite plaza, interlocking andesite arched stone base, weathered Qing red-brick blockhouse (`taipei_beimen_brick`), 3 crisp symmetrical defensive windows, and Minnan xieshan terracotta roof (`ObjBuilder` switched to `xz_decimals=4, y_decimals=4`).
+  - Upgraded **Shin Kong Life Tower** (`244.15 m`) with rose-pink terracotta granite (`shinkong_rose.png` + `map_Ke`), stepped setbacks, golden crown band, pyramid crown, spire, and beacon.
+  - Added **Dadaocheng Wharf PIER5** timber deck + 5 stacked colorful shipping containers with camera- and river-facing warm emissive serving windows.
+- **5 generic city-wide realism upgrades:**
+  1. **Global layered RTG road rendering & intersection clearing (`src/io/ground_gen.cpp`):** Reordered Pass 3 into global layers (`3A1` sidewalk pavers → `3A2` granite curbs → `3B` asphalt → `3C` markings → `3D` intersection clearing incl. `max_c == 2` → `3E` bikeways) so crossing curb casings never slice across asphalt carriageways.
+  2. **Architectural rooftop parapets & OBB-aligned crowns (`src/io/proc_mesh.cpp`):** Added `0.95 m` concrete parapet coping rims on all LOD 0 flat-roof buildings, replaced axis-aligned rooftop boxes with OBB-aligned area-ratio-gated penthouses (fixing overhanging crowns on rotated/L-shaped buildings), and fixed a `-Wshadow` warning (`sv` → `csv`).
+  3. **Generic indirect-bounce emission clamping + streetlight pools (`src/tracer/shader_sources.h`, `cpu_tracer.cpp`, `tools/taipei/prop_library.py`, `materials.py`):** Clamped indirect-bounce emission (`bounce > 0`) to `5.5` across both GPU and CPU tracers while boosting `prop_lamp_glow` (`Ke 24/19/12.5`) and `prop_arcade_warm` (`Ke 4.8/3.6/1.9`), and calibrated daytime/twilight facade window `Ke`.
+  4. **All 8 major river bridges upgraded (`tools/taipei/bridges.py`):** Asphalt decks (`taipei_road_arterial_2way`), side parapets, central medians, evenly spaced river piers, and warm dusk median streetlights (`bridges=2,046 tri`).
+  5. **City-wide park canopy & residential alley props (`tools/taipei/street_detail.py`, `build_city.py`):** Populated **7,500** organic subtropical trees across all **1,584** real OSM parks (excluding open plazas & sightlines), added **curb-inset residential alley streetlamps & parked scooters** (`hw_class == 1`, `max 12k/9k`, `full` profile), and added Dadaocheng waterfront promenade lamps & bollards (`160,588` total instances in `build/taipei/taipei_city.rtp`).
+
+### Fixed
+- **Riverbank synthetic infill exclusion (`tools/taipei/build_city.py`):** Expanded `_synthesize_urban_infill()` checks to multi-probe `park_polys` and a `50 m` shoreline buffer on `water_polys`, removing stray apartments along the Tamsui River edge (`193,051 → 191,870` buildings).
+
 ## [0.16.0] - 2027-01-01
 
 ### Added

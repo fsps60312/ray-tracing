@@ -62,8 +62,8 @@ def build_bridges_obj(out_dir: pathlib.Path, terrain: TerrainSampler) -> int:
         p3 = (bx - nx, deck_y, bz - nz)
         # Road deck top + structural side fascias (streamlined WHITE box-girder for real Dazhi Bridge)
         side_mat = "taipei_canopy_panel" if is_dazhi else "taipei_bridge_deck"
-        top_mat = "taipei_road_arterial_2way" if is_dazhi else "taipei_bridge_deck"
-        v_rep = max(1.0, elen * 3.0) if is_dazhi else 1.0
+        top_mat = "taipei_road_arterial_2way"
+        v_rep = max(1.0, elen * 3.0)
         ob.add_quad(top_mat, p0, p1, p2, p3, (0.01, 0), (0.99, 0), (0.99, v_rep), (0.01, v_rep), (0, 1, 0))
         ob.add_quad(side_mat, (p0[0], deck_y - thick, p0[2]), (p3[0], deck_y - thick, p3[2]), p3, p0)
         ob.add_quad(side_mat, (p2[0], deck_y - thick, p2[2]), (p1[0], deck_y - thick, p1[2]), p1, p2)
@@ -78,10 +78,26 @@ def build_bridges_obj(out_dir: pathlib.Path, terrain: TerrainSampler) -> int:
                 px, pz = ax + ex * f, az + ez * f
                 ob.add_box("taipei_canopy_panel", px, 0.0, pz, hw * 0.30, deck_y - 0.012, hw * 0.30)
         else:
-            for f in (0.2, 0.5, 0.8):
-                px = ax + ex * f
-                pz = az + ez * f
-                ob.add_box("taipei_landmark_stone", px, 0.0, pz, hw * 0.45, deck_y, hw * 0.45)
+            # Concrete side parapets/guardrails + central median barrier + evenly spaced piers + warm dusk streetlights
+            for side in (-1.0, 1.0):
+                rx0, rz0 = ax + nx * side * 0.96, az + nz * side * 0.96
+                rx1, rz1 = bx + nx * side * 0.96, bz + nz * side * 0.96
+                ob.add_quad("taipei_bridge_deck", (rx0, deck_y, rz0), (rx1, deck_y, rz1), (rx1, deck_y + 0.018, rz1), (rx0, deck_y + 0.018, rz0))
+                ob.add_quad("taipei_bridge_deck", (rx1, deck_y, rz1), (rx0, deck_y, rz0), (rx0, deck_y + 0.018, rz0), (rx1, deck_y + 0.018, rz1))
+                mx0, mz0 = ax + nx * side * 0.05, az + nz * side * 0.05
+                mx1, mz1 = bx + nx * side * 0.05, bz + nz * side * 0.05
+                ob.add_quad("taipei_bridge_deck", (mx0, deck_y, mz0), (mx1, deck_y, mz1), (mx1, deck_y + 0.012, mz1), (mx0, deck_y + 0.012, mz0))
+            n_piers = max(4, int(elen / 0.85))
+            for k in range(1, n_piers):
+                f = k / n_piers
+                px, pz = ax + ex * f, az + ez * f
+                ob.add_box("taipei_landmark_stone", px, 0.0, pz, hw * 0.36, deck_y - 0.010, hw * 0.36)
+            n_lamps = max(3, int(elen / 0.70))
+            for k in range(1, n_lamps):
+                f = k / n_lamps
+                lx, lz = ax + ex * f, az + ez * f
+                ob.add_box("taipei_pole_metal", lx, deck_y + 0.012, lz, 0.004, 0.055, 0.004)
+                ob.add_box("taipei_landmark_glow", lx, deck_y + 0.067, lz, 0.008, 0.006, 0.008)
 
         # Real-life Dazhi Bridge (釣竿式斜張橋): WHITE cantilevered fishing-rod pylon (69.4 m) +
         # BRIGHT CRIMSON-RED single-plane central fan stay cables (18 front + 7 backstay).

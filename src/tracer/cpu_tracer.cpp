@@ -708,15 +708,18 @@ static constexpr std::array<float, 256> kSrgbToLinear = {
                 albedo *= tex_c;
             }
             if ((tflags & 2) != 0) {
-                radiance += throughput * sample_atlas_linear(scene, m.emissive_rect, hit->uv) * emission;
+                const Vec3 em_add = throughput * sample_atlas_linear(scene, m.emissive_rect, hit->uv) * emission;
+                radiance += (bounce == 0) ? em_add : Vec3{std::min(em_add.x, 5.5f), std::min(em_add.y, 5.5f), std::min(em_add.z, 5.5f)};
             }
         }
 
         switch (mat_type) {
-            case MaterialType::Emissive:
-                radiance += throughput * albedo * emission;
+            case MaterialType::Emissive: {
+                const Vec3 em_add = throughput * albedo * emission;
+                radiance += (bounce == 0) ? em_add : Vec3{std::min(em_add.x, 5.5f), std::min(em_add.y, 5.5f), std::min(em_add.z, 5.5f)};
                 bounce = max_bounces;
                 break;
+            }
 
             case MaterialType::Diffuse: {
                 if (scene.sun_direct > 0.0f) {

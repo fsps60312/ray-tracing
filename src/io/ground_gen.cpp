@@ -705,114 +705,61 @@ std::optional<ImageRgba8> rasterize_rtg_region(std::span<const uint8_t> bytes,
         {138.0f, 66.0f, 56.0f},   // 8 bikeways (matte terracotta PU-asphalt)
     }};
 
-    for (uint8_t cls = 0u; cls <= 8u; ++cls) {
-        const RgbF base_col = kRoadRgb[cls];
-
-        if (cls == 8u) {
-            // Dedicated real OSM bikeways:
-            //   flags == 0: riverside/park dark charcoal asphalt + light edge + white edges + yellow dashed center
-            //   flags & 8 : urban street matte brick-terracotta + white edges + white dashed center
-            if (px_per_meter >= 0.5f) {
-                for (const auto& rd : roads) {
-                    if (rd.hw_class != 8u) continue;
-                    if (static_cast<uint64_t>(rd.pt_offset) + rd.pt_count > hdr.total_points || rd.pt_count < 2u) continue;
-                    const float half_w_m = std::clamp(rd.width_m * 0.5f, 1.5f, 2.4f);
-                    const float pad_w = (half_w_m + 1.0f) * 0.01f;
-                    const float half_px = std::max(0.50f, half_w_m * px_per_meter);
-                    const float edge_px = half_px + std::max(0.35f, 0.35f * px_per_meter);
-                    for (uint16_t i = 0u; i + 1u < rd.pt_count; ++i) {
-                        const auto [ax, az] = get_world(rd.pt_offset + i);
-                        const auto [bx, bz] = get_world(rd.pt_offset + i + 1u);
-                        if (!seg_in_view(ax, az, bx, bz, pad_w)) continue;
-                        const auto [x0, y0] = world_to_px(ax, az);
-                        const auto [x1, y1] = world_to_px(bx, bz);
-                        draw_capsule_aa(rgba, sz, sz, x0, y0, x1, y1, edge_px, 162.0f, 162.0f, 156.0f, 0.86f);
-                    }
-                }
-            }
-            for (const auto& rd : roads) {
-                if (rd.hw_class != 8u) continue;
-                if (static_cast<uint64_t>(rd.pt_offset) + rd.pt_count > hdr.total_points || rd.pt_count < 2u) continue;
-                const bool is_urban_red = (rd.flags & 8u) != 0u;
-                const float cr = is_urban_red ? 138.0f : 78.0f;
-                const float cg = is_urban_red ? 66.0f : 82.0f;
-                const float cb = is_urban_red ? 56.0f : 86.0f;
-                const float yr = is_urban_red ? 232.0f : 228.0f;
-                const float yg = is_urban_red ? 232.0f : 184.0f;
-                const float yb = is_urban_red ? 226.0f : 52.0f;
-                const float half_w_m = std::clamp(rd.width_m * 0.5f, 1.5f, 2.4f);
-                const float pad_w = (half_w_m + 1.0f) * 0.01f;
-                const float half_px = std::max(0.45f, half_w_m * px_per_meter);
-                for (uint16_t i = 0u; i + 1u < rd.pt_count; ++i) {
-                    const auto [ax, az] = get_world(rd.pt_offset + i);
-                    const auto [bx, bz] = get_world(rd.pt_offset + i + 1u);
-                    if (!seg_in_view(ax, az, bx, bz, pad_w)) continue;
-                    const auto [x0, y0] = world_to_px(ax, az);
-                    const auto [x1, y1] = world_to_px(bx, bz);
-                    draw_capsule_aa(rgba, sz, sz, x0, y0, x1, y1, half_px, cr, cg, cb, 0.94f);
-                    if (half_px >= 1.5f) {
-                        const float dx = x1 - x0;
-                        const float dy = y1 - y0;
-                        const float len = std::hypot(dx, dy);
-                        if (len >= 0.5f) {
-                            const float nx = -dy / len;
-                            const float ny = dx / len;
-                            const float line_hw = std::max(0.35f, 0.055f * px_per_meter);
-                            const float edge_off = std::max(0.8f, (half_w_m - 0.08f) * px_per_meter);
-                            for (const float side : {-1.0f, 1.0f}) {
-                                const float ox = nx * edge_off * side;
-                                const float oy = ny * edge_off * side;
-                                draw_capsule_aa(rgba, sz, sz, x0 + ox, y0 + oy, x1 + ox, y1 + oy,
-                                                line_hw, 232.0f, 232.0f, 226.0f, 0.92f);
-                            }
-                            draw_dashed_line(rgba, sz, sz, x0, y0, x1, y1,
-                                             std::max(1.5f, 2.0f * px_per_meter),
-                                             std::max(2.0f, 3.0f * px_per_meter),
-                                             line_hw, yr, yg, yb, 0.92f);
-                        }
-                    }
-                }
-            }
-            continue;
-        }
-
-        // Sub-pass A: sidewalks (world-locked 30 cm pavers) + granite curb casing
-        if (cls >= 2u && cls <= 6u) {
+    // Layer 3A1 (street_mode): Sidewalk pavers across all non-bridge roads BEFORE any curb/asphalt
+    if (street_mode) {
+        for (uint8_t cls = 2u; cls <= 5u; ++cls) {
             for (const auto& rd : roads) {
                 if (rd.hw_class != cls) continue;
-                const bool is_bridge = (rd.flags & 1u) != 0u;
-                if (is_bridge) continue; // elevated viaducts are real 3D meshes!
+                if ((rd.flags & 1u) != 0u) continue; // elevated viaducts are real 3D meshes!
                 if (static_cast<uint64_t>(rd.pt_offset) + rd.pt_count > hdr.total_points || rd.pt_count < 2u) continue;
                 const float half_w_m = std::max(2.5f, rd.width_m * 0.5f);
                 const float sw_m = (cls >= 4u) ? 3.4f : (cls == 3u ? 2.4f : 1.6f);
                 const float pad_w = (half_w_m + sw_m + 1.0f) * 0.01f;
                 const float half_px = std::max(0.55f, half_w_m * px_per_meter);
-                if (!street_mode && half_px < 1.15f) continue;
-
                 for (uint16_t i = 0u; i + 1u < rd.pt_count; ++i) {
                     const auto [ax, az] = get_world(rd.pt_offset + i);
                     const auto [bx, bz] = get_world(rd.pt_offset + i + 1u);
                     if (!seg_in_view(ax, az, bx, bz, pad_w)) continue;
                     const auto [x0, y0] = world_to_px(ax, az);
                     const auto [x1, y1] = world_to_px(bx, bz);
-                    if (street_mode && cls <= 5u) {
-                        draw_capsule_world_tex(rgba, sz, sz, x0, y0, x1, y1,
-                                               half_px + sw_m * px_per_meter,
-                                               sub_x0, sub_z0, px_to_world, true, false, 0.0f);
-                        draw_capsule_aa(rgba, sz, sz, x0, y0, x1, y1,
-                                        half_px + 0.25f * px_per_meter, 96.0f, 96.0f, 92.0f, 0.96f);
-                    } else {
-                        const float cr = is_bridge ? 186.0f : 172.0f;
-                        const float cg = is_bridge ? 184.0f : 170.0f;
-                        const float cb = is_bridge ? 178.0f : 164.0f;
-                        draw_capsule_aa(rgba, sz, sz, x0, y0, x1, y1,
-                                        half_px + (is_bridge ? 0.85f : 0.65f), cr, cg, cb, 0.88f);
-                    }
+                    draw_capsule_world_tex(rgba, sz, sz, x0, y0, x1, y1,
+                                           half_px + sw_m * px_per_meter,
+                                           sub_x0, sub_z0, px_to_world, true, false, 0.0f);
                 }
             }
         }
+    }
 
-        // Sub-pass B: asphalt surface (world-locked aggregate grain in street_mode)
+    // Layer 3A2: Granite curb casing across all non-bridge roads BEFORE any asphalt (never slices across crossings!)
+    for (uint8_t cls = 2u; cls <= 6u; ++cls) {
+        for (const auto& rd : roads) {
+            if (rd.hw_class != cls) continue;
+            if ((rd.flags & 1u) != 0u) continue;
+            if (static_cast<uint64_t>(rd.pt_offset) + rd.pt_count > hdr.total_points || rd.pt_count < 2u) continue;
+            const float half_w_m = std::max(2.5f, rd.width_m * 0.5f);
+            const float pad_w = (half_w_m + 2.0f) * 0.01f;
+            const float half_px = std::max(0.55f, half_w_m * px_per_meter);
+            if (!street_mode && half_px < 1.15f) continue;
+            for (uint16_t i = 0u; i + 1u < rd.pt_count; ++i) {
+                const auto [ax, az] = get_world(rd.pt_offset + i);
+                const auto [bx, bz] = get_world(rd.pt_offset + i + 1u);
+                if (!seg_in_view(ax, az, bx, bz, pad_w)) continue;
+                const auto [x0, y0] = world_to_px(ax, az);
+                const auto [x1, y1] = world_to_px(bx, bz);
+                if (street_mode && cls <= 5u) {
+                    draw_capsule_aa(rgba, sz, sz, x0, y0, x1, y1,
+                                    half_px + 0.25f * px_per_meter, 96.0f, 96.0f, 92.0f, 0.96f);
+                } else {
+                    draw_capsule_aa(rgba, sz, sz, x0, y0, x1, y1,
+                                    half_px + 0.65f, 172.0f, 170.0f, 164.0f, 0.88f);
+                }
+            }
+        }
+    }
+
+    // Layer 3B: Asphalt carriageways across ALL classes 0..7 (no curb/paver can ever cross asphalt!)
+    for (uint8_t cls = 0u; cls <= 7u; ++cls) {
+        const RgbF base_col = kRoadRgb[cls];
         for (const auto& rd : roads) {
             if (rd.hw_class != cls) continue;
             if (street_mode && (rd.flags & 1u) != 0u) continue;
@@ -837,9 +784,11 @@ std::optional<ImageRgba8> rasterize_rtg_region(std::span<const uint8_t> bytes,
                 }
             }
         }
+    }
 
-        // Sub-pass C: red curb edges, white shoulders, medians & lane dashes
-        if (cls >= 2u) {
+    // Layer 3C: Red curb edges, white shoulders, medians, double-yellow & lane dashes (cls 2..7)
+    for (uint8_t cls = 2u; cls <= 7u; ++cls) {
+        {
             for (const auto& rd : roads) {
                 if (rd.hw_class != cls) continue;
                 if (street_mode && (rd.flags & 1u) != 0u) continue;
@@ -1018,12 +967,13 @@ std::optional<ImageRgba8> rasterize_rtg_region(std::span<const uint8_t> bytes,
                 max_c = std::max(max_c, a.cls);
                 max_hw_m = std::max(max_hw_m, std::max(5.5f, a.width_m * 0.5f));
             }
-            if (max_c < 3u) continue;
+            if (max_c < 2u) continue;
 
             const auto [cx, cy] = world_to_px(jc.wx, jc.wz);
-            const float apron_m = max_hw_m + 4.2f;
+            const float apron_m = (max_c >= 3u) ? (max_hw_m + 5.6f) : (max_hw_m + 3.2f);
             draw_disc_asphalt(rgba, sz, sz, cx, cy, apron_m * px_per_meter,
                               sub_x0, sub_z0, px_to_world, 88.0f);
+            if (max_c < 3u) continue;
 
             for (const auto& a : arms) {
                 const float ux = std::cos(a.angle);
@@ -1062,6 +1012,71 @@ std::optional<ImageRgba8> rasterize_rtg_region(std::span<const uint8_t> bytes,
                                           s0 + 0.4f * px_per_meter, s1 - 0.4f * px_per_meter,
                                           std::min(tw0, tw1), std::max(tw0, tw1),
                                           232.0f, 198.0f, 44.0f, 0.92f);
+                }
+            }
+        }
+    }
+
+    // Layer 3E: Dedicated real OSM bikeways (hw_class == 8) drawn cleanly after intersections
+    //   flags == 0: riverside/park dark charcoal asphalt + light edge + white edges + yellow dashed center
+    //   flags & 8 : urban street matte brick-terracotta + white edges + white dashed center
+    if (px_per_meter >= 0.5f) {
+        for (const auto& rd : roads) {
+            if (rd.hw_class != 8u) continue;
+            if (static_cast<uint64_t>(rd.pt_offset) + rd.pt_count > hdr.total_points || rd.pt_count < 2u) continue;
+            const float half_w_m = std::clamp(rd.width_m * 0.5f, 1.5f, 2.4f);
+            const float pad_w = (half_w_m + 1.0f) * 0.01f;
+            const float half_px = std::max(0.50f, half_w_m * px_per_meter);
+            const float edge_px = half_px + std::max(0.35f, 0.35f * px_per_meter);
+            for (uint16_t i = 0u; i + 1u < rd.pt_count; ++i) {
+                const auto [ax, az] = get_world(rd.pt_offset + i);
+                const auto [bx, bz] = get_world(rd.pt_offset + i + 1u);
+                if (!seg_in_view(ax, az, bx, bz, pad_w)) continue;
+                const auto [x0, y0] = world_to_px(ax, az);
+                const auto [x1, y1] = world_to_px(bx, bz);
+                draw_capsule_aa(rgba, sz, sz, x0, y0, x1, y1, edge_px, 162.0f, 162.0f, 156.0f, 0.86f);
+            }
+        }
+    }
+    for (const auto& rd : roads) {
+        if (rd.hw_class != 8u) continue;
+        if (static_cast<uint64_t>(rd.pt_offset) + rd.pt_count > hdr.total_points || rd.pt_count < 2u) continue;
+        const bool is_urban_red = (rd.flags & 8u) != 0u;
+        const float cr = is_urban_red ? 138.0f : 78.0f;
+        const float cg = is_urban_red ? 66.0f : 82.0f;
+        const float cb = is_urban_red ? 56.0f : 86.0f;
+        const float yr = is_urban_red ? 232.0f : 228.0f;
+        const float yg = is_urban_red ? 232.0f : 184.0f;
+        const float yb = is_urban_red ? 226.0f : 52.0f;
+        const float half_w_m = std::clamp(rd.width_m * 0.5f, 1.5f, 2.4f);
+        const float pad_w = (half_w_m + 1.0f) * 0.01f;
+        const float half_px = std::max(0.45f, half_w_m * px_per_meter);
+        for (uint16_t i = 0u; i + 1u < rd.pt_count; ++i) {
+            const auto [ax, az] = get_world(rd.pt_offset + i);
+            const auto [bx, bz] = get_world(rd.pt_offset + i + 1u);
+            if (!seg_in_view(ax, az, bx, bz, pad_w)) continue;
+            const auto [x0, y0] = world_to_px(ax, az);
+            const auto [x1, y1] = world_to_px(bx, bz);
+            draw_capsule_aa(rgba, sz, sz, x0, y0, x1, y1, half_px, cr, cg, cb, 0.94f);
+            if (half_px >= 1.5f) {
+                const float dx = x1 - x0;
+                const float dy = y1 - y0;
+                const float len = std::hypot(dx, dy);
+                if (len >= 0.5f) {
+                    const float nx = -dy / len;
+                    const float ny = dx / len;
+                    const float line_hw = std::max(0.35f, 0.055f * px_per_meter);
+                    const float edge_off = std::max(0.8f, (half_w_m - 0.08f) * px_per_meter);
+                    for (const float side : {-1.0f, 1.0f}) {
+                        const float ox = nx * edge_off * side;
+                        const float oy = ny * edge_off * side;
+                        draw_capsule_aa(rgba, sz, sz, x0 + ox, y0 + oy, x1 + ox, y1 + oy,
+                                        line_hw, 232.0f, 232.0f, 226.0f, 0.92f);
+                    }
+                    draw_dashed_line(rgba, sz, sz, x0, y0, x1, y1,
+                                     std::max(1.5f, 2.0f * px_per_meter),
+                                     std::max(2.0f, 3.0f * px_per_meter),
+                                     line_hw, yr, yg, yb, 0.92f);
                 }
             }
         }

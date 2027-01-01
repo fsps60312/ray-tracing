@@ -49,6 +49,13 @@
       "haze": 0.0020,
       "exposure": 1.65
     },
+    "blue_hour_alley": {
+      "sun": [0.78, 0.14, -0.60],
+      "sky": 0.36,
+      "sun_direct": 1.25,
+      "haze": 0.0018,
+      "exposure": 1.95
+    },
     "xiangshan_dusk": {
       "sun": [-0.96, 0.09, -0.26],
       "sky": 0.34,
@@ -170,6 +177,50 @@
         "eye": [27.16, 0.114, -3.35],
         "target": [27.29, 0.210, -4.58],
         "fov": 66.0
+      }
+    },
+    {
+      "id": "taipei_cks_memorial",
+      "title": "Liberty Square & Chiang Kai-shek Memorial Hall (Afternoon Sun)",
+      "lighting": "afternoon_sun",
+      "camera": {
+        "mode": "look_at",
+        "eye": [-0.22, 0.42, 11.82],
+        "target": [4.616, 0.40, 14.370],
+        "fov": 54.0
+      }
+    },
+    {
+      "id": "taipei_beimen",
+      "title": "Beimen (North Gate) & Shin Kong Life Tower Skyline (Afternoon Sun)",
+      "lighting": "afternoon_sun",
+      "camera": {
+        "mode": "look_at",
+        "eye": [-6.26, 0.105, -0.07],
+        "target": [-4.00, 0.56, 0.85],
+        "fov": 54.0
+      }
+    },
+    {
+      "id": "taipei_101_lane",
+      "title": "Songren Rd Lane 253 — Iconic Alley View of Taipei 101 (Twilight)",
+      "lighting": "blue_hour_alley",
+      "camera": {
+        "mode": "look_at",
+        "eye": [52.76, 0.190, 24.25],
+        "target": [47.96, 2.35, 15.13],
+        "fov": 58.0
+      }
+    },
+    {
+      "id": "taipei_dadaocheng_sunset",
+      "title": "Dadaocheng Wharf & Tamsui River Sunset toward Zhongxiao Bridge",
+      "lighting": "xiangshan_dusk",
+      "camera": {
+        "mode": "look_at",
+        "eye": [-9.55, 0.135, -9.75],
+        "target": [-15.80, 0.22, -2.80],
+        "fov": 54.0
       }
     }
   ]

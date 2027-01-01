@@ -287,7 +287,7 @@ illum 2
 
 newmtl prop_lamp_glow
 Kd 1.0 0.94 0.82
-Ke 7.5 6.4 4.6
+Ke 24.0 19.0 12.5
 illum 2
 
 newmtl prop_amber_emissive
@@ -320,7 +320,7 @@ illum 2
 
 newmtl prop_arcade_warm
 Kd 1.0 0.90 0.72
-Ke 2.8 2.1 1.1
+Ke 4.8 3.6 1.9
 illum 2
 
 newmtl prop_shop_interior

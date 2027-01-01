@@ -1061,21 +1061,60 @@ void generate_proc_building(std::vector<GpuTriangle>& out, const ProcBuildingDes
         }
     }
 
-    if (lod == 0 && (b.flags & 1u) != 0u && h >= 0.26f && n >= 4u) {
-        float mnx = 1e30f, mxx = -1e30f, mnz = 1e30f, mxz = -1e30f;
-        for (const Vec2& p : pts) {
-            mnx = std::min(mnx, p.x); mxx = std::max(mxx, p.x);
-            mnz = std::min(mnz, p.y); mxz = std::max(mxz, p.y);
+    // Architectural concrete rooftop parapet coping rim (0.95 m) on all close-up flat-roof buildings
+    if (lod == 0 && b.roof_shape == 0u && h >= 0.08f && n >= 3u) {
+        const float par_h = 0.0095f;
+        const float y_par = b.y_top + par_h;
+        for (size_t i = 0u; i < n; ++i) {
+            const Vec2& a = pts[i];
+            const Vec2& c = pts[(i + 1u) % n];
+            const float elen = std::hypot(c.x - a.x, c.y - a.y);
+            if (elen < 1e-4f) continue;
+            const float pu = std::max(0.25f, elen * 18.0f);
+            emit_quad(out, b.roof_mat,
+                      {a.x, b.y_top, a.y}, {c.x, b.y_top, c.y},
+                      {c.x, y_par, c.y}, {a.x, y_par, a.y},
+                      {0.0f, 0.0f}, {pu, 0.0f}, {pu, 0.35f}, {0.0f, 0.35f});
         }
-        const float sx = mxx - mnx, sz = mxz - mnz;
-        if (sx >= 0.14f && sz >= 0.14f) {
-            const float hx = std::min(0.28f, sx * 0.24f);
-            const float hz = std::min(0.28f, sz * 0.24f);
-            const float ch = std::min(0.08f, h * 0.12f);
-            emit_box_local(out, b.roof_mat,
-                           b.center_xz.x - hx, b.center_xz.x + hx,
-                           b.y_top, b.y_top + ch,
-                           b.center_xz.y - hz, b.center_xz.y + hz);
+    }
+
+    if (lod == 0 && (b.flags & 1u) != 0u && h >= 0.26f && n >= 4u) {
+        const Vec2 e0 = b.obb_xz[1] - b.obb_xz[0];
+        const Vec2 e1 = b.obb_xz[3] - b.obb_xz[0];
+        const float len0 = std::hypot(e0.x, e0.y);
+        const float len1 = std::hypot(e1.x, e1.y);
+        float poly_area2 = 0.0f;
+        for (size_t i = 0u; i < n; ++i) {
+            const Vec2& p0 = pts[i];
+            const Vec2& p1 = pts[(i + 1u) % n];
+            poly_area2 += p0.x * p1.y - p1.x * p0.y;
+        }
+        const float poly_area = 0.5f * std::fabs(poly_area2);
+        const float obb_area = len0 * len1;
+        if (len0 >= 0.18f && len1 >= 0.18f && obb_area > 1e-5f && poly_area >= 0.72f * obb_area) {
+            const Vec2 u0 = e0 * (1.0f / len0);
+            Vec2 u1 = e1 * (1.0f / len1);
+            // Ensure (u0, u1) yields CCW winding in XZ (u0.x*u1.y - u0.y*u1.x < 0 -> +Y top normal)
+            if (u0.x * u1.y - u0.y * u1.x > 0.0f) {
+                u1 = u1 * -1.0f;
+            }
+            const Vec2 oc = (b.obb_xz[0] + b.obb_xz[2]) * 0.5f;
+            const float h0 = std::min(0.22f, len0 * 0.22f);
+            const float h1 = std::min(0.22f, len1 * 0.22f);
+            const float ch = std::min(0.045f, h * 0.08f);
+            const Vec2 c0 = oc - u0 * h0 - u1 * h1;
+            const Vec2 c1 = oc + u0 * h0 - u1 * h1;
+            const Vec2 c2 = oc + u0 * h0 + u1 * h1;
+            const Vec2 c3 = oc - u0 * h0 + u1 * h1;
+            const float yt = b.y_top + ch;
+            const float su = std::max(0.25f, h0 * 2.0f * 18.0f);
+            const float sw = std::max(0.25f, h1 * 2.0f * 18.0f);
+            const float csv = std::max(0.25f, ch * 18.0f);
+            emit_quad(out, b.roof_mat, {c0.x, b.y_top, c0.y}, {c1.x, b.y_top, c1.y}, {c1.x, yt, c1.y}, {c0.x, yt, c0.y}, {0, 0}, {su, 0}, {su, csv}, {0, csv});
+            emit_quad(out, b.roof_mat, {c1.x, b.y_top, c1.y}, {c2.x, b.y_top, c2.y}, {c2.x, yt, c2.y}, {c1.x, yt, c1.y}, {0, 0}, {sw, 0}, {sw, csv}, {0, csv});
+            emit_quad(out, b.roof_mat, {c2.x, b.y_top, c2.y}, {c3.x, b.y_top, c3.y}, {c3.x, yt, c3.y}, {c2.x, yt, c2.y}, {0, 0}, {su, 0}, {su, csv}, {0, csv});
+            emit_quad(out, b.roof_mat, {c3.x, b.y_top, c3.y}, {c0.x, b.y_top, c0.y}, {c0.x, yt, c0.y}, {c3.x, yt, c3.y}, {0, 0}, {sw, 0}, {sw, csv}, {0, csv});
+            emit_quad(out, b.roof_mat, {c0.x, yt, c0.y}, {c1.x, yt, c1.y}, {c2.x, yt, c2.y}, {c3.x, yt, c3.y}, {0, 0}, {su, 0}, {su, sw}, {0, sw});
         }
     }
 }
@@ -1336,6 +1375,7 @@ void rebuild_scene_from_blueprint(Scene& scene, int tri_budget) {
         }
         const size_t n = std::max<size_t>(3u, b.poly_xz.size());
         size_t t = n * 2u + (n - 2u);
+        if (lod == 0 && b.roof_shape == 0u && (b.y_top - b.y_base) >= 0.08f) t += n * 2u;
         if (lod == 0 && (b.flags & 1u) != 0u && (b.y_top - b.y_base) >= 0.26f) t += 10u;
         if ((b.flags & 2u) != 0u) t += (n - 2u);
         return t;

@@ -683,12 +683,14 @@ vec3 trace_ray(vec3 ro, vec3 rd, inout uint rng) {
                 vec2 wrapped = fract(hit_uv);
                 wrapped.y = 1.0 - wrapped.y; // PNG rows are top-down
                 vec3 em_c = texture(u_tex_atlas, er.xy + wrapped * er.zw).rgb;
-                radiance += throughput * pow(max(em_c, vec3(0.0)), vec3(2.2)) * emission;
+                vec3 em_add = throughput * pow(max(em_c, vec3(0.0)), vec3(2.2)) * emission;
+                radiance += (bounce == 0) ? em_add : min(em_add, vec3(5.5));
             }
         }
 
         if (mat_type == 2) {
-            radiance += throughput * albedo * emission;
+            vec3 em_add = throughput * albedo * emission;
+            radiance += (bounce == 0) ? em_add : min(em_add, vec3(5.5));
             break;
         } else if (mat_type == 0) {
             if (u_sun_direct > 0.0) {
