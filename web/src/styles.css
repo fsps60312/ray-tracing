@@ -82,6 +82,9 @@
     left: 50%;
     bottom: 24px;
     transform: translateX(-50%);
+    box-sizing: border-box;
+    width: 356px;
+    max-width: calc(100% - 16px);
     display: flex;
     align-items: center;
     gap: 10px;
@@ -94,12 +97,19 @@
     pointer-events: auto;
     color: #e6edf5;
     font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+    font-variant-numeric: tabular-nums;
+    user-select: none;
+    -webkit-user-select: none;
+    -webkit-touch-callout: none;
+    -webkit-tap-highlight-color: transparent;
+    touch-action: none;
   }
   .rt-app .rt-drive-card {
     display: flex;
     flex-direction: column;
     gap: 4px;
-    min-width: 178px;
+    flex: 1 1 0;
+    min-width: 0;
   }
   .rt-app .rt-drive-main {
     display: flex;
@@ -112,6 +122,13 @@
     font-weight: 700;
     line-height: 1;
     color: #f8fafc;
+    white-space: nowrap;
+    font-variant-numeric: tabular-nums;
+  }
+  .rt-app .rt-drive-spd > span {
+    display: inline-block;
+    width: 3ch;
+    text-align: right;
   }
   .rt-app .rt-drive-spd small {
     font-size: 11px;
@@ -120,7 +137,9 @@
     margin-left: 4px;
   }
   .rt-app .rt-drive-gear {
-    min-width: 28px;
+    width: 30px;
+    box-sizing: border-box;
+    flex-shrink: 0;
     padding: 2px 7px;
     border-radius: 6px;
     text-align: center;
@@ -150,8 +169,21 @@
     gap: 6px;
     font-size: 10.5px;
     color: #a8b9d0;
+    white-space: nowrap;
+  }
+  .rt-app .rt-drive-meta [data-role="drv-g"] {
+    display: inline-block;
+    width: 12ch;
+    flex-shrink: 0;
+    white-space: nowrap;
+    overflow: hidden;
+    font-variant-numeric: tabular-nums;
   }
   .rt-app .rt-drive-chip {
+    flex-shrink: 0;
+    white-space: nowrap;
+    text-align: center;
+    box-sizing: border-box;
     padding: 2px 6px;
     border-radius: 5px;
     border: 1px solid #334663;
@@ -159,12 +191,19 @@
     color: #cfe0f5;
     font-size: 10.5px;
     cursor: pointer;
+    user-select: none;
+    -webkit-user-select: none;
+    -webkit-touch-callout: none;
+    -webkit-tap-highlight-color: transparent;
+    touch-action: manipulation;
   }
+  .rt-app .rt-drive-chip[data-role="drv-cam"] { width: 48px; }
   .rt-app .rt-drive-chip:hover { background: #263854; }
   .rt-app .rt-drive-wheels {
     display: grid;
     grid-template-columns: 11px 11px;
     gap: 4px;
+    flex-shrink: 0;
   }
   .rt-app .rt-wheel-bar {
     position: relative;
@@ -185,6 +224,7 @@
   .rt-app .rt-drive-pedals {
     display: flex;
     gap: 4px;
+    flex-shrink: 0;
   }
   .rt-app .rt-pedal-bar {
     position: relative;
@@ -230,6 +270,19 @@
     touch-action: none;
     user-select: none;
     -webkit-user-select: none;
+    -webkit-touch-callout: none;
+    -webkit-tap-highlight-color: transparent;
+    outline: none;
+  }
+  .rt-app .rt-dt-btn.rt-dt-active {
+    background: rgba(56, 102, 168, 0.88);
+    transform: scale(0.95);
+  }
+  @media (max-width: 520px) {
+    .rt-app .rt-drive-hud { width: 316px; padding: 6px 9px; gap: 7px; }
+    .rt-app .rt-drive-chip { padding: 2px 5px; font-size: 10px; }
+    .rt-app .rt-drive-chip[data-role="drv-cam"] { width: 44px; }
+    .rt-app .rt-drive-meta [data-role="drv-g"] { width: 11.5ch; font-size: 10px; }
   }
   .rt-app .rt-dt-gas { border-color: rgba(52, 211, 153, 0.7); }
   .rt-app .rt-dt-brk { border-color: rgba(248, 113, 113, 0.7); }

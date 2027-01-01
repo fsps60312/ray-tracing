@@ -537,6 +537,15 @@ function buildBodyHarness(mode, cfg) {
       if (getComputedStyle(driveHud).display === "none") {
         throw new Error("Drive HUD did not become visible");
       }
+      const hudW0 = driveHud.getBoundingClientRect().width;
+      const gasBtn = document.querySelector('[data-drv-hold="gas"]');
+      if (!gasBtn) throw new Error("Missing data-drv-hold=gas button");
+      const tsEv = new Event("touchstart", { bubbles: true, cancelable: true });
+      gasBtn.dispatchEvent(tsEv);
+      const touchHoldPrevented = tsEv.defaultPrevented === true;
+      if (!touchHoldPrevented) {
+        throw new Error("Hold button did not preventDefault on touchstart (may trigger mobile long-press vibration)");
+      }
       // Hold throttle ("w") + light steer ("d") to drive down Ren'ai Blvd
       appRoot.dispatchEvent(new KeyboardEvent("keydown", { key: "w", bubbles: true }));
       await sleep(1200);
@@ -546,6 +555,7 @@ function buildBodyHarness(mode, cfg) {
       await sleep(300);
       appRoot.dispatchEvent(new KeyboardEvent("keyup", { key: "w", bubbles: true }));
       await sleep(250);
+      const hudWFwd = driveHud.getBoundingClientRect().width;
       out.drive = Object.assign({}, window.__rtDriveStats, { stats: statsEl.textContent || "" });
       await captureShot("drive_taipei_webgpu.png");
       await log("Drive Mode OK: " + JSON.stringify(out.drive));
@@ -573,7 +583,13 @@ function buildBodyHarness(mode, cfg) {
       await sleep(1400);
       appRoot.dispatchEvent(new KeyboardEvent("keyup", { key: "s", bubbles: true }));
       await sleep(150);
+      const hudWRev = driveHud.getBoundingClientRect().width;
       out.driveReverse = Object.assign({}, window.__rtDriveStats);
+      out.driveHud = { hudW0: Number(hudW0.toFixed(2)), hudWFwd: Number(hudWFwd.toFixed(2)), hudWRev: Number(hudWRev.toFixed(2)), touchHoldPrevented };
+      if (!(hudW0 > 200 && Math.abs(hudWFwd - hudW0) < 0.5 && Math.abs(hudWRev - hudW0) < 0.5)) {
+        throw new Error("Drive HUD width changed across states: " + JSON.stringify(out.driveHud));
+      }
+      await log("Drive HUD Fixed Width + Touch OK: " + JSON.stringify(out.driveHud));
       await log("Drive Reverse OK: " + JSON.stringify(out.driveReverse));
       if (!(out.driveReverse.gear === -1 && out.driveReverse.speedKmh < -5.0)) {
         throw new Error("Drive Mode reverse check failed: " + JSON.stringify(out.driveReverse));

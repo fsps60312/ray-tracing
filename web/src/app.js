@@ -185,7 +185,13 @@
       const pct = Math.max(0, Math.min(100, ((t[2] - 800) / 6400) * 100));
       drvRpmEl.style.width = `${pct.toFixed(1)}%`;
     }
-    if (drvGEl) drvGEl.textContent = `G ${t[8].toFixed(1)}/${t[9].toFixed(1)}`;
+    if (drvGEl) {
+      const fmtG = (v) => {
+        const n = Math.abs(v) < 0.05 ? 0 : v;
+        return (n < 0 ? "-" : "+") + Math.abs(n).toFixed(1);
+      };
+      drvGEl.textContent = `G ${fmtG(t[8])}/${fmtG(t[9])}`;
+    }
     if (drvGasEl) drvGasEl.style.height = `${Math.round(Math.max(0, Math.min(1, t[5])) * 100)}%`;
     if (drvBrkEl) drvBrkEl.textContent = "";
     if (drvBrkEl) drvBrkEl.style.height = `${Math.round(Math.max(0, Math.min(1, t[6])) * 100)}%`;

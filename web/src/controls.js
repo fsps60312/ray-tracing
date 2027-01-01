@@ -61,13 +61,45 @@
       driveHudEl.addEventListener(ev, e => e.stopPropagation());
     }
   }
+  const isTouchDevice = (typeof window !== "undefined") &&
+    ((window.matchMedia && window.matchMedia("(pointer: coarse)").matches) || "ontouchstart" in window);
+  if (isTouchDevice) {
+    stage.querySelectorAll("button").forEach((btn) => {
+      const title = btn.getAttribute("title");
+      if (title) {
+        if (!btn.getAttribute("aria-label")) btn.setAttribute("aria-label", title);
+        btn.removeAttribute("title");
+      }
+    });
+  }
   root.querySelectorAll("[data-drv-hold]").forEach((btn) => {
     const key = btn.getAttribute("data-drv-hold");
-    const setH = (v, e) => { e.stopPropagation(); e.preventDefault(); state.driveTouchInput[key] = v; };
-    btn.addEventListener("pointerdown", e => setH(true, e));
-    btn.addEventListener("pointerup", e => setH(false, e));
-    btn.addEventListener("pointercancel", e => setH(false, e));
-    btn.addEventListener("pointerleave", e => setH(false, e));
+    const activeIds = new Set();
+    const sync = () => {
+      const active = activeIds.size > 0;
+      state.driveTouchInput[key] = active;
+      btn.classList.toggle("rt-dt-active", active);
+    };
+    for (const ev of ["touchstart", "touchmove", "touchend", "touchcancel"]) {
+      btn.addEventListener(ev, (e) => { e.preventDefault(); e.stopPropagation(); }, { passive: false });
+    }
+    btn.addEventListener("contextmenu", (e) => { e.preventDefault(); e.stopPropagation(); });
+    btn.addEventListener("pointerdown", (e) => {
+      e.stopPropagation();
+      e.preventDefault();
+      try { btn.setPointerCapture(e.pointerId); } catch {}
+      activeIds.add(e.pointerId);
+      sync();
+    });
+    const endHold = (e) => {
+      e.stopPropagation();
+      activeIds.delete(e.pointerId);
+      sync();
+    };
+    btn.addEventListener("pointerup", endHold);
+    btn.addEventListener("pointercancel", endHold);
+    btn.addEventListener("lostpointercapture", endHold);
+    window.addEventListener("blur", () => { activeIds.clear(); sync(); });
   });
   if (btnRealTaipei) btnRealTaipei.addEventListener("click", () => loadRealTaipeiCity());
   if (groundResSel) groundResSel.addEventListener("change", async () => {

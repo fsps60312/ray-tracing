@@ -7,6 +7,18 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.33.1] - 2027-01-02
+
+### Fixed
+- **Disable mobile long-press haptic vibration on Web preview buttons (`web/src/styles.css`, `web/src/controls.js`, `tools/bench_web.mjs`):**
+  - Added non-passive `touchstart`/`touchmove`/`touchend`/`touchcancel` `preventDefault()` + `contextmenu` suppression + pointer capture (`lostpointercapture` / `blur` cleanup) and multi-touch active-ID tracking with `.rt-dt-active` feedback on `[data-drv-hold]` touch driving buttons.
+  - Added `-webkit-touch-callout: none`, `user-select: none`, and `-webkit-tap-highlight-color: transparent` across `.rt-drive-hud`, `.rt-drive-chip`, and `.rt-dt-btn`.
+  - On coarse-pointer/touch devices, moved native `title` attributes on stage buttons to `aria-label` so Android Chrome never triggers vibrating long-press native tooltips while preserving normal tap clicks and desktop hover tooltips.
+- **Fixed-width Drive Mode dashboard preventing horizontal jitter (`web/src/styles.css`, `web/src/app.js`, `tools/bench_web.mjs`):**
+  - Locked `.rt-drive-hud` to `356px` (`316px` on `<= 520px` screens) with `tabular-nums`, fixed-width `3ch` speedometer, `30px` gear badge, `48px`/`44px` camera chip, `12ch`/`11.5ch` G-force readout, and `flex-shrink: 0` wheel/pedal bars.
+  - Formatted signed G-force with fixed-width signs (`G +0.0/+0.0` vs `G -1.2/+0.4`, clamping `-0.0` to `+0.0`).
+  - Added Chrome WebGPU E2E assertions verifying `touchstart` `defaultPrevented === true` on `[data-drv-hold="gas"]` and constant Drive HUD width (`< 0.5 px` variance) across idle, forward, and reverse states.
+
 ## [0.33.0] - 2027-01-02
 
 ### Added
