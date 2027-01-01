@@ -75,11 +75,30 @@
       gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, a.w, a.h, 0, gl.RGBA, gl.UNSIGNED_BYTE, a.data);
       return t;
     };
-    const detailT = mkAtlasTex({ w: 1, h: 1, data: new Uint8Array([255, 255, 255, 255]) });
+    const detailTex = [null, null, null];
+    const detailW = [0, 0, 0], detailH = [0, 0, 0];
+    const syncDetailRings = (forceAll) => {
+      for (let r = 0; r < DETAIL_RING_COUNT; r++) {
+        const ring = state.detailRings[r];
+        if (!detailTex[r] || forceAll || ring.dirty) {
+          if (detailTex[r] && ring.w === detailW[r] && ring.h === detailH[r]) {
+            gl.bindTexture(gl.TEXTURE_2D, detailTex[r]);
+            gl.pixelStorei(gl.UNPACK_ALIGNMENT, 1);
+            gl.texSubImage2D(gl.TEXTURE_2D, 0, 0, 0, detailW[r], detailH[r], gl.RGBA, gl.UNSIGNED_BYTE, ring.data);
+          } else {
+            if (detailTex[r]) gl.deleteTexture(detailTex[r]);
+            detailTex[r] = mkAtlasTex(ring);
+            detailW[r] = ring.w; detailH[r] = ring.h;
+          }
+          ring.dirty = false;
+        }
+      }
+    };
     let sphT = null, triT = null, bvhT = null, matT = null, instT = null, atlasT = null;
     const rebuildGeo = () => {
       if (sphT) gl.deleteTexture(sphT); if (triT) gl.deleteTexture(triT); if (bvhT) gl.deleteTexture(bvhT); if (matT) gl.deleteTexture(matT); if (instT) gl.deleteTexture(instT); if (atlasT) gl.deleteTexture(atlasT);
       sphT = mkDataTex(state.spheres); triT = mkDataTex(state.tris); bvhT = mkDataTex(state.bvh); matT = mkDataTex(state.mats); instT = mkDataTex(state.instances); atlasT = mkAtlasTex(state.atlas);
+      syncDetailRings(true);
       state.geoDirty = false;
     };
 
@@ -87,6 +106,7 @@
       label: canAccum ? "WebGL2 Fallback" : "WebGL2 (8-bit)", isFallback: true,
       render(navigating) {
         if (state.geoDirty || !sphT) rebuildGeo();
+        else syncDetailRings(false);
         const sc = navigating ? 2 : 1;
         const rw = Math.max(1, Math.ceil(w / sc));
         const rh = Math.max(1, Math.ceil(h / sc));
@@ -95,11 +115,12 @@
         gl.bindVertexArray(vao); gl.viewport(0, 0, rw, rh);
         gl.bindFramebuffer(gl.FRAMEBUFFER, wT.fbo); gl.useProgram(traceProg);
         const bind = (u, n, t) => { gl.activeTexture(gl.TEXTURE0+n); gl.bindTexture(gl.TEXTURE_2D, t); gl.uniform1i(gl.getUniformLocation(traceProg, u), n); };
-        bind("u_prev", 0, rT.tex); bind("u_tex_atlas", 1, atlasT); bind("u_sphere_tex", 2, sphT); bind("u_tri_tex", 3, triT); bind("u_bvh_tex", 4, bvhT); bind("u_mat_tex", 5, matT); bind("u_inst_tex", 6, instT); bind("u_detail_tex", 7, detailT); bind("u_detail_tex1", 8, detailT); bind("u_detail_tex2", 9, detailT);
-        gl.uniform4f(gl.getUniformLocation(traceProg, "u_detail_rect"), 0, 0, 0, 0);
-        gl.uniform4f(gl.getUniformLocation(traceProg, "u_detail_rect1"), 0, 0, 0, 0);
-        gl.uniform4f(gl.getUniformLocation(traceProg, "u_detail_rect2"), 0, 0, 0, 0);
-        gl.uniform1i(gl.getUniformLocation(traceProg, "u_detail_mat"), -1);
+        bind("u_prev", 0, rT.tex); bind("u_tex_atlas", 1, atlasT); bind("u_sphere_tex", 2, sphT); bind("u_tri_tex", 3, triT); bind("u_bvh_tex", 4, bvhT); bind("u_mat_tex", 5, matT); bind("u_inst_tex", 6, instT); bind("u_detail_tex", 7, detailTex[0]); bind("u_detail_tex1", 8, detailTex[1]); bind("u_detail_tex2", 9, detailTex[2]);
+        const r0 = state.detailRings[0].uvRect, r1 = state.detailRings[1].uvRect, r2 = state.detailRings[2].uvRect;
+        gl.uniform4f(gl.getUniformLocation(traceProg, "u_detail_rect"), r0[0], r0[1], r0[2], r0[3]);
+        gl.uniform4f(gl.getUniformLocation(traceProg, "u_detail_rect1"), r1[0], r1[1], r1[2], r1[3]);
+        gl.uniform4f(gl.getUniformLocation(traceProg, "u_detail_rect2"), r2[0], r2[1], r2[2], r2[3]);
+        gl.uniform1i(gl.getUniformLocation(traceProg, "u_detail_mat"), state.detailMatIndex);
         gl.uniform2f(gl.getUniformLocation(traceProg, "u_res"), rw, rh);
         gl.uniform1i(gl.getUniformLocation(traceProg, "u_frame"), (canAccum && !navigating) ? state.frame : 0);
         gl.uniform1i(gl.getUniformLocation(traceProg, "u_max_bounces"), navigating ? Math.min(state.bounces, 2) : state.bounces);

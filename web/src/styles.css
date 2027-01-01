@@ -11,6 +11,9 @@
     font-size: 13px;
     line-height: 1.4;
   }
+  .rt-app[data-rt-mode="standalone"] {
+    max-width: 1280px;
+  }
   .rt-app *, .rt-app *::before, .rt-app *::after {
     box-sizing: border-box;
   }
@@ -167,6 +170,24 @@
   }
   .rt-actions .rt-btn {
     flex: 1;
+  }
+  .rt-toggle {
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+    padding: 6px 9px;
+    border-radius: 6px;
+    border: 1px solid #3a4a66;
+    background: #222d42;
+    color: #cbd5e1;
+    font-size: 12px;
+    white-space: nowrap;
+    cursor: pointer;
+    user-select: none;
+  }
+  .rt-toggle input[type="checkbox"] {
+    accent-color: #4f9cf9;
+    margin: 0;
   }
   .rt-file-hidden {
     display: none;

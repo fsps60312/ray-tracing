@@ -51,6 +51,7 @@ DEFAULT_SUN_DIR = [-0.460179, 0.664703, 0.562441]
 JS_ORDER = [
     "math_bvh.js",
     "scenes.js",
+    "ground_detail.js",
     "app.js",
     "obj_loader.js",
     "camera_script.js",

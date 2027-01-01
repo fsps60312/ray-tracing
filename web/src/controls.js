@@ -1,7 +1,14 @@
   // Controls binding + multi-device navigation (mouse / keyboard / touch / touchpad)
   sceneSel.addEventListener("change", () => loadScene(sceneSel.value));
   btnResetCam.addEventListener("click", () => loadScene(state.sceneId));
-  btnResetAccum.addEventListener("click", () => { state.frame = 0; });
+  btnResetAccum.addEventListener("click", () => { state.frame = 0; state.sceneResetSeq++; });
+  if (adaptiveChk) {
+    adaptiveChk.addEventListener("change", () => {
+      state.adaptive60 = !!adaptiveChk.checked;
+      state.frame = 0;
+      state.sceneResetSeq++;
+    });
+  }
   btnLoad.addEventListener("click", () => fileInput.click());
   function toggleTour() {
     if (!state.scriptPlaying) {
@@ -46,7 +53,7 @@
       const v = Number(el.value);
       onVal(v);
       vl.textContent = fmt(v);
-      if (resetAccum) state.frame = 0;
+      if (resetAccum) { state.frame = 0; state.sceneResetSeq++; }
     });
   };
   bindRange("bounces", v => state.bounces = v | 0, v => String(v | 0), true);
@@ -189,7 +196,7 @@
     if (k === "2") { sceneSel.value = "cornell_orbs"; loadScene("cornell_orbs"); return; }
     if (k === "3") { sceneSel.value = "crystal_shrine"; loadScene("crystal_shrine"); return; }
     if (k === "4") { sceneSel.value = "taipei_city"; loadScene("taipei_city"); return; }
-    if (k === "0") { state.frame = 0; return; }
+    if (k === "0") { state.frame = 0; state.sceneResetSeq++; return; }
     heldKeys.add(k);
   });
   root.addEventListener("keyup", e => { shiftHeld = e.shiftKey; heldKeys.delete(e.key.toLowerCase()); });

@@ -8,7 +8,7 @@
     <div class="rt-stats" data-role="stats">SPP: 0 | FPS: 0.0</div>
   </div>
   <div class="rt-stage" data-role="stage">
-    <canvas class="rt-canvas" width="640" height="360" tabindex="0" aria-label="Interactive Ray Tracer Viewport"></canvas>
+    <canvas class="rt-canvas" width="1280" height="720" tabindex="0" aria-label="Interactive Ray Tracer Viewport"></canvas>
     <div class="rt-hint">Mouse/Touch/Pad/Keys (Arrows/WASD/QE/[]/+-/R/N/1-4) &middot; Open data: &copy; OpenStreetMap contributors (ODbL) &middot; Terrain: Mapzen/SRTM</div>
     <div class="rt-error" data-role="error"></div>
   </div>
@@ -70,6 +70,9 @@
         <option value="4096">Ground 4K</option>
       </select>
       <button type="button" class="rt-btn" data-role="toggle-tour">Play Tour</button>
+      <label class="rt-toggle" data-role="adaptive-60-wrap" style="display:none" title="Adaptive 60 FPS Sparse Pull-Push path tracing with temporal reprojection">
+        <input type="checkbox" data-role="adaptive-60" checked> 60 FPS
+      </label>
       <button type="button" class="rt-btn" data-role="load-files">Load .OBJ/.RTB/.JSON</button>
       <input type="file" class="rt-file-hidden" data-role="file-input" multiple accept=".obj,.mtl,.png,.rtb,.rtg,.json">
       <button type="button" class="rt-btn" data-role="reset-cam">Reset Cam</button>

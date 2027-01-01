@@ -12,6 +12,7 @@
     }
     backendEl.textContent = backend.label;
     if (backend.isFallback) backendEl.classList.add("rt-fallback");
+    if (adaptiveWrap && backend.supportsAdaptive) adaptiveWrap.style.display = "";
 
     let lastFrameTime = performance.now(), lastFpsTime = lastFrameTime, fpsFrames = 0, fps = 0, wasNav = false;
     const tick = (now) => {
@@ -38,12 +39,32 @@
         state.lastMoveAt = now;
       }
       const nav = state.fastNav && state.lastMoveAt > 0 && (now - state.lastMoveAt) < 160;
-      if (wasNav && !nav) state.frame = 0;
+      if (wasNav && !nav && !(backend.supportsAdaptive && state.adaptive60)) state.frame = 0;
       wasNav = nav;
-      backend.render(nav);
-      fpsFrames++;
+      const idleMs = state.lastMoveAt > 0 ? (now - state.lastMoveAt) : 1000;
+      stepGroundDetail(state, nav, idleMs);
+      if (!backend.canRender || backend.canRender()) {
+        backend.render(backend.supportsAdaptive && state.adaptive60 ? false : nav);
+        fpsFrames++;
+      }
       if (now - lastFpsTime >= 350) { fps = (fpsFrames * 1000) / (now - lastFpsTime); fpsFrames = 0; lastFpsTime = now; }
-      statsEl.textContent = `SPP: ${state.frame}${nav ? " (nav)" : ""} | FPS: ${fps.toFixed(1)} | ${state.triCount} tri`;
+      let gndTag = "";
+      if (state.groundMatIndex >= 0) {
+        if (state.detailMatIndex >= 0 && state.detailLodTier < DETAIL_RING_COUNT) {
+          gndTag = state.detailLodTier < DETAIL_RING_COUNT - 1
+            ? ` | Gnd: T${state.detailLodTier}..${DETAIL_RING_COUNT - 1} ${state.detailResCurrent}px`
+            : ` | Gnd: T${state.detailLodTier} ${state.detailResCurrent}px`;
+        } else {
+          gndTag = " | Gnd: Global";
+        }
+      }
+      if (backend.getStats && backend.supportsAdaptive && state.adaptive60) {
+        const bs = backend.getStats();
+        const kRays = Math.round(bs.raysPerFrame / 1000);
+        statsEl.textContent = `SPP: ${bs.avgSpp.toFixed(1)} | FPS: ${fps.toFixed(1)} | ${kRays}k/f | ${state.triCount} tri${gndTag}`;
+      } else {
+        statsEl.textContent = `SPP: ${state.frame}${nav ? " (nav)" : ""} | FPS: ${fps.toFixed(1)} | ${state.triCount} tri${gndTag}`;
+      }
       requestAnimationFrame(tick);
     };
     requestAnimationFrame(tick);

@@ -14,6 +14,8 @@
   const btnRealTaipei = root.querySelector('[data-role="load-real-taipei"]');
   const groundResSel = root.querySelector('[data-role="ground-res"]');
   const btnTour = root.querySelector('[data-role="toggle-tour"]');
+  const adaptiveWrap = root.querySelector('[data-role="adaptive-60-wrap"]');
+  const adaptiveChk = root.querySelector('[data-role="adaptive-60"]');
   const btnLoad = root.querySelector('[data-role="load-files"]');
   const fileInput = root.querySelector('[data-role="file-input"]');
   const btnResetCam = root.querySelector('[data-role="reset-cam"]');
@@ -22,6 +24,7 @@
   let customSceneObj = null;
   let realTaipeiSceneObj = null;
   let realTaipeiLoading = false;
+  let realTaipeiAutoTried = false;
   const canFetchAssets = root.getAttribute("data-rt-mode") === "standalone" &&
     typeof window !== "undefined" &&
     (window.location.protocol === "http:" || window.location.protocol === "https:");
@@ -38,9 +41,17 @@
     mats: new Float32Array(16), matCount: 0,
     instances: new Float32Array(8), instCount: 0, tlasRoot: -1,
     atlas: { w: 1, h: 1, data: new Uint8Array([255,255,255,255]) },
+    groundRtgDecoded: null,
+    groundMatIndex: -1,
+    detailMatIndex: -1,
+    detailLodTier: 3,
+    detailResCurrent: 0,
+    detailRings: createEmptyDetailRings(),
     geoDirty: true,
     lastMoveAt: 0,
     fastNav: true,
+    adaptive60: true,
+    sceneResetSeq: 1,
     cameraScript: null,
     scriptPlaying: false,
     scriptTime: 0
@@ -78,7 +89,7 @@
       if (state.spheres[i*12 + 7] === MAT_METAL) state.spheres[i*12 + 8] = state.roughness;
     }
     for (let i = 0; i < state.matCount; i++) {
-      if (state.mats[i*12 + 3] === MAT_METAL) state.mats[i*12 + 4] = state.roughness;
+      if (state.mats[i*16 + 3] === MAT_METAL) state.mats[i*16 + 4] = state.roughness;
     }
     state.geoDirty = true;
   }
@@ -96,12 +107,28 @@
     state.haze = sc.haze || 0.0;
     state.sunDirect = sc.sunDirect || 0.0;
     state.frame = 0;
+    state.sceneResetSeq++;
     if (btnRealTaipei) {
       btnRealTaipei.style.display = (canFetchAssets && (id === "taipei_city" || id === "__real_taipei")) ? "" : "none";
       btnRealTaipei.textContent = (id === "__real_taipei") ? "Real OSM Loaded" : "Load Real OSM";
     }
     if (groundResSel) {
       groundResSel.style.display = sc.rtbBuf ? "" : "none";
+    }
+
+    state.groundRtgDecoded = sc.groundRtgDecoded || null;
+    state.groundMatIndex = (typeof sc.groundMatIndex === "number") ? sc.groundMatIndex : -1;
+    state.detailRings = createEmptyDetailRings();
+    state.detailMatIndex = -1;
+    state.detailLodTier = DETAIL_RING_COUNT;
+    state.detailResCurrent = 0;
+    if (state.groundRtgDecoded && state.groundMatIndex >= 0) {
+      updateGroundDetailAll(state, false, 2048);
+    }
+
+    if (id === "taipei_city" && canFetchAssets && !realTaipeiSceneObj && !realTaipeiLoading && !realTaipeiAutoTried) {
+      realTaipeiAutoTried = true;
+      setTimeout(() => { loadRealTaipeiCity(); }, 0);
     }
 
     if (sc.prepacked) {

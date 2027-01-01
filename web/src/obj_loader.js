@@ -164,235 +164,8 @@
   }
 
   async function rasterizeRtgArrayBuffer(rtgBuf, size = 2048) {
-    if (rtgBuf.byteLength < 64) throw new Error("RTG buffer too small");
-    const dv = new DataView(rtgBuf);
-    const magic = String.fromCharCode(dv.getUint8(0), dv.getUint8(1), dv.getUint8(2), dv.getUint8(3));
-    if (magic !== "RTG1") throw new Error("Invalid RTG magic: " + magic);
-    const version = dv.getUint32(4, true);
-    if (version !== 1) throw new Error("Unsupported RTG version: " + version);
-    const flags = dv.getUint32(8, true);
-    const x0 = dv.getFloat32(16, true), x1 = dv.getFloat32(20, true);
-    const z0 = dv.getFloat32(24, true), z1 = dv.getFloat32(28, true);
-    const dnx = dv.getUint32(32, true), dnz = dv.getUint32(36, true);
-    const parkCount = dv.getUint32(40, true), riverCount = dv.getUint32(44, true);
-    const roadCount = dv.getUint32(48, true), totalPts = dv.getUint32(52, true);
-
-    let payloadBuf;
-    if ((flags & 1) !== 0) {
-      if (typeof DecompressionStream === "undefined") throw new Error("DecompressionStream unavailable");
-      const ds = new DecompressionStream("deflate");
-      const stream = new Blob([new Uint8Array(rtgBuf, 64)]).stream().pipeThrough(ds);
-      payloadBuf = await new Response(stream).arrayBuffer();
-    } else {
-      payloadBuf = rtgBuf.slice(64);
-    }
-
-    const pdv = new DataView(payloadBuf);
-    let po = 0;
-    const demCells = dnx * dnz;
-    const demDm = new Uint16Array(payloadBuf, po, demCells);
-    po += demCells * 2;
-    const parksOff = po; po += parkCount * 8;
-    const riversOff = po; po += riverCount * 12;
-    const roadsOff = po; po += roadCount * 12;
-    const ptsQ = new Uint16Array(payloadBuf, po, totalPts * 2);
-
-    // Pass 1: Render 256x256 DEM + slope + NW hillshade + forest canopy noise, upscale smoothly
-    const demCanvas = document.createElement("canvas");
-    demCanvas.width = dnx; demCanvas.height = dnz;
-    const dg = demCanvas.getContext("2d");
-    const idata = dg.createImageData(dnx, dnz);
-    const out = idata.data;
-    const spanX = x1 - x0, spanZ = z1 - z0;
-    const sstep = (e0, e1, v) => { const t = Math.max(0, Math.min(1, (v - e0) / (e1 - e0))); return t * t * (3 - 2 * t); };
-    const sampleHm = (ix, iz) => demDm[Math.max(0, Math.min(dnz - 1, iz)) * dnx + Math.max(0, Math.min(dnx - 1, ix))] * 0.1;
-
-    for (let j = 0; j < dnz; j++) {
-      const z = z0 + (j / (dnz - 1)) * spanZ;
-      for (let i = 0; i < dnx; i++) {
-        const x = x0 + (i / (dnx - 1)) * spanX;
-        const hM = sampleHm(i, j);
-        const hx = sampleHm(i + 1, j) - sampleHm(i - 1, j);
-        const hz = sampleHm(i, j + 1) - sampleHm(i, j - 1);
-        const slope = Math.hypot(hx, hz) * 0.01;
-        const nx = -hx * 0.015, ny = 1.0, nz = -hz * 0.015;
-        const nl = Math.sqrt(nx * nx + ny * ny + nz * nz);
-        const shade = 0.80 + 0.28 * Math.max(0, (nx * -0.5 + ny * 0.72 + nz * 0.48) / nl);
-        const tVeg = Math.max(sstep(18, 48, hM), sstep(0.08, 0.28, slope) * 0.92);
-        const tMtn = sstep(55, 180, hM);
-        const tPeak = sstep(420, 980, hM);
-        let r = 144 + (80 - 144) * tVeg;
-        let g = 142 + (110 - 142) * tVeg;
-        let b = 137 + (66 - 137) * tVeg;
-        r += (46 - r) * tMtn; g += (82 - g) * tMtn; b += (44 - b) * tMtn;
-        r += (64 - r) * (tPeak * 0.55); g += (94 - g) * (tPeak * 0.55); b += (56 - b) * (tPeak * 0.55);
-        if (tVeg > 0.15) {
-          const can = 1 + tVeg * (0.11 * Math.sin(x * 1.9 + z * 1.3 + Math.cos(x * 0.7 - z * 0.9) * 1.8) + 0.06 * Math.sin(x * 5.3 - z * 4.7));
-          r *= can; g *= can * 1.02; b *= can * 0.96;
-        }
-        const o = (j * dnx + i) * 4;
-        out[o] = Math.max(0, Math.min(255, r * shade));
-        out[o+1] = Math.max(0, Math.min(255, g * shade));
-        out[o+2] = Math.max(0, Math.min(255, b * shade));
-        out[o+3] = 255;
-      }
-    }
-    dg.putImageData(idata, 0, 0);
-
-    const sz = Math.max(256, Math.min(4096, size | 0));
-    const canvas = document.createElement("canvas");
-    canvas.width = sz; canvas.height = sz;
-    const ctx = canvas.getContext("2d");
-    ctx.imageSmoothingEnabled = true;
-    ctx.imageSmoothingQuality = "high";
-    ctx.drawImage(demCanvas, 0, 0, sz, sz);
-
-    const qToPx = sz / 65535.0;
-    const pxPerM = sz / (spanX * 100.0);
-    const tracePath = (ptOff, ptCnt, close = false) => {
-      ctx.beginPath();
-      ctx.moveTo(ptsQ[ptOff * 2] * qToPx, ptsQ[ptOff * 2 + 1] * qToPx);
-      for (let i = 1; i < ptCnt; i++) ctx.lineTo(ptsQ[(ptOff + i) * 2] * qToPx, ptsQ[(ptOff + i) * 2 + 1] * qToPx);
-      if (close) ctx.closePath();
-    };
-
-    // Pass 2: Riverside parks (organic lawns) & OSM parks; fallback continuous bikeway only if no hw_class=8 ways
-    let hasOsmBikeways = false;
-    for (let i = 0; i < roadCount; i++) {
-      if (pdv.getUint8(roadsOff + i * 12 + 6) === 8) { hasOsmBikeways = true; break; }
-    }
-    const wToPx = sz / spanX;
-    ctx.lineCap = "round"; ctx.lineJoin = "round";
-    for (let i = 0; i < riverCount; i++) {
-      const o = riversOff + i * 12;
-      const pOff = pdv.getUint32(o, true), pCnt = pdv.getUint32(o + 4, true), hw = pdv.getFloat32(o + 8, true);
-      if (pCnt < 2) continue;
-      ctx.strokeStyle = "rgb(60, 90, 50)";
-      ctx.lineWidth = (hw + 0.55) * 2 * wToPx;
-      tracePath(pOff, pCnt, false);
-      ctx.stroke();
-
-      if (!hasOsmBikeways) {
-        const bikeOffPx = (hw + 0.48) * wToPx;
-        const bikeLw = Math.max(1.5, 0.038 * wToPx);
-        for (const side of [-1, 1]) {
-          ctx.beginPath();
-          for (let k = 0; k < pCnt; k++) {
-            const k0 = Math.max(0, k - 1), k1 = Math.min(pCnt - 1, k + 1);
-            const dx = (ptsQ[(pOff + k1) * 2] - ptsQ[(pOff + k0) * 2]) * qToPx;
-            const dy = (ptsQ[(pOff + k1) * 2 + 1] - ptsQ[(pOff + k0) * 2 + 1]) * qToPx;
-            const len = Math.hypot(dx, dy) || 1;
-            const px = ptsQ[(pOff + k) * 2] * qToPx + (-dy / len) * bikeOffPx * side;
-            const py = ptsQ[(pOff + k) * 2 + 1] * qToPx + (dx / len) * bikeOffPx * side;
-            if (k === 0) ctx.moveTo(px, py); else ctx.lineTo(px, py);
-          }
-          ctx.strokeStyle = "rgba(138, 66, 56, 0.92)";
-          ctx.lineWidth = bikeLw;
-          ctx.stroke();
-        }
-      }
-    }
-    ctx.fillStyle = "rgb(60, 90, 50)";
-    for (let i = 0; i < parkCount; i++) {
-      const o = parksOff + i * 8;
-      const pOff = pdv.getUint32(o, true), pCnt = pdv.getUint32(o + 4, true);
-      if (pCnt < 3) continue;
-      tracePath(pOff, pCnt, true);
-      ctx.fill();
-    }
-
-    // Pass 3: Detailed layered OSM roads (curbs/guardrails -> asphalt -> medians/markings -> bikeways)
-    const roadCols = ["#82807c", "#787774", "#6c6c6c", "#606164", "#56585c", "#505256", "#585652", "#4e5054", "#8a4238"];
-    for (let cls = 0; cls <= 8; cls++) {
-      if (cls === 8) {
-        for (let pass = 0; pass < 2; pass++) {
-          for (let i = 0; i < roadCount; i++) {
-            const o = roadsOff + i * 12;
-            if (pdv.getUint8(o + 6) !== 8) continue;
-            const pOff = pdv.getUint32(o, true), pCnt = pdv.getUint16(o + 4, true);
-            const fl = pdv.getUint8(o + 7);
-            const isUrbanRed = (fl & 8) !== 0;
-            const wM = Math.max(3.0, Math.min(4.8, pdv.getFloat32(o + 8, true)));
-            if (pCnt < 2) continue;
-            const lw = Math.max(0.9, wM * pxPerM);
-            if (pass === 0) {
-              ctx.strokeStyle = "rgba(162,162,156,0.86)";
-              ctx.lineWidth = lw + Math.max(0.7, 0.70 * pxPerM);
-            } else {
-              ctx.strokeStyle = isUrbanRed ? "rgba(138,66,56,0.94)" : "rgba(78,82,86,0.94)";
-              ctx.lineWidth = lw;
-            }
-            tracePath(pOff, pCnt, false);
-            ctx.stroke();
-            if (pass === 1 && lw >= 3.0) {
-              ctx.setLineDash([Math.max(1.5, 2.0 * pxPerM), Math.max(2.0, 3.0 * pxPerM)]);
-              ctx.strokeStyle = isUrbanRed ? "rgba(232,232,226,0.92)" : "rgba(228,184,52,0.92)";
-              ctx.lineWidth = Math.max(0.5, 0.11 * pxPerM);
-              tracePath(pOff, pCnt, false); ctx.stroke();
-              ctx.setLineDash([]);
-            }
-          }
-        }
-        continue;
-      }
-      if (cls >= 2 && cls <= 6) {
-        for (let i = 0; i < roadCount; i++) {
-          const o = roadsOff + i * 12;
-          if (pdv.getUint8(o + 6) !== cls) continue;
-          const pOff = pdv.getUint32(o, true), pCnt = pdv.getUint16(o + 4, true);
-          const fl = pdv.getUint8(o + 7), wM = pdv.getFloat32(o + 8, true);
-          const lw = Math.max(1.1, wM * pxPerM);
-          if (lw < 2.3 || pCnt < 2) continue;
-          ctx.strokeStyle = (fl & 1) ? "rgba(186,184,178,0.88)" : "rgba(172,170,164,0.88)";
-          ctx.lineWidth = lw + ((fl & 1) ? 1.7 : 1.3);
-          tracePath(pOff, pCnt, false);
-          ctx.stroke();
-        }
-      }
-      ctx.strokeStyle = roadCols[cls];
-      ctx.globalAlpha = cls <= 1 ? 0.72 : 0.96;
-      for (let i = 0; i < roadCount; i++) {
-        const o = roadsOff + i * 12;
-        if (pdv.getUint8(o + 6) !== cls) continue;
-        const pOff = pdv.getUint32(o, true), pCnt = pdv.getUint16(o + 4, true);
-        const wM = pdv.getFloat32(o + 8, true);
-        if (pCnt < 2) continue;
-        ctx.lineWidth = Math.max(cls <= 1 ? 0.75 : 1.1, wM * pxPerM);
-        tracePath(pOff, pCnt, false);
-        ctx.stroke();
-      }
-      ctx.globalAlpha = 1.0;
-      if (cls >= 3) {
-        for (let i = 0; i < roadCount; i++) {
-          const o = roadsOff + i * 12;
-          if (pdv.getUint8(o + 6) !== cls) continue;
-          const pOff = pdv.getUint32(o, true), pCnt = pdv.getUint16(o + 4, true);
-          const fl = pdv.getUint8(o + 7), wM = pdv.getFloat32(o + 8, true);
-          const lw = Math.max(1.1, wM * pxPerM);
-          if (pCnt < 2) continue;
-          if (cls === 7) {
-            ctx.setLineDash([Math.max(4, 16 * pxPerM), Math.max(3, 14 * pxPerM)]);
-            ctx.strokeStyle = "rgba(236,236,230,0.95)";
-            ctx.lineWidth = Math.max(1.1, 1.8 * pxPerM);
-            tracePath(pOff, pCnt, false); ctx.stroke();
-            ctx.setLineDash([]);
-          } else if ((fl & 4) && lw >= 4.4) {
-            ctx.strokeStyle = "rgba(76,126,66,0.92)";
-            ctx.lineWidth = Math.max(1.3, lw * 0.16);
-            tracePath(pOff, pCnt, false); ctx.stroke();
-          } else if (lw >= 3.2) {
-            ctx.setLineDash([Math.max(2.5, 6 * pxPerM), Math.max(2.5, 7 * pxPerM)]);
-            ctx.strokeStyle = (cls >= 4 && !(fl & 2)) ? "rgba(216,190,98,0.80)" : "rgba(226,226,222,0.78)";
-            ctx.lineWidth = 0.85;
-            tracePath(pOff, pCnt, false); ctx.stroke();
-            ctx.setLineDash([]);
-          }
-        }
-      }
-    }
-
-    const finalData = ctx.getImageData(0, 0, sz, sz);
-    return { w: sz, h: sz, data: new Uint8Array(finalData.data.buffer) };
+    const decoded = await decodeRtgArrayBuffer(rtgBuf);
+    return rasterizeRtgRegion(decoded, size, decoded.x0, decoded.x1, decoded.z0, decoded.z1);
   }
 
   async function parseRtbArrayBuffer(buf, name = "RTB Scene", groundRes = 2048) {
@@ -510,8 +283,10 @@
       tris[o+24]=idxsU[ii + 3];
     }
 
+    let decodedRtg = null;
     if (groundRtgBuf) {
-      const gImg = await rasterizeRtgArrayBuffer(groundRtgBuf, groundRes);
+      decodedRtg = await decodeRtgArrayBuffer(groundRtgBuf);
+      const gImg = rasterizeRtgRegion(decodedRtg, groundRes, decodedRtg.x0, decodedRtg.x1, decodedRtg.z0, decodedRtg.z1);
       const gw = gImg.w, gh = gImg.h, sw = atlas.w, sh = atlas.h;
       const cw = Math.max(gw + 2, sw), ch = gh + sh + 4, smallY0 = gh + 3;
       const comb = new Uint8Array(cw * ch * 4);
@@ -550,6 +325,8 @@
     return {
       name, cam, sky, roughness, sun, haze, sunDirect,
       rtbBuf: groundRtgBuf ? buf : null,
+      groundRtgDecoded: decodedRtg,
+      groundMatIndex: decodedRtg ? groundMatIdx : -1,
       prepacked: { spheres, sphereCount, tris, triCount, bvh, bvhCount, mats, matCount, instances, instCount, tlasRoot, atlas }
     };
   }

@@ -7,6 +7,29 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.26.0] - 2027-01-01
+
+### Added
+- **Full C++ quality parity in WebGPU / WebGL 2 preview (`web/src/ground_detail.js`, `web/src/backend_webgpu.js`, `web/src/backend_webgl2.js`, `web/src/obj_loader.js`, `web/src/app.js`, `web/src/boot.js`, `web/src/markup.html`, `web/src/styles.css`):**
+  - Added `web/src/ground_detail.js` with `RTG1` decoder, bilinear DEM sampling, C++-parity sub-window Canvas 2D road rasterizer (Catmull-Rom 2D smoothing, sidewalks, granite curbs, red no-parking curb edges, white shoulders, double-yellow centerlines, white dashed lane dividers, Songshan Airport runway/taxiway markings, intersection clustering with emerald zebra crosswalks, stop bars, yellow tactile curb strips, and fine OSM bikeway edge lines), and exact 3-ring nested Ground-Detail clipmap planner (`R0: 2048px/150m`, `R1: 1536px/600m`, `R2: 1024px/2.2km`, rotation-invariant, progressive draft→fine refinement, clipmap HUD readout).
+  - Wired all 3 clipmap ring textures (`detail_tex0/1/2`, `detail_rect0/1/2`, `detail_mat`) with `6%` `smoothstep` edge cross-fading and fine-to-coarse early-out across both WebGPU WGSL (bindings `9..11`, `192 B` uniform buffer, 256-byte row-aligned `writeTexture`) and WebGL 2 (units `7..9`, in-place `texSubImage2D`).
+  - Auto-loads full real OSM `assets/taipei/taipei_city.rtb` in standalone HTTP/HTTPS mode when switching to Taipei City.
+  - Upgraded Web preview `<canvas>` to native `1280×720` (`max-width: 1280px` standalone; `960px` Blogspot-safe embed).
+- **WebGPU C++ performance parity & Adaptive 60 FPS mode (`web/src/backend_webgpu.js`, `web/src/controls.js`, `web/src/boot.js`, `web/src/markup.html`, `web/src/styles.css`):**
+  - Split monolithic `112 B` triangles into hot `48 B` `TriGeom` (`@binding(2)`) and cold `64 B` `TriShade` (`@binding(12)`), reused a single `st[40]` stack inside `is_occluded()` (`st[48]` in `main()`), and merged duplicate `mt == 0` / `mt == 4` diffuse+NEE shadow paths into one `do_diff` block (pure-compute `Studio Spheres` `7.49 → 3.11 ms`, `2.41×` faster).
+  - Ported C++ **Adaptive 60 FPS Sparse Pull-Push path tracing** (`WGSL_SPARSE_CLEAR`, `WGSL_SPARSE_REPROJECT` temporal depth reprojection, `WGSL_PULL_SSBO`, `WGSL_PULL`, `WGSL_PYR_BOTTOM` with `pack2x16float` `10,920 B < 16,384 B` baseline workgroup memory, `WGSL_PUSH`, stationary `>= 4×` Direct bypass, and `60 FPS` UI toggle) with `write`-only `rgba16float` ping-pong textures and `inFlight < 2` GPU queue backpressure.
+  - **Intel Iris Xe hardware benchmark (`1280×720`, 6 bounces, `taipei_city.rtb`: `566,951` tris, `9,224` insts, `0` GPU validation errors):**
+    - `Studio Spheres`: C++ Dense `2.92 ms` (`343 FPS`) / Sparse `2.59 ms` (`386 FPS`) | WebGPU Dense `10.75 ms` (`93 FPS`; compute-only `3.11 ms` / `322 FPS`) / Adaptive `10.65 ms` (`94 FPS`) | WebGL 2 `7.12 ms` (`140 FPS`).
+    - `Taipei Overview`: C++ Dense `48.70 ms` (`20.5 FPS`) / Sparse `13.37 ms` (`74.8 FPS`, moving `112 FPS`) | WebGPU Dense `83.16 ms` (`12.0 FPS`) / Adaptive **`16.22 ms` (`61.7 FPS`, moving `18.11 ms` / `55.2 FPS`)** | WebGL 2 `92.37 ms` (`10.8 FPS`).
+    - `Taipei Street` (`zhongshan_nanjing`, 3-ring `T0..2 2048px`): C++ Dense `117.01 ms` (`8.5 FPS`) / Sparse `12.82 ms` (`78.0 FPS`, moving `94.9 FPS`) | WebGPU Dense **`69.02 ms` (`14.5 FPS`)** / Adaptive **`17.05 ms` (`58.7 FPS`, moving `17.56 ms` / `56.9 FPS`)**.
+    - `taipei_city.rtb` load: `1.24 s`; 3-ring street rasterization (`R0+R1+R2`): `214 ms` (vs. C++ `330–430 ms`).
+
+### Fixed
+- **WebGPU WGSL shader & `app.js` parity fixes:**
+  - Aligned WGSL secondary-bounce emissive firefly clamp (`5.5` for `b > 0`), Russian Roulette (`b >= 2`, `0.10..0.95`), `u.dims.z > 0u` shadow sphere guard, near-first shadow BVH child sorting, and NaN/Inf radiance guard with C++ `src/tracer/shader_sources.h`.
+  - Fixed `packRoughness()` stride bug in `web/src/app.js` (`state.mats[i*12 + ...]` → `i*16 + ...`).
+  - Verified with `node --check`, automated Node.js `RTG1` + 3-ring clipmap + WGSL/WebGL2 parity check, Chrome headless WebGPU visual inspection (zero validation errors), and `make check`.
+
 ## [0.25.3] - 2027-01-01
 
 ### Fixed
