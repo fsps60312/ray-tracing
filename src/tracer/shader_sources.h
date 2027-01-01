@@ -865,13 +865,17 @@ vec3 trace_ray(vec3 ro, vec3 rd, inout uint rng) {
     return R"(#version 430 core
 layout(local_size_x = 256) in;
 layout(std430, binding = 6) buffer SparseAccumBuf {
-    uvec4 accum_px[];
+    uint accum_px[];
 };
 uniform int u_pixel_count;
 void main() {
     uint idx = gl_GlobalInvocationID.x;
     if (idx >= uint(u_pixel_count)) return;
-    accum_px[idx] = uvec4(0u);
+    uint base = idx * 4u;
+    accum_px[base + 0u] = 0u;
+    accum_px[base + 1u] = 0u;
+    accum_px[base + 2u] = 0u;
+    accum_px[base + 3u] = 0u;
 }
 )";
 }
@@ -882,7 +886,7 @@ void main() {
     s += "#version 430 core\n"
          "layout(local_size_x = 256) in;\n"
          "layout(std430, binding = 6) buffer SparseAccumBuf {\n"
-         "    uvec4 accum_px[];\n"
+         "    uint accum_px[];\n"
          "};\n"
          "uniform int u_ray_count;\n"
          "uniform int u_width;\n"
@@ -895,7 +899,7 @@ void main() {
     uint rid = gl_GlobalInvocationID.x;
     if (rid >= uint(u_ray_count)) return;
 
-    uint rng = pcg_hash(rid ^ pcg_hash(uint(u_frame_seed) * 747796405u + 2891336453u));
+    uint rng = rt_hash_u32(rid ^ rt_hash_u32(uint(u_frame_seed) * 747796405u + 2891336453u));
     // Fully randomize ray direction across the camera FOV.
     vec2 uv = vec2(rand01(rng), rand01(rng));
     vec3 ro = u_cam_origin_fov.xyz;
@@ -904,11 +908,11 @@ void main() {
 
     ivec2 px = clamp(ivec2(uv * vec2(float(u_width), float(u_height))),
                      ivec2(0), ivec2(u_width - 1, u_height - 1));
-    uint idx = uint(px.y * u_width + px.x);
-    atomicAdd(accum_px[idx].x, uint(clamp(col.r, 0.0, 20.0) * 4096.0 + 0.5));
-    atomicAdd(accum_px[idx].y, uint(clamp(col.g, 0.0, 20.0) * 4096.0 + 0.5));
-    atomicAdd(accum_px[idx].z, uint(clamp(col.b, 0.0, 20.0) * 4096.0 + 0.5));
-    atomicAdd(accum_px[idx].w, 1u);
+    uint base = uint(px.y * u_width + px.x) * 4u;
+    atomicAdd(accum_px[base + 0u], uint(clamp(col.r, 0.0, 20.0) * 4096.0 + 0.5));
+    atomicAdd(accum_px[base + 1u], uint(clamp(col.g, 0.0, 20.0) * 4096.0 + 0.5));
+    atomicAdd(accum_px[base + 2u], uint(clamp(col.b, 0.0, 20.0) * 4096.0 + 0.5));
+    atomicAdd(accum_px[base + 3u], 1u);
 }
 )";
     return s;
@@ -918,7 +922,7 @@ void main() {
     return R"(#version 430 core
 layout(local_size_x = 8, local_size_y = 8) in;
 layout(std430, binding = 6) readonly buffer SparseAccumBuf {
-    uvec4 accum_px[];
+    uint accum_px[];
 };
 layout(rgba32f, binding = 0) writeonly uniform image2D u_dst;
 uniform int u_width;
@@ -926,10 +930,14 @@ uniform int u_height;
 void main() {
     ivec2 px = ivec2(gl_GlobalInvocationID.xy);
     if (px.x >= u_width || px.y >= u_height) return;
-    uvec4 a = accum_px[uint(px.y * u_width + px.x)];
-    if (a.w > 0u) {
-        float inv = 1.0 / (4096.0 * float(a.w));
-        imageStore(u_dst, px, vec4(float(a.x) * inv, float(a.y) * inv, float(a.z) * inv, 1.0));
+    uint base = uint(px.y * u_width + px.x) * 4u;
+    uint cnt = accum_px[base + 3u];
+    if (cnt > 0u) {
+        float inv = 1.0 / (4096.0 * float(cnt));
+        imageStore(u_dst, px, vec4(float(accum_px[base + 0u]) * inv,
+                                   float(accum_px[base + 1u]) * inv,
+                                   float(accum_px[base + 2u]) * inv,
+                                   1.0));
     } else {
         imageStore(u_dst, px, vec4(0.0));
     }
@@ -989,7 +997,7 @@ void main() {
     if (px.x >= u_dst_w || px.y >= u_dst_h) return;
 
     vec2 uv = (vec2(px) + 0.5) / vec2(float(u_dst_w), float(u_dst_h));
-    vec4 coarse = texture(u_coarse, uv);
+    vec4 coarse = textureLod(u_coarse, uv, 0.0);
     vec4 cur = imageLoad(u_dst, px);
 
     if (u_is_base != 0) {

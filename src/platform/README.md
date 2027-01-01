@@ -3,6 +3,7 @@
 Tiny OS abstraction for creating an OpenGL 4.3 Core window, polling keyboard/mouse/resize events, swapping buffers, VSync, and monotonic timing.
 
 ## Files
+- `log.h` — Header-only zero-dependency file + stderr logger (`log_init`, `log_info`/`warn`/`error`, `log_fmt`, `log_recent_errors`, fallback to temp dir when cwd is read-only).
 - `platform.h` — `enum class Key` (WASD/QE, Arrows, `+`/`-`, `N`, `M`, `R`, `Space`, `Shift`, `Escape`), `enum class MouseButton`, `InputState` (`std::array` + `scroll_x`/`scroll_y`), and RAII `WindowPtr` (out-of-line deleter).
 - `platform_win32.cpp` — Win32 + WGL backend (dummy-context extension load, `WM_MOUSEHWHEEL` horizontal touchpad scroll, manual WGL ARB constants, no Visual Studio).
 - `platform_linux.cpp` — X11 + GLX backend (buttons 6/7 horizontal scroll, `RT_PFNGLX*` typedefs avoid colliding with Mesa `<GL/glxext.h>`).

@@ -1,5 +1,6 @@
 #include "gfx/gfx.h"
 #include "gfx/gl_loader.h"
+#include "platform/log.h"
 #include "tracer/shader_sources.h"
 
 #include <bit>
@@ -35,7 +36,7 @@ bool load_functions() noexcept {
 #define RT_GL_LOAD_PFN(ret, name, args) \
     name = reinterpret_cast<PFN_##name>(get_proc_address(#name)); \
     if (!name) { \
-        std::fprintf(stderr, "[GL] Missing required function: %s\n", #name); \
+        rt::log_fmt(rt::LogLevel::Error, "GL", "Missing required OpenGL function: %s", #name); \
         ok = false; \
     }
     RT_GL_FUNCTIONS(RT_GL_LOAD_PFN)
@@ -87,12 +88,18 @@ struct NamespaceGlApi {
 
 } // namespace
 
-[[nodiscard]] static GLuint compile_shader(GLenum type, std::string_view src) {
-    return gl_util::compile_shader(current_gl_shader_api(), type, src, "GL");
+[[nodiscard]] static GLuint compile_shader(GLenum type,
+                                           std::string_view src,
+                                           const char* label = nullptr,
+                                           std::string* out_err = nullptr) {
+    return gl_util::compile_shader(current_gl_shader_api(), type, src, "GL", label, out_err);
 }
 
-[[nodiscard]] static GLuint link_program(GLuint s0, GLuint s1 = 0) {
-    return gl_util::link_program(current_gl_shader_api(), s0, s1, "GL");
+[[nodiscard]] static GLuint link_program(GLuint s0,
+                                         GLuint s1 = 0,
+                                         const char* label = nullptr,
+                                         std::string* out_err = nullptr) {
+    return gl_util::link_program(current_gl_shader_api(), s0, s1, "GL", label, out_err);
 }
 
 static constexpr std::string_view kUiVertSrc = R"(#version 430 core
@@ -145,29 +152,36 @@ struct GfxContext {
 
 GfxPtr gfx_init() {
     if (!rt_gl::load_functions()) {
-        std::fprintf(stderr, "[GL] Failed to load OpenGL 4.3 functions.\n");
+        rt::log_error("GL", "Failed to load OpenGL 4.3 functions.");
         return nullptr;
     }
 
+    const GLubyte* vendor = glGetString(GL_VENDOR);
     const GLubyte* renderer = glGetString(GL_RENDERER);
     const GLubyte* version = glGetString(GL_VERSION);
-    std::fprintf(stderr, "[GL] Renderer: %s\n[GL] Version:  %s\n",
-                 renderer ? reinterpret_cast<const char*>(renderer) : "unknown",
-                 version ? reinterpret_cast<const char*>(version) : "unknown");
+    const GLubyte* glsl_ver = glGetString(GL_SHADING_LANGUAGE_VERSION);
+    rt::log_fmt(rt::LogLevel::Info, "GL", "Vendor:   %s",
+                vendor ? reinterpret_cast<const char*>(vendor) : "unknown");
+    rt::log_fmt(rt::LogLevel::Info, "GL", "Renderer: %s",
+                renderer ? reinterpret_cast<const char*>(renderer) : "unknown");
+    rt::log_fmt(rt::LogLevel::Info, "GL", "Version:  %s",
+                version ? reinterpret_cast<const char*>(version) : "unknown");
+    rt::log_fmt(rt::LogLevel::Info, "GL", "GLSL:     %s",
+                glsl_ver ? reinterpret_cast<const char*>(glsl_ver) : "unknown");
 
     GfxPtr ctx(new GfxContext());
     rt_gl::glGenVertexArrays(1, &ctx->fullscreen_vao);
 
     const std::string tonemap_vs = shaders::build_tonemap_vert_shader();
     const std::string tonemap_fs = shaders::build_tonemap_frag_shader();
-    const GLuint tvs = compile_shader(GL_VERTEX_SHADER, tonemap_vs);
-    const GLuint tfs = compile_shader(GL_FRAGMENT_SHADER, tonemap_fs);
+    const GLuint tvs = compile_shader(GL_VERTEX_SHADER, tonemap_vs, "tonemap_vert");
+    const GLuint tfs = compile_shader(GL_FRAGMENT_SHADER, tonemap_fs, "tonemap_frag");
     if (!tvs || !tfs) {
         if (tvs) rt_gl::glDeleteShader(tvs);
         if (tfs) rt_gl::glDeleteShader(tfs);
         return nullptr;
     }
-    ctx->tonemap_prog.reset(link_program(tvs, tfs));
+    ctx->tonemap_prog.reset(link_program(tvs, tfs, "tonemap"));
     rt_gl::glDeleteShader(tvs);
     rt_gl::glDeleteShader(tfs);
     if (!ctx->tonemap_prog) {
@@ -176,14 +190,14 @@ GfxPtr gfx_init() {
     ctx->tonemap_u_accum = rt_gl::glGetUniformLocation(ctx->tonemap_prog.id(), "u_accum");
     ctx->tonemap_u_exposure = rt_gl::glGetUniformLocation(ctx->tonemap_prog.id(), "u_exposure");
 
-    const GLuint uvs = compile_shader(GL_VERTEX_SHADER, kUiVertSrc);
-    const GLuint ufs = compile_shader(GL_FRAGMENT_SHADER, kUiFragSrc);
+    const GLuint uvs = compile_shader(GL_VERTEX_SHADER, kUiVertSrc, "ui_vert");
+    const GLuint ufs = compile_shader(GL_FRAGMENT_SHADER, kUiFragSrc, "ui_frag");
     if (!uvs || !ufs) {
         if (uvs) rt_gl::glDeleteShader(uvs);
         if (ufs) rt_gl::glDeleteShader(ufs);
         return nullptr;
     }
-    ctx->ui_prog.reset(link_program(uvs, ufs));
+    ctx->ui_prog.reset(link_program(uvs, ufs, "ui"));
     rt_gl::glDeleteShader(uvs);
     rt_gl::glDeleteShader(ufs);
     if (!ctx->ui_prog) {
@@ -279,12 +293,46 @@ void gfx_upload_texture_rgba8(const GpuTexture& tex, int width, int height, std:
     glBindTexture(GL_TEXTURE_2D, 0);
 }
 
-GpuProgram gfx_create_compute_program(std::string_view glsl_src) {
-    const GLuint cs = compile_shader(GL_COMPUTE_SHADER, glsl_src);
+GpuProgram gfx_create_compute_program(std::string_view glsl_src,
+                                      std::string_view label,
+                                      std::string* out_err) {
+    const std::string label_str(label.empty() ? std::string_view("compute") : label);
+    const GLuint cs = compile_shader(GL_COMPUTE_SHADER, glsl_src, label_str.c_str(), out_err);
     if (!cs) return GpuProgram{};
-    const GLuint prog = link_program(cs);
+    const GLuint prog = link_program(cs, 0, label_str.c_str(), out_err);
     rt_gl::glDeleteShader(cs);
+    if (!prog) return GpuProgram{};
+    rt::log_fmt(rt::LogLevel::Info, "GL", "Compiled compute shader '%s' (program=%u).",
+                label_str.c_str(), static_cast<unsigned int>(prog));
     return GpuProgram(prog);
+}
+
+bool gfx_check_gl_errors(std::string_view stage, std::string* out_err) {
+    bool ok = true;
+    std::string combined;
+    for (int i = 0; i < 16; ++i) {
+        const GLenum err = glGetError();
+        if (err == GL_NO_ERROR) break;
+        ok = false;
+        char code[32]{};
+        std::snprintf(code, sizeof(code), "0x%04x", static_cast<unsigned int>(err));
+        if (!combined.empty()) combined += ", ";
+        combined += code;
+    }
+    if (!ok) {
+        const std::string stage_str(stage);
+        const std::string msg = "GL error(s) at '" + stage_str + "': " + combined;
+        rt::log_error("GL", msg);
+        if (out_err) {
+            if (!out_err->empty()) out_err->push_back('\n');
+            *out_err += msg;
+        }
+    }
+    return ok;
+}
+
+void gfx_finish() noexcept {
+    glFinish();
 }
 
 void gfx_dispatch_compute(const GpuProgram& prog,

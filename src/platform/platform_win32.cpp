@@ -6,6 +6,7 @@
 #include <GL/gl.h>
 
 #include "platform/platform.h"
+#include "platform/log.h"
 
 #include <cstdio>
 #include <optional>
@@ -76,7 +77,7 @@ double platform_get_time() noexcept {
 void platform_show_error(std::string_view title, std::string_view message) {
     const std::string title_str(title);
     const std::string msg_str(message);
-    std::fprintf(stderr, "[ERROR] %s: %s\n", title_str.c_str(), msg_str.c_str());
+    rt::log_error(title_str, msg_str);
     MessageBoxA(nullptr, msg_str.c_str(), title_str.c_str(), MB_OK | MB_ICONERROR);
 }
 
@@ -305,6 +306,7 @@ WindowPtr platform_create_window(std::string_view title, int width, int height) 
     PFNWGLCHOOSEPIXELFORMATARBPROC wglChoosePixelFormatARB = nullptr;
     if (!load_wgl_extensions(win->hinstance, wglCreateContextAttribsARB,
                              wglChoosePixelFormatARB, win->swap_interval)) {
+        rt::log_error("win32", "load_wgl_extensions failed (wglCreateContextAttribsARB/wglChoosePixelFormatARB missing)");
         platform_show_error("OpenGL Init Error",
                             "Failed to load WGL extensions for OpenGL 4.3 Core context.");
         return nullptr;
@@ -318,6 +320,8 @@ WindowPtr platform_create_window(std::string_view title, int width, int height) 
     wc.lpszClassName = "RayTracerWin32Class";
 
     if (!RegisterClassA(&wc) && GetLastError() != ERROR_CLASS_ALREADY_EXISTS) {
+        rt::log_fmt(rt::LogLevel::Error, "win32", "RegisterClassA failed (GetLastError=%lu)",
+                    static_cast<unsigned long>(GetLastError()));
         platform_show_error("Window Error", "RegisterClassA failed.");
         return nullptr;
     }
@@ -335,6 +339,8 @@ WindowPtr platform_create_window(std::string_view title, int width, int height) 
         nullptr, nullptr, win->hinstance, nullptr);
 
     if (!win->hwnd) {
+        rt::log_fmt(rt::LogLevel::Error, "win32", "CreateWindowExA failed (GetLastError=%lu)",
+                    static_cast<unsigned long>(GetLastError()));
         platform_show_error("Window Error", "CreateWindowExA failed.");
         return nullptr;
     }
@@ -357,6 +363,8 @@ WindowPtr platform_create_window(std::string_view title, int width, int height) 
     UINT num_formats = 0;
     if (!wglChoosePixelFormatARB(win->hdc, pf_attribs, nullptr, 1, &pixel_format, &num_formats) ||
         num_formats == 0) {
+        rt::log_fmt(rt::LogLevel::Error, "win32", "wglChoosePixelFormatARB failed (num_formats=%u, err=%lu)",
+                    static_cast<unsigned int>(num_formats), static_cast<unsigned long>(GetLastError()));
         platform_show_error("OpenGL Error", "wglChoosePixelFormatARB failed.");
         return nullptr;
     }
@@ -364,6 +372,8 @@ WindowPtr platform_create_window(std::string_view title, int width, int height) 
     PIXELFORMATDESCRIPTOR pfd{};
     DescribePixelFormat(win->hdc, pixel_format, sizeof(pfd), &pfd);
     if (!SetPixelFormat(win->hdc, pixel_format, &pfd)) {
+        rt::log_fmt(rt::LogLevel::Error, "win32", "SetPixelFormat failed (GetLastError=%lu)",
+                    static_cast<unsigned long>(GetLastError()));
         platform_show_error("OpenGL Error", "SetPixelFormat failed.");
         return nullptr;
     }
@@ -377,6 +387,8 @@ WindowPtr platform_create_window(std::string_view title, int width, int height) 
 
     win->hglrc = wglCreateContextAttribsARB(win->hdc, nullptr, ctx_attribs);
     if (!win->hglrc || !wglMakeCurrent(win->hdc, win->hglrc)) {
+        rt::log_fmt(rt::LogLevel::Error, "win32", "wglCreateContextAttribsARB/wglMakeCurrent failed (hglrc=%p, err=%lu)",
+                    reinterpret_cast<void*>(win->hglrc), static_cast<unsigned long>(GetLastError()));
         platform_show_error("OpenGL Error",
                             "Failed to create OpenGL 4.3 Core context. Please check GPU drivers.");
         return nullptr;

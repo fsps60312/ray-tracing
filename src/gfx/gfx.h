@@ -6,6 +6,7 @@
 #include <cstdint>
 #include <memory>
 #include <span>
+#include <string>
 #include <string_view>
 #include <utility>
 
@@ -92,7 +93,11 @@ void gfx_upload_texture_rgba32f(const GpuTexture& tex, int width, int height, st
 [[nodiscard]] GpuTexture gfx_create_texture_rgba8(int width, int height, std::span<const uint8_t> rgba);
 void gfx_upload_texture_rgba8(const GpuTexture& tex, int width, int height, std::span<const uint8_t> rgba);
 
-[[nodiscard]] GpuProgram gfx_create_compute_program(std::string_view glsl_src);
+[[nodiscard]] GpuProgram gfx_create_compute_program(std::string_view glsl_src,
+                                                    std::string_view label = "compute",
+                                                    std::string* out_err = nullptr);
+[[nodiscard]] bool gfx_check_gl_errors(std::string_view stage, std::string* out_err = nullptr);
+void gfx_finish() noexcept;
 
 void gfx_dispatch_compute(const GpuProgram& prog,
                           const GpuTexture& accum_tex,

@@ -7,6 +7,7 @@
 #include <memory>
 #include <optional>
 #include <span>
+#include <string>
 #include <vector>
 
 namespace rt {
@@ -57,7 +58,7 @@ public:
     GpuTracer(const GpuTracer&) = delete;
     GpuTracer& operator=(const GpuTracer&) = delete;
 
-    [[nodiscard]] bool init(int width, int height);
+    [[nodiscard]] bool init(int width, int height, std::string* out_error = nullptr);
     void resize(int width, int height);
     void reset_accumulation() noexcept;
     void render_frame(Scene& scene, int max_bounces, bool interactive_nav = false, bool auto_update_detail = true);

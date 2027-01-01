@@ -1,6 +1,7 @@
 #include "tracer/tracer.h"
 #include "tracer/shader_sources.h"
 #include "gfx/gfx.h"
+#include "platform/log.h"
 
 #include <algorithm>
 #include <cstdio>
@@ -142,24 +143,39 @@ GpuTracer::~GpuTracer() noexcept = default;
 GpuTracer::GpuTracer(GpuTracer&&) noexcept = default;
 GpuTracer& GpuTracer::operator=(GpuTracer&&) noexcept = default;
 
-bool GpuTracer::init(int width, int height) {
+bool GpuTracer::init(int width, int height, std::string* out_error) {
     auto impl = std::make_unique<Impl>();
-    impl->compute_prog = gfx_create_compute_program(shaders::build_compute_interactive_shader());
-    if (!impl->compute_prog) {
-        std::fprintf(stderr, "[GpuTracer] Failed to compile compute shader.\n");
-        return false;
-    }
-    impl->sparse_clear_prog = gfx_create_compute_program(shaders::build_compute_sparse_clear_shader());
-    impl->sparse_scatter_prog = gfx_create_compute_program(shaders::build_compute_sparse_scatter_shader());
-    impl->sparse_resolve_prog = gfx_create_compute_program(shaders::build_compute_sparse_resolve_shader());
-    impl->pull_prog = gfx_create_compute_program(shaders::build_compute_pull_shader());
-    impl->push_prog = gfx_create_compute_program(shaders::build_compute_push_shader());
-    if (!impl->sparse_clear_prog || !impl->sparse_scatter_prog || !impl->sparse_resolve_prog ||
-        !impl->pull_prog || !impl->push_prog) {
-        std::fprintf(stderr, "[GpuTracer] Failed to compile sparse Pull-Push compute shaders.\n");
+    auto compile_stage = [&](GpuProgram& dst, std::string src, const char* label) -> bool {
+        std::string err;
+        dst = gfx_create_compute_program(src, label, &err);
+        if (!dst) {
+            const std::string msg = err.empty()
+                ? (std::string("Failed to compile compute shader '") + label + "'.")
+                : err;
+            rt::log_error("GpuTracer", msg);
+            if (out_error) {
+                *out_error = msg;
+            }
+            return false;
+        }
+        return true;
+    };
+
+    if (!compile_stage(impl->compute_prog, shaders::build_compute_interactive_shader(), "compute_interactive") ||
+        !compile_stage(impl->sparse_clear_prog, shaders::build_compute_sparse_clear_shader(), "sparse_clear") ||
+        !compile_stage(impl->sparse_scatter_prog, shaders::build_compute_sparse_scatter_shader(), "sparse_scatter") ||
+        !compile_stage(impl->sparse_resolve_prog, shaders::build_compute_sparse_resolve_shader(), "sparse_resolve") ||
+        !compile_stage(impl->pull_prog, shaders::build_compute_pull_shader(), "sparse_pull") ||
+        !compile_stage(impl->push_prog, shaders::build_compute_push_shader(), "sparse_push")) {
         return false;
     }
     impl->allocate_targets(width, height);
+    if (!gfx_check_gl_errors("GpuTracer::allocate_targets", out_error)) {
+        return false;
+    }
+    rt::log_fmt(rt::LogLevel::Info, "GpuTracer",
+                "Initialized GPU compute tracer (%dx%d, %zu Pull-Push levels).",
+                impl->width, impl->height, impl->pyr.size());
     impl_ = std::move(impl);
     return true;
 }
