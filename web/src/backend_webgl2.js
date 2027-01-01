@@ -95,8 +95,10 @@
         gl.bindVertexArray(vao); gl.viewport(0, 0, rw, rh);
         gl.bindFramebuffer(gl.FRAMEBUFFER, wT.fbo); gl.useProgram(traceProg);
         const bind = (u, n, t) => { gl.activeTexture(gl.TEXTURE0+n); gl.bindTexture(gl.TEXTURE_2D, t); gl.uniform1i(gl.getUniformLocation(traceProg, u), n); };
-        bind("u_prev", 0, rT.tex); bind("u_tex_atlas", 1, atlasT); bind("u_sphere_tex", 2, sphT); bind("u_tri_tex", 3, triT); bind("u_bvh_tex", 4, bvhT); bind("u_mat_tex", 5, matT); bind("u_inst_tex", 6, instT); bind("u_detail_tex", 7, detailT);
+        bind("u_prev", 0, rT.tex); bind("u_tex_atlas", 1, atlasT); bind("u_sphere_tex", 2, sphT); bind("u_tri_tex", 3, triT); bind("u_bvh_tex", 4, bvhT); bind("u_mat_tex", 5, matT); bind("u_inst_tex", 6, instT); bind("u_detail_tex", 7, detailT); bind("u_detail_tex1", 8, detailT); bind("u_detail_tex2", 9, detailT);
         gl.uniform4f(gl.getUniformLocation(traceProg, "u_detail_rect"), 0, 0, 0, 0);
+        gl.uniform4f(gl.getUniformLocation(traceProg, "u_detail_rect1"), 0, 0, 0, 0);
+        gl.uniform4f(gl.getUniformLocation(traceProg, "u_detail_rect2"), 0, 0, 0, 0);
         gl.uniform1i(gl.getUniformLocation(traceProg, "u_detail_mat"), -1);
         gl.uniform2f(gl.getUniformLocation(traceProg, "u_res"), rw, rh);
         gl.uniform1i(gl.getUniformLocation(traceProg, "u_frame"), (canAccum && !navigating) ? state.frame : 0);

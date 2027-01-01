@@ -640,23 +640,14 @@ int main(int argc, char** argv) {
             reset_all_accum();
         }
 
-        // Schedule non-blocking multi-LOD ground detail (Draft 512px while moving -> Fine when settled)
+        // Schedule non-blocking 3-ring nested Ground-Detail clipmap (Draft 512px while moving -> Fine when settled)
         if (auto decoded = scene.ensure_rtg_decoded()) {
-            if (cam_moving || scene.detail_mat_index < 0) {
-                if (auto req = scene.plan_ground_detail_update(true, 2048)) {
-                    if (req->tier >= 3) {
+            const bool want_draft = (cam_moving || scene.detail_mat_index < 0);
+            if (want_draft || idle_s >= 0.18) {
+                if (auto req = scene.plan_ground_detail_update(want_draft, 2048)) {
+                    if (req->tier >= Scene::kDetailRingCount || req->resolution <= 0) {
                         scene.apply_ground_detail(*req, ImageRgba8{});
-                        rt::log_info("ground", "Switched ground detail to T3 (Global)");
-                        reset_all_accum();
-                    } else if (!async_updater.ground_detail_busy()) {
-                        async_updater.submit_ground_detail(decoded, *req);
-                    }
-                }
-            } else if (idle_s >= 0.18) {
-                if (auto req = scene.plan_ground_detail_update(false, 2048)) {
-                    if (req->tier >= 3) {
-                        scene.apply_ground_detail(*req, ImageRgba8{});
-                        rt::log_info("ground", "Switched ground detail to T3 (Global)");
+                        rt::log_fmt(rt::LogLevel::Info, "ground", "Deactivated ground detail ring=%d", req->tier);
                         reset_all_accum();
                     } else if (!async_updater.ground_detail_busy()) {
                         async_updater.submit_ground_detail(decoded, *req);
@@ -781,8 +772,14 @@ int main(int argc, char** argv) {
         }
         if (scene.ground_mat_index >= 0) {
             const bool busy = async_updater.ground_detail_busy() || async_updater.adaptive_lod_busy();
-            if (scene.detail_mat_index >= 0 && scene.detail_lod_tier >= 0 && scene.detail_lod_tier < 3) {
-                ui_labelf(ui, "Gnd: T%d %dpx%s", scene.detail_lod_tier, scene.detail_res_current, busy ? " (Async)" : "");
+            if (scene.detail_mat_index >= 0 && scene.detail_lod_tier >= 0 && scene.detail_lod_tier < Scene::kDetailRingCount) {
+                if (scene.detail_lod_tier < Scene::kDetailRingCount - 1) {
+                    ui_labelf(ui, "Gnd: T%d..%d %dpx%s", scene.detail_lod_tier, Scene::kDetailRingCount - 1,
+                              scene.detail_res_current, busy ? " (Async)" : "");
+                } else {
+                    ui_labelf(ui, "Gnd: T%d %dpx%s", scene.detail_lod_tier,
+                              scene.detail_res_current, busy ? " (Async)" : "");
+                }
             } else {
                 ui_labelf(ui, "Gnd: Global%s", busy ? " (Async)" : "");
             }

@@ -444,8 +444,8 @@ void gfx_dispatch_compute(const GpuProgram& prog,
                           const GpuBuffer& inst_ssbo,
                           int tlas_root,
                           const GpuTexture& tex_atlas,
-                          const GpuTexture& detail_tex,
-                          const Vec4& detail_uv_rect,
+                          const GpuTexture* const detail_tex[3],
+                          const Vec4 detail_uv_rect[3],
                           int detail_mat_index,
                           const GpuCamera& cam,
                           int width,
@@ -474,10 +474,20 @@ void gfx_dispatch_compute(const GpuProgram& prog,
     glBindTexture(GL_TEXTURE_2D, tex_atlas.id());
     rt_gl::glUniform1i(rt_gl::glGetUniformLocation(pid, "u_tex_atlas"), 0);
     rt_gl::glActiveTexture(GL_TEXTURE1);
-    glBindTexture(GL_TEXTURE_2D, detail_tex ? detail_tex.id() : tex_atlas.id());
+    glBindTexture(GL_TEXTURE_2D, (detail_tex[0] && *detail_tex[0]) ? detail_tex[0]->id() : tex_atlas.id());
     rt_gl::glUniform1i(rt_gl::glGetUniformLocation(pid, "u_detail_tex"), 1);
+    rt_gl::glActiveTexture(GL_TEXTURE0 + 2u);
+    glBindTexture(GL_TEXTURE_2D, (detail_tex[1] && *detail_tex[1]) ? detail_tex[1]->id() : tex_atlas.id());
+    rt_gl::glUniform1i(rt_gl::glGetUniformLocation(pid, "u_detail_tex1"), 2);
+    rt_gl::glActiveTexture(GL_TEXTURE0 + 3u);
+    glBindTexture(GL_TEXTURE_2D, (detail_tex[2] && *detail_tex[2]) ? detail_tex[2]->id() : tex_atlas.id());
+    rt_gl::glUniform1i(rt_gl::glGetUniformLocation(pid, "u_detail_tex2"), 3);
     rt_gl::glUniform4f(rt_gl::glGetUniformLocation(pid, "u_detail_rect"),
-                       detail_uv_rect.x, detail_uv_rect.y, detail_uv_rect.z, detail_uv_rect.w);
+                       detail_uv_rect[0].x, detail_uv_rect[0].y, detail_uv_rect[0].z, detail_uv_rect[0].w);
+    rt_gl::glUniform4f(rt_gl::glGetUniformLocation(pid, "u_detail_rect1"),
+                       detail_uv_rect[1].x, detail_uv_rect[1].y, detail_uv_rect[1].z, detail_uv_rect[1].w);
+    rt_gl::glUniform4f(rt_gl::glGetUniformLocation(pid, "u_detail_rect2"),
+                       detail_uv_rect[2].x, detail_uv_rect[2].y, detail_uv_rect[2].z, detail_uv_rect[2].w);
     rt_gl::glUniform1i(rt_gl::glGetUniformLocation(pid, "u_detail_mat"), detail_mat_index);
 
     rt_gl::glUniform1i(rt_gl::glGetUniformLocation(pid, "u_sphere_count"), sphere_count);
@@ -591,8 +601,8 @@ void gfx_dispatch_sparse_scatter(const GpuProgram& prog,
                                  const GpuBuffer& inst_ssbo,
                                  int tlas_root,
                                  const GpuTexture& tex_atlas,
-                                 const GpuTexture& detail_tex,
-                                 const Vec4& detail_uv_rect,
+                                 const GpuTexture* const detail_tex[3],
+                                 const Vec4 detail_uv_rect[3],
                                  int detail_mat_index,
                                  const GpuCamera& cam,
                                  int width,
@@ -623,10 +633,20 @@ void gfx_dispatch_sparse_scatter(const GpuProgram& prog,
     glBindTexture(GL_TEXTURE_2D, tex_atlas.id());
     rt_gl::glUniform1i(rt_gl::glGetUniformLocation(pid, "u_tex_atlas"), 0);
     rt_gl::glActiveTexture(GL_TEXTURE1);
-    glBindTexture(GL_TEXTURE_2D, detail_tex ? detail_tex.id() : tex_atlas.id());
+    glBindTexture(GL_TEXTURE_2D, (detail_tex[0] && *detail_tex[0]) ? detail_tex[0]->id() : tex_atlas.id());
     rt_gl::glUniform1i(rt_gl::glGetUniformLocation(pid, "u_detail_tex"), 1);
+    rt_gl::glActiveTexture(GL_TEXTURE0 + 2u);
+    glBindTexture(GL_TEXTURE_2D, (detail_tex[1] && *detail_tex[1]) ? detail_tex[1]->id() : tex_atlas.id());
+    rt_gl::glUniform1i(rt_gl::glGetUniformLocation(pid, "u_detail_tex1"), 2);
+    rt_gl::glActiveTexture(GL_TEXTURE0 + 3u);
+    glBindTexture(GL_TEXTURE_2D, (detail_tex[2] && *detail_tex[2]) ? detail_tex[2]->id() : tex_atlas.id());
+    rt_gl::glUniform1i(rt_gl::glGetUniformLocation(pid, "u_detail_tex2"), 3);
     rt_gl::glUniform4f(rt_gl::glGetUniformLocation(pid, "u_detail_rect"),
-                       detail_uv_rect.x, detail_uv_rect.y, detail_uv_rect.z, detail_uv_rect.w);
+                       detail_uv_rect[0].x, detail_uv_rect[0].y, detail_uv_rect[0].z, detail_uv_rect[0].w);
+    rt_gl::glUniform4f(rt_gl::glGetUniformLocation(pid, "u_detail_rect1"),
+                       detail_uv_rect[1].x, detail_uv_rect[1].y, detail_uv_rect[1].z, detail_uv_rect[1].w);
+    rt_gl::glUniform4f(rt_gl::glGetUniformLocation(pid, "u_detail_rect2"),
+                       detail_uv_rect[2].x, detail_uv_rect[2].y, detail_uv_rect[2].z, detail_uv_rect[2].w);
     rt_gl::glUniform1i(rt_gl::glGetUniformLocation(pid, "u_detail_mat"), detail_mat_index);
 
     rt_gl::glUniform1i(rt_gl::glGetUniformLocation(pid, "u_sphere_count"), sphere_count);

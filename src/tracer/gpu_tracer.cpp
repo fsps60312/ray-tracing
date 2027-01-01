@@ -48,10 +48,10 @@ struct GpuTracer::Impl {
     bool has_prev_cam = false;
 
     GpuTexture tex_atlas;
-    GpuTexture detail_tex[2];
-    int detail_tex_w[2]{0, 0};
-    int detail_tex_h[2]{0, 0};
-    int active_detail = 0;
+    GpuTexture detail_tex[Scene::kDetailRingCount][2];
+    int detail_tex_w[Scene::kDetailRingCount][2]{{0, 0}, {0, 0}, {0, 0}};
+    int detail_tex_h[Scene::kDetailRingCount][2]{{0, 0}, {0, 0}, {0, 0}};
+    int active_detail[Scene::kDetailRingCount]{0, 0, 0};
     GpuTexture accum_tex;
     GpuTexture nav_tex;
     std::vector<PyrLevel> pyr;
@@ -168,21 +168,30 @@ struct GpuTracer::Impl {
             scene.atlas_dirty = false;
         }
 
-        if (auto_update_detail && (!detail_tex[active_detail] || scene.detail_dirty || frame_index == 0)) {
+        bool any_detail_uninit = false;
+        bool any_detail_dirty = false;
+        for (int r = 0; r < Scene::kDetailRingCount; ++r) {
+            if (!detail_tex[r][active_detail[r]]) any_detail_uninit = true;
+            if (scene.detail_rings[static_cast<size_t>(r)].dirty) any_detail_dirty = true;
+        }
+        if (auto_update_detail && (any_detail_uninit || any_detail_dirty || frame_index == 0)) {
             scene.update_ground_detail(2048);
         }
-        if (!detail_tex[active_detail] || scene.detail_dirty) {
-            const int next_d = detail_tex[active_detail] ? (active_detail ^ 1) : active_detail;
-            if (detail_tex[next_d] && scene.detail_width == detail_tex_w[next_d] &&
-                scene.detail_height == detail_tex_h[next_d]) {
-                gfx_upload_texture_rgba8(detail_tex[next_d], scene.detail_width, scene.detail_height, scene.detail_rgba);
-            } else {
-                detail_tex[next_d] = gfx_create_texture_rgba8(scene.detail_width, scene.detail_height, scene.detail_rgba);
-                detail_tex_w[next_d] = scene.detail_width;
-                detail_tex_h[next_d] = scene.detail_height;
+        for (int r = 0; r < Scene::kDetailRingCount; ++r) {
+            auto& ring = scene.detail_rings[static_cast<size_t>(r)];
+            if (!detail_tex[r][active_detail[r]] || ring.dirty) {
+                const int next_d = detail_tex[r][active_detail[r]] ? (active_detail[r] ^ 1) : active_detail[r];
+                if (detail_tex[r][next_d] && ring.width == detail_tex_w[r][next_d] &&
+                    ring.height == detail_tex_h[r][next_d]) {
+                    gfx_upload_texture_rgba8(detail_tex[r][next_d], ring.width, ring.height, ring.rgba);
+                } else {
+                    detail_tex[r][next_d] = gfx_create_texture_rgba8(ring.width, ring.height, ring.rgba);
+                    detail_tex_w[r][next_d] = ring.width;
+                    detail_tex_h[r][next_d] = ring.height;
+                }
+                active_detail[r] = next_d;
+                ring.dirty = false;
             }
-            active_detail = next_d;
-            scene.detail_dirty = false;
         }
     }
 
@@ -295,7 +304,16 @@ void GpuTracer::render_frame(Scene& scene, int max_bounces, bool interactive_nav
     const GpuCamera cam = scene.camera.compute_gpu_camera(aspect);
 
     const auto& sb = impl_->scene_bufs[impl_->active_buf];
-    const auto& dtex = impl_->detail_tex[impl_->active_detail];
+    const GpuTexture* dtex[3]{
+        &impl_->detail_tex[0][impl_->active_detail[0]],
+        &impl_->detail_tex[1][impl_->active_detail[1]],
+        &impl_->detail_tex[2][impl_->active_detail[2]],
+    };
+    const Vec4 drect[3]{
+        scene.detail_rings[0].uv_rect,
+        scene.detail_rings[1].uv_rect,
+        scene.detail_rings[2].uv_rect,
+    };
     gfx_dispatch_compute(
         impl_->compute_prog,
         target_tex,
@@ -311,7 +329,7 @@ void GpuTracer::render_frame(Scene& scene, int max_bounces, bool interactive_nav
         scene.tlas_root,
         impl_->tex_atlas,
         dtex,
-        scene.detail_uv_rect,
+        drect,
         scene.detail_mat_index,
         cam,
         dispatch_w,
@@ -375,7 +393,16 @@ void GpuTracer::render_frame_sparse(Scene& scene,
     const int dispatched_rays = gw * gh;
 
     const auto& sb = impl_->scene_bufs[impl_->active_buf];
-    const auto& dtex = impl_->detail_tex[impl_->active_detail];
+    const GpuTexture* dtex[3]{
+        &impl_->detail_tex[0][impl_->active_detail[0]],
+        &impl_->detail_tex[1][impl_->active_detail[1]],
+        &impl_->detail_tex[2][impl_->active_detail[2]],
+    };
+    const Vec4 drect[3]{
+        scene.detail_rings[0].uv_rect,
+        scene.detail_rings[1].uv_rect,
+        scene.detail_rings[2].uv_rect,
+    };
     gfx_dispatch_sparse_scatter(
         impl_->sparse_scatter_prog,
         impl_->sparse_ssbo[impl_->active_sparse],
@@ -392,7 +419,7 @@ void GpuTracer::render_frame_sparse(Scene& scene,
         scene.tlas_root,
         impl_->tex_atlas,
         dtex,
-        scene.detail_uv_rect,
+        drect,
         scene.detail_mat_index,
         cam,
         impl_->width,
@@ -486,7 +513,16 @@ void GpuTracer::render_frame_sparse_profiled(Scene& scene,
 
     t0 = Clock::now();
     const auto& sb = impl_->scene_bufs[impl_->active_buf];
-    const auto& dtex = impl_->detail_tex[impl_->active_detail];
+    const GpuTexture* dtex[3]{
+        &impl_->detail_tex[0][impl_->active_detail[0]],
+        &impl_->detail_tex[1][impl_->active_detail[1]],
+        &impl_->detail_tex[2][impl_->active_detail[2]],
+    };
+    const Vec4 drect[3]{
+        scene.detail_rings[0].uv_rect,
+        scene.detail_rings[1].uv_rect,
+        scene.detail_rings[2].uv_rect,
+    };
     gfx_dispatch_sparse_scatter(
         impl_->sparse_scatter_prog,
         impl_->sparse_ssbo[impl_->active_sparse],
@@ -503,7 +539,7 @@ void GpuTracer::render_frame_sparse_profiled(Scene& scene,
         scene.tlas_root,
         impl_->tex_atlas,
         dtex,
-        scene.detail_uv_rect,
+        drect,
         scene.detail_mat_index,
         cam,
         impl_->width,

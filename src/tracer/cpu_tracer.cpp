@@ -695,16 +695,32 @@ static constexpr std::array<float, 256> kSrgbToLinear = {
             emission = m.params.z;
             const int tflags = static_cast<int>(m.params.w + 0.5f);
             if ((tflags & 1) != 0) {
-                Vec3 tex_c = sample_atlas_linear(scene, m.tex_rect, hit->uv);
-                if (hit->idx == scene.detail_mat_index && scene.detail_uv_rect.z > 0.0f &&
-                    scene.detail_width > 0 && scene.detail_height > 0 && !scene.detail_rgba.empty()) {
+                Vec3 tex_c{};
+                if (hit->idx == scene.detail_mat_index) {
                     const float wu = fast_fract(hit->uv.x);
                     const float wv = 1.0f - fast_fract(hit->uv.y);
-                    const float du = (wu - scene.detail_uv_rect.x) / scene.detail_uv_rect.z;
-                    const float dv = (wv - scene.detail_uv_rect.y) / scene.detail_uv_rect.w;
-                    if (du >= 0.0f && du <= 1.0f && dv >= 0.0f && dv <= 1.0f) {
-                        tex_c = sample_rgba8_linear(scene.detail_rgba.data(), scene.detail_width, scene.detail_height, du, dv);
+                    float w_rem = 1.0f;
+                    auto smooth01 = [](float e) noexcept -> float {
+                        const float t = clampf(e / 0.06f, 0.0f, 1.0f);
+                        return t * t * (3.0f - 2.0f * t);
+                    };
+                    for (int r = 0; r < Scene::kDetailRingCount && w_rem > 0.001f; ++r) {
+                        const auto& ring = scene.detail_rings[static_cast<size_t>(r)];
+                        if (ring.uv_rect.z <= 0.0f || ring.width <= 0 || ring.height <= 0 || ring.rgba.empty()) continue;
+                        const float du = (wu - ring.uv_rect.x) / ring.uv_rect.z;
+                        const float dv = (wv - ring.uv_rect.y) / ring.uv_rect.w;
+                        if (du >= 0.0f && du <= 1.0f && dv >= 0.0f && dv <= 1.0f) {
+                            const float e = std::min(std::min(du, 1.0f - du), std::min(dv, 1.0f - dv));
+                            const float a = smooth01(e);
+                            tex_c += sample_rgba8_linear(ring.rgba.data(), ring.width, ring.height, du, dv) * (w_rem * a);
+                            w_rem *= (1.0f - a);
+                        }
                     }
+                    if (w_rem > 0.001f) {
+                        tex_c += sample_atlas_linear(scene, m.tex_rect, hit->uv) * w_rem;
+                    }
+                } else {
+                    tex_c = sample_atlas_linear(scene, m.tex_rect, hit->uv);
                 }
                 albedo *= tex_c;
             }

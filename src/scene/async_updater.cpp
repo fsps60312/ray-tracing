@@ -32,7 +32,7 @@ void AsyncSceneUpdater::invalidate() noexcept {
 
 void AsyncSceneUpdater::submit_ground_detail(std::shared_ptr<const RtgDecoded> decoded,
                                              const GroundDetailRequest& req) {
-    if (!decoded || req.tier >= 3) return;
+    if (!decoded || req.tier >= Scene::kDetailRingCount || req.resolution <= 0) return;
     {
         std::lock_guard<std::mutex> lock(mutex_);
         pending_gd_ = PendingGd{std::move(decoded), req, generation_};

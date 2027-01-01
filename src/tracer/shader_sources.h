@@ -41,7 +41,11 @@ vec3 tonemap_linear_to_srgb(vec3 color, float exposure) {
 // RT_GLSL_BEGIN:scene_uniforms
 inline constexpr std::string_view kGlslSceneUniforms = R"(uniform sampler2D u_tex_atlas;
 uniform sampler2D u_detail_tex;
+uniform sampler2D u_detail_tex1;
+uniform sampler2D u_detail_tex2;
 uniform vec4 u_detail_rect;
+uniform vec4 u_detail_rect1;
+uniform vec4 u_detail_rect2;
 uniform int u_detail_mat;
 uniform int u_sphere_count;
 uniform int u_bvh_node_count;
@@ -713,12 +717,43 @@ vec3 trace_ray(vec3 ro, vec3 rd, inout uint rng) {
             if ((tflags & 1) != 0) {
                 vec2 wrapped = fract(hit_uv);
                 wrapped.y = 1.0 - wrapped.y; // PNG rows are top-down
-                vec3 tex_c = texture(u_tex_atlas, tr.xy + wrapped * tr.zw).rgb;
-                if (hit_idx == u_detail_mat && u_detail_rect.z > 0.0) {
-                    vec2 duv = (wrapped - u_detail_rect.xy) / u_detail_rect.zw;
-                    if (duv.x >= 0.0 && duv.x <= 1.0 && duv.y >= 0.0 && duv.y <= 1.0) {
-                        tex_c = texture(u_detail_tex, duv).rgb;
+                vec3 tex_c;
+                if (hit_idx == u_detail_mat) {
+                    float w_rem = 1.0;
+                    vec3 acc = vec3(0.0);
+                    if (u_detail_rect.z > 0.0) {
+                        vec2 duv = (wrapped - u_detail_rect.xy) / u_detail_rect.zw;
+                        if (duv.x >= 0.0 && duv.x <= 1.0 && duv.y >= 0.0 && duv.y <= 1.0) {
+                            float e = min(min(duv.x, 1.0 - duv.x), min(duv.y, 1.0 - duv.y));
+                            float a = smoothstep(0.0, 0.06, e);
+                            acc += texture(u_detail_tex, duv).rgb * (w_rem * a);
+                            w_rem *= (1.0 - a);
+                        }
                     }
+                    if (w_rem > 0.001 && u_detail_rect1.z > 0.0) {
+                        vec2 duv = (wrapped - u_detail_rect1.xy) / u_detail_rect1.zw;
+                        if (duv.x >= 0.0 && duv.x <= 1.0 && duv.y >= 0.0 && duv.y <= 1.0) {
+                            float e = min(min(duv.x, 1.0 - duv.x), min(duv.y, 1.0 - duv.y));
+                            float a = smoothstep(0.0, 0.06, e);
+                            acc += texture(u_detail_tex1, duv).rgb * (w_rem * a);
+                            w_rem *= (1.0 - a);
+                        }
+                    }
+                    if (w_rem > 0.001 && u_detail_rect2.z > 0.0) {
+                        vec2 duv = (wrapped - u_detail_rect2.xy) / u_detail_rect2.zw;
+                        if (duv.x >= 0.0 && duv.x <= 1.0 && duv.y >= 0.0 && duv.y <= 1.0) {
+                            float e = min(min(duv.x, 1.0 - duv.x), min(duv.y, 1.0 - duv.y));
+                            float a = smoothstep(0.0, 0.06, e);
+                            acc += texture(u_detail_tex2, duv).rgb * (w_rem * a);
+                            w_rem *= (1.0 - a);
+                        }
+                    }
+                    if (w_rem > 0.001) {
+                        acc += texture(u_tex_atlas, tr.xy + wrapped * tr.zw).rgb * w_rem;
+                    }
+                    tex_c = acc;
+                } else {
+                    tex_c = texture(u_tex_atlas, tr.xy + wrapped * tr.zw).rgb;
                 }
                 albedo *= pow(max(tex_c, vec3(0.0)), vec3(2.2));
             }

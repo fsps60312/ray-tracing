@@ -145,8 +145,12 @@ void bind_common_scene_uniforms(const EglGlFuncs& gl,
                    cam.right_pad.x, cam.right_pad.y, cam.right_pad.z, cam.right_pad.w);
     gl.glUniform4f(gl.glGetUniformLocation(prog, "u_cam_up"),
                    cam.up_pad.x, cam.up_pad.y, cam.up_pad.z, cam.up_pad.w);
-    gl.glUniform4f(gl.glGetUniformLocation(prog, "u_detail_rect"),
-                   scene.detail_uv_rect.x, scene.detail_uv_rect.y, scene.detail_uv_rect.z, scene.detail_uv_rect.w);
+    const auto& r0 = scene.detail_rings[0].uv_rect;
+    const auto& r1 = scene.detail_rings[1].uv_rect;
+    const auto& r2 = scene.detail_rings[2].uv_rect;
+    gl.glUniform4f(gl.glGetUniformLocation(prog, "u_detail_rect"), r0.x, r0.y, r0.z, r0.w);
+    gl.glUniform4f(gl.glGetUniformLocation(prog, "u_detail_rect1"), r1.x, r1.y, r1.z, r1.w);
+    gl.glUniform4f(gl.glGetUniformLocation(prog, "u_detail_rect2"), r2.x, r2.y, r2.z, r2.w);
     gl.glUniform1i(gl.glGetUniformLocation(prog, "u_detail_mat"), scene.detail_mat_index);
 }
 
@@ -198,20 +202,23 @@ struct HeadlessEglContext::Impl {
 
         // Shared textures / framebuffer
         GLuint atlas_tex = 0;
-        GLuint detail_tex = 0;
+        GLuint detail_tex[Scene::kDetailRingCount]{0, 0, 0};
         GLuint accum_tex = 0;
         GLuint fbo = 0;
         int accum_w = 0;
         int accum_h = 0;
-        int detail_w = 0;
-        int detail_h = 0;
+        int detail_w[Scene::kDetailRingCount]{0, 0, 0};
+        int detail_h[Scene::kDetailRingCount]{0, 0, 0};
         const Scene* last_scene = nullptr;
 
         void release(const EglGlFuncs& g) noexcept {
             if (fbo) { g.glDeleteFramebuffers(1, &fbo); fbo = 0; }
             if (accum_tex) { glDeleteTextures(1, &accum_tex); accum_tex = 0; }
             if (atlas_tex) { glDeleteTextures(1, &atlas_tex); atlas_tex = 0; }
-            if (detail_tex) { glDeleteTextures(1, &detail_tex); detail_tex = 0; }
+            for (int r = 0; r < Scene::kDetailRingCount; ++r) {
+                if (detail_tex[r]) { glDeleteTextures(1, &detail_tex[r]); detail_tex[r] = 0; }
+                detail_w[r] = detail_h[r] = 0;
+            }
             if (c_sph_b) { g.glDeleteBuffers(1, &c_sph_b); c_sph_b = 0; }
             if (c_tri_b) { g.glDeleteBuffers(1, &c_tri_b); c_tri_b = 0; }
             if (c_tri_shade_b) { g.glDeleteBuffers(1, &c_tri_shade_b); c_tri_shade_b = 0; }
@@ -226,7 +233,7 @@ struct HeadlessEglContext::Impl {
             if (f_inst_t) { glDeleteTextures(1, &f_inst_t); f_inst_t = 0; }
             if (f_vao) { g.glDeleteVertexArrays(1, &f_vao); f_vao = 0; }
             if (f_prog) { g.glDeleteProgram(f_prog); f_prog = 0; }
-            accum_w = accum_h = detail_w = detail_h = 0;
+            accum_w = accum_h = 0;
             c_init = f_init = false;
             last_scene = nullptr;
         }
@@ -504,21 +511,24 @@ std::optional<std::vector<Vec3>> render_scene_gpu_session(
         scene.atlas_dirty = false;
     }
 
-    // Update ground detail overlay in-place via glTexSubImage2D when dimensions match.
-    if (!ps.detail_tex || scene_changed || scene.detail_dirty) {
-        if (ps.detail_tex && scene.detail_width == ps.detail_w && scene.detail_height == ps.detail_h) {
-            glBindTexture(GL_TEXTURE_2D, ps.detail_tex);
-            glPixelStorei(GL_UNPACK_ALIGNMENT, 1);
-            glTexSubImage2D(GL_TEXTURE_2D, 0, 0, 0, ps.detail_w, ps.detail_h,
-                            GL_RGBA, GL_UNSIGNED_BYTE, scene.detail_rgba.data());
-            glBindTexture(GL_TEXTURE_2D, 0);
-        } else {
-            if (ps.detail_tex) glDeleteTextures(1, &ps.detail_tex);
-            ps.detail_tex = gl_util::create_rgba8_texture(scene.detail_width, scene.detail_height, scene.detail_rgba);
-            ps.detail_w = scene.detail_width;
-            ps.detail_h = scene.detail_height;
+    // Update 3-ring ground detail clipmap in-place via glTexSubImage2D when dimensions match.
+    for (int r = 0; r < Scene::kDetailRingCount; ++r) {
+        auto& ring = scene.detail_rings[static_cast<size_t>(r)];
+        if (!ps.detail_tex[r] || scene_changed || ring.dirty) {
+            if (ps.detail_tex[r] && ring.width == ps.detail_w[r] && ring.height == ps.detail_h[r]) {
+                glBindTexture(GL_TEXTURE_2D, ps.detail_tex[r]);
+                glPixelStorei(GL_UNPACK_ALIGNMENT, 1);
+                glTexSubImage2D(GL_TEXTURE_2D, 0, 0, 0, ps.detail_w[r], ps.detail_h[r],
+                                GL_RGBA, GL_UNSIGNED_BYTE, ring.rgba.data());
+                glBindTexture(GL_TEXTURE_2D, 0);
+            } else {
+                if (ps.detail_tex[r]) glDeleteTextures(1, &ps.detail_tex[r]);
+                ps.detail_tex[r] = gl_util::create_rgba8_texture(ring.width, ring.height, ring.rgba);
+                ps.detail_w[r] = ring.width;
+                ps.detail_h[r] = ring.height;
+            }
+            ring.dirty = false;
         }
-        scene.detail_dirty = false;
     }
 
     // Ensure accumulation texture & FBO match requested resolution.
@@ -613,8 +623,14 @@ std::optional<std::vector<Vec3>> render_scene_gpu_session(
         glBindTexture(GL_TEXTURE_2D, ps.atlas_tex);
         gl.glUniform1i(gl.glGetUniformLocation(ps.c_prog, "u_tex_atlas"), 0);
         gl.glActiveTexture(GL_TEXTURE0 + 1u);
-        glBindTexture(GL_TEXTURE_2D, ps.detail_tex);
+        glBindTexture(GL_TEXTURE_2D, ps.detail_tex[0]);
         gl.glUniform1i(gl.glGetUniformLocation(ps.c_prog, "u_detail_tex"), 1);
+        gl.glActiveTexture(GL_TEXTURE0 + 2u);
+        glBindTexture(GL_TEXTURE_2D, ps.detail_tex[1]);
+        gl.glUniform1i(gl.glGetUniformLocation(ps.c_prog, "u_detail_tex1"), 2);
+        gl.glActiveTexture(GL_TEXTURE0 + 3u);
+        glBindTexture(GL_TEXTURE_2D, ps.detail_tex[2]);
+        gl.glUniform1i(gl.glGetUniformLocation(ps.c_prog, "u_detail_tex2"), 3);
         bind_common_scene_uniforms(gl, ps.c_prog, scene, cam, max_bounces);
 
         constexpr int kMaxComputePass = 16;
@@ -737,7 +753,9 @@ std::optional<std::vector<Vec3>> render_scene_gpu_session(
         gl.glActiveTexture(GL_TEXTURE0 + 3u); glBindTexture(GL_TEXTURE_2D, ps.f_bvh_t);
         gl.glActiveTexture(GL_TEXTURE0 + 4u); glBindTexture(GL_TEXTURE_2D, ps.f_mat_t);
         gl.glActiveTexture(GL_TEXTURE0 + 5u); glBindTexture(GL_TEXTURE_2D, ps.f_inst_t);
-        gl.glActiveTexture(GL_TEXTURE0 + 6u); glBindTexture(GL_TEXTURE_2D, ps.detail_tex);
+        gl.glActiveTexture(GL_TEXTURE0 + 6u); glBindTexture(GL_TEXTURE_2D, ps.detail_tex[0]);
+        gl.glActiveTexture(GL_TEXTURE0 + 7u); glBindTexture(GL_TEXTURE_2D, ps.detail_tex[1]);
+        gl.glActiveTexture(GL_TEXTURE0 + 8u); glBindTexture(GL_TEXTURE_2D, ps.detail_tex[2]);
         gl.glUniform1i(gl.glGetUniformLocation(ps.f_prog, "u_tex_atlas"), 0);
         gl.glUniform1i(gl.glGetUniformLocation(ps.f_prog, "u_sphere_tex"), 1);
         gl.glUniform1i(gl.glGetUniformLocation(ps.f_prog, "u_tri_tex"), 2);
@@ -745,6 +763,8 @@ std::optional<std::vector<Vec3>> render_scene_gpu_session(
         gl.glUniform1i(gl.glGetUniformLocation(ps.f_prog, "u_mat_tex"), 4);
         gl.glUniform1i(gl.glGetUniformLocation(ps.f_prog, "u_inst_tex"), 5);
         gl.glUniform1i(gl.glGetUniformLocation(ps.f_prog, "u_detail_tex"), 6);
+        gl.glUniform1i(gl.glGetUniformLocation(ps.f_prog, "u_detail_tex1"), 7);
+        gl.glUniform1i(gl.glGetUniformLocation(ps.f_prog, "u_detail_tex2"), 8);
         gl.glUniform2f(gl.glGetUniformLocation(ps.f_prog, "u_res"), static_cast<float>(width), static_cast<float>(height));
         bind_common_scene_uniforms(gl, ps.f_prog, scene, cam, max_bounces);
 

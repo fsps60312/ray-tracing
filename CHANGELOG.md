@@ -7,6 +7,16 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.25.3] - 2027-01-01
+
+### Fixed
+- **3-ring nested Ground-Detail clipmap for smooth multi-distance road LOD (`src/scene/scene.{h,cpp}`, `src/scene/async_updater.cpp`, `src/tracer/shader_sources.h`, `src/gfx/gfx{,_gl}.{h,cpp}`, `src/tracer/gpu_tracer.cpp`, `tools/render_egl.cpp`, `src/tracer/cpu_tracer.cpp`, `src/main.cpp`, `web/src/backend_webgl2.js`):**
+  - Replaced the single `detail_tex` slot (which dropped directly from `140 m` street detail to the `~14 m/px` global city atlas when standing near ground level) with `3` concentric nested clipmap rings active simultaneously: **Ring 0** (`150 m` radius, `2048px`, `alt < 0.80`), **Ring 1** (`600 m` radius, `1536px`, `alt < 3.50`), and **Ring 2** (`2.2 km` radius, `1024px`, `alt < 12.0`).
+  - Added fine-to-coarse early-out sampling with `6%` `smoothstep(0.0, 0.06, e)` border cross-fading across GLSL compute/fragment shaders and the pure-C++ CPU tracer (1 texture fetch inside the inner 88% of each ring, zero hard seams across `0–2.2 km`).
+  - Added progressive non-blocking draft-to-fine ring scheduling and active clipmap HUD readout (`Gnd: T0..2 2048px`).
+  - Updated Test 15 in `tests/test_cpu_tracer.cpp` to assert all 3 concentric rings activate simultaneously at street level, preserve invariance on in-place rotation, and progressively deactivate when climbing in altitude.
+  - Verified on Intel Iris Xe GL 4.30: all 9 shaders compiled/executed with zero GL errors (`--check-shaders`), 3-ring rasterization completes in `0.33–0.43s` total, and street-level boulevard renders (`zhongshan_3ring`, `xinyi_3ring`, `nanjing_long_3ring` @ `800×450`, `64 SPP`) show crisp lanes, crosswalks, and bike paths smoothly extending blocks down the avenue.
+
 ## [0.25.2] - 2027-01-01
 
 ### Fixed

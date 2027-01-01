@@ -3,6 +3,7 @@
 #include "io/png_loader.h"
 #include "math/math.h"
 
+#include <array>
 #include <cstdint>
 #include <memory>
 #include <optional>
@@ -195,16 +196,21 @@ struct Scene {
     int ground_mat_index = -1;
     int ground_tex_res = 2048;
 
-    // Optional high-resolution camera-local detail overlay texture (generic material patch)
-    int detail_width = 1;
-    int detail_height = 1;
-    std::vector<uint8_t> detail_rgba{255u, 255u, 255u, 0u};
-    Vec4 detail_uv_rect{0.0f, 0.0f, 0.0f, 0.0f};
+    // Optional 3-ring nested camera-local detail clipmap (near/mid/far simultaneous LODs)
+    static constexpr int kDetailRingCount = 3;
+    struct GroundDetailRing {
+        int width = 1;
+        int height = 1;
+        std::vector<uint8_t> rgba{255u, 255u, 255u, 0u};
+        Vec4 uv_rect{0.0f, 0.0f, 0.0f, 0.0f}; // z > 0 => ring active
+        int res_current = 0;                  // 0 (inactive/empty) | 512 (draft) .. 2048 (fine)
+        Vec2 center_xz{1e9f, 1e9f};
+        bool dirty = false;
+    };
+    std::array<GroundDetailRing, kDetailRingCount> detail_rings{};
     int detail_mat_index = -1;
-    int detail_lod_tier = -1;     // 0=street, 1=mid-flyover, 2=district, 3=global-only
-    int detail_res_current = 0;   // 512 (draft) .. 2048 (fine)
-    Vec2 detail_center_xz{1e9f, 1e9f};
-    bool detail_dirty = false;
+    int detail_lod_tier = -1;     // finest active ring 0..2, or 3 = global-only
+    int detail_res_current = 0;   // resolution of finest active ring
 
     // Optional on-the-fly parametric blueprint for camera-adaptive multi-level LOD generation
     std::shared_ptr<SceneBlueprint> blueprint;

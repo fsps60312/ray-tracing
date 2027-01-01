@@ -455,14 +455,14 @@ int main() {
         auto decoded = rt_sc->ensure_rtg_decoded();
         require(decoded != nullptr, "decode_rtg_bytes succeeds");
 
-        // Place camera at street level and verify Draft (512) -> Fine (2048) + rotating invariance
+        // Place camera at street level and verify 3 concentric clipmap rings activate simultaneously!
         rt_sc->camera.target = {0.0f, 0.08f, 0.0f};
         rt_sc->camera.yaw = 0.0f;
         rt_sc->camera.pitch = 0.1f;
         rt_sc->camera.distance = 1.2f;
         const auto req_draft = rt_sc->plan_ground_detail_update(true, 2048);
         require(req_draft.has_value() && req_draft->tier == 0 && req_draft->resolution == 512,
-                "street camera plans Tier 0 draft 512px ground detail");
+                "street camera plans Ring 0 draft 512px ground detail");
 
         auto draft_img = rasterize_rtg_decoded(*decoded, req_draft->resolution,
                                                req_draft->focus_x - req_draft->half_win,
@@ -473,42 +473,68 @@ int main() {
                 "strip-parallel draft 512px rasterization succeeds");
         rt_sc->apply_ground_detail(*req_draft, std::move(*draft_img));
 
-        // Rotating camera in place must NOT invalidate ground detail!
+        // Populate all 3 rings at street level via update_ground_detail(2048)
+        require(rt_sc->update_ground_detail(2048), "update_ground_detail populates all 3 nested rings");
+        require(rt_sc->detail_rings[0].uv_rect.z > 0.0f && rt_sc->detail_rings[0].res_current == 2048,
+                "street level activates Ring 0 at 2048px");
+        require(rt_sc->detail_rings[1].uv_rect.z > 0.0f && rt_sc->detail_rings[1].res_current == 1536,
+                "street level simultaneously activates Ring 1 at 1536px");
+        require(rt_sc->detail_rings[2].uv_rect.z > 0.0f && rt_sc->detail_rings[2].res_current == 1024,
+                "street level simultaneously activates Ring 2 at 1024px");
+        require(rt_sc->detail_rings[0].uv_rect.z < rt_sc->detail_rings[1].uv_rect.z &&
+                rt_sc->detail_rings[1].uv_rect.z < rt_sc->detail_rings[2].uv_rect.z,
+                "nested clipmap ring extents strictly increase outward");
+
+        // Rotating camera in place must NOT invalidate ANY clipmap ring!
         rt_sc->camera.look(240.0f, 20.0f);
-        require(!rt_sc->plan_ground_detail_update(true, 2048).has_value(),
-                "rotating camera in place preserves ground detail without re-rasterization");
+        require(!rt_sc->plan_ground_detail_update(true, 2048).has_value() &&
+                !rt_sc->plan_ground_detail_update(false, 2048).has_value(),
+                "rotating camera in place preserves all 3 clipmap rings without re-rasterization");
 
-        // Fine update should upgrade 512 -> 2048 at same tier
-        const auto req_fine = rt_sc->plan_ground_detail_update(false, 2048);
-        require(req_fine.has_value() && req_fine->tier == 0 && req_fine->resolution == 2048,
-                "settled street camera upgrades Tier 0 to fine 2048px");
-
-        // Mid-altitude camera selects Tier 1 (1536px fine), high-altitude selects Tier 2 (1024px fine), basin selects Tier 3
+        // Mid-altitude camera deactivates Ring 0 while keeping Rings 1 & 2 active
         rt_sc->camera.yaw = 0.0f;
         rt_sc->camera.pitch = 0.1f;
         rt_sc->camera.target = {0.0f, 1.2f, 0.0f};
         rt_sc->camera.distance = 8.0f;
-        const auto req_t1 = rt_sc->plan_ground_detail_update(false, 2048);
-        require(req_t1.has_value() && req_t1->tier == 1 && req_t1->resolution == 1536,
-                "mid-altitude camera plans Tier 1 1536px");
+        const auto req_deact0 = rt_sc->plan_ground_detail_update(false, 2048);
+        require(req_deact0.has_value() && req_deact0->tier == 0 && req_deact0->resolution == 0,
+                "mid-altitude camera deactivates Ring 0");
+        rt_sc->apply_ground_detail(*req_deact0, ImageRgba8{});
+        require(rt_sc->detail_rings[0].uv_rect.z == 0.0f &&
+                rt_sc->detail_rings[1].uv_rect.z > 0.0f &&
+                rt_sc->detail_rings[2].uv_rect.z > 0.0f &&
+                rt_sc->detail_lod_tier == 1,
+                "mid-altitude keeps Rings 1 & 2 active");
+
+        // High-altitude camera deactivates Ring 1 while keeping Ring 2 active
         rt_sc->camera.target = {0.0f, 6.0f, 0.0f};
         rt_sc->camera.distance = 22.0f;
-        const auto req_t2 = rt_sc->plan_ground_detail_update(false, 2048);
-        require(req_t2.has_value() && req_t2->tier == 2 && req_t2->resolution == 1024,
-                "high-altitude camera plans Tier 2 1024px");
+        const auto req_deact1 = rt_sc->plan_ground_detail_update(false, 2048);
+        require(req_deact1.has_value() && req_deact1->tier == 1 && req_deact1->resolution == 0,
+                "high-altitude camera deactivates Ring 1");
+        rt_sc->apply_ground_detail(*req_deact1, ImageRgba8{});
+        require(rt_sc->detail_rings[1].uv_rect.z == 0.0f &&
+                rt_sc->detail_rings[2].uv_rect.z > 0.0f &&
+                rt_sc->detail_lod_tier == 2,
+                "high-altitude keeps Ring 2 active");
+
+        // Basin overview deactivates all rings (Tier 3 / Global)
         rt_sc->camera.target = {0.0f, 20.0f, 0.0f};
         rt_sc->camera.distance = 45.0f;
         const auto req_t3 = rt_sc->plan_ground_detail_update(false, 2048);
-        require(req_t3.has_value() && req_t3->tier == 3,
-                "global overview camera disables local detail overlay (Tier 3)");
+        require(req_t3.has_value() && req_t3->tier == 3 && req_t3->resolution == 0,
+                "global overview camera disables all local detail rings (Tier 3)");
+        rt_sc->apply_ground_detail(*req_t3, ImageRgba8{});
+        require(rt_sc->detail_mat_index == -1 && rt_sc->detail_lod_tier == 3,
+                "global overview clears detail_mat_index");
 
-        // Flying down to street level via WASD/QE keeps orbit distance=36.0; Tier 0 must still activate!
+        // Flying down to street level via WASD/QE keeps orbit distance=36.0; Ring 0 must still activate!
         rt_sc->camera.target = {0.0f, 0.12f, 0.0f};
         rt_sc->camera.pitch = 0.0f;
         rt_sc->camera.distance = 36.0f;
         const auto req_fly_t0 = rt_sc->plan_ground_detail_update(false, 2048);
         require(req_fly_t0.has_value() && req_fly_t0->tier == 0 && req_fly_t0->resolution == 2048,
-                "street-level eye altitude triggers Tier 0 regardless of orbit distance");
+                "street-level eye altitude triggers Ring 0 regardless of orbit distance");
 
         // Background AsyncSceneUpdater round-trip + invalidation check
         AsyncSceneUpdater updater;
@@ -532,7 +558,7 @@ int main() {
         rt_sc->sync_material_params();
         require(rt_sc->materials_dirty && !rt_sc->dirty && !rt_sc->atlas_dirty,
                 "sync_material_params sets only materials_dirty");
-        std::printf("[test] multi-LOD ground detail + AsyncSceneUpdater OK (T0=512/2048, T1=1536, T2=1024, T3=global)\n");
+        std::printf("[test] 3-ring ground detail clipmap + AsyncSceneUpdater OK (R0=2048/150m, R1=1536/600m, R2=1024/2.2km)\n");
     }
 
     // 16. CameraScript JSON parsing, hold, shortest-angle yaw unwrap, cut isolation, and lighting interpolation

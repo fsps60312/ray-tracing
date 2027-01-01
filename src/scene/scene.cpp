@@ -398,9 +398,16 @@ std::shared_ptr<const RtgDecoded> Scene::ensure_rtg_decoded() {
 }
 
 std::optional<GroundDetailRequest> Scene::plan_ground_detail_update(bool draft_only, int max_res) const {
+    auto any_ring_active = [&]() {
+        for (const auto& ring : detail_rings) {
+            if (ring.uv_rect.z > 0.0f) return true;
+        }
+        return false;
+    };
+
     if (ground_mat_index < 0) {
-        if (detail_mat_index != -1) {
-            return GroundDetailRequest{.tier = 3};
+        if (detail_mat_index != -1 || any_ring_active()) {
+            return GroundDetailRequest{.tier = kDetailRingCount, .resolution = 0};
         }
         return std::nullopt;
     }
@@ -437,99 +444,143 @@ std::optional<GroundDetailRequest> Scene::plan_ground_detail_update(bool draft_o
     }
     const float alt = std::max(0.0f, eye.y - ground_y);
 
-    // Multi-level Ground-Detail LOD tiers centered on camera eye XZ (rotating never invalidates!)
-    int tier = 3;
-    float half_win = 1.4f;
-    int draft_res = 512;
-    int fine_res = 2048;
-    float move_thresh = 0.65f;
-    if (alt < 0.80f) {
-        tier = 0; half_win = 1.4f; draft_res = 512; fine_res = std::min(max_res, 2048); move_thresh = 0.65f;
-    } else if (alt < 3.5f) {
-        tier = 1; half_win = 4.5f; draft_res = 512; fine_res = std::min(max_res, 1536); move_thresh = 2.0f;
-    } else if (alt < 12.0f) {
-        tier = 2; half_win = 14.0f; draft_res = 512; fine_res = std::min(max_res, 1024); move_thresh = 6.0f;
-    } else {
-        if (detail_mat_index != -1) {
-            return GroundDetailRequest{.tier = 3};
+    // 3 concentric Ground-Detail clipmap rings centered on camera eye XZ (rotating never invalidates!)
+    struct RingSpec {
+        float max_alt;
+        float half_win;
+        int draft_res;
+        int fine_res;
+        float move_thresh;
+    };
+    const std::array<RingSpec, kDetailRingCount> specs{{
+        {0.80f,  1.5f, 512, std::min(max_res, 2048), 0.60f}, // Ring 0: Street (150 m radius)
+        {3.50f,  6.0f, 512, std::min(max_res, 1536), 2.20f}, // Ring 1: Boulevard (600 m radius)
+        {12.0f, 22.0f, 512, std::min(max_res, 1024), 7.50f}, // Ring 2: District (2.2 km radius)
+    }};
+
+    if (alt >= specs.back().max_alt) {
+        if (detail_mat_index != -1 || any_ring_active()) {
+            return GroundDetailRequest{.tier = kDetailRingCount, .resolution = 0};
         }
         return std::nullopt;
     }
 
-    const int target_res = std::clamp(draft_only ? draft_res : fine_res, 512, 2048);
-    const float win_span = half_win * 2.0f;
-    const float focus_x = clampf(eye.x, hdr.x0 + half_win, hdr.x1 - half_win);
-    const float focus_z = clampf(eye.z, hdr.z0 + half_win, hdr.z1 - half_win);
-
-    if (detail_mat_index == ground_mat_index &&
-        detail_lod_tier == tier &&
-        detail_res_current >= target_res &&
-        detail_uv_rect.z > 0.0f &&
-        std::hypot(focus_x - detail_center_xz.x, focus_z - detail_center_xz.y) < move_thresh) {
-        return std::nullopt;
+    // First deactivate any ring finer than the current altitude allows.
+    for (int r = 0; r < kDetailRingCount; ++r) {
+        if (alt >= specs[static_cast<size_t>(r)].max_alt &&
+            detail_rings[static_cast<size_t>(r)].uv_rect.z > 0.0f) {
+            return GroundDetailRequest{.tier = r, .resolution = 0};
+        }
     }
 
-    const float wx0 = focus_x - half_win;
-    const float wz0 = focus_z - half_win;
-    const float inv_sx = 1.0f / (hdr.x1 - hdr.x0);
-    const float inv_sz = 1.0f / (hdr.z1 - hdr.z0);
-    const Vec4 uv_rect{
-        0.001f + 0.998f * ((wx0 - hdr.x0) * inv_sx),
-        0.001f + 0.998f * ((wz0 - hdr.z0) * inv_sz),
-        0.998f * (win_span * inv_sx),
-        0.998f * (win_span * inv_sz),
-    };
+    // Then update the finest stale/missing active ring.
+    const float span_x = hdr.x1 - hdr.x0;
+    const float span_z = hdr.z1 - hdr.z0;
+    const float inv_sx = 1.0f / span_x;
+    const float inv_sz = 1.0f / span_z;
+    for (int r = 0; r < kDetailRingCount; ++r) {
+        const auto& sp = specs[static_cast<size_t>(r)];
+        if (alt >= sp.max_alt) continue;
+        const auto& ring = detail_rings[static_cast<size_t>(r)];
+        const int target_res = std::clamp(draft_only ? sp.draft_res : sp.fine_res, 512, 2048);
+        const float half_w = std::min(sp.half_win, 0.5f * std::min(span_x, span_z));
+        const float win_span = half_w * 2.0f;
+        const float focus_x = (win_span >= span_x) ? (0.5f * (hdr.x0 + hdr.x1))
+                                                   : clampf(eye.x, hdr.x0 + half_w, hdr.x1 - half_w);
+        const float focus_z = (win_span >= span_z) ? (0.5f * (hdr.z0 + hdr.z1))
+                                                   : clampf(eye.z, hdr.z0 + half_w, hdr.z1 - half_w);
 
-    return GroundDetailRequest{
-        .tier = tier,
-        .resolution = target_res,
-        .half_win = half_win,
-        .focus_x = focus_x,
-        .focus_z = focus_z,
-        .uv_rect = uv_rect,
-    };
+        if (detail_mat_index == ground_mat_index &&
+            ring.uv_rect.z > 0.0f &&
+            ring.res_current >= target_res &&
+            std::hypot(focus_x - ring.center_xz.x, focus_z - ring.center_xz.y) < sp.move_thresh) {
+            continue;
+        }
+
+        const float wx0 = focus_x - half_w;
+        const float wz0 = focus_z - half_w;
+        const Vec4 uv_rect{
+            0.001f + 0.998f * ((wx0 - hdr.x0) * inv_sx),
+            0.001f + 0.998f * ((wz0 - hdr.z0) * inv_sz),
+            0.998f * (win_span * inv_sx),
+            0.998f * (win_span * inv_sz),
+        };
+        return GroundDetailRequest{
+            .tier = r,
+            .resolution = target_res,
+            .half_win = half_w,
+            .focus_x = focus_x,
+            .focus_z = focus_z,
+            .uv_rect = uv_rect,
+        };
+    }
+
+    return std::nullopt;
 }
 
 void Scene::apply_ground_detail(const GroundDetailRequest& req, ImageRgba8&& img) {
-    if (req.tier >= 3) {
-        detail_mat_index = -1;
-        detail_lod_tier = 3;
-        detail_res_current = 0;
-        detail_uv_rect = {0.0f, 0.0f, 0.0f, 0.0f};
-        detail_dirty = true;
-        return;
+    if (req.tier >= kDetailRingCount) {
+        for (auto& ring : detail_rings) {
+            ring.uv_rect = {0.0f, 0.0f, 0.0f, 0.0f};
+            ring.res_current = 0;
+            ring.dirty = true;
+        }
+    } else if (req.tier >= 0 && req.resolution <= 0) {
+        auto& ring = detail_rings[static_cast<size_t>(req.tier)];
+        ring.uv_rect = {0.0f, 0.0f, 0.0f, 0.0f};
+        ring.res_current = 0;
+        ring.dirty = true;
+    } else if (req.tier >= 0) {
+        auto& ring = detail_rings[static_cast<size_t>(req.tier)];
+        ring.uv_rect = req.uv_rect;
+        ring.width = img.width;
+        ring.height = img.height;
+        ring.rgba = std::move(img.pixels);
+        ring.res_current = req.resolution;
+        ring.center_xz = {req.focus_x, req.focus_z};
+        ring.dirty = true;
     }
-    detail_uv_rect = req.uv_rect;
-    detail_width = img.width;
-    detail_height = img.height;
-    detail_rgba = std::move(img.pixels);
-    detail_mat_index = ground_mat_index;
-    detail_lod_tier = req.tier;
-    detail_res_current = req.resolution;
-    detail_center_xz = {req.focus_x, req.focus_z};
-    detail_dirty = true;
+
+    // Recompute summary fields pointing at the finest active ring.
+    detail_mat_index = -1;
+    detail_lod_tier = kDetailRingCount;
+    detail_res_current = 0;
+    for (int r = 0; r < kDetailRingCount; ++r) {
+        const auto& ring = detail_rings[static_cast<size_t>(r)];
+        if (ring.uv_rect.z > 0.0f) {
+            detail_mat_index = ground_mat_index;
+            detail_lod_tier = r;
+            detail_res_current = ring.res_current;
+            break;
+        }
+    }
 }
 
 bool Scene::update_ground_detail(int detail_res) {
     auto decoded = ensure_rtg_decoded();
-    auto req = plan_ground_detail_update(false, detail_res);
-    if (!req) return false;
-    if (req->tier >= 3) {
-        apply_ground_detail(*req, ImageRgba8{});
-        return true;
+    bool changed = false;
+    for (int iter = 0; iter < kDetailRingCount * 2; ++iter) {
+        auto req = plan_ground_detail_update(false, detail_res);
+        if (!req) break;
+        if (req->tier >= kDetailRingCount || req->resolution <= 0) {
+            apply_ground_detail(*req, ImageRgba8{});
+            changed = true;
+            continue;
+        }
+        if (!decoded) break;
+        std::string err;
+        auto img = rasterize_rtg_decoded(*decoded, req->resolution,
+                                         req->focus_x - req->half_win, req->focus_x + req->half_win,
+                                         req->focus_z - req->half_win, req->focus_z + req->half_win,
+                                         &err);
+        if (!img) {
+            std::fprintf(stderr, "[scene] WARN: detail rasterize R%d failed (%s)\n", req->tier, err.c_str());
+            break;
+        }
+        apply_ground_detail(*req, std::move(*img));
+        changed = true;
     }
-    if (!decoded) return false;
-    std::string err;
-    auto img = rasterize_rtg_decoded(*decoded, req->resolution,
-                                     req->focus_x - req->half_win, req->focus_x + req->half_win,
-                                     req->focus_z - req->half_win, req->focus_z + req->half_win,
-                                     &err);
-    if (!img) {
-        std::fprintf(stderr, "[scene] WARN: detail rasterize failed (%s)\n", err.c_str());
-        return false;
-    }
-    apply_ground_detail(*req, std::move(*img));
-    return true;
+    return changed;
 }
 
 Scene create_default_scene() {
