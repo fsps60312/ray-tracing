@@ -223,6 +223,14 @@ struct Scene {
     int detail_lod_tier = -1;     // finest active ring 0..2, or 3 = global-only
     int detail_res_current = 0;   // resolution of finest active ring
 
+    // Runtime-only dynamic 3D Taipei street-name sign atlas & BLAS tracking (not serialized in RTP1)
+    int sign_atlas_y0 = -1;
+    int sign_mat_base = -1;
+    int sign_cantilever_blas_idx = -1;
+    int sign_pole_blas_idx = -1;
+    int sign_cantilever_blas_root = -1;
+    int sign_pole_blas_root = -1;
+
     // Optional on-the-fly parametric blueprint for camera-adaptive multi-level LOD generation
     std::shared_ptr<SceneBlueprint> blueprint;
     // Optional pre-split hot/cold GPU triangle buffers produced off-thread by AsyncSceneUpdater
@@ -247,6 +255,7 @@ struct Scene {
     void sync_material_params() noexcept;
     void pack_texture_atlas();
     void rebuild_acceleration(bool consume_staging = true);
+    void detect_sign_blases() noexcept;
     void finalize();
     bool rebuild_adaptive_lod(int budget = 0);
     bool update_adaptive_lod(float move_threshold = 1.2f);

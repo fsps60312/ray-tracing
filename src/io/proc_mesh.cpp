@@ -1457,6 +1457,7 @@ void generate_proc_terrain_dem(Scene& scene, const ProcTerrainDemDesc& desc, Vec
 
 void rebuild_scene_from_blueprint(Scene& scene, int tri_budget) {
     if (!scene.blueprint) return;
+    scene.detect_sign_blases();
     const SceneBlueprint& bp = *scene.blueprint;
     const Vec3 cam_pos = scene.camera.position();
     const Vec2 cam_xz{cam_pos.x, cam_pos.z};
@@ -1718,8 +1719,18 @@ void rebuild_scene_from_blueprint(Scene& scene, int tri_budget) {
                     }
                 }
             }
-            const float diag = blas_diag[static_cast<size_t>(pi.blas_index)] * pi.scale;
-            if ((diag < 0.032f && d > 2.2f) || (d > 12.0f && diag < 0.10f)) {
+            const bool is_cant_sign = (scene.sign_cantilever_blas_idx >= 0 &&
+                                       pi.blas_index == scene.sign_cantilever_blas_idx);
+            const bool is_pole_sign = (scene.sign_pole_blas_idx >= 0 &&
+                                       pi.blas_index == scene.sign_pole_blas_idx);
+            float diag = blas_diag[static_cast<size_t>(pi.blas_index)] * pi.scale;
+            if (is_cant_sign) {
+                diag = std::max(diag, 0.045f);
+                if (d > 3.5f) { ++culled; continue; }
+            } else if (is_pole_sign) {
+                diag = std::max(diag, 0.025f);
+                if (d > 2.4f) { ++culled; continue; }
+            } else if ((diag < 0.032f && d > 2.2f) || (d > 12.0f && diag < 0.10f)) {
                 ++culled;
                 continue;
             }

@@ -159,6 +159,8 @@ void AsyncSceneUpdater::worker_loop() {
                         std::move(scratch.bvh_nodes),
                         std::move(scratch.instances),
                         scratch.tlas_root,
+                        scratch.sign_cantilever_blas_root,
+                        scratch.sign_pole_blas_root,
                         scratch.lod_stats,
                         Vec2{eye.x, eye.z},
                         eye,

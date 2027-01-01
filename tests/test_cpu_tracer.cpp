@@ -939,6 +939,48 @@ int main() {
                     labels.size(), segs.size(), tlabels.size(), picked,
                     static_cast<int>(nr.primary.size()), nr.primary.data(),
                     static_cast<double>(nr.primary_dist_m));
+
+        // Test road abbreviation & dynamic 3D street-name sign atlas/resolver
+        require(rt::abbreviate_taipei_road_en("Section 2, Fuxing South Road") == "Sec. 2, Fuxing S. Rd.",
+                "abbreviate_taipei_road_en Section/South/Road");
+        require(rt::abbreviate_taipei_road_en("Chang\xE2\x80\x99" "an West Road") == "Chang'an W. Rd.",
+                "abbreviate_taipei_road_en normalizes curly apostrophe");
+        const uint32_t nid_par = rli.find_road_for_sign(16.1f, 11.4f, 1.0f, 0.0f, true);
+        const uint32_t nid_perp = rli.find_road_for_sign(16.1f, 11.4f, 1.0f, 0.0f, false);
+        require(nid_par != UINT32_MAX && nid_perp != UINT32_MAX, "find_road_for_sign resolves roads");
+
+        rt::Scene sign_sc;
+        sign_sc.atlas_width = 512;
+        sign_sc.atlas_height = 64;
+        sign_sc.atlas_rgba.assign(512u * 64u * 4u, 128u);
+        sign_sc.materials.push_back(rt::GpuMaterial{
+            .albedo_type = {1.0f, 1.0f, 1.0f, 0.0f},
+            .params = {0.5f, 1.5f, 0.0f, 1.0f},
+            .tex_rect = {0.0f, 0.0f, 1.0f, 1.0f},
+            .emissive_rect = {0.0f, 0.0f, 1.0f, 1.0f},
+        });
+        sign_sc.sign_cantilever_blas_idx = 0;
+        sign_sc.sign_pole_blas_idx = 1;
+        sign_sc.sign_cantilever_blas_root = 10;
+        sign_sc.sign_pole_blas_root = 20;
+        const int old_h = sign_sc.atlas_height;
+        require(rt::ensure_street_sign_atlas(sign_sc), "ensure_street_sign_atlas expands atlas");
+        require(sign_sc.sign_atlas_y0 == old_h && sign_sc.atlas_height > old_h, "sign band appended below atlas");
+        require(sign_sc.materials.size() == 1u + static_cast<size_t>(rt::kSignSlotCount) * 2u, "128 sign materials added");
+        require(std::fabs(sign_sc.materials[0].tex_rect.w - static_cast<float>(old_h) / static_cast<float>(sign_sc.atlas_height)) < 1e-4f,
+                "existing atlas material V-rect rescaled");
+        sign_sc.instances.push_back(rt::GpuInstance{{16.1f, 0.0f, 11.4f, 1.0f}, {1.0f, 0.0f, 10.0f, -1.0f}});
+        sign_sc.instances.push_back(rt::GpuInstance{{16.1f, 0.0f, 11.4f, 1.0f}, {0.0f, 1.0f, 20.0f, -1.0f}});
+        rt::StreetSignCache scache;
+        require(rt::update_scene_street_signs(sign_sc, rli, scache), "update_scene_street_signs assigns instances");
+        const int ov0 = static_cast<int>(sign_sc.instances[0].rot_blas.w + 0.5f);
+        const int ov1 = static_cast<int>(sign_sc.instances[1].rot_blas.w + 0.5f);
+        require(ov0 >= sign_sc.sign_mat_base && ov0 < sign_sc.sign_mat_base + rt::kSignSlotCount,
+                "cantilever sign uses LED backlit slot material");
+        require(ov1 >= sign_sc.sign_mat_base + rt::kSignSlotCount && ov1 < sign_sc.sign_mat_base + rt::kSignSlotCount * 2,
+                "pole sign uses reflective slot material");
+        std::printf("[test] Dynamic 3D street signs OK (atlas=%dx%d base_mat=%d cant_ov=%d pole_ov=%d)\n",
+                    sign_sc.atlas_width, sign_sc.atlas_height, sign_sc.sign_mat_base, ov0, ov1);
     }
 
     std::printf("ALL TESTS PASSED\n");

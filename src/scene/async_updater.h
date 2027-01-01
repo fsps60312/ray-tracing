@@ -27,6 +27,8 @@ struct AdaptiveLodResult {
     std::vector<GpuBvhNode> bvh_nodes;
     std::vector<GpuInstance> instances;
     int tlas_root = -1;
+    int sign_cantilever_blas_root = -1;
+    int sign_pole_blas_root = -1;
     LodStats lod_stats{};
     Vec2 lod_center_xz{};
     Vec3 lod_eye_pos{};

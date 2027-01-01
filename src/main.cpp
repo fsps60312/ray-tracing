@@ -408,6 +408,8 @@ int main(int argc, char** argv) {
     bool show_nav_overlay = false;
     RoadLabelIndex road_labels;
     bool road_labels_tried = false;
+    StreetSignCache sign_cache;
+    bool sign_assigned_for_scene = false;
 
     const auto inspect_screen_pixel = [&](float sx, float sy) {
         const int gl_x = static_cast<int>(sx * static_cast<float>(cpu_tracer.width()) /
@@ -582,6 +584,8 @@ int main(int argc, char** argv) {
             custom_scene_path.clear();
             preset_idx = (preset_idx + 1u) % presets.size();
             scene = presets[preset_idx].build();
+            sign_cache.reset();
+            sign_assigned_for_scene = false;
             pending_budget_rebuild = false;
             last_cam_move_time = -1.0;
             cam_changed = true;
@@ -681,10 +685,18 @@ int main(int argc, char** argv) {
             scene.bvh_nodes = std::move(lod_res->bvh_nodes);
             scene.instances = std::move(lod_res->instances);
             scene.tlas_root = lod_res->tlas_root;
+            scene.sign_cantilever_blas_root = lod_res->sign_cantilever_blas_root;
+            scene.sign_pole_blas_root = lod_res->sign_pole_blas_root;
             scene.lod_stats = lod_res->lod_stats;
             scene.lod_center_xz = lod_res->lod_center_xz;
             scene.lod_eye_pos = lod_res->lod_eye_pos;
             scene.lod_fwd_xz = lod_res->lod_fwd_xz;
+            if (road_labels.loaded()) {
+                (void)update_scene_street_signs(scene, road_labels, sign_cache);
+                sign_assigned_for_scene = true;
+            } else {
+                sign_assigned_for_scene = false;
+            }
             scene.dirty = true;
             rt::log_fmt(rt::LogLevel::Info, "lod",
                         "Applied adaptive LOD: tris=%zu inst=%zu/%zu q=%.2f",
@@ -847,6 +859,8 @@ int main(int argc, char** argv) {
             custom_scene_path.clear();
             preset_idx = (preset_idx + 1u) % presets.size();
             scene = presets[preset_idx].build();
+            sign_cache.reset();
+            sign_assigned_for_scene = false;
             pending_budget_rebuild = false;
             last_cam_move_time = -1.0;
             reset_all_accum();
@@ -921,6 +935,8 @@ int main(int argc, char** argv) {
             } else {
                 scene = presets[preset_idx].build();
             }
+            sign_cache.reset();
+            sign_assigned_for_scene = false;
             pending_budget_rebuild = false;
             last_cam_move_time = -1.0;
             reset_all_accum();
@@ -966,9 +982,15 @@ int main(int argc, char** argv) {
         {
             const bool is_taipei = (custom_scene_path.empty() && presets[preset_idx].id == "taipei_city") ||
                                    (scene.ground_mat_index >= 0);
-            if (show_nav_overlay && is_taipei && !road_labels_tried) {
+            if (is_taipei && !road_labels_tried) {
                 road_labels_tried = true;
-                (void)road_labels.load_default_taipei();
+                (void)road_labels.load_default_taipei(false);
+            }
+            if (is_taipei && road_labels.loaded() && !sign_assigned_for_scene) {
+                if (update_scene_street_signs(scene, road_labels, sign_cache)) {
+                    scene.dirty = true;
+                }
+                sign_assigned_for_scene = true;
             }
             uint32_t hovered_nid = UINT32_MAX;
             if (is_taipei && road_labels.loaded()) {

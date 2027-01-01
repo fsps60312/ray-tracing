@@ -223,6 +223,8 @@ void Scene::rebuild_acceleration(bool consume_staging) {
     // 3. Build local BLAS BVHs for unique instanced meshes in parallel & append after static BVH
     instances.clear();
     tlas_root = -1;
+    sign_cantilever_blas_root = -1;
+    sign_pole_blas_root = -1;
     if (!pending_instances.empty() && !blas_meshes.empty()) {
         const size_t nblas = blas_meshes.size();
         std::vector<std::vector<GpuBvhNode>> blas_node_lists(nblas);
@@ -276,6 +278,14 @@ void Scene::rebuild_acceleration(bool consume_staging) {
                 bvh_nodes.push_back(node);
             }
             blas_roots[bi] = static_cast<int>(node_off);
+        }
+        if (sign_cantilever_blas_idx >= 0 &&
+            static_cast<size_t>(sign_cantilever_blas_idx) < blas_roots.size()) {
+            sign_cantilever_blas_root = blas_roots[static_cast<size_t>(sign_cantilever_blas_idx)];
+        }
+        if (sign_pole_blas_idx >= 0 &&
+            static_cast<size_t>(sign_pole_blas_idx) < blas_roots.size()) {
+            sign_pole_blas_root = blas_roots[static_cast<size_t>(sign_pole_blas_idx)];
         }
 
         // 4. Build TLAS over all GpuInstances (parallel world AABB transform for large scenes)
@@ -384,6 +394,25 @@ void Scene::rebuild_acceleration(bool consume_staging) {
     tri_geom_cache.clear();
     tri_shade_cache.clear();
     materials_dirty = true;
+}
+
+void Scene::detect_sign_blases() noexcept {
+    sign_cantilever_blas_idx = -1;
+    sign_pole_blas_idx = -1;
+    if (!blueprint) return;
+    const auto& meshes = blueprint->base_blas_meshes;
+    for (size_t bi = 0u; bi < meshes.size(); ++bi) {
+        const auto& bm = meshes[bi];
+        if (bm.triangles.size() != 4u) continue;
+        const float dx = bm.bmax.x - bm.bmin.x;
+        const float dz = bm.bmax.z - bm.bmin.z;
+        if (dx >= 0.003f) continue;
+        if (bm.bmin.y > 0.042f && bm.bmax.y < 0.062f && dz > 0.012f) {
+            sign_cantilever_blas_idx = static_cast<int>(bi);
+        } else if (bm.bmin.y > 0.024f && bm.bmax.y < 0.040f && dz > 0.006f) {
+            sign_pole_blas_idx = static_cast<int>(bi);
+        }
+    }
 }
 
 void Scene::finalize() {

@@ -1394,7 +1394,24 @@ struct DU {
           device.queue.writeBuffer(reprojUBuf, 0, reprojF);
         }
 
-        // Sync deferred world-space decals WITHOUT resetting path-tracer accumulation!
+        // Sync deferred world-space hover highlight decals WITHOUT resetting path-tracer accumulation!
+        if (state.signAtlasDirtyTiles && state.signAtlasDirtyTiles.length > 0 && atlasTex) {
+          for (let ti = 0; ti < state.signAtlasDirtyTiles.length; ti++) {
+            const t = state.signAtlasDirtyTiles[ti];
+            device.queue.writeTexture(
+              { texture: atlasTex, origin: [t.col * 256, state.signAtlasY0 + t.row * 64, 0] },
+              t.rgba,
+              { bytesPerRow: 256 * 4 },
+              [256, 64]
+            );
+          }
+          state.signAtlasDirtyTiles.length = 0;
+        }
+        if (state.instBufDirty && instBuf) {
+          device.queue.writeBuffer(instBuf, 0, state.instances);
+          state.instBufDirty = false;
+          fullReset = true;
+        }
         syncDecalRings();
         // Stationary Direct Bypass: skip Pull-Push once >= 4.0 avg SPP accumulated on a still camera
         const nextAccumRays = accumRays + raysThisFrame;

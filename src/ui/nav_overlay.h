@@ -2,7 +2,9 @@
 
 #include "scene/scene.h"
 
+#include <array>
 #include <cstdint>
+#include <span>
 #include <string>
 #include <string_view>
 #include <unordered_map>
@@ -102,6 +104,9 @@ struct TileRoadLabel {
 [[nodiscard]] GeoLatLon world_xz_to_wgs84(float x, float z) noexcept;
 [[nodiscard]] int compute_cardinal_index(float heading_deg) noexcept;
 [[nodiscard]] CameraHeading compute_camera_heading(const OrbitCamera& cam) noexcept;
+[[nodiscard]] std::string normalize_ascii_punctuation(std::string_view s);
+[[nodiscard]] std::string abbreviate_taipei_road_en(std::string_view en);
+[[nodiscard]] std::string pick_ascii_road_label(const RoadName& rn);
 
 class RoadLabelIndex {
 public:
@@ -158,6 +163,10 @@ public:
                                                    const NavViewport& vp,
                                                    const NavGroundSampler& ground) const;
 
+    [[nodiscard]] uint32_t find_road_for_sign(float wx, float wz,
+                                              float dir_x, float dir_z,
+                                              bool want_parallel) const;
+
     void query_tile_road_labels(float wx0, float wz0, float wx1, float wz1,
                                 int tex_res, float cam_rx, float cam_rz,
                                 size_t max_labels,
@@ -185,6 +194,51 @@ private:
     std::vector<std::vector<Polyline>> lines_by_name_;
     size_t line_count_ = 0u;
 };
+
+// Dynamic 3D Taipei street-name sign atlas & slot resolver (shared SSOT between C++ & Wasm).
+inline constexpr int kSignSlotW = 256;
+inline constexpr int kSignSlotH = 64;
+inline constexpr int kSignSlotCount = 64;
+
+struct SignSlotJob {
+    int slot = 0;
+    uint32_t name_idx = UINT32_MAX;
+    bool is_cantilever = true;
+};
+
+struct StreetSignCache {
+    struct Slot {
+        uint32_t name_idx = UINT32_MAX;
+        bool is_cantilever = true;
+        uint64_t last_used = 0u;
+        bool valid = false;
+    };
+    std::array<Slot, kSignSlotCount> slots{};
+    uint64_t tick = 0u;
+
+    void reset() noexcept {
+        slots.fill(Slot{});
+        tick = 0u;
+    }
+};
+
+bool ensure_street_sign_atlas(Scene& scene);
+size_t assign_street_sign_instances(std::span<GpuInstance> instances,
+                                    int cantilever_root,
+                                    int pole_root,
+                                    int sign_mat_base,
+                                    const RoadLabelIndex& roads,
+                                    StreetSignCache& cache,
+                                    std::vector<SignSlotJob>& out_dirty_slots);
+
+#ifndef __wasm__
+void rasterize_street_sign_slots(Scene& scene,
+                                 const RoadLabelIndex& roads,
+                                 const std::vector<SignSlotJob>& jobs);
+bool update_scene_street_signs(Scene& scene,
+                               const RoadLabelIndex& roads,
+                               StreetSignCache& cache);
+#endif
 
 #if !defined(RT_NAV_NO_UI) && !defined(__wasm__)
 bool update_road_texture_overlay(Scene& scene,

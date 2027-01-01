@@ -1,8 +1,19 @@
 #include "ui/nav_overlay.h"
 #include "io/ground_gen.h"
-#if !defined(RT_NAV_NO_UI) && !defined(__wasm__)
+#ifndef __wasm__
 #include "ui/font8x8.h"
+#endif
+#if !defined(RT_NAV_NO_UI) && !defined(__wasm__)
 #include "ui/ui.h"
+#endif
+#if !defined(__wasm__) && defined(_WIN32)
+#ifndef WIN32_LEAN_AND_MEAN
+#define WIN32_LEAN_AND_MEAN
+#endif
+#ifndef NOMINMAX
+#define NOMINMAX
+#endif
+#include <windows.h>
 #endif
 
 #include <algorithm>
@@ -210,6 +221,33 @@ bool project_rel_to_screen(float dx, float dy, float dz,
     return true;
 }
 
+bool is_all_ascii_sv(std::string_view s) noexcept {
+    for (char ch : s) {
+        const auto c = static_cast<unsigned char>(ch);
+        if (c >= 0x80u || c < 0x20u) return false;
+    }
+    return true;
+}
+
+bool is_word_char(char c) noexcept {
+    return (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9');
+}
+
+void replace_word_token(std::string& s, std::string_view from, std::string_view to) {
+    size_t pos = 0u;
+    while ((pos = s.find(from, pos)) != std::string::npos) {
+        const bool ok_left = (pos == 0u) || !is_word_char(s[pos - 1u]);
+        const size_t end = pos + from.size();
+        const bool ok_right = (end >= s.size()) || !is_word_char(s[end]);
+        if (ok_left && ok_right) {
+            s.replace(pos, from.size(), to);
+            pos += to.size();
+        } else {
+            pos += 1u;
+        }
+    }
+}
+
 #if !defined(RT_NAV_NO_UI) && !defined(__wasm__)
 std::string truncate_ascii(std::string_view s, size_t max_len) {
     if (s.size() <= max_len) return std::string(s);
@@ -221,6 +259,51 @@ std::string truncate_ascii(std::string_view s, size_t max_len) {
 #endif
 
 } // namespace
+
+std::string normalize_ascii_punctuation(std::string_view s) {
+    std::string out;
+    out.reserve(s.size());
+    for (size_t i = 0u; i < s.size();) {
+        const unsigned char b = static_cast<unsigned char>(s[i]);
+        if (b == 0xE2u && i + 2u < s.size() &&
+            static_cast<unsigned char>(s[i + 1u]) == 0x80u) {
+            const unsigned char b2 = static_cast<unsigned char>(s[i + 2u]);
+            if (b2 == 0x98u || b2 == 0x99u) { out.push_back('\''); i += 3u; continue; }
+            if (b2 == 0x93u || b2 == 0x94u) { out.push_back('-'); i += 3u; continue; }
+        }
+        if (b >= 0x20u && b < 0x80u) {
+            out.push_back(static_cast<char>(b));
+        }
+        ++i;
+    }
+    return out;
+}
+
+std::string abbreviate_taipei_road_en(std::string_view en) {
+    std::string out = normalize_ascii_punctuation(en);
+    replace_word_token(out, "Section", "Sec.");
+    replace_word_token(out, "Boulevard", "Blvd.");
+    replace_word_token(out, "Avenue", "Ave.");
+    replace_word_token(out, "Road", "Rd.");
+    replace_word_token(out, "Street", "St.");
+    replace_word_token(out, "North", "N.");
+    replace_word_token(out, "South", "S.");
+    replace_word_token(out, "East", "E.");
+    replace_word_token(out, "West", "W.");
+    replace_word_token(out, "Lane", "Ln.");
+    replace_word_token(out, "Alley", "Aly.");
+    return out;
+}
+
+std::string pick_ascii_road_label(const RoadName& rn) {
+    if (is_all_ascii_sv(rn.primary) && !rn.primary.empty()) {
+        return rn.primary;
+    }
+    if (!rn.secondary.empty()) {
+        return normalize_ascii_punctuation(rn.secondary);
+    }
+    return normalize_ascii_punctuation(rn.primary);
+}
 
 float NavDemGrid::sample_y(float x, float z) const noexcept {
     if (nx < 2 || nz < 2 || x1 <= x0 || z1 <= z0 ||
@@ -922,6 +1005,424 @@ uint32_t RoadLabelIndex::pick_road_at_screen_pos(float sx, float sy,
     return best_nid;
 }
 
+uint32_t RoadLabelIndex::find_road_for_sign(float wx, float wz,
+                                            float dir_x, float dir_z,
+                                            bool want_parallel) const {
+    if (anchors_.empty()) return UINT32_MAX;
+    const float dl = std::hypot(dir_x, dir_z);
+    const float ux = (dl > 1e-4f) ? (dir_x / dl) : 1.0f;
+    const float uz = (dl > 1e-4f) ? (dir_z / dl) : 0.0f;
+    const int cx = static_cast<int>(std::floor(wx / kCellSize));
+    const int cz = static_cast<int>(std::floor(wz / kCellSize));
+    uint32_t best_nid = UINT32_MAX;
+    float best_score = 1e30f;
+    constexpr float kMaxDist = 0.65f; // 65 m
+    for (int dz = -1; dz <= 1; ++dz) {
+        for (int dx = -1; dx <= 1; ++dx) {
+            const auto it = grid_.find(cell_key(cx + dx, cz + dz));
+            if (it == grid_.end()) continue;
+            for (const uint32_t idx : it->second) {
+                const auto& a = anchors_[idx];
+                const float d = std::hypot(a.x - wx, a.z - wz);
+                if (d > kMaxDist) continue;
+                const float align = std::fabs(a.tx * ux + a.tz * uz);
+                const bool orient_ok = want_parallel ? (align >= 0.65f) : (align <= 0.50f);
+                const float score = d + (orient_ok ? 0.0f : 0.45f) - static_cast<float>(a.hw_class) * 0.015f;
+                if (score < best_score) {
+                    best_score = score;
+                    best_nid = a.name_idx;
+                }
+            }
+        }
+    }
+    return best_nid;
+}
+
+bool ensure_street_sign_atlas(Scene& scene) {
+    if (scene.sign_atlas_y0 >= 0) return true;
+    if (scene.sign_cantilever_blas_idx < 0 && scene.sign_pole_blas_idx < 0) return false;
+    if (scene.atlas_width < kSignSlotW || scene.atlas_height <= 0) return false;
+
+    const int cols = scene.atlas_width / kSignSlotW;
+    if (cols <= 0) return false;
+    const int rows = (kSignSlotCount + cols - 1) / cols;
+    const int band_h = rows * kSignSlotH;
+    const int old_h = scene.atlas_height;
+    const int new_h = old_h + band_h;
+    const float v_scale = static_cast<float>(old_h) / static_cast<float>(new_h);
+
+    // Rescale existing atlas vertical UVs so existing textures remain pixel-exact.
+    for (auto& m : scene.materials) {
+        m.tex_rect.y *= v_scale;
+        m.tex_rect.w *= v_scale;
+        m.emissive_rect.y *= v_scale;
+        m.emissive_rect.w *= v_scale;
+    }
+
+    // Append Taipei emerald-green (#006B46) backing strip at bottom of atlas.
+    const size_t old_bytes = static_cast<size_t>(scene.atlas_width) * static_cast<size_t>(old_h) * 4u;
+    const size_t add_px = static_cast<size_t>(scene.atlas_width) * static_cast<size_t>(band_h);
+    if (scene.atlas_rgba.size() < old_bytes) {
+        scene.atlas_rgba.resize(old_bytes, 255u);
+    }
+    scene.atlas_rgba.resize(old_bytes + add_px * 4u);
+    for (size_t i = 0u; i < add_px; ++i) {
+        const size_t o = old_bytes + i * 4u;
+        scene.atlas_rgba[o + 0u] = 0u;
+        scene.atlas_rgba[o + 1u] = 107u;
+        scene.atlas_rgba[o + 2u] = 70u;
+        scene.atlas_rgba[o + 3u] = 255u;
+    }
+    scene.atlas_height = new_h;
+    scene.sign_atlas_y0 = old_h;
+    scene.atlas_dirty = true;
+
+    const float inv_w = 1.0f / static_cast<float>(scene.atlas_width);
+    const float inv_h = 1.0f / static_cast<float>(new_h);
+    scene.sign_mat_base = static_cast<int>(scene.materials.size());
+    scene.materials.reserve(scene.materials.size() + static_cast<size_t>(kSignSlotCount) * 2u);
+    // 0..63: cantilever LED backlit double-sided lightbox; 64..127: street-light pole reflective sign.
+    for (int pass = 0; pass < 2; ++pass) {
+        const bool is_cant = (pass == 0);
+        const float rough = is_cant ? 0.22f : 0.18f;
+        const float ior = is_cant ? 1.48f : 1.50f;
+        const float emis = is_cant ? 0.72f : 0.16f;
+        for (int s = 0; s < kSignSlotCount; ++s) {
+            const int col = s % cols;
+            const int row = s / cols;
+            const float u0 = (static_cast<float>(col * kSignSlotW) + 1.0f) * inv_w;
+            const float v0 = (static_cast<float>(scene.sign_atlas_y0 + row * kSignSlotH) + 1.0f) * inv_h;
+            const float uw = static_cast<float>(kSignSlotW - 2) * inv_w;
+            const float vh = static_cast<float>(kSignSlotH - 2) * inv_h;
+            const Vec4 rect{u0, v0, uw, vh};
+            scene.materials.push_back(GpuMaterial{
+                .albedo_type = {1.0f, 1.0f, 1.0f, static_cast<float>(MaterialType::Coat)},
+                .params = {rough, ior, emis, 3.0f},
+                .tex_rect = rect,
+                .emissive_rect = rect,
+            });
+        }
+    }
+    scene.materials_dirty = true;
+    return true;
+}
+
+size_t assign_street_sign_instances(std::span<GpuInstance> instances,
+                                    int cantilever_root,
+                                    int pole_root,
+                                    int sign_mat_base,
+                                    const RoadLabelIndex& roads,
+                                    StreetSignCache& cache,
+                                    std::vector<SignSlotJob>& out_dirty_slots) {
+    out_dirty_slots.clear();
+    if (sign_mat_base < 0 || (cantilever_root < 0 && pole_root < 0) || !roads.loaded()) return 0u;
+    ++cache.tick;
+
+    // Slot 0 is always reserved as fallback ("臺北市 / Taipei City").
+    if (!cache.slots[0].valid) {
+        cache.slots[0] = StreetSignCache::Slot{UINT32_MAX, true, cache.tick, true};
+        out_dirty_slots.push_back(SignSlotJob{0, UINT32_MAX, true});
+    } else {
+        cache.slots[0].last_used = cache.tick;
+    }
+
+    auto acquire_slot = [&](uint32_t nid, bool is_cantilever) -> int {
+        if (nid == UINT32_MAX) return 0;
+        int empty_i = -1;
+        int lru_i = 1;
+        uint64_t lru_t = UINT64_MAX;
+        for (int i = 1; i < kSignSlotCount; ++i) {
+            auto& sl = cache.slots[static_cast<size_t>(i)];
+            if (sl.valid && sl.name_idx == nid && sl.is_cantilever == is_cantilever) {
+                sl.last_used = cache.tick;
+                return i;
+            }
+            if (!sl.valid && empty_i < 0) empty_i = i;
+            if (sl.valid && sl.last_used < lru_t) {
+                lru_t = sl.last_used;
+                lru_i = i;
+            }
+        }
+        const int chosen = (empty_i >= 0) ? empty_i : lru_i;
+        cache.slots[static_cast<size_t>(chosen)] = StreetSignCache::Slot{nid, is_cantilever, cache.tick, true};
+        out_dirty_slots.push_back(SignSlotJob{chosen, nid, is_cantilever});
+        return chosen;
+    };
+
+    size_t assigned = 0u;
+    for (auto& inst : instances) {
+        const int root = static_cast<int>(inst.rot_blas.z + 0.5f);
+        const bool is_cant = (cantilever_root >= 0 && root == cantilever_root);
+        const bool is_pole = (!is_cant && pole_root >= 0 && root == pole_root);
+        if (!is_cant && !is_pole) continue;
+
+        const float cy = inst.rot_blas.x;
+        const float sy = inst.rot_blas.y;
+        const float off_z = is_cant ? 0.032f : 0.0062f;
+        const float wx = inst.pos_scale.x - off_z * sy;
+        const float wz = inst.pos_scale.z - off_z * cy;
+        const uint32_t nid = roads.find_road_for_sign(wx, wz, -sy, -cy, is_cant);
+        const int slot = acquire_slot(nid, is_cant);
+        inst.rot_blas.w = static_cast<float>(sign_mat_base + (is_cant ? slot : (kSignSlotCount + slot)));
+        ++assigned;
+    }
+    return assigned;
+}
+
+#ifndef __wasm__
+namespace {
+
+void fill_sign_base_rgba(uint8_t* dst, int w, int h, bool is_cantilever) noexcept {
+    // Emerald green (#006B46) with crisp rounded white inner border
+    for (int y = 0; y < h; ++y) {
+        for (int x = 0; x < w; ++x) {
+            uint8_t r = 0u, g = 107u, b = 70u;
+            const int dx = std::min(x, w - 1 - x);
+            const int dy = std::min(y, h - 1 - y);
+            const bool in_border_x = (dx >= 3 && dx <= 5);
+            const bool in_border_y = (dy >= 3 && dy <= 5);
+            const bool inside_box = (dx >= 3 && dy >= 3);
+            if (inside_box && (in_border_x || in_border_y)) {
+                r = 246u; g = 248u; b = 247u;
+            }
+            const size_t o = (static_cast<size_t>(y) * static_cast<size_t>(w) + static_cast<size_t>(x)) * 4u;
+            dst[o + 0u] = r; dst[o + 1u] = g; dst[o + 2u] = b; dst[o + 3u] = 255u;
+        }
+    }
+    if (is_cantilever) {
+        // Subtle left & right white chevron direction arrows
+        const int cy = h / 2;
+        for (int dy = -10; dy <= 10; ++dy) {
+            const int y = cy + dy;
+            if (y < 7 || y >= h - 7) continue;
+            const int len = 10 - std::abs(dy);
+            for (int k = 0; k < len; ++k) {
+                const int lx = 19 - k;
+                const int rx = w - 20 + k;
+                if (lx >= 7) {
+                    const size_t o = (static_cast<size_t>(y) * static_cast<size_t>(w) + static_cast<size_t>(lx)) * 4u;
+                    dst[o + 0u] = 240u; dst[o + 1u] = 247u; dst[o + 2u] = 244u;
+                }
+                if (rx < w - 7) {
+                    const size_t o = (static_cast<size_t>(y) * static_cast<size_t>(w) + static_cast<size_t>(rx)) * 4u;
+                    dst[o + 0u] = 240u; dst[o + 1u] = 247u; dst[o + 2u] = 244u;
+                }
+            }
+        }
+    }
+}
+
+#ifdef _WIN32
+std::wstring utf8_to_wide(std::string_view s) {
+    if (s.empty()) return {};
+    const int n = MultiByteToWideChar(CP_UTF8, 0, s.data(), static_cast<int>(s.size()), nullptr, 0);
+    if (n <= 0) return {};
+    std::wstring w(static_cast<size_t>(n), L'\0');
+    MultiByteToWideChar(CP_UTF8, 0, s.data(), static_cast<int>(s.size()), w.data(), n);
+    return w;
+}
+
+void draw_sign_tile_gdi(uint8_t* dst, const std::string& zh_utf8, const std::string& en_ascii, bool is_cantilever) {
+    constexpr int W = kSignSlotW;
+    constexpr int H = kSignSlotH;
+    BITMAPINFO bmi{};
+    bmi.bmiHeader.biSize = sizeof(BITMAPINFOHEADER);
+    bmi.bmiHeader.biWidth = W;
+    bmi.bmiHeader.biHeight = -H; // top-down
+    bmi.bmiHeader.biPlanes = 1;
+    bmi.bmiHeader.biBitCount = 32;
+    bmi.bmiHeader.biCompression = BI_RGB;
+
+    HDC hdc = CreateCompatibleDC(nullptr);
+    void* bits = nullptr;
+    HBITMAP bmp = hdc ? CreateDIBSection(hdc, &bmi, DIB_RGB_COLORS, &bits, nullptr, 0) : nullptr;
+    if (!hdc || !bmp || !bits) {
+        if (bmp) DeleteObject(bmp);
+        if (hdc) DeleteDC(hdc);
+        fill_sign_base_rgba(dst, W, H, is_cantilever);
+        return;
+    }
+    HGDIOBJ old_bmp = SelectObject(hdc, bmp);
+
+    // Emerald green background (#006B46)
+    RECT rc{0, 0, W, H};
+    HBRUSH bg_br = CreateSolidBrush(RGB(0, 107, 70));
+    FillRect(hdc, &rc, bg_br);
+    DeleteObject(bg_br);
+
+    // Rounded white inner border
+    HPEN bpen = CreatePen(PS_SOLID, 3, RGB(246, 248, 247));
+    HGDIOBJ old_pen = SelectObject(hdc, bpen);
+    HGDIOBJ old_br = SelectObject(hdc, GetStockObject(NULL_BRUSH));
+    RoundRect(hdc, 4, 4, W - 4, H - 4, 8, 8);
+    SelectObject(hdc, old_br);
+    SelectObject(hdc, old_pen);
+    DeleteObject(bpen);
+
+    if (is_cantilever) {
+        HBRUSH arr_br = CreateSolidBrush(RGB(240, 247, 244));
+        HPEN arr_pen = CreatePen(PS_NULL, 0, RGB(240, 247, 244));
+        old_br = SelectObject(hdc, arr_br);
+        old_pen = SelectObject(hdc, arr_pen);
+        const POINT left_tri[3] = {{10, 32}, {21, 22}, {21, 42}};
+        const POINT right_tri[3] = {{W - 10, 32}, {W - 21, 22}, {W - 21, 42}};
+        Polygon(hdc, left_tri, 3);
+        Polygon(hdc, right_tri, 3);
+        SelectObject(hdc, old_br);
+        SelectObject(hdc, old_pen);
+        DeleteObject(arr_br);
+        DeleteObject(arr_pen);
+    }
+
+    SetBkMode(hdc, TRANSPARENT);
+    SetTextColor(hdc, RGB(255, 255, 255));
+    const int max_tw = is_cantilever ? (W - 54) : (W - 24);
+
+    const std::wstring zh_w = utf8_to_wide(zh_utf8);
+    const std::wstring en_w = utf8_to_wide(en_ascii);
+
+    auto draw_fitted_line = [&](const std::wstring& text, const wchar_t* face, int weight,
+                                int start_h, int min_h, int center_y) {
+        if (text.empty()) return;
+        HFONT fnt = nullptr;
+        SIZE sz{};
+        for (int fh = start_h; fh >= min_h; fh -= 2) {
+            fnt = CreateFontW(-fh, 0, 0, 0, weight, FALSE, FALSE, FALSE, DEFAULT_CHARSET,
+                              OUT_DEFAULT_PRECIS, CLIP_DEFAULT_PRECIS, CLEARTYPE_QUALITY,
+                              DEFAULT_PITCH | FF_SWISS, face);
+            if (!fnt) continue;
+            HGDIOBJ of = SelectObject(hdc, fnt);
+            GetTextExtentPoint32W(hdc, text.c_str(), static_cast<int>(text.size()), &sz);
+            if (sz.cx <= max_tw || fh <= min_h) {
+                const int tx = (W - sz.cx) / 2;
+                const int ty = center_y - sz.cy / 2;
+                TextOutW(hdc, tx, ty, text.c_str(), static_cast<int>(text.size()));
+                SelectObject(hdc, of);
+                DeleteObject(fnt);
+                return;
+            }
+            SelectObject(hdc, of);
+            DeleteObject(fnt);
+        }
+    };
+
+    if (!zh_w.empty() && !en_w.empty()) {
+        draw_fitted_line(zh_w, L"Microsoft JhengHei", FW_BOLD, 28, 16, 23);
+        draw_fitted_line(en_w, L"Segoe UI", FW_SEMIBOLD, 15, 10, 47);
+    } else if (!zh_w.empty()) {
+        draw_fitted_line(zh_w, L"Microsoft JhengHei", FW_BOLD, 30, 16, 32);
+    } else {
+        draw_fitted_line(en_w, L"Segoe UI", FW_BOLD, 20, 11, 32);
+    }
+
+    const auto* src = static_cast<const uint8_t*>(bits);
+    for (int i = 0; i < W * H; ++i) {
+        dst[i * 4 + 0] = src[i * 4 + 2]; // R <- B
+        dst[i * 4 + 1] = src[i * 4 + 1]; // G
+        dst[i * 4 + 2] = src[i * 4 + 0]; // B <- R
+        dst[i * 4 + 3] = 255u;
+    }
+    SelectObject(hdc, old_bmp);
+    DeleteObject(bmp);
+    DeleteDC(hdc);
+}
+#else
+void draw_text_8x8_centered(uint8_t* dst, int w, int h, std::string_view text, int cy, int max_w, int max_px) noexcept {
+    if (text.empty()) return;
+    const int n = static_cast<int>(text.size());
+    int scale = std::max(1, max_px / 8);
+    while (scale > 1 && n * 8 * scale > max_w) --scale;
+    const int cw = 8 * scale;
+    const int total_w = n * cw;
+    const int x0 = (w - total_w) / 2;
+    const int y0 = cy - (8 * scale) / 2;
+    for (int i = 0; i < n; ++i) {
+        const int idx = static_cast<int>(text[static_cast<size_t>(i)]) - 32;
+        if (idx <= 0 || idx >= static_cast<int>(kFont8x8.size())) continue;
+        for (int gy = 0; gy < 8; ++gy) {
+            const uint8_t row = kFont8x8[static_cast<size_t>(idx)][static_cast<size_t>(gy)];
+            for (int gx = 0; gx < 8; ++gx) {
+                if (((row >> (7 - gx)) & 1u) == 0u) continue;
+                for (int sy = 0; sy < scale; ++sy) {
+                    const int py = y0 + gy * scale + sy;
+                    if (py < 6 || py >= h - 6) continue;
+                    for (int sx = 0; sx < scale; ++sx) {
+                        const int px = x0 + i * cw + gx * scale + sx;
+                        if (px < 6 || px >= w - 6) continue;
+                        const size_t o = (static_cast<size_t>(py) * static_cast<size_t>(w) + static_cast<size_t>(px)) * 4u;
+                        dst[o + 0u] = 255u; dst[o + 1u] = 255u; dst[o + 2u] = 255u; dst[o + 3u] = 255u;
+                    }
+                }
+            }
+        }
+    }
+}
+#endif
+
+} // namespace
+
+void rasterize_street_sign_slots(Scene& scene,
+                                 const RoadLabelIndex& roads,
+                                 const std::vector<SignSlotJob>& jobs) {
+    if (jobs.empty() || scene.sign_atlas_y0 < 0 || scene.atlas_width < kSignSlotW) return;
+    const int cols = scene.atlas_width / kSignSlotW;
+    if (cols <= 0) return;
+    const auto& names = roads.names();
+    std::array<uint8_t, static_cast<size_t>(kSignSlotW) * static_cast<size_t>(kSignSlotH) * 4u> tile{};
+
+    for (const auto& j : jobs) {
+        if (j.slot < 0 || j.slot >= kSignSlotCount) continue;
+        std::string zh = "臺北市";
+        std::string en = "Taipei City";
+        if (j.name_idx != UINT32_MAX && j.name_idx < names.size()) {
+            const auto& rn = names[j.name_idx];
+            zh = is_all_ascii_sv(rn.primary) ? std::string{} : rn.primary;
+            en = abbreviate_taipei_road_en(pick_ascii_road_label(rn));
+        }
+#ifdef _WIN32
+        draw_sign_tile_gdi(tile.data(), zh, en, j.is_cantilever);
+#else
+        fill_sign_base_rgba(tile.data(), kSignSlotW, kSignSlotH, j.is_cantilever);
+        const int max_w = j.is_cantilever ? (kSignSlotW - 56) : (kSignSlotW - 22);
+        const std::string line = en.empty() ? std::string("Taipei City") : en;
+        draw_text_8x8_centered(tile.data(), kSignSlotW, kSignSlotH, line, kSignSlotH / 2, max_w, 16);
+#endif
+        const int col = j.slot % cols;
+        const int row = j.slot / cols;
+        const int dst_x = col * kSignSlotW;
+        const int dst_y = scene.sign_atlas_y0 + row * kSignSlotH;
+        for (int y = 0; y < kSignSlotH; ++y) {
+            const size_t srow = static_cast<size_t>(y) * static_cast<size_t>(kSignSlotW) * 4u;
+            const size_t drow = (static_cast<size_t>(dst_y + y) * static_cast<size_t>(scene.atlas_width) +
+                                 static_cast<size_t>(dst_x)) * 4u;
+            std::copy_n(tile.data() + srow, static_cast<size_t>(kSignSlotW) * 4u, scene.atlas_rgba.data() + drow);
+        }
+    }
+    scene.atlas_dirty = true;
+}
+
+bool update_scene_street_signs(Scene& scene,
+                               const RoadLabelIndex& roads,
+                               StreetSignCache& cache) {
+    if (!roads.loaded()) return false;
+    if (scene.sign_cantilever_blas_idx < 0 && scene.sign_pole_blas_idx < 0) return false;
+    if (!ensure_street_sign_atlas(scene)) return false;
+    std::vector<SignSlotJob> dirty;
+    const size_t n = assign_street_sign_instances(
+        scene.instances,
+        scene.sign_cantilever_blas_root,
+        scene.sign_pole_blas_root,
+        scene.sign_mat_base,
+        roads,
+        cache,
+        dirty);
+    if (!dirty.empty()) {
+        rasterize_street_sign_slots(scene, roads, dirty);
+    }
+    return n > 0u;
+}
+#endif
+
 void RoadLabelIndex::query_tile_road_labels(float wx0, float wz0, float wx1, float wz1,
                                             int tex_res, float cam_rx, float cam_rz,
                                             size_t max_labels,
@@ -1160,62 +1661,6 @@ static void stamp_capsule_rgba(uint8_t* rgba, int w, int h,
     }
 }
 
-static void stamp_text_rotated_rgba(uint8_t* rgba, int w, int h,
-                                    float cx, float cy, std::string_view text,
-                                    float angle_rad, float font_px,
-                                    uint8_t fr, uint8_t fg, uint8_t fb) noexcept {
-    if (text.empty() || font_px < 4.0f) return;
-    const float scale = font_px / 8.0f;
-    const float char_adv = font_px * 0.80f;
-    const float tw = static_cast<float>(text.size()) * char_adv;
-    const float hw = tw * 0.5f;
-    const float hh = font_px * 0.5f;
-    const float c = std::cos(angle_rad);
-    const float s = std::sin(angle_rad);
-    const float ext = std::hypot(hw, hh) + 3.0f;
-    const int min_x = std::max(0, static_cast<int>(std::floor(cx - ext)));
-    const int max_x = std::min(w - 1, static_cast<int>(std::ceil(cx + ext)));
-    const int min_y = std::max(0, static_cast<int>(std::floor(cy - ext)));
-    const int max_y = std::min(h - 1, static_cast<int>(std::ceil(cy + ext)));
-    const int nchars = static_cast<int>(text.size());
-
-    auto sample_glyph = [&](float lx, float ly) noexcept -> bool {
-        if (lx < -hw || lx >= hw || ly < -hh || ly >= hh) return false;
-        const float fx = (lx + hw) / char_adv;
-        const int ci = static_cast<int>(fx);
-        if (ci < 0 || ci >= nchars) return false;
-        int idx = static_cast<int>(text[static_cast<size_t>(ci)]) - 32;
-        if (idx <= 0 || idx >= static_cast<int>(kFont8x8.size())) return false;
-        const int gx = std::clamp(static_cast<int>((fx - static_cast<float>(ci)) * 8.0f), 0, 7);
-        const int gy = std::clamp(static_cast<int>((ly + hh) / scale), 0, 7);
-        return ((kFont8x8[static_cast<size_t>(idx)][static_cast<size_t>(gy)] >> (7 - gx)) & 1u) != 0u;
-    };
-
-    const float halo = std::max(1.0f, scale * 0.8f);
-    for (int py = min_y; py <= max_y; ++py) {
-        const float dy = static_cast<float>(py) + 0.5f - cy;
-        for (int px = min_x; px <= max_x; ++px) {
-            const float dx = static_cast<float>(px) + 0.5f - cx;
-            const float lx = dx * c + dy * s;
-            const float ly = -dx * s + dy * c;
-            if (lx < -hw - halo || lx > hw + halo || ly < -hh - halo || ly > hh + halo) continue;
-            const size_t off = (static_cast<size_t>(py) * static_cast<size_t>(w) + static_cast<size_t>(px)) * 4u;
-            if (sample_glyph(lx, ly)) {
-                rgba[off + 0u] = fr;
-                rgba[off + 1u] = fg;
-                rgba[off + 2u] = fb;
-                rgba[off + 3u] = 255u;
-            } else if (sample_glyph(lx - halo, ly) || sample_glyph(lx + halo, ly) ||
-                       sample_glyph(lx, ly - halo) || sample_glyph(lx, ly + halo)) {
-                rgba[off + 0u] = 15u;
-                rgba[off + 1u] = 23u;
-                rgba[off + 2u] = 42u;
-                rgba[off + 3u] = 245u;
-            }
-        }
-    }
-}
-
 bool update_road_texture_overlay(Scene& scene,
                                  const RoadLabelIndex& roads,
                                  bool enabled,
@@ -1224,16 +1669,14 @@ bool update_road_texture_overlay(Scene& scene,
         uint32_t last_gen = 0u;
         bool last_enabled = false;
         uint32_t last_hovered = UINT32_MAX;
-        float last_yaw = 1e9f;
         Vec4 last_world_rect{0.0f, 0.0f, 0.0f, 0.0f};
     };
     static constexpr std::array<int, Scene::kDetailRingCount> kDecalRes = {{1024, 768, 512}};
     static std::array<RingCache, Scene::kDetailRingCount> s_cache{};
-    scene.decals_enabled = enabled;
-    if (!enabled) return false; // instant off — ZERO accumulation reset!
+    const bool active = enabled && (hovered_nid != UINT32_MAX);
+    scene.decals_enabled = active;
+    if (!active) return false; // instant off — ZERO accumulation reset & ZERO decal sampling when not hovering!
 
-    const Vec3 rgt = scene.camera.right();
-    const float yaw = scene.camera.yaw;
     bool any_changed = false;
 
     for (int r = 0; r < Scene::kDetailRingCount; ++r) {
@@ -1249,7 +1692,6 @@ bool update_road_texture_overlay(Scene& scene,
             c.last_world_rect = {0.0f, 0.0f, 0.0f, 0.0f};
             continue;
         }
-        const float dyaw = std::fabs(std::remainder(yaw - c.last_yaw, kTwoPi));
         const bool rect_changed =
             (std::fabs(ring.world_rect.x - c.last_world_rect.x) > 1e-4f) ||
             (std::fabs(ring.world_rect.y - c.last_world_rect.y) > 1e-4f) ||
@@ -1258,7 +1700,6 @@ bool update_road_texture_overlay(Scene& scene,
         const bool need = (ring.content_gen != c.last_gen) ||
                           !c.last_enabled ||
                           (hovered_nid != c.last_hovered) ||
-                          (dyaw > 0.61f) ||
                           dr.rgba.empty() ||
                           rect_changed;
         if (!need) continue;
@@ -1274,35 +1715,22 @@ bool update_road_texture_overlay(Scene& scene,
             const float wz0 = ring.world_rect.y;
             const float wx1 = ring.world_rect.z;
             const float wz1 = ring.world_rect.w;
-            if (hovered_nid != UINT32_MAX) {
-                std::vector<ScreenSegment> segs;
-                float half_w_px = 4.0f;
-                roads.query_tile_road_highlight(hovered_nid, wx0, wz0, wx1, wz1, dw, segs, half_w_px);
-                for (const auto& s : segs) {
-                    stamp_capsule_rgba(dr.rgba.data(), dw, dw,
-                                       s.x0, s.y0, s.x1, s.y1, half_w_px * 1.45f, 251u, 191u, 36u, 0.56f);
-                }
-                for (const auto& s : segs) {
-                    stamp_capsule_rgba(dr.rgba.data(), dw, dw,
-                                       s.x0, s.y0, s.x1, s.y1, half_w_px * 0.55f, 254u, 249u, 195u, 0.86f);
-                }
+            std::vector<ScreenSegment> segs;
+            float half_w_px = 4.0f;
+            roads.query_tile_road_highlight(hovered_nid, wx0, wz0, wx1, wz1, dw, segs, half_w_px);
+            for (const auto& s : segs) {
+                stamp_capsule_rgba(dr.rgba.data(), dw, dw,
+                                   s.x0, s.y0, s.x1, s.y1, half_w_px * 1.45f, 251u, 191u, 36u, 0.56f);
             }
-            std::vector<TileRoadLabel> labels;
-            roads.query_tile_road_labels(wx0, wz0, wx1, wz1, dw, rgt.x, rgt.z, 24u, labels);
-            const auto& names = roads.names();
-            for (const auto& l : labels) {
-                const bool is_hov = (l.name_idx == hovered_nid);
-                const std::string text = truncate_ascii(names[l.name_idx].primary, 22u);
-                stamp_text_rotated_rgba(dr.rgba.data(), dw, dw,
-                                        l.px, l.py, text, l.angle_rad, l.font_px,
-                                        is_hov ? 255u : 248u, is_hov ? 255u : 250u, is_hov ? 255u : 252u);
+            for (const auto& s : segs) {
+                stamp_capsule_rgba(dr.rgba.data(), dw, dw,
+                                   s.x0, s.y0, s.x1, s.y1, half_w_px * 0.55f, 254u, 249u, 195u, 0.86f);
             }
         }
         dr.dirty = true;
         c.last_gen = ring.content_gen;
         c.last_enabled = true;
         c.last_hovered = hovered_nid;
-        c.last_yaw = yaw;
         c.last_world_rect = ring.world_rect;
         any_changed = true;
     }
@@ -1362,21 +1790,27 @@ void draw_nav_overlay(UiContext& ui,
     std::string line3;
     bool is_hov_line = false;
     if (is_taipei && roads != nullptr && roads->loaded()) {
-        if (hovered_nid != UINT32_MAX && hovered_nid < roads->names().size()) {
+        const auto& names = roads->names();
+        if (hovered_nid != UINT32_MAX && hovered_nid < names.size()) {
             is_hov_line = true;
-            line3 = truncate_ascii("Hover: " + roads->names()[hovered_nid].primary, 38u);
+            line3 = truncate_ascii("Hover: " + abbreviate_taipei_road_en(pick_ascii_road_label(names[hovered_nid])), 38u);
         } else {
             const NearestRoadResult nr = roads->find_nearest(eye.x, eye.z);
             if (nr.found) {
+                const std::string p_ascii = (nr.primary_name_idx < names.size())
+                                                ? pick_ascii_road_label(names[nr.primary_name_idx])
+                                                : normalize_ascii_punctuation(nr.primary);
                 char buf[160]{};
                 if (nr.has_cross) {
-                    std::snprintf(buf, sizeof(buf), "%.*s x %.*s (%.0fm)",
-                                  static_cast<int>(nr.primary.size()), nr.primary.data(),
-                                  static_cast<int>(nr.cross.size()), nr.cross.data(),
+                    const std::string c_ascii = (nr.cross_name_idx < names.size())
+                                                    ? pick_ascii_road_label(names[nr.cross_name_idx])
+                                                    : normalize_ascii_punctuation(nr.cross);
+                    std::snprintf(buf, sizeof(buf), "%s x %s (%.0fm)",
+                                  p_ascii.c_str(), c_ascii.c_str(),
                                   static_cast<double>(nr.primary_dist_m));
                 } else {
-                    std::snprintf(buf, sizeof(buf), "%.*s (%.0fm)",
-                                  static_cast<int>(nr.primary.size()), nr.primary.data(),
+                    std::snprintf(buf, sizeof(buf), "%s (%.0fm)",
+                                  p_ascii.c_str(),
                                   static_cast<double>(nr.primary_dist_m));
                 }
                 line3 = truncate_ascii(buf, 38u);

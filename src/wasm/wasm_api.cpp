@@ -38,6 +38,10 @@ static std::vector<rt::TileRoadLabel> g_nav_tile_labels_tmp;
 static std::vector<float> g_nav_tile_labels_buf;
 static std::vector<rt::ScreenSegment> g_nav_tile_hl_tmp;
 static std::vector<float> g_nav_tile_hl_buf;
+static rt::StreetSignCache g_nav_sign_cache;
+static std::vector<rt::SignSlotJob> g_nav_sign_jobs_tmp;
+static std::vector<int32_t> g_nav_sign_jobs_buf;
+static std::string g_nav_abbrev_buf;
 
 void set_error(std::string msg) {
     g_last_error = std::move(msg);
@@ -168,6 +172,7 @@ int32_t rt_load_rtp(const uint8_t* ptr, uint32_t len, int32_t ground_res, int32_
         set_error(err.empty() ? "Failed to load RTP1" : std::move(err));
         return 0;
     }
+    (void)rt::ensure_street_sign_atlas(*loaded);
     const int32_t handle = alloc_scene_slot(std::move(*loaded));
     split_scene_triangles(*get_scene_slot(handle), true);
     return handle;
@@ -449,6 +454,27 @@ RT_EXPORT(rt_scene_detail_res_current)
 int32_t rt_scene_detail_res_current(int32_t handle) {
     auto* s = get_scene_slot(handle);
     return s ? s->scene.detail_res_current : 0;
+}
+
+RT_EXPORT(rt_scene_sign_atlas_y0)
+int32_t rt_scene_sign_atlas_y0(int32_t handle) {
+    auto* s = get_scene_slot(handle);
+    return s ? s->scene.sign_atlas_y0 : -1;
+}
+RT_EXPORT(rt_scene_sign_mat_base)
+int32_t rt_scene_sign_mat_base(int32_t handle) {
+    auto* s = get_scene_slot(handle);
+    return s ? s->scene.sign_mat_base : -1;
+}
+RT_EXPORT(rt_scene_sign_cantilever_root)
+int32_t rt_scene_sign_cantilever_root(int32_t handle) {
+    auto* s = get_scene_slot(handle);
+    return s ? s->scene.sign_cantilever_blas_root : -1;
+}
+RT_EXPORT(rt_scene_sign_pole_root)
+int32_t rt_scene_sign_pole_root(int32_t handle) {
+    auto* s = get_scene_slot(handle);
+    return s ? s->scene.sign_pole_blas_root : -1;
 }
 
 // --- CameraScript C ABI ---
@@ -839,4 +865,53 @@ int32_t rt_nav_tile_highlight(uint32_t nid,
 RT_EXPORT(rt_nav_tile_hl_ptr)
 const float* rt_nav_tile_hl_ptr() {
     return g_nav_tile_hl_buf.empty() ? nullptr : g_nav_tile_hl_buf.data();
+}
+
+RT_EXPORT(rt_nav_reset_sign_cache)
+void rt_nav_reset_sign_cache() {
+    g_nav_sign_cache.reset();
+    g_nav_sign_jobs_tmp.clear();
+    g_nav_sign_jobs_buf.clear();
+}
+
+RT_EXPORT(rt_nav_assign_sign_slots)
+int32_t rt_nav_assign_sign_slots(float* inst_ptr, uint32_t inst_count,
+                                 int32_t cantilever_root, int32_t pole_root,
+                                 int32_t sign_mat_base, uint32_t* out_assigned_count) {
+    g_nav_sign_jobs_tmp.clear();
+    g_nav_sign_jobs_buf.clear();
+    if (out_assigned_count) *out_assigned_count = 0u;
+    if (!inst_ptr || inst_count == 0u || !g_nav_roads.loaded()) return 0;
+    auto* typed = reinterpret_cast<rt::GpuInstance*>(inst_ptr);
+    const size_t assigned = rt::assign_street_sign_instances(
+        std::span<rt::GpuInstance>(typed, static_cast<size_t>(inst_count)),
+        cantilever_root, pole_root, sign_mat_base,
+        g_nav_roads, g_nav_sign_cache, g_nav_sign_jobs_tmp);
+    if (out_assigned_count) *out_assigned_count = static_cast<uint32_t>(assigned);
+    g_nav_sign_jobs_buf.resize(g_nav_sign_jobs_tmp.size() * 3u);
+    for (size_t i = 0u; i < g_nav_sign_jobs_tmp.size(); ++i) {
+        g_nav_sign_jobs_buf[i * 3u + 0u] = g_nav_sign_jobs_tmp[i].slot;
+        g_nav_sign_jobs_buf[i * 3u + 1u] = (g_nav_sign_jobs_tmp[i].name_idx == UINT32_MAX)
+                                               ? -1
+                                               : static_cast<int32_t>(g_nav_sign_jobs_tmp[i].name_idx);
+        g_nav_sign_jobs_buf[i * 3u + 2u] = g_nav_sign_jobs_tmp[i].is_cantilever ? 1 : 0;
+    }
+    return static_cast<int32_t>(g_nav_sign_jobs_tmp.size());
+}
+
+RT_EXPORT(rt_nav_sign_jobs_ptr)
+const int32_t* rt_nav_sign_jobs_ptr() {
+    return g_nav_sign_jobs_buf.empty() ? nullptr : g_nav_sign_jobs_buf.data();
+}
+
+RT_EXPORT(rt_nav_abbrev_en)
+uint32_t rt_nav_abbrev_en(const uint8_t* ptr, uint32_t len, uint8_t* out_ptr, uint32_t out_cap) {
+    if (!ptr || len == 0u) return 0u;
+    g_nav_abbrev_buf = rt::abbreviate_taipei_road_en(safe_sv(ptr, len));
+    if (out_ptr && out_cap > 0u) {
+        const size_t n = std::min<size_t>(g_nav_abbrev_buf.size(), static_cast<size_t>(out_cap));
+        std::memcpy(out_ptr, g_nav_abbrev_buf.data(), n);
+        return static_cast<uint32_t>(n);
+    }
+    return static_cast<uint32_t>(g_nav_abbrev_buf.size());
 }

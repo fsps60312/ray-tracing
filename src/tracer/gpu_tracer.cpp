@@ -48,6 +48,8 @@ struct GpuTracer::Impl {
     bool has_prev_cam = false;
 
     GpuTexture tex_atlas;
+    int tex_atlas_w = 0;
+    int tex_atlas_h = 0;
     GpuTexture detail_tex[Scene::kDetailRingCount][2];
     int detail_tex_w[Scene::kDetailRingCount][2]{{0, 0}, {0, 0}, {0, 0}};
     int detail_tex_h[Scene::kDetailRingCount][2]{{0, 0}, {0, 0}, {0, 0}};
@@ -169,7 +171,13 @@ struct GpuTracer::Impl {
         }
 
         if (!tex_atlas || scene.atlas_dirty) {
-            tex_atlas = gfx_create_texture_rgba8(scene.atlas_width, scene.atlas_height, scene.atlas_rgba);
+            if (tex_atlas && scene.atlas_width == tex_atlas_w && scene.atlas_height == tex_atlas_h) {
+                gfx_upload_texture_rgba8(tex_atlas, scene.atlas_width, scene.atlas_height, scene.atlas_rgba);
+            } else {
+                tex_atlas = gfx_create_texture_rgba8(scene.atlas_width, scene.atlas_height, scene.atlas_rgba);
+                tex_atlas_w = scene.atlas_width;
+                tex_atlas_h = scene.atlas_height;
+            }
             scene.atlas_dirty = false;
         }
 

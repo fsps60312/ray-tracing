@@ -5,6 +5,7 @@
 #include "scene/camera_script.h"
 #include "scene/scene.h"
 #include "tracer/tracer.h"
+#include "ui/nav_overlay.h"
 
 #include <algorithm>
 #include <atomic>
@@ -577,6 +578,9 @@ int main(int argc, char** argv) {
         double detail_total_s = 0.0;
         double render_total_s = 0.0;
         double io_total_s = 0.0;
+        rt::RoadLabelIndex sign_roads;
+        bool sign_roads_tried = false;
+        rt::StreetSignCache sign_cache;
         const auto t_seq0 = std::chrono::steady_clock::now();
 
         for (int f = f0; f < f1; ++f) {
@@ -591,11 +595,21 @@ int main(int argc, char** argv) {
             if (exposure_explicit) frame_exposure = exposure;
             if (!apply_scene_overrides(sc)) return 2;
 
+            bool lod_rebuilt = false;
             if (sc.blueprint) {
                 const auto t_lod0 = std::chrono::steady_clock::now();
                 const float move_thresh = (f == f0 || samp.is_cut) ? 0.0f : 2.0f;
-                sc.update_adaptive_lod(move_thresh);
+                lod_rebuilt = sc.update_adaptive_lod(move_thresh);
                 lod_total_s += std::chrono::duration<double>(std::chrono::steady_clock::now() - t_lod0).count();
+            }
+            if ((sc.sign_cantilever_blas_idx >= 0 || sc.sign_pole_blas_idx >= 0) && (f == f0 || lod_rebuilt)) {
+                if (!sign_roads_tried) {
+                    sign_roads_tried = true;
+                    (void)sign_roads.load_default_taipei(false);
+                }
+                if (sign_roads.loaded()) {
+                    (void)rt::update_scene_street_signs(sc, sign_roads, sign_cache);
+                }
             }
             if (sc.ground_mat_index >= 0) {
                 const auto t_det0 = std::chrono::steady_clock::now();
@@ -672,6 +686,13 @@ int main(int argc, char** argv) {
                         ls.bld_lod0, ls.bld_lod1, ls.bld_lod2, ls.bld_lod3, ls.bld_culled,
                         ls.sweep_lod0, ls.sweep_lod1, ls.sweep_lod2, ls.sweep_tex_only,
                         ls.inst_active, ls.inst_active + ls.inst_culled);
+        }
+        if (scene->sign_cantilever_blas_idx >= 0 || scene->sign_pole_blas_idx >= 0) {
+            rt::RoadLabelIndex sign_roads;
+            rt::StreetSignCache sign_cache;
+            if (sign_roads.load_default_taipei(false)) {
+                (void)rt::update_scene_street_signs(*scene, sign_roads, sign_cache);
+            }
         }
         const auto t_det0 = std::chrono::steady_clock::now();
         scene->update_ground_detail(std::min(ground_res, 4096));

@@ -335,7 +335,7 @@ function buildBodyHarness(mode, cfg) {
       while (Date.now() < sd) {
         stTxt = statsEl.textContent || "";
         const rtStats = window.__rtRoadTexStats;
-        if (stTxt.includes("T0..2 2048px") && rtStats && rtStats.stampedLabelCounts && rtStats.stampedLabelCounts[0] > 0) break;
+        if (stTxt.includes("T0..2 2048px") && rtStats && rtStats.assignedSignCount > 0) break;
         await sleep(200);
       }
       out.timings.streetReplayReadyMs = Math.round(performance.now() - ts0);
@@ -345,9 +345,12 @@ function buildBodyHarness(mode, cfg) {
       await sleep(1600);
       out.stats.taipeiStreetSteady = statsEl.textContent || "";
       out.roadTexStats = Object.assign({}, window.__rtRoadTexStats);
-      await log("Taipei RoadTex ready=" + out.timings.streetReplayReadyMs + "ms | steady=\\"" + out.stats.taipeiStreetSteady + "\\" | texStats=" + JSON.stringify(out.roadTexStats));
-      if (!(out.roadTexStats.stampedLabelCounts && out.roadTexStats.stampedLabelCounts[0] > 0)) {
-        throw new Error("Expected Ring 0 road texture labels > 0: " + JSON.stringify(out.roadTexStats));
+      await log("Taipei Street ready=" + out.timings.streetReplayReadyMs + "ms | steady=\\"" + out.stats.taipeiStreetSteady + "\\" | signStats=" + JSON.stringify(out.roadTexStats));
+      if (!(out.roadTexStats.assignedSignCount > 0 && out.roadTexStats.signSlotsUsed > 1)) {
+        throw new Error("Expected assignedSignCount > 0 && signSlotsUsed > 1: " + JSON.stringify(out.roadTexStats));
+      }
+      if (out.roadTexStats.decalsEnabled !== false) {
+        throw new Error("Expected decalsEnabled=false when not hovering (no road names on road): " + JSON.stringify(out.roadTexStats));
       }
 
       // Let ray tracer accumulate cleanly BEFORE testing hover/unhover/off zero-reset!
@@ -393,6 +396,9 @@ function buildBodyHarness(mode, cfg) {
       if (pickedHover < 0) {
         throw new Error("Hover raymarch did not pick any road: " + JSON.stringify(out.roadHighlight));
       }
+      if (!out.roadHighlight.roadReadout.startsWith("Hover:")) {
+        throw new Error("Expected HUD card readout to show Hover: road name, got: " + JSON.stringify(out.roadHighlight));
+      }
       if (sppAfterHover < sppBeforeHover) {
         throw new Error("Hover reset path-tracer accumulation! " + JSON.stringify(out.roadHighlight));
       }
@@ -420,6 +426,35 @@ function buildBodyHarness(mode, cfg) {
       }
       await log("Zero-reset Decal Hover OK: " + JSON.stringify(out.roadHighlight));
       await captureShot("wasm_taipei_street.png");
+
+      // Capture street-level close-up of refined Taipei cantilever traffic-signal LED lightbox sign
+      const signReplay = async (name, target, yaw, pitch, dist, fov, shotName) => {
+        const sj = JSON.stringify({
+          version: 1, name, preset: "taipei_city", bounces: 6, loop: false,
+          keyframes: [{ t: 0, hold: 0, camera: { mode: "orbit", target, yaw, pitch, distance: dist, fov } }],
+        });
+        const sdt = new DataTransfer();
+        sdt.items.add(new File([sj], shotName + ".json", { type: "application/json" }));
+        inp.files = sdt.files;
+        inp.dispatchEvent(new Event("change"));
+        const dl = Date.now() + 10000;
+        await sleep(500);
+        while (Date.now() < dl) {
+          if (parseSpp(statsEl.textContent || "") >= 3.0) break;
+          await sleep(200);
+        }
+        await captureShot(shotName);
+        await log("Captured " + shotName + " (" + (statsEl.textContent || "") + ")");
+      };
+      await signReplay("Cantilever Sign Closeup", [27.199, 0.176, 10.917], -1.5708, -0.05, 0.048, 40.0, "exp_street_sign_closeup.png");
+      await signReplay("Pole Sign Closeup", [27.185, 0.157, 11.061], -1.5708, -0.02, 0.048, 40.0, "exp_pole_sign_closeup.png");
+
+      // Restore street replay target for export round-trip check
+      const rdt = new DataTransfer();
+      rdt.items.add(new File([streetJson], "street.json", { type: "application/json" }));
+      inp.files = rdt.files;
+      inp.dispatchEvent(new Event("change"));
+      await sleep(300);
 
       // Export button -> JSON blob round-trip check
       let captured = "";
