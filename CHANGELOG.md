@@ -7,6 +7,28 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.24.0] - 2027-01-01
+
+### Added
+- **Adaptive 60 FPS sparse path tracing (`src/tracer/adaptive_budget.h`, `src/tracer/gpu_tracer.cpp`, `src/tracer/cpu_tracer.cpp`, `src/tracer/shader_sources.h`):**
+  - Added closed-loop `AdaptiveRayBudget` controller targeting 60 FPS (`12%` headroom, `±7%` deadband) with 2D stratified `8×8` tile-coherent raygen (`compute_stratified_grid()`).
+  - Replaced full-res `sparse_resolve` + `known_tex` with half-res `pull_ssbo`, hardware-bilinear premultiplied `pull`, single-workgroup shared-memory `pyr_bottom` (`<= 32×32`, `20×12` at `1280×720`), and fused `sparse_present` ACES tonemapping fragment shader (coalesced 128-bit `uvec4` SSBO reads; `3×3` IDW + `u_coarse` while accumulating, `5×5` IDW on direct bypass).
+  - Added stationary Pull-Push pyramid bypass once `>= 4 × width × height` samples accumulate without camera motion (`(Direct)` readout in UI).
+  - Added depth-tested `GL_R32UI` temporal reprojection (`g_first_hit_t` recorded via `imageAtomicMin`, double-buffered `sparse_ssbo[2]` + `depth_tex[2]`, forward-splatting 75% of previous known pixels on camera move; toggleable via `Temporal Reproject` UI checkbox).
+  - Added 3-slot non-blocking `GL_TIME_ELAPSED` GPU timer ring (`src/gfx/gl_defs.h`, `src/gfx/gfx_gl.cpp`) driving `AdaptiveRayBudget` from true GPU time (eliminating VSync 60 Hz starvation).
+  - Added persistent file+stderr logger (`src/platform/log.h`), numbered GLSL compile/link context diagnostics, `--check-shaders` / `--log` / `--profile <N>` / `--cam` CLI flags (`src/main.cpp`), and Test 18 (`tests/test_cpu_tracer.cpp`).
+
+### Changed
+- **GPU BVH & memory optimizations (`src/tracer/shader_sources.h`, `src/tracer/gpu_tracer.cpp`, `src/scene/async_updater.cpp`, `tools/render_egl.cpp`):**
+  - Split `GpuTriangle` (`112 B`) into hot `48 B` `GpuTriGeom` (binding `2`) and cold `64 B` `GpuTriShade` (binding `7`), pre-split off-thread on `AsyncSceneUpdater`.
+  - Double-buffered scene SSBOs and `detail_tex`, added `if (u_sphere_count > 0)` guards, compacted BVH stacks (`40` shadow / `48` primary) with near-first child ordering in `is_occluded()`, enabled unbiased Russian Roulette at `bounce >= 2`, and switched sparse pyramid targets to `RGBA16F`.
+  - Measured Intel Iris Xe (`1280×720`, 6 bounces) benchmarks: Zhongxiao (`1.90M` tri) settled bypass `~5–6%` net overhead (`1.32 ms` present, `0.00 ms` pyramid, `~90%` dense throughput at 60+ FPS); Xinyi (`1.06M` tri) `66.7 FPS @ 34,816 rays/f` vs. dense `3.4 FPS`.
+
+### Fixed
+- **Ground-Detail LOD gating (`src/scene/scene.cpp`):** Removed `camera.distance` gates from `plan_ground_detail_update()` so tiers depend strictly on eye altitude.
+- **Adaptive blueprint LOD triggers (`src/main.cpp`, `src/scene/scene.h`):** Triggered rebuilds on altitude/yaw changes (`lod_eye_pos`, `lod_fwd_xz`), not just horizontal target displacement.
+- **Taipei `.rtp` discovery (`src/scene/scene.cpp`):** Probed `taipei/taipei_city.rtp` when launching `raytracer.exe` directly from `build/`.
+
 ## [0.23.0] - 2027-01-01
 
 ### Added
