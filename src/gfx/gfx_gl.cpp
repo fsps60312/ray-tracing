@@ -1,5 +1,6 @@
 #include "gfx/gfx.h"
 #include "gfx/gl_loader.h"
+#include "platform/log.h"
 #include "tracer/shader_sources.h"
 
 #include <bit>
@@ -35,7 +36,7 @@ bool load_functions() noexcept {
 #define RT_GL_LOAD_PFN(ret, name, args) \
     name = reinterpret_cast<PFN_##name>(get_proc_address(#name)); \
     if (!name) { \
-        std::fprintf(stderr, "[GL] Missing required function: %s\n", #name); \
+        rt::log_fmt(rt::LogLevel::Error, "GL", "Missing required OpenGL function: %s", #name); \
         ok = false; \
     }
     RT_GL_FUNCTIONS(RT_GL_LOAD_PFN)
@@ -87,12 +88,18 @@ struct NamespaceGlApi {
 
 } // namespace
 
-[[nodiscard]] static GLuint compile_shader(GLenum type, std::string_view src) {
-    return gl_util::compile_shader(current_gl_shader_api(), type, src, "GL");
+[[nodiscard]] static GLuint compile_shader(GLenum type,
+                                           std::string_view src,
+                                           const char* label = nullptr,
+                                           std::string* out_err = nullptr) {
+    return gl_util::compile_shader(current_gl_shader_api(), type, src, "GL", label, out_err);
 }
 
-[[nodiscard]] static GLuint link_program(GLuint s0, GLuint s1 = 0) {
-    return gl_util::link_program(current_gl_shader_api(), s0, s1, "GL");
+[[nodiscard]] static GLuint link_program(GLuint s0,
+                                         GLuint s1 = 0,
+                                         const char* label = nullptr,
+                                         std::string* out_err = nullptr) {
+    return gl_util::link_program(current_gl_shader_api(), s0, s1, "GL", label, out_err);
 }
 
 static constexpr std::string_view kUiVertSrc = R"(#version 430 core
@@ -141,33 +148,48 @@ struct GfxContext {
     GLint ui_u_viewport = -1;
     GLint ui_u_font = -1;
     size_t ui_vbo_capacity = 0;
+
+    static constexpr int kGpuTimerSlots = 3;
+    GLuint gpu_timer_q[kGpuTimerSlots]{};
+    bool gpu_timer_pending[kGpuTimerSlots]{};
+    int gpu_timer_write = 0;
+    bool gpu_timer_active = false;
+    float last_gpu_ms = 0.0f;
+    bool has_gpu_ms = false;
 };
 
 GfxPtr gfx_init() {
     if (!rt_gl::load_functions()) {
-        std::fprintf(stderr, "[GL] Failed to load OpenGL 4.3 functions.\n");
+        rt::log_error("GL", "Failed to load OpenGL 4.3 functions.");
         return nullptr;
     }
 
+    const GLubyte* vendor = glGetString(GL_VENDOR);
     const GLubyte* renderer = glGetString(GL_RENDERER);
     const GLubyte* version = glGetString(GL_VERSION);
-    std::fprintf(stderr, "[GL] Renderer: %s\n[GL] Version:  %s\n",
-                 renderer ? reinterpret_cast<const char*>(renderer) : "unknown",
-                 version ? reinterpret_cast<const char*>(version) : "unknown");
+    const GLubyte* glsl_ver = glGetString(GL_SHADING_LANGUAGE_VERSION);
+    rt::log_fmt(rt::LogLevel::Info, "GL", "Vendor:   %s",
+                vendor ? reinterpret_cast<const char*>(vendor) : "unknown");
+    rt::log_fmt(rt::LogLevel::Info, "GL", "Renderer: %s",
+                renderer ? reinterpret_cast<const char*>(renderer) : "unknown");
+    rt::log_fmt(rt::LogLevel::Info, "GL", "Version:  %s",
+                version ? reinterpret_cast<const char*>(version) : "unknown");
+    rt::log_fmt(rt::LogLevel::Info, "GL", "GLSL:     %s",
+                glsl_ver ? reinterpret_cast<const char*>(glsl_ver) : "unknown");
 
     GfxPtr ctx(new GfxContext());
     rt_gl::glGenVertexArrays(1, &ctx->fullscreen_vao);
 
     const std::string tonemap_vs = shaders::build_tonemap_vert_shader();
     const std::string tonemap_fs = shaders::build_tonemap_frag_shader();
-    const GLuint tvs = compile_shader(GL_VERTEX_SHADER, tonemap_vs);
-    const GLuint tfs = compile_shader(GL_FRAGMENT_SHADER, tonemap_fs);
+    const GLuint tvs = compile_shader(GL_VERTEX_SHADER, tonemap_vs, "tonemap_vert");
+    const GLuint tfs = compile_shader(GL_FRAGMENT_SHADER, tonemap_fs, "tonemap_frag");
     if (!tvs || !tfs) {
         if (tvs) rt_gl::glDeleteShader(tvs);
         if (tfs) rt_gl::glDeleteShader(tfs);
         return nullptr;
     }
-    ctx->tonemap_prog.reset(link_program(tvs, tfs));
+    ctx->tonemap_prog.reset(link_program(tvs, tfs, "tonemap"));
     rt_gl::glDeleteShader(tvs);
     rt_gl::glDeleteShader(tfs);
     if (!ctx->tonemap_prog) {
@@ -176,14 +198,14 @@ GfxPtr gfx_init() {
     ctx->tonemap_u_accum = rt_gl::glGetUniformLocation(ctx->tonemap_prog.id(), "u_accum");
     ctx->tonemap_u_exposure = rt_gl::glGetUniformLocation(ctx->tonemap_prog.id(), "u_exposure");
 
-    const GLuint uvs = compile_shader(GL_VERTEX_SHADER, kUiVertSrc);
-    const GLuint ufs = compile_shader(GL_FRAGMENT_SHADER, kUiFragSrc);
+    const GLuint uvs = compile_shader(GL_VERTEX_SHADER, kUiVertSrc, "ui_vert");
+    const GLuint ufs = compile_shader(GL_FRAGMENT_SHADER, kUiFragSrc, "ui_frag");
     if (!uvs || !ufs) {
         if (uvs) rt_gl::glDeleteShader(uvs);
         if (ufs) rt_gl::glDeleteShader(ufs);
         return nullptr;
     }
-    ctx->ui_prog.reset(link_program(uvs, ufs));
+    ctx->ui_prog.reset(link_program(uvs, ufs, "ui"));
     rt_gl::glDeleteShader(uvs);
     rt_gl::glDeleteShader(ufs);
     if (!ctx->ui_prog) {
@@ -210,12 +232,16 @@ GfxPtr gfx_init() {
     rt_gl::glVertexAttribPointer(2, 4, GL_FLOAT, GL_FALSE, static_cast<GLsizei>(sizeof(UiVertex)),
                                  reinterpret_cast<const void*>(offsetof(UiVertex, r)));
     rt_gl::glBindVertexArray(0);
+    rt_gl::glGenQueries(GfxContext::kGpuTimerSlots, ctx->gpu_timer_q);
 
     return ctx;
 }
 
 void gfx_shutdown(GfxContext* ctx) noexcept {
     if (!ctx) return;
+    if (ctx->gpu_timer_q[0] != 0u) {
+        rt_gl::glDeleteQueries(GfxContext::kGpuTimerSlots, ctx->gpu_timer_q);
+    }
     if (ctx->ui_vao) rt_gl::glDeleteVertexArrays(1, &ctx->ui_vao);
     if (ctx->fullscreen_vao) rt_gl::glDeleteVertexArrays(1, &ctx->fullscreen_vao);
     // GpuProgram / GpuBuffer / GpuTexture destructors automatically release GL objects.
@@ -257,6 +283,32 @@ GpuTexture gfx_create_texture_rgba32f(int width, int height) {
     return GpuTexture(tex);
 }
 
+GpuTexture gfx_create_texture_rgba16f(int width, int height) {
+    GLuint tex = 0;
+    glGenTextures(1, &tex);
+    glBindTexture(GL_TEXTURE_2D, tex);
+    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_LINEAR);
+    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_LINEAR);
+    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE);
+    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);
+    glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA16F, width, height, 0, GL_RGBA, GL_FLOAT, nullptr);
+    glBindTexture(GL_TEXTURE_2D, 0);
+    return GpuTexture(tex);
+}
+
+GpuTexture gfx_create_texture_r32ui(int width, int height) {
+    GLuint tex = 0;
+    glGenTextures(1, &tex);
+    glBindTexture(GL_TEXTURE_2D, tex);
+    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_NEAREST);
+    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_NEAREST);
+    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE);
+    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);
+    glTexImage2D(GL_TEXTURE_2D, 0, GL_R32UI, width, height, 0, GL_RED_INTEGER, GL_UNSIGNED_INT, nullptr);
+    glBindTexture(GL_TEXTURE_2D, 0);
+    return GpuTexture(tex);
+}
+
 void gfx_upload_texture_rgba32f(const GpuTexture& tex, int width, int height, std::span<const float> rgba) {
     if (!tex || rgba.size() < static_cast<size_t>(width) * static_cast<size_t>(height) * 4u) return;
     glBindTexture(GL_TEXTURE_2D, tex.id());
@@ -279,12 +331,104 @@ void gfx_upload_texture_rgba8(const GpuTexture& tex, int width, int height, std:
     glBindTexture(GL_TEXTURE_2D, 0);
 }
 
-GpuProgram gfx_create_compute_program(std::string_view glsl_src) {
-    const GLuint cs = compile_shader(GL_COMPUTE_SHADER, glsl_src);
+GpuProgram gfx_create_compute_program(std::string_view glsl_src,
+                                      std::string_view label,
+                                      std::string* out_err) {
+    const std::string label_str(label.empty() ? std::string_view("compute") : label);
+    const GLuint cs = compile_shader(GL_COMPUTE_SHADER, glsl_src, label_str.c_str(), out_err);
     if (!cs) return GpuProgram{};
-    const GLuint prog = link_program(cs);
+    const GLuint prog = link_program(cs, 0, label_str.c_str(), out_err);
     rt_gl::glDeleteShader(cs);
+    if (!prog) return GpuProgram{};
+    rt::log_fmt(rt::LogLevel::Info, "GL", "Compiled compute shader '%s' (program=%u).",
+                label_str.c_str(), static_cast<unsigned int>(prog));
     return GpuProgram(prog);
+}
+
+GpuProgram gfx_create_fullscreen_program(std::string_view frag_src,
+                                         std::string_view label,
+                                         std::string* out_err) {
+    const std::string label_str(label.empty() ? std::string_view("fullscreen") : label);
+    const std::string vert_src = shaders::build_tonemap_vert_shader();
+    const std::string vert_label = label_str + "_vert";
+    const std::string frag_label = label_str + "_frag";
+    const GLuint vs = compile_shader(GL_VERTEX_SHADER, vert_src, vert_label.c_str(), out_err);
+    if (!vs) return GpuProgram{};
+    const GLuint fs = compile_shader(GL_FRAGMENT_SHADER, frag_src, frag_label.c_str(), out_err);
+    if (!fs) {
+        rt_gl::glDeleteShader(vs);
+        return GpuProgram{};
+    }
+    const GLuint prog = link_program(vs, fs, label_str.c_str(), out_err);
+    rt_gl::glDeleteShader(vs);
+    rt_gl::glDeleteShader(fs);
+    if (!prog) return GpuProgram{};
+    rt::log_fmt(rt::LogLevel::Info, "GL", "Compiled fullscreen shader '%s' (program=%u).",
+                label_str.c_str(), static_cast<unsigned int>(prog));
+    return GpuProgram(prog);
+}
+
+bool gfx_check_gl_errors(std::string_view stage, std::string* out_err) {
+    bool ok = true;
+    std::string combined;
+    for (int i = 0; i < 16; ++i) {
+        const GLenum err = glGetError();
+        if (err == GL_NO_ERROR) break;
+        ok = false;
+        char code[32]{};
+        std::snprintf(code, sizeof(code), "0x%04x", static_cast<unsigned int>(err));
+        if (!combined.empty()) combined += ", ";
+        combined += code;
+    }
+    if (!ok) {
+        const std::string stage_str(stage);
+        const std::string msg = "GL error(s) at '" + stage_str + "': " + combined;
+        rt::log_error("GL", msg);
+        if (out_err) {
+            if (!out_err->empty()) out_err->push_back('\n');
+            *out_err += msg;
+        }
+    }
+    return ok;
+}
+
+void gfx_finish() noexcept {
+    glFinish();
+}
+
+void gfx_gpu_timer_begin(GfxContext& ctx) noexcept {
+    // Poll completed timer queries from oldest to newest without stalling the CPU.
+    for (int i = 0; i < GfxContext::kGpuTimerSlots; ++i) {
+        const int slot = (ctx.gpu_timer_write + 1 + i) % GfxContext::kGpuTimerSlots;
+        if (!ctx.gpu_timer_pending[slot] || ctx.gpu_timer_q[slot] == 0u) continue;
+        GLint avail = 0;
+        rt_gl::glGetQueryObjectiv(ctx.gpu_timer_q[slot], GL_QUERY_RESULT_AVAILABLE, &avail);
+        if (avail != 0) {
+            uint64_t ns = 0u;
+            rt_gl::glGetQueryObjectui64v(ctx.gpu_timer_q[slot], GL_QUERY_RESULT, &ns);
+            ctx.last_gpu_ms = static_cast<float>(static_cast<double>(ns) * 1e-6);
+            ctx.has_gpu_ms = true;
+            ctx.gpu_timer_pending[slot] = false;
+        }
+    }
+    if (!ctx.gpu_timer_active && !ctx.gpu_timer_pending[ctx.gpu_timer_write] &&
+        ctx.gpu_timer_q[ctx.gpu_timer_write] != 0u) {
+        rt_gl::glBeginQuery(GL_TIME_ELAPSED, ctx.gpu_timer_q[ctx.gpu_timer_write]);
+        ctx.gpu_timer_active = true;
+    }
+}
+
+void gfx_gpu_timer_end(GfxContext& ctx) noexcept {
+    if (!ctx.gpu_timer_active) return;
+    rt_gl::glEndQuery(GL_TIME_ELAPSED);
+    ctx.gpu_timer_pending[ctx.gpu_timer_write] = true;
+    ctx.gpu_timer_active = false;
+    ctx.gpu_timer_write = (ctx.gpu_timer_write + 1) % GfxContext::kGpuTimerSlots;
+}
+
+std::optional<float> gfx_gpu_timer_last_ms(const GfxContext& ctx) noexcept {
+    if (!ctx.has_gpu_ms) return std::nullopt;
+    return ctx.last_gpu_ms;
 }
 
 void gfx_dispatch_compute(const GpuProgram& prog,
@@ -292,6 +436,7 @@ void gfx_dispatch_compute(const GpuProgram& prog,
                           const GpuBuffer& sphere_ssbo,
                           int sphere_count,
                           const GpuBuffer& tri_ssbo,
+                          const GpuBuffer& tri_shade_ssbo,
                           const GpuBuffer& bvh_ssbo,
                           int bvh_node_count,
                           const GpuBuffer& mat_ssbo,
@@ -310,7 +455,7 @@ void gfx_dispatch_compute(const GpuProgram& prog,
                           float sky_intensity,
                           const Vec4& sun_dir_haze,
                           float sun_direct) {
-    if (!prog || !accum_tex || !sphere_ssbo || !tri_ssbo || !bvh_ssbo || !mat_ssbo || !inst_ssbo || !tex_atlas ||
+    if (!prog || !accum_tex || !sphere_ssbo || !tri_ssbo || !tri_shade_ssbo || !bvh_ssbo || !mat_ssbo || !inst_ssbo || !tex_atlas ||
         width <= 0 || height <= 0) {
         return;
     }
@@ -323,6 +468,7 @@ void gfx_dispatch_compute(const GpuProgram& prog,
     rt_gl::glBindBufferBase(GL_SHADER_STORAGE_BUFFER, 3, bvh_ssbo.id());
     rt_gl::glBindBufferBase(GL_SHADER_STORAGE_BUFFER, 4, mat_ssbo.id());
     rt_gl::glBindBufferBase(GL_SHADER_STORAGE_BUFFER, 5, inst_ssbo.id());
+    rt_gl::glBindBufferBase(GL_SHADER_STORAGE_BUFFER, 7, tri_shade_ssbo.id());
 
     rt_gl::glActiveTexture(GL_TEXTURE0);
     glBindTexture(GL_TEXTURE_2D, tex_atlas.id());
@@ -360,6 +506,240 @@ void gfx_dispatch_compute(const GpuProgram& prog,
     rt_gl::glMemoryBarrier(GL_SHADER_IMAGE_ACCESS_BARRIER_BIT | GL_TEXTURE_FETCH_BARRIER_BIT);
 }
 
+void gfx_dispatch_sparse_clear(const GpuProgram& prog,
+                               const GpuBuffer& sparse_ssbo,
+                               const GpuTexture& depth_tex,
+                               int width,
+                               int height) {
+    if (!prog || !sparse_ssbo || !depth_tex || width <= 0 || height <= 0) return;
+    const GLuint pid = prog.id();
+    rt_gl::glUseProgram(pid);
+    rt_gl::glBindBufferBase(GL_SHADER_STORAGE_BUFFER, 6, sparse_ssbo.id());
+    rt_gl::glBindImageTexture(0, depth_tex.id(), 0, GL_FALSE, 0, GL_WRITE_ONLY, GL_R32UI);
+    rt_gl::glUniform1i(rt_gl::glGetUniformLocation(pid, "u_width"), width);
+    rt_gl::glUniform1i(rt_gl::glGetUniformLocation(pid, "u_height"), height);
+    const auto gx = static_cast<GLuint>((width + 7) / 8);
+    const auto gy = static_cast<GLuint>((height + 7) / 8);
+    rt_gl::glDispatchCompute(gx, gy, 1);
+    rt_gl::glMemoryBarrier(GL_SHADER_IMAGE_ACCESS_BARRIER_BIT | GL_SHADER_STORAGE_BARRIER_BIT |
+                           GL_TEXTURE_FETCH_BARRIER_BIT);
+}
+
+void gfx_dispatch_sparse_reproject(const GpuProgram& prog,
+                                   const GpuBuffer& prev_ssbo,
+                                   const GpuBuffer& cur_ssbo,
+                                   const GpuTexture& prev_depth_tex,
+                                   const GpuTexture& cur_depth_tex,
+                                   const GpuCamera& prev_cam,
+                                   const GpuCamera& cur_cam,
+                                   int width,
+                                   int height,
+                                   int frame_seed) {
+    if (!prog || !prev_ssbo || !cur_ssbo || !prev_depth_tex || !cur_depth_tex ||
+        width <= 0 || height <= 0) {
+        return;
+    }
+    const GLuint pid = prog.id();
+    rt_gl::glUseProgram(pid);
+    rt_gl::glBindBufferBase(GL_SHADER_STORAGE_BUFFER, 6, prev_ssbo.id());
+    rt_gl::glBindBufferBase(GL_SHADER_STORAGE_BUFFER, 7, cur_ssbo.id());
+    rt_gl::glActiveTexture(GL_TEXTURE0);
+    glBindTexture(GL_TEXTURE_2D, prev_depth_tex.id());
+    rt_gl::glUniform1i(rt_gl::glGetUniformLocation(pid, "u_prev_depth"), 0);
+    rt_gl::glBindImageTexture(0, cur_depth_tex.id(), 0, GL_FALSE, 0, GL_READ_WRITE, GL_R32UI);
+
+    rt_gl::glUniform1i(rt_gl::glGetUniformLocation(pid, "u_width"), width);
+    rt_gl::glUniform1i(rt_gl::glGetUniformLocation(pid, "u_height"), height);
+    rt_gl::glUniform1i(rt_gl::glGetUniformLocation(pid, "u_frame_seed"), frame_seed);
+
+    rt_gl::glUniform4f(rt_gl::glGetUniformLocation(pid, "u_prev_cam_origin_fov"),
+                       prev_cam.origin_fov.x, prev_cam.origin_fov.y, prev_cam.origin_fov.z, prev_cam.origin_fov.w);
+    rt_gl::glUniform4f(rt_gl::glGetUniformLocation(pid, "u_prev_cam_forward_aspect"),
+                       prev_cam.forward_aspect.x, prev_cam.forward_aspect.y, prev_cam.forward_aspect.z, prev_cam.forward_aspect.w);
+    rt_gl::glUniform4f(rt_gl::glGetUniformLocation(pid, "u_prev_cam_right"),
+                       prev_cam.right_pad.x, prev_cam.right_pad.y, prev_cam.right_pad.z, prev_cam.right_pad.w);
+    rt_gl::glUniform4f(rt_gl::glGetUniformLocation(pid, "u_prev_cam_up"),
+                       prev_cam.up_pad.x, prev_cam.up_pad.y, prev_cam.up_pad.z, prev_cam.up_pad.w);
+
+    rt_gl::glUniform4f(rt_gl::glGetUniformLocation(pid, "u_cur_cam_origin_fov"),
+                       cur_cam.origin_fov.x, cur_cam.origin_fov.y, cur_cam.origin_fov.z, cur_cam.origin_fov.w);
+    rt_gl::glUniform4f(rt_gl::glGetUniformLocation(pid, "u_cur_cam_forward_aspect"),
+                       cur_cam.forward_aspect.x, cur_cam.forward_aspect.y, cur_cam.forward_aspect.z, cur_cam.forward_aspect.w);
+    rt_gl::glUniform4f(rt_gl::glGetUniformLocation(pid, "u_cur_cam_right"),
+                       cur_cam.right_pad.x, cur_cam.right_pad.y, cur_cam.right_pad.z, cur_cam.right_pad.w);
+    rt_gl::glUniform4f(rt_gl::glGetUniformLocation(pid, "u_cur_cam_up"),
+                       cur_cam.up_pad.x, cur_cam.up_pad.y, cur_cam.up_pad.z, cur_cam.up_pad.w);
+
+    const auto gx = static_cast<GLuint>((width + 7) / 8);
+    const auto gy = static_cast<GLuint>((height + 7) / 8);
+    rt_gl::glDispatchCompute(gx, gy, 1);
+    rt_gl::glMemoryBarrier(GL_SHADER_IMAGE_ACCESS_BARRIER_BIT | GL_SHADER_STORAGE_BARRIER_BIT |
+                           GL_TEXTURE_FETCH_BARRIER_BIT);
+}
+
+void gfx_dispatch_sparse_scatter(const GpuProgram& prog,
+                                 const GpuBuffer& sparse_ssbo,
+                                 const GpuTexture& depth_tex,
+                                 const GpuBuffer& sphere_ssbo,
+                                 int sphere_count,
+                                 const GpuBuffer& tri_ssbo,
+                                 const GpuBuffer& tri_shade_ssbo,
+                                 const GpuBuffer& bvh_ssbo,
+                                 int bvh_node_count,
+                                 const GpuBuffer& mat_ssbo,
+                                 int material_count,
+                                 const GpuBuffer& inst_ssbo,
+                                 int tlas_root,
+                                 const GpuTexture& tex_atlas,
+                                 const GpuTexture& detail_tex,
+                                 const Vec4& detail_uv_rect,
+                                 int detail_mat_index,
+                                 const GpuCamera& cam,
+                                 int width,
+                                 int height,
+                                 int grid_w,
+                                 int grid_h,
+                                 int frame_seed,
+                                 int max_bounces,
+                                 float sky_intensity,
+                                 const Vec4& sun_dir_haze,
+                                 float sun_direct) {
+    if (!prog || !sparse_ssbo || !depth_tex || !sphere_ssbo || !tri_ssbo || !tri_shade_ssbo || !bvh_ssbo || !mat_ssbo || !inst_ssbo || !tex_atlas ||
+        width <= 0 || height <= 0 || grid_w <= 0 || grid_h <= 0) {
+        return;
+    }
+    const GLuint pid = prog.id();
+    rt_gl::glUseProgram(pid);
+    rt_gl::glBindImageTexture(0, depth_tex.id(), 0, GL_FALSE, 0, GL_READ_WRITE, GL_R32UI);
+    rt_gl::glBindBufferBase(GL_SHADER_STORAGE_BUFFER, 1, sphere_ssbo.id());
+    rt_gl::glBindBufferBase(GL_SHADER_STORAGE_BUFFER, 2, tri_ssbo.id());
+    rt_gl::glBindBufferBase(GL_SHADER_STORAGE_BUFFER, 3, bvh_ssbo.id());
+    rt_gl::glBindBufferBase(GL_SHADER_STORAGE_BUFFER, 4, mat_ssbo.id());
+    rt_gl::glBindBufferBase(GL_SHADER_STORAGE_BUFFER, 5, inst_ssbo.id());
+    rt_gl::glBindBufferBase(GL_SHADER_STORAGE_BUFFER, 6, sparse_ssbo.id());
+    rt_gl::glBindBufferBase(GL_SHADER_STORAGE_BUFFER, 7, tri_shade_ssbo.id());
+
+    rt_gl::glActiveTexture(GL_TEXTURE0);
+    glBindTexture(GL_TEXTURE_2D, tex_atlas.id());
+    rt_gl::glUniform1i(rt_gl::glGetUniformLocation(pid, "u_tex_atlas"), 0);
+    rt_gl::glActiveTexture(GL_TEXTURE1);
+    glBindTexture(GL_TEXTURE_2D, detail_tex ? detail_tex.id() : tex_atlas.id());
+    rt_gl::glUniform1i(rt_gl::glGetUniformLocation(pid, "u_detail_tex"), 1);
+    rt_gl::glUniform4f(rt_gl::glGetUniformLocation(pid, "u_detail_rect"),
+                       detail_uv_rect.x, detail_uv_rect.y, detail_uv_rect.z, detail_uv_rect.w);
+    rt_gl::glUniform1i(rt_gl::glGetUniformLocation(pid, "u_detail_mat"), detail_mat_index);
+
+    rt_gl::glUniform1i(rt_gl::glGetUniformLocation(pid, "u_sphere_count"), sphere_count);
+    rt_gl::glUniform1i(rt_gl::glGetUniformLocation(pid, "u_bvh_node_count"), bvh_node_count);
+    rt_gl::glUniform1i(rt_gl::glGetUniformLocation(pid, "u_material_count"), material_count);
+    rt_gl::glUniform1i(rt_gl::glGetUniformLocation(pid, "u_tlas_root"), tlas_root);
+    rt_gl::glUniform1i(rt_gl::glGetUniformLocation(pid, "u_grid_w"), grid_w);
+    rt_gl::glUniform1i(rt_gl::glGetUniformLocation(pid, "u_grid_h"), grid_h);
+    rt_gl::glUniform1i(rt_gl::glGetUniformLocation(pid, "u_width"), width);
+    rt_gl::glUniform1i(rt_gl::glGetUniformLocation(pid, "u_height"), height);
+    rt_gl::glUniform1i(rt_gl::glGetUniformLocation(pid, "u_frame_seed"), frame_seed);
+    rt_gl::glUniform1i(rt_gl::glGetUniformLocation(pid, "u_max_bounces"), max_bounces);
+    rt_gl::glUniform1f(rt_gl::glGetUniformLocation(pid, "u_sky_intensity"), sky_intensity);
+    rt_gl::glUniform4f(rt_gl::glGetUniformLocation(pid, "u_sun_dir_haze"),
+                       sun_dir_haze.x, sun_dir_haze.y, sun_dir_haze.z, sun_dir_haze.w);
+    rt_gl::glUniform1f(rt_gl::glGetUniformLocation(pid, "u_sun_direct"), sun_direct);
+
+    rt_gl::glUniform4f(rt_gl::glGetUniformLocation(pid, "u_cam_origin_fov"),
+                       cam.origin_fov.x, cam.origin_fov.y, cam.origin_fov.z, cam.origin_fov.w);
+    rt_gl::glUniform4f(rt_gl::glGetUniformLocation(pid, "u_cam_forward_aspect"),
+                       cam.forward_aspect.x, cam.forward_aspect.y, cam.forward_aspect.z, cam.forward_aspect.w);
+    rt_gl::glUniform4f(rt_gl::glGetUniformLocation(pid, "u_cam_right"),
+                       cam.right_pad.x, cam.right_pad.y, cam.right_pad.z, cam.right_pad.w);
+    rt_gl::glUniform4f(rt_gl::glGetUniformLocation(pid, "u_cam_up"),
+                       cam.up_pad.x, cam.up_pad.y, cam.up_pad.z, cam.up_pad.w);
+
+    const auto gx = static_cast<GLuint>((grid_w + 7) / 8);
+    const auto gy = static_cast<GLuint>((grid_h + 7) / 8);
+    rt_gl::glDispatchCompute(gx, gy, 1);
+    rt_gl::glMemoryBarrier(GL_SHADER_IMAGE_ACCESS_BARRIER_BIT | GL_SHADER_STORAGE_BARRIER_BIT |
+                           GL_TEXTURE_FETCH_BARRIER_BIT);
+}
+
+void gfx_dispatch_pull_ssbo(const GpuProgram& prog,
+                            const GpuBuffer& sparse_ssbo,
+                            const GpuTexture& dst_tex,
+                            int src_w,
+                            int src_h,
+                            int dst_w,
+                            int dst_h) {
+    if (!prog || !sparse_ssbo || !dst_tex || src_w <= 0 || src_h <= 0 || dst_w <= 0 || dst_h <= 0) return;
+    const GLuint pid = prog.id();
+    rt_gl::glUseProgram(pid);
+    rt_gl::glBindBufferBase(GL_SHADER_STORAGE_BUFFER, 6, sparse_ssbo.id());
+    rt_gl::glBindImageTexture(0, dst_tex.id(), 0, GL_FALSE, 0, GL_WRITE_ONLY, GL_RGBA16F);
+    rt_gl::glUniform1i(rt_gl::glGetUniformLocation(pid, "u_src_w"), src_w);
+    rt_gl::glUniform1i(rt_gl::glGetUniformLocation(pid, "u_src_h"), src_h);
+    rt_gl::glUniform1i(rt_gl::glGetUniformLocation(pid, "u_dst_w"), dst_w);
+    rt_gl::glUniform1i(rt_gl::glGetUniformLocation(pid, "u_dst_h"), dst_h);
+    const auto gx = static_cast<GLuint>((dst_w + 7) / 8);
+    const auto gy = static_cast<GLuint>((dst_h + 7) / 8);
+    rt_gl::glDispatchCompute(gx, gy, 1);
+    rt_gl::glMemoryBarrier(GL_SHADER_IMAGE_ACCESS_BARRIER_BIT | GL_TEXTURE_FETCH_BARRIER_BIT);
+}
+
+void gfx_dispatch_pull(const GpuProgram& prog,
+                       const GpuTexture& src_tex,
+                       const GpuTexture& dst_tex,
+                       int src_w,
+                       int src_h,
+                       int dst_w,
+                       int dst_h) {
+    if (!prog || !src_tex || !dst_tex || src_w <= 0 || src_h <= 0 || dst_w <= 0 || dst_h <= 0) return;
+    const GLuint pid = prog.id();
+    rt_gl::glUseProgram(pid);
+    rt_gl::glActiveTexture(GL_TEXTURE0);
+    glBindTexture(GL_TEXTURE_2D, src_tex.id());
+    rt_gl::glUniform1i(rt_gl::glGetUniformLocation(pid, "u_src"), 0);
+    rt_gl::glBindImageTexture(0, dst_tex.id(), 0, GL_FALSE, 0, GL_WRITE_ONLY, GL_RGBA16F);
+    rt_gl::glUniform1i(rt_gl::glGetUniformLocation(pid, "u_src_w"), src_w);
+    rt_gl::glUniform1i(rt_gl::glGetUniformLocation(pid, "u_src_h"), src_h);
+    rt_gl::glUniform1i(rt_gl::glGetUniformLocation(pid, "u_dst_w"), dst_w);
+    rt_gl::glUniform1i(rt_gl::glGetUniformLocation(pid, "u_dst_h"), dst_h);
+    const auto gx = static_cast<GLuint>((dst_w + 7) / 8);
+    const auto gy = static_cast<GLuint>((dst_h + 7) / 8);
+    rt_gl::glDispatchCompute(gx, gy, 1);
+    rt_gl::glMemoryBarrier(GL_SHADER_IMAGE_ACCESS_BARRIER_BIT | GL_TEXTURE_FETCH_BARRIER_BIT);
+}
+
+void gfx_dispatch_pyr_bottom(const GpuProgram& prog,
+                             const GpuTexture& io_tex,
+                             int w,
+                             int h) {
+    if (!prog || !io_tex || w <= 0 || h <= 0 || w > 32 || h > 32) return;
+    const GLuint pid = prog.id();
+    rt_gl::glUseProgram(pid);
+    rt_gl::glBindImageTexture(0, io_tex.id(), 0, GL_FALSE, 0, GL_READ_WRITE, GL_RGBA16F);
+    rt_gl::glUniform1i(rt_gl::glGetUniformLocation(pid, "u_w"), w);
+    rt_gl::glUniform1i(rt_gl::glGetUniformLocation(pid, "u_h"), h);
+    rt_gl::glDispatchCompute(1, 1, 1);
+    rt_gl::glMemoryBarrier(GL_SHADER_IMAGE_ACCESS_BARRIER_BIT | GL_TEXTURE_FETCH_BARRIER_BIT);
+}
+
+void gfx_dispatch_push(const GpuProgram& prog,
+                       const GpuTexture& coarse_tex,
+                       const GpuTexture& dst_tex,
+                       int dst_w,
+                       int dst_h) {
+    if (!prog || !coarse_tex || !dst_tex || dst_w <= 0 || dst_h <= 0) return;
+    const GLuint pid = prog.id();
+    rt_gl::glUseProgram(pid);
+    rt_gl::glActiveTexture(GL_TEXTURE0);
+    glBindTexture(GL_TEXTURE_2D, coarse_tex.id());
+    rt_gl::glUniform1i(rt_gl::glGetUniformLocation(pid, "u_coarse"), 0);
+    rt_gl::glBindImageTexture(0, dst_tex.id(), 0, GL_FALSE, 0, GL_READ_WRITE, GL_RGBA16F);
+    rt_gl::glUniform1i(rt_gl::glGetUniformLocation(pid, "u_dst_w"), dst_w);
+    rt_gl::glUniform1i(rt_gl::glGetUniformLocation(pid, "u_dst_h"), dst_h);
+    const auto gx = static_cast<GLuint>((dst_w + 7) / 8);
+    const auto gy = static_cast<GLuint>((dst_h + 7) / 8);
+    rt_gl::glDispatchCompute(gx, gy, 1);
+    rt_gl::glMemoryBarrier(GL_SHADER_IMAGE_ACCESS_BARRIER_BIT | GL_TEXTURE_FETCH_BARRIER_BIT);
+}
+
 void gfx_blit_tonemapped(GfxContext& ctx,
                          const GpuTexture& accum_tex,
                          int fb_width,
@@ -376,6 +756,41 @@ void gfx_blit_tonemapped(GfxContext& ctx,
     glBindTexture(GL_TEXTURE_2D, accum_tex.id());
     rt_gl::glUniform1i(ctx.tonemap_u_accum, 0);
     rt_gl::glUniform1f(ctx.tonemap_u_exposure, exposure);
+
+    rt_gl::glBindVertexArray(ctx.fullscreen_vao);
+    glDrawArrays(GL_TRIANGLES, 0, 3);
+    rt_gl::glBindVertexArray(0);
+}
+
+void gfx_blit_sparse_tonemapped(GfxContext& ctx,
+                                const GpuProgram& present_prog,
+                                const GpuBuffer& sparse_ssbo,
+                                const GpuTexture& coarse_tex,
+                                int src_w,
+                                int src_h,
+                                int fb_width,
+                                int fb_height,
+                                float exposure,
+                                bool use_coarse) {
+    if (!present_prog || !sparse_ssbo || src_w <= 0 || src_h <= 0 ||
+        fb_width <= 0 || fb_height <= 0) {
+        return;
+    }
+
+    glViewport(0, 0, fb_width, fb_height);
+    glDisable(GL_DEPTH_TEST);
+    glDisable(GL_BLEND);
+
+    const GLuint pid = present_prog.id();
+    rt_gl::glUseProgram(pid);
+    rt_gl::glBindBufferBase(GL_SHADER_STORAGE_BUFFER, 6, sparse_ssbo.id());
+    rt_gl::glActiveTexture(GL_TEXTURE0);
+    glBindTexture(GL_TEXTURE_2D, coarse_tex ? coarse_tex.id() : 0u);
+    rt_gl::glUniform1i(rt_gl::glGetUniformLocation(pid, "u_coarse"), 0);
+    rt_gl::glUniform1i(rt_gl::glGetUniformLocation(pid, "u_width"), src_w);
+    rt_gl::glUniform1i(rt_gl::glGetUniformLocation(pid, "u_height"), src_h);
+    rt_gl::glUniform1f(rt_gl::glGetUniformLocation(pid, "u_exposure"), exposure);
+    rt_gl::glUniform1i(rt_gl::glGetUniformLocation(pid, "u_use_coarse"), (use_coarse && coarse_tex) ? 1 : 0);
 
     rt_gl::glBindVertexArray(ctx.fullscreen_vao);
     glDrawArrays(GL_TRIANGLES, 0, 3);

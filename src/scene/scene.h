@@ -57,6 +57,25 @@ static_assert(std::is_standard_layout_v<GpuTriangle>);
 static_assert(alignof(GpuTriangle) == 16);
 static_assert(sizeof(GpuTriangle) == 112, "GpuTriangle must be 112 bytes (std430 aligned)");
 
+// Split GPU-only triangle buffers so BVH/TLAS intersection reads only 48 B/tri (hot)
+// and fetches the 64 B normal/material payload (cold) once per winning hit.
+struct alignas(16) GpuTriGeom {
+    Vec4 v0_u0;
+    Vec4 e1_v0;
+    Vec4 e2_u1;
+};
+static_assert(std::is_trivially_copyable_v<GpuTriGeom>);
+static_assert(sizeof(GpuTriGeom) == 48, "GpuTriGeom must be 48 bytes");
+
+struct alignas(16) GpuTriShade {
+    Vec4 n0_v1;
+    Vec4 n1_u2;
+    Vec4 n2_v2;
+    Vec4 mat_pad;
+};
+static_assert(std::is_trivially_copyable_v<GpuTriShade>);
+static_assert(sizeof(GpuTriShade) == 64, "GpuTriShade must be 64 bytes");
+
 struct alignas(16) GpuBvhNode {
     Vec4 bmin_left;  // xyz = aabb min, w = float(left_child or tri_offset / inst_offset)
     Vec4 bmax_count; // xyz = aabb max, w = float(tri_count or inst_count; 0 => internal node)
@@ -189,8 +208,13 @@ struct Scene {
 
     // Optional on-the-fly parametric blueprint for camera-adaptive multi-level LOD generation
     std::shared_ptr<SceneBlueprint> blueprint;
+    // Optional pre-split hot/cold GPU triangle buffers produced off-thread by AsyncSceneUpdater
+    std::vector<GpuTriGeom> tri_geom_cache;
+    std::vector<GpuTriShade> tri_shade_cache;
     LodStats lod_stats{};
     Vec2 lod_center_xz{1e9f, 1e9f};
+    Vec3 lod_eye_pos{1e9f, 1e9f, 1e9f};
+    Vec2 lod_fwd_xz{0.0f, -1.0f};
     int tri_budget = 1850000;
 
     OrbitCamera camera;

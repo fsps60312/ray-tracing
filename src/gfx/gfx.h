@@ -5,7 +5,9 @@
 #include <cstddef>
 #include <cstdint>
 #include <memory>
+#include <optional>
 #include <span>
+#include <string>
 #include <string_view>
 #include <utility>
 
@@ -88,17 +90,31 @@ inline void gfx_update_ssbo(const GpuBuffer& buf, std::span<const T> items) {
 }
 
 [[nodiscard]] GpuTexture gfx_create_texture_rgba32f(int width, int height);
+[[nodiscard]] GpuTexture gfx_create_texture_rgba16f(int width, int height);
+[[nodiscard]] GpuTexture gfx_create_texture_r32ui(int width, int height);
 void gfx_upload_texture_rgba32f(const GpuTexture& tex, int width, int height, std::span<const float> rgba);
 [[nodiscard]] GpuTexture gfx_create_texture_rgba8(int width, int height, std::span<const uint8_t> rgba);
 void gfx_upload_texture_rgba8(const GpuTexture& tex, int width, int height, std::span<const uint8_t> rgba);
 
-[[nodiscard]] GpuProgram gfx_create_compute_program(std::string_view glsl_src);
+[[nodiscard]] GpuProgram gfx_create_compute_program(std::string_view glsl_src,
+                                                    std::string_view label = "compute",
+                                                    std::string* out_err = nullptr);
+[[nodiscard]] GpuProgram gfx_create_fullscreen_program(std::string_view frag_src,
+                                                       std::string_view label = "fullscreen",
+                                                       std::string* out_err = nullptr);
+[[nodiscard]] bool gfx_check_gl_errors(std::string_view stage, std::string* out_err = nullptr);
+void gfx_finish() noexcept;
+
+void gfx_gpu_timer_begin(GfxContext& ctx) noexcept;
+void gfx_gpu_timer_end(GfxContext& ctx) noexcept;
+[[nodiscard]] std::optional<float> gfx_gpu_timer_last_ms(const GfxContext& ctx) noexcept;
 
 void gfx_dispatch_compute(const GpuProgram& prog,
                           const GpuTexture& accum_tex,
                           const GpuBuffer& sphere_ssbo,
                           int sphere_count,
                           const GpuBuffer& tri_ssbo,
+                          const GpuBuffer& tri_shade_ssbo,
                           const GpuBuffer& bvh_ssbo,
                           int bvh_node_count,
                           const GpuBuffer& mat_ssbo,
@@ -118,11 +134,94 @@ void gfx_dispatch_compute(const GpuProgram& prog,
                           const Vec4& sun_dir_haze,
                           float sun_direct);
 
+void gfx_dispatch_sparse_clear(const GpuProgram& prog,
+                               const GpuBuffer& sparse_ssbo,
+                               const GpuTexture& depth_tex,
+                               int width,
+                               int height);
+
+void gfx_dispatch_sparse_reproject(const GpuProgram& prog,
+                                   const GpuBuffer& prev_ssbo,
+                                   const GpuBuffer& cur_ssbo,
+                                   const GpuTexture& prev_depth_tex,
+                                   const GpuTexture& cur_depth_tex,
+                                   const GpuCamera& prev_cam,
+                                   const GpuCamera& cur_cam,
+                                   int width,
+                                   int height,
+                                   int frame_seed);
+
+void gfx_dispatch_sparse_scatter(const GpuProgram& prog,
+                                 const GpuBuffer& sparse_ssbo,
+                                 const GpuTexture& depth_tex,
+                                 const GpuBuffer& sphere_ssbo,
+                                 int sphere_count,
+                                 const GpuBuffer& tri_ssbo,
+                                 const GpuBuffer& tri_shade_ssbo,
+                                 const GpuBuffer& bvh_ssbo,
+                                 int bvh_node_count,
+                                 const GpuBuffer& mat_ssbo,
+                                 int material_count,
+                                 const GpuBuffer& inst_ssbo,
+                                 int tlas_root,
+                                 const GpuTexture& tex_atlas,
+                                 const GpuTexture& detail_tex,
+                                 const Vec4& detail_uv_rect,
+                                 int detail_mat_index,
+                                 const GpuCamera& cam,
+                                 int width,
+                                 int height,
+                                 int grid_w,
+                                 int grid_h,
+                                 int frame_seed,
+                                 int max_bounces,
+                                 float sky_intensity,
+                                 const Vec4& sun_dir_haze,
+                                 float sun_direct);
+
+void gfx_dispatch_pull_ssbo(const GpuProgram& prog,
+                            const GpuBuffer& sparse_ssbo,
+                            const GpuTexture& dst_tex,
+                            int src_w,
+                            int src_h,
+                            int dst_w,
+                            int dst_h);
+
+void gfx_dispatch_pull(const GpuProgram& prog,
+                       const GpuTexture& src_tex,
+                       const GpuTexture& dst_tex,
+                       int src_w,
+                       int src_h,
+                       int dst_w,
+                       int dst_h);
+
+void gfx_dispatch_pyr_bottom(const GpuProgram& prog,
+                             const GpuTexture& io_tex,
+                             int w,
+                             int h);
+
+void gfx_dispatch_push(const GpuProgram& prog,
+                       const GpuTexture& coarse_tex,
+                       const GpuTexture& dst_tex,
+                       int dst_w,
+                       int dst_h);
+
 void gfx_blit_tonemapped(GfxContext& ctx,
                          const GpuTexture& accum_tex,
                          int fb_width,
                          int fb_height,
                          float exposure);
+
+void gfx_blit_sparse_tonemapped(GfxContext& ctx,
+                                const GpuProgram& present_prog,
+                                const GpuBuffer& sparse_ssbo,
+                                const GpuTexture& coarse_tex,
+                                int src_w,
+                                int src_h,
+                                int fb_width,
+                                int fb_height,
+                                float exposure,
+                                bool use_coarse);
 
 void gfx_init_ui_font(GfxContext& ctx, std::span<const uint8_t> alpha_pixels, int w, int h);
 void gfx_draw_ui(GfxContext& ctx, std::span<const UiVertex> verts, int fb_width, int fb_height);

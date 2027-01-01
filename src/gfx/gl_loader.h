@@ -10,7 +10,8 @@
 #define RT_GL_FUNCTIONS(X) \
     RT_GL_COMMON_FUNCS(X) \
     RT_GL_COMPUTE_FUNCS(X) \
-    RT_GL_UI_FUNCS(X)
+    RT_GL_UI_FUNCS(X) \
+    RT_GL_TIMER_FUNCS(X)
 
 namespace rt_gl {
 

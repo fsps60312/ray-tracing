@@ -249,6 +249,7 @@ int main(int argc, char** argv) {
     bool height_explicit = false;
     int spp = 512;
     bool spp_explicit = false;
+    int sparse_rays = 0;
     int max_bounces = 8;
     bool bounces_explicit = false;
     int ground_res = 2048;
@@ -303,6 +304,7 @@ int main(int argc, char** argv) {
         else if (arg == "--width") { width = std::atoi(next_val()); width_explicit = true; }
         else if (arg == "--height") { height = std::atoi(next_val()); height_explicit = true; }
         else if (arg == "--spp") { spp = std::atoi(next_val()); spp_explicit = true; }
+        else if (arg == "--sparse-rays") { sparse_rays = std::max(0, std::atoi(next_val())); }
         else if (arg == "--bounces") { max_bounces = std::atoi(next_val()); bounces_explicit = true; }
         else if (arg == "--ground-res") { ground_res = std::atoi(next_val()); ground_res_explicit = true; }
         else if (arg == "--tri-budget") { tri_budget = std::max(2000, std::atoi(next_val())); tri_budget_explicit = true; }
@@ -391,6 +393,27 @@ int main(int argc, char** argv) {
 
         std::optional<std::vector<rt::Vec3>> gpu_pixels;
         std::string gpu_label;
+        if (sparse_rays > 0) {
+            rt::CpuTracer ct;
+            ct.resize(width, height);
+            ct.trace_sparse_frame(scene, max_bounces, sparse_rays, true);
+            const auto t_render_end = std::chrono::steady_clock::now();
+            const double r_s = std::chrono::duration<double>(t_render_end - t0).count();
+            const auto px_f = ct.pixels();
+            const size_t pc = static_cast<size_t>(width) * static_cast<size_t>(height);
+            std::vector<rt::Vec3> lin(pc);
+            for (size_t i = 0u; i < pc; ++i) {
+                lin[i] = rt::Vec3{px_f[i * 4u + 0u], px_f[i * 4u + 1u], px_f[i * 4u + 2u]};
+            }
+            if (!write_ppm_rgb(out_path, width, height, lin, exposure)) return false;
+            const double i_s = std::chrono::duration<double>(std::chrono::steady_clock::now() - t_render_end).count();
+            const double pct_cov = 100.0 * static_cast<double>(ct.known_pixel_count()) / static_cast<double>(pc);
+            std::printf("[render_cli] Sparse CPU (%d rays, %d known = %.1f%%): wrote %s (%dx%d, %d bounces) in %.2fs (io=%.2fs)\n",
+                        sparse_rays, ct.known_pixel_count(), pct_cov, out_path.string().c_str(),
+                        width, height, max_bounces, r_s, i_s);
+            std::fflush(stdout);
+            return true;
+        }
         if (use_gpu) {
             const std::string bname = egl.has_compute() ? "GPU Compute" : "GPU FBO";
             gpu_pixels = rt::cli::render_scene_gpu(

@@ -9,6 +9,7 @@
 #include "scene/async_updater.h"
 #include "scene/camera_script.h"
 #include "scene/scene.h"
+#include "tracer/adaptive_budget.h"
 #include "tracer/tracer.h"
 #include "ui/font8x8.h"
 
@@ -501,6 +502,14 @@ int main() {
         require(req_t3.has_value() && req_t3->tier == 3,
                 "global overview camera disables local detail overlay (Tier 3)");
 
+        // Flying down to street level via WASD/QE keeps orbit distance=36.0; Tier 0 must still activate!
+        rt_sc->camera.target = {0.0f, 0.12f, 0.0f};
+        rt_sc->camera.pitch = 0.0f;
+        rt_sc->camera.distance = 36.0f;
+        const auto req_fly_t0 = rt_sc->plan_ground_detail_update(false, 2048);
+        require(req_fly_t0.has_value() && req_fly_t0->tier == 0 && req_fly_t0->resolution == 2048,
+                "street-level eye altitude triggers Tier 0 regardless of orbit distance");
+
         // Background AsyncSceneUpdater round-trip + invalidation check
         AsyncSceneUpdater updater;
         updater.submit_ground_detail(decoded, *req_draft);
@@ -642,6 +651,66 @@ int main() {
         std::printf("[test] Smooth Catmull-Rom sweeps OK (straight=%zu curved=%zu corner=%zu lod1=%zu tri)\n",
                     sc_straight.triangles.size(), sc_curved.triangles.size(),
                     sc_corner.triangles.size(), sc_lod1.triangles.size());
+    }
+
+    // 18. AdaptiveRayBudget closed-loop controller + CpuTracer sparse random-FOV interpolation
+    {
+        AdaptiveRayBudget budget{};
+        budget.target_fps = 60.0f;
+        budget.reset(1280, 720, 32768);
+        const int initial = budget.current_rays;
+        const int after_slow = budget.update(40.0f);
+        require(after_slow < initial, "AdaptiveRayBudget reduces rays when frame time exceeds target");
+
+        budget.reset(1280, 720, 32768);
+        const int after_fast = budget.update(6.0f);
+        require(after_fast > initial, "AdaptiveRayBudget increases rays when frame time is below target");
+
+        budget.reset(1280, 720, 32768);
+        const int steady = budget.update(14.7f);
+        require(steady == 32768, "AdaptiveRayBudget holds steady inside hysteresis deadband");
+
+        for (int i = 0; i < 40; ++i) (void)budget.update(500.0f);
+        require(budget.current_rays >= budget.min_rays, "AdaptiveRayBudget clamps at min_rays");
+        for (int i = 0; i < 40; ++i) (void)budget.update(1.0f);
+        require(budget.current_rays <= budget.max_rays, "AdaptiveRayBudget clamps at max_rays");
+
+        // Sparse random-FOV trace + Pull-Push/Shepard interpolation (2% density at 128x72)
+        CpuTracer ct;
+        ct.resize(128, 72);
+        const Scene sc_def = create_default_scene();
+        ct.trace_sparse_frame(sc_def, 4, 184, true);
+        const int known1 = ct.known_pixel_count();
+        require(known1 > 100 && known1 <= 184, "sparse frame tracks known pixel count");
+
+        const auto spx = ct.pixels();
+        constexpr size_t kN = 128u * 72u;
+        double sum_l = 0.0, min_l = 1e9, max_l = -1e9;
+        size_t nonzero_px = 0u;
+        for (size_t i = 0u; i < kN; ++i) {
+            const float r = spx[i * 4u + 0u];
+            const float g = spx[i * 4u + 1u];
+            const float b = spx[i * 4u + 2u];
+            const float a = spx[i * 4u + 3u];
+            require(std::isfinite(r) && std::isfinite(g) && std::isfinite(b) && a == 1.0f,
+                    "sparse Pull-Push pixels must be finite and filled");
+            const double lum = 0.2126 * r + 0.7152 * g + 0.0722 * b;
+            if (lum > 0.0) ++nonzero_px;
+            sum_l += lum;
+            min_l = std::min(min_l, lum);
+            max_l = std::max(max_l, lum);
+        }
+        const double mean_l = sum_l / static_cast<double>(kN);
+        const double nonzero_frac = static_cast<double>(nonzero_px) / static_cast<double>(kN);
+        require(min_l >= 0.0 && nonzero_frac > 0.90 && mean_l > 0.15 && max_l > mean_l + 0.1,
+                "sparse Pull-Push reconstruction fills all holes with realistic luminance");
+
+        ct.trace_sparse_frame(sc_def, 4, 512, false);
+        require(ct.known_pixel_count() > known1, "accumulating sparse frames adds new known pixels");
+        ct.trace_sparse_frame(sc_def, 4, 184, true);
+        require(ct.known_pixel_count() <= 184, "clear_accum resets known pixel count");
+        std::printf("[test] Adaptive sparse Pull-Push OK (known1=%d mean=%.3f min=%.3f max=%.3f)\n",
+                    known1, mean_l, min_l, max_l);
     }
 
     std::printf("ALL TESTS PASSED\n");

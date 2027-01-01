@@ -13,10 +13,14 @@
 #include <GL/gl.h>
 #endif
 
+#include "platform/log.h"
+
+#include <algorithm>
 #include <cstddef>
 #include <cstdint>
 #include <cstdio>
 #include <span>
+#include <string>
 #include <string_view>
 #include <vector>
 
@@ -63,23 +67,41 @@ typedef ptrdiff_t GLsizeiptr;
 #ifndef GL_INFO_LOG_LENGTH
 #define GL_INFO_LOG_LENGTH 0x8B84
 #endif
+#ifndef GL_SHADING_LANGUAGE_VERSION
+#define GL_SHADING_LANGUAGE_VERSION 0x8B8C
+#endif
 #ifndef GL_RGBA32F
 #define GL_RGBA32F 0x8814
+#endif
+#ifndef GL_RGBA16F
+#define GL_RGBA16F 0x881A
 #endif
 #ifndef GL_R8
 #define GL_R8 0x8229
 #endif
+#ifndef GL_R32UI
+#define GL_R32UI 0x8236
+#endif
 #ifndef GL_RED
 #define GL_RED 0x1903
 #endif
+#ifndef GL_RED_INTEGER
+#define GL_RED_INTEGER 0x8D94
+#endif
 #ifndef GL_READ_WRITE
 #define GL_READ_WRITE 0x88BA
+#endif
+#ifndef GL_READ_ONLY
+#define GL_READ_ONLY 0x88B8
 #endif
 #ifndef GL_WRITE_ONLY
 #define GL_WRITE_ONLY 0x88B9
 #endif
 #ifndef GL_SHADER_IMAGE_ACCESS_BARRIER_BIT
 #define GL_SHADER_IMAGE_ACCESS_BARRIER_BIT 0x00000020
+#endif
+#ifndef GL_SHADER_STORAGE_BARRIER_BIT
+#define GL_SHADER_STORAGE_BARRIER_BIT 0x00002000
 #endif
 #ifndef GL_TEXTURE_FETCH_BARRIER_BIT
 #define GL_TEXTURE_FETCH_BARRIER_BIT 0x00000008
@@ -101,6 +123,15 @@ typedef ptrdiff_t GLsizeiptr;
 #endif
 #ifndef GL_FRAMEBUFFER_COMPLETE
 #define GL_FRAMEBUFFER_COMPLETE 0x8CD5
+#endif
+#ifndef GL_TIME_ELAPSED
+#define GL_TIME_ELAPSED 0x88BF
+#endif
+#ifndef GL_QUERY_RESULT
+#define GL_QUERY_RESULT 0x8866
+#endif
+#ifndef GL_QUERY_RESULT_AVAILABLE
+#define GL_QUERY_RESULT_AVAILABLE 0x8867
 #endif
 
 // Shared X-macro OpenGL function lists (reused by gl_loader.h and tools/render_egl.cpp)
@@ -153,10 +184,66 @@ typedef ptrdiff_t GLsizeiptr;
     X(void,   glEnableVertexAttribArray, (GLuint index)) \
     X(void,   glVertexAttribPointer,     (GLuint index, GLint size, GLenum type, GLboolean normalized, GLsizei stride, const void* pointer))
 
+#define RT_GL_TIMER_FUNCS(X) \
+    X(void,   glGenQueries,          (GLsizei n, GLuint* ids)) \
+    X(void,   glDeleteQueries,       (GLsizei n, const GLuint* ids)) \
+    X(void,   glBeginQuery,          (GLenum target, GLuint id)) \
+    X(void,   glEndQuery,            (GLenum target)) \
+    X(void,   glGetQueryObjectiv,    (GLuint id, GLenum pname, GLint* params)) \
+    X(void,   glGetQueryObjectui64v, (GLuint id, GLenum pname, uint64_t* params))
+
 namespace rt::gl_util {
 
+inline int parse_first_shader_line(std::string_view log) noexcept {
+    // Match common driver formats: "0(123)" (NVIDIA/Intel) or "0:123" (Mesa/ANGLE/AMD).
+    for (size_t i = 0u; i + 2u < log.size(); ++i) {
+        const char ch = log[i];
+        if (ch == '(' || ch == ':') {
+            if (i == 0u || log[i - 1u] < '0' || log[i - 1u] > '9') continue;
+            size_t j = i + 1u;
+            int val = 0;
+            bool any = false;
+            while (j < log.size() && log[j] >= '0' && log[j] <= '9') {
+                val = val * 10 + (log[j] - '0');
+                any = true;
+                ++j;
+            }
+            if (any && val > 0) return val;
+        }
+    }
+    return 0;
+}
+
+inline std::string format_shader_context(std::string_view src, int err_line) {
+    if (err_line <= 0) return {};
+    const int lo = std::max(1, err_line - 3);
+    const int hi = err_line + 3;
+    std::string out;
+    int line_no = 1;
+    size_t pos = 0u;
+    while (pos < src.size() && line_no <= hi) {
+        size_t nl = src.find('\n', pos);
+        if (nl == std::string_view::npos) nl = src.size();
+        if (line_no >= lo) {
+            char hdr[32]{};
+            std::snprintf(hdr, sizeof(hdr), "%s%4d | ", (line_no == err_line) ? ">>" : "  ", line_no);
+            out += hdr;
+            out.append(src.substr(pos, nl - pos));
+            out.push_back('\n');
+        }
+        pos = (nl < src.size()) ? (nl + 1u) : src.size();
+        ++line_no;
+    }
+    return out;
+}
+
 template <typename GlApi>
-[[nodiscard]] inline GLuint compile_shader(const GlApi& gl, GLenum type, std::string_view src, const char* tag) {
+[[nodiscard]] inline GLuint compile_shader(const GlApi& gl,
+                                           GLenum type,
+                                           std::string_view src,
+                                           const char* tag,
+                                           const char* label = nullptr,
+                                           std::string* out_err = nullptr) {
     const GLuint shader = gl.glCreateShader(type);
     const char* data = src.data();
     const auto len = static_cast<GLint>(src.size());
@@ -170,7 +257,20 @@ template <typename GlApi>
         gl.glGetShaderiv(shader, GL_INFO_LOG_LENGTH, &log_len);
         std::vector<char> log(static_cast<size_t>(log_len > 1 ? log_len : 1));
         gl.glGetShaderInfoLog(shader, static_cast<GLsizei>(log.size()), nullptr, log.data());
-        std::fprintf(stderr, "[%s] Shader compile error:\n%s\n", tag, log.data());
+        const char* name = (label && label[0] != '\0') ? label : "unnamed";
+        std::string msg = std::string("Shader compile error [") + name + "]:\n" + log.data();
+        const int err_line = parse_first_shader_line(log.data());
+        if (err_line > 0) {
+            const std::string ctx = format_shader_context(src, err_line);
+            if (!ctx.empty()) {
+                msg += "\nSource context:\n";
+                msg += ctx;
+            }
+        }
+        rt::log_error(tag ? tag : "GL", msg);
+        if (out_err) {
+            *out_err = std::string("Shader '") + name + "' compile error:\n" + log.data();
+        }
         gl.glDeleteShader(shader);
         return 0;
     }
@@ -178,7 +278,12 @@ template <typename GlApi>
 }
 
 template <typename GlApi>
-[[nodiscard]] inline GLuint link_program(const GlApi& gl, GLuint s0, GLuint s1, const char* tag) {
+[[nodiscard]] inline GLuint link_program(const GlApi& gl,
+                                         GLuint s0,
+                                         GLuint s1,
+                                         const char* tag,
+                                         const char* label = nullptr,
+                                         std::string* out_err = nullptr) {
     const GLuint prog = gl.glCreateProgram();
     gl.glAttachShader(prog, s0);
     if (s1) gl.glAttachShader(prog, s1);
@@ -191,7 +296,12 @@ template <typename GlApi>
         gl.glGetProgramiv(prog, GL_INFO_LOG_LENGTH, &log_len);
         std::vector<char> log(static_cast<size_t>(log_len > 1 ? log_len : 1));
         gl.glGetProgramInfoLog(prog, static_cast<GLsizei>(log.size()), nullptr, log.data());
-        std::fprintf(stderr, "[%s] Program link error:\n%s\n", tag, log.data());
+        const char* name = (label && label[0] != '\0') ? label : "unnamed";
+        const std::string msg = std::string("Program link error [") + name + "]:\n" + log.data();
+        rt::log_error(tag ? tag : "GL", msg);
+        if (out_err) {
+            *out_err = std::string("Program '") + name + "' link error:\n" + log.data();
+        }
         gl.glDeleteProgram(prog);
         return 0;
     }

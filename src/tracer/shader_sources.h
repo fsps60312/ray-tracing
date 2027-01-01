@@ -64,10 +64,12 @@ inline constexpr std::string_view kGlslSsboStorage = R"(struct GpuSphere {
     vec4 albedo_type;
     vec4 params;
 };
-struct GpuTriangle {
+struct GpuTriGeom {
     vec4 v0_u0;
     vec4 e1_v0;
     vec4 e2_u1;
+};
+struct GpuTriShade {
     vec4 n0_v1;
     vec4 n1_u2;
     vec4 n2_v2;
@@ -89,10 +91,11 @@ struct GpuInstance {
 };
 
 layout(std430, binding = 1) readonly buffer SphereBuffer { GpuSphere u_spheres[]; };
-layout(std430, binding = 2) readonly buffer TriangleBuffer { GpuTriangle u_tris[]; };
+layout(std430, binding = 2) readonly buffer TriGeomBuffer { GpuTriGeom u_tri_geom[]; };
 layout(std430, binding = 3) readonly buffer BvhBuffer { GpuBvhNode u_bvh[]; };
 layout(std430, binding = 4) readonly buffer MaterialBuffer { GpuMaterial u_mats[]; };
 layout(std430, binding = 5) readonly buffer InstanceBuffer { GpuInstance u_insts[]; };
+layout(std430, binding = 7) readonly buffer TriShadeBuffer { GpuTriShade u_tri_shade[]; };
 
 vec4 rt_sphere_cr(int i) { return u_spheres[i].center_radius; }
 vec4 rt_sphere_at(int i) { return u_spheres[i].albedo_type; }
@@ -100,14 +103,17 @@ vec4 rt_sphere_pr(int i) { return u_spheres[i].params; }
 vec4 rt_bvh_min_l(int i) { return u_bvh[i].bmin_left; }
 vec4 rt_bvh_max_c(int i) { return u_bvh[i].bmax_count; }
 vec4 rt_tri_w(int tri_idx, int word) {
-    GpuTriangle t = u_tris[tri_idx];
-    if (word == 0) return t.v0_u0;
-    if (word == 1) return t.e1_v0;
-    if (word == 2) return t.e2_u1;
-    if (word == 3) return t.n0_v1;
-    if (word == 4) return t.n1_u2;
-    if (word == 5) return t.n2_v2;
-    return t.mat_pad;
+    if (word < 3) {
+        GpuTriGeom g = u_tri_geom[tri_idx];
+        if (word == 0) return g.v0_u0;
+        if (word == 1) return g.e1_v0;
+        return g.e2_u1;
+    }
+    GpuTriShade s = u_tri_shade[tri_idx];
+    if (word == 3) return s.n0_v1;
+    if (word == 4) return s.n1_u2;
+    if (word == 5) return s.n2_v2;
+    return s.mat_pad;
 }
 vec4 rt_mat_at(int i) { return u_mats[i].albedo_type; }
 vec4 rt_mat_pr(int i) { return u_mats[i].params; }
@@ -231,17 +237,19 @@ vec3 rt_primary_ray_dir(vec2 uv) {
                      u_cam_up.xyz * (ndc.y * half_h));
 }
 bool is_occluded(vec3 ro, vec3 rd) {
-    for (int i = 0; i < 128; ++i) {
-        if (i >= u_sphere_count) break;
-        vec4 cr = rt_sphere_cr(i);
-        vec3 oc = ro - cr.xyz;
-        float b = dot(oc, rd);
-        float disc = b * b - (dot(oc, oc) - cr.w * cr.w);
-        if (disc > 0.0) {
-            float sd = sqrt(disc);
-            float t = -b - sd;
-            if (t < 0.001) t = -b + sd;
-            if (t >= 0.001) return true;
+    if (u_sphere_count > 0) {
+        for (int i = 0; i < 128; ++i) {
+            if (i >= u_sphere_count) break;
+            vec4 cr = rt_sphere_cr(i);
+            vec3 oc = ro - cr.xyz;
+            float b = dot(oc, rd);
+            float disc = b * b - (dot(oc, oc) - cr.w * cr.w);
+            if (disc > 0.0) {
+                float sd = sqrt(disc);
+                float t = -b - sd;
+                if (t < 0.001) t = -b + sd;
+                if (t >= 0.001) return true;
+            }
         }
     }
     bool has_static = (u_bvh_node_count > 0 && u_tlas_root != 0);
@@ -252,8 +260,8 @@ bool is_occluded(vec3 ro, vec3 rd) {
         abs(rd.y) > 1e-8 ? 1.0 / rd.y : (rd.y >= 0.0 ? 1e30 : -1e30),
         abs(rd.z) > 1e-8 ? 1.0 / rd.z : (rd.z >= 0.0 ? 1e30 : -1e30)
     );
+    int stack[40];
     if (has_static) {
-        int stack[64];
         int sp = 0;
         if (hit_aabb_t(rt_bvh_min_l(0).xyz, rt_bvh_max_c(0).xyz, ro, inv_rd, 1e30) < 1e29) {
             stack[sp++] = 0;
@@ -290,13 +298,20 @@ bool is_occluded(vec3 ro, vec3 rd) {
                 int ri = offset + 1;
                 float tl = hit_aabb_t(rt_bvh_min_l(li).xyz, rt_bvh_max_c(li).xyz, ro, inv_rd, 1e30);
                 float tr = hit_aabb_t(rt_bvh_min_l(ri).xyz, rt_bvh_max_c(ri).xyz, ro, inv_rd, 1e30);
-                if (tl < 1e29 && sp + 1 <= 64) stack[sp++] = li;
-                if (tr < 1e29 && sp + 1 <= 64) stack[sp++] = ri;
+                if (tl < 1e29 && tr < 1e29) {
+                    if (sp + 2 <= 40) {
+                        if (tl < tr) { stack[sp++] = ri; stack[sp++] = li; }
+                        else { stack[sp++] = li; stack[sp++] = ri; }
+                    }
+                } else if (tl < 1e29) {
+                    if (sp < 40) stack[sp++] = li;
+                } else if (tr < 1e29) {
+                    if (sp < 40) stack[sp++] = ri;
+                }
             }
         }
     }
     if (has_tlas) {
-        int stack[64];
         int sp = 0;
         if (hit_aabb_t(rt_bvh_min_l(u_tlas_root).xyz, rt_bvh_max_c(u_tlas_root).xyz, ro, inv_rd, 1e30) < 1e29) {
             stack[sp++] = u_tlas_root;
@@ -327,7 +342,7 @@ bool is_occluded(vec3 ro, vec3 rd) {
                     );
                     int blas_root = int(rb.z + 0.5);
                     int base_sp = sp;
-                    if (hit_aabb_t(rt_bvh_min_l(blas_root).xyz, rt_bvh_max_c(blas_root).xyz, lro, linv, 1e30) < 1e29 && sp < 64) {
+                    if (hit_aabb_t(rt_bvh_min_l(blas_root).xyz, rt_bvh_max_c(blas_root).xyz, lro, linv, 1e30) < 1e29 && sp < 40) {
                         stack[sp++] = blas_root;
                     }
                     for (int bi = 0; bi < 512; ++bi) {
@@ -358,22 +373,44 @@ bool is_occluded(vec3 ro, vec3 rd) {
                                 if (t >= 0.001) return true;
                             }
                         } else {
-                            if (hit_aabb_t(rt_bvh_min_l(bo).xyz, rt_bvh_max_c(bo).xyz, lro, linv, 1e30) < 1e29 && sp < 64) stack[sp++] = bo;
-                            if (hit_aabb_t(rt_bvh_min_l(bo + 1).xyz, rt_bvh_max_c(bo + 1).xyz, lro, linv, 1e30) < 1e29 && sp < 64) stack[sp++] = bo + 1;
+                            float tl = hit_aabb_t(rt_bvh_min_l(bo).xyz, rt_bvh_max_c(bo).xyz, lro, linv, 1e30);
+                            float tr = hit_aabb_t(rt_bvh_min_l(bo + 1).xyz, rt_bvh_max_c(bo + 1).xyz, lro, linv, 1e30);
+                            if (tl < 1e29 && tr < 1e29) {
+                                if (sp + 2 <= 40) {
+                                    if (tl < tr) { stack[sp++] = bo + 1; stack[sp++] = bo; }
+                                    else { stack[sp++] = bo; stack[sp++] = bo + 1; }
+                                }
+                            } else if (tl < 1e29) {
+                                if (sp < 40) stack[sp++] = bo;
+                            } else if (tr < 1e29) {
+                                if (sp < 40) stack[sp++] = bo + 1;
+                            }
                         }
                     }
                 }
             } else {
                 int li = offset;
                 int ri = offset + 1;
-                if (hit_aabb_t(rt_bvh_min_l(li).xyz, rt_bvh_max_c(li).xyz, ro, inv_rd, 1e30) < 1e29 && sp < 64) stack[sp++] = li;
-                if (hit_aabb_t(rt_bvh_min_l(ri).xyz, rt_bvh_max_c(ri).xyz, ro, inv_rd, 1e30) < 1e29 && sp < 64) stack[sp++] = ri;
+                float tl = hit_aabb_t(rt_bvh_min_l(li).xyz, rt_bvh_max_c(li).xyz, ro, inv_rd, 1e30);
+                float tr = hit_aabb_t(rt_bvh_min_l(ri).xyz, rt_bvh_max_c(ri).xyz, ro, inv_rd, 1e30);
+                if (tl < 1e29 && tr < 1e29) {
+                    if (sp + 2 <= 40) {
+                        if (tl < tr) { stack[sp++] = ri; stack[sp++] = li; }
+                        else { stack[sp++] = li; stack[sp++] = ri; }
+                    }
+                } else if (tl < 1e29) {
+                    if (sp < 40) stack[sp++] = li;
+                } else if (tr < 1e29) {
+                    if (sp < 40) stack[sp++] = ri;
+                }
             }
         }
     }
     return false;
 }
+float g_first_hit_t = 1e20;
 vec3 trace_ray(vec3 ro, vec3 rd, inout uint rng) {
+    g_first_hit_t = 1e20;
     vec3 throughput = vec3(1.0);
     vec3 radiance = vec3(0.0);
     bool allow_sun_disc = true;
@@ -397,28 +434,30 @@ vec3 trace_ray(vec3 ro, vec3 rd, inout uint rng) {
         vec2 hit_uv = vec2(0.0);
         bool front = true;
 
-        for (int i = 0; i < 128; ++i) {
-            if (i >= u_sphere_count) break;
-            vec4 cr = rt_sphere_cr(i);
-            vec3 c = cr.xyz;
-            float r = cr.w;
-            vec3 oc = ro - c;
-            float b = dot(oc, rd);
-            float cc = dot(oc, oc) - r * r;
-            float disc = b * b - cc;
-            if (disc > 0.0) {
-                float sd = sqrt(disc);
-                float t = -b - sd;
-                if (t < 0.001) t = -b + sd;
-                if (t >= 0.001 && t < best_t) {
-                    best_t = t;
-                    is_tri = false;
-                    hit_idx = i;
-                    best_ti = -1;
-                    hit_pos = ro + rd * t;
-                    vec3 out_n = (hit_pos - c) / r;
-                    front = dot(rd, out_n) < 0.0;
-                    hit_n = front ? out_n : -out_n;
+        if (u_sphere_count > 0) {
+            for (int i = 0; i < 128; ++i) {
+                if (i >= u_sphere_count) break;
+                vec4 cr = rt_sphere_cr(i);
+                vec3 c = cr.xyz;
+                float r = cr.w;
+                vec3 oc = ro - c;
+                float b = dot(oc, rd);
+                float cc = dot(oc, oc) - r * r;
+                float disc = b * b - cc;
+                if (disc > 0.0) {
+                    float sd = sqrt(disc);
+                    float t = -b - sd;
+                    if (t < 0.001) t = -b + sd;
+                    if (t >= 0.001 && t < best_t) {
+                        best_t = t;
+                        is_tri = false;
+                        hit_idx = i;
+                        best_ti = -1;
+                        hit_pos = ro + rd * t;
+                        vec3 out_n = (hit_pos - c) / r;
+                        front = dot(rd, out_n) < 0.0;
+                        hit_n = front ? out_n : -out_n;
+                    }
                 }
             }
         }
@@ -431,7 +470,7 @@ vec3 trace_ray(vec3 ro, vec3 rd, inout uint rng) {
                 abs(rd.y) > 1e-8 ? 1.0 / rd.y : (rd.y >= 0.0 ? 1e30 : -1e30),
                 abs(rd.z) > 1e-8 ? 1.0 / rd.z : (rd.z >= 0.0 ? 1e30 : -1e30)
             );
-            int stack[64];
+            int stack[48];
 
             if (has_static) {
                 int sp = 0;
@@ -478,14 +517,14 @@ vec3 trace_ray(vec3 ro, vec3 rd, inout uint rng) {
                         float tl = hit_aabb_t(rt_bvh_min_l(li).xyz, rt_bvh_max_c(li).xyz, ro, inv_rd, best_t);
                         float tr = hit_aabb_t(rt_bvh_min_l(ri).xyz, rt_bvh_max_c(ri).xyz, ro, inv_rd, best_t);
                         if (tl < best_t && tr < best_t) {
-                            if (sp + 2 <= 64) {
+                            if (sp + 2 <= 48) {
                                 if (tl < tr) { stack[sp++] = ri; stack[sp++] = li; }
                                 else { stack[sp++] = li; stack[sp++] = ri; }
                             }
                         } else if (tl < best_t) {
-                            if (sp + 1 <= 64) stack[sp++] = li;
+                            if (sp + 1 <= 48) stack[sp++] = li;
                         } else if (tr < best_t) {
-                            if (sp + 1 <= 64) stack[sp++] = ri;
+                            if (sp + 1 <= 48) stack[sp++] = ri;
                         }
                     }
                 }
@@ -524,7 +563,7 @@ vec3 trace_ray(vec3 ro, vec3 rd, inout uint rng) {
                             int mat_ov = (rb.w >= -0.5) ? int(rb.w + 0.5) : -1;
                             int base_sp = sp;
                             float max_lt = best_t * inv_s;
-                            if (hit_aabb_t(rt_bvh_min_l(blas_root).xyz, rt_bvh_max_c(blas_root).xyz, lro, linv, max_lt) < max_lt && sp < 64) {
+                            if (hit_aabb_t(rt_bvh_min_l(blas_root).xyz, rt_bvh_max_c(blas_root).xyz, lro, linv, max_lt) < max_lt && sp < 48) {
                                 stack[sp++] = blas_root;
                             }
                             for (int bi = 0; bi < 1024; ++bi) {
@@ -569,14 +608,14 @@ vec3 trace_ray(vec3 ro, vec3 rd, inout uint rng) {
                                     float tl = hit_aabb_t(rt_bvh_min_l(bo).xyz, rt_bvh_max_c(bo).xyz, lro, linv, max_lt);
                                     float tr = hit_aabb_t(rt_bvh_min_l(bo + 1).xyz, rt_bvh_max_c(bo + 1).xyz, lro, linv, max_lt);
                                     if (tl < max_lt && tr < max_lt) {
-                                        if (sp + 2 <= 64) {
+                                        if (sp + 2 <= 48) {
                                             if (tl < tr) { stack[sp++] = bo + 1; stack[sp++] = bo; }
                                             else { stack[sp++] = bo; stack[sp++] = bo + 1; }
                                         }
                                     } else if (tl < max_lt) {
-                                        if (sp + 1 <= 64) stack[sp++] = bo;
+                                        if (sp + 1 <= 48) stack[sp++] = bo;
                                     } else if (tr < max_lt) {
-                                        if (sp + 1 <= 64) stack[sp++] = bo + 1;
+                                        if (sp + 1 <= 48) stack[sp++] = bo + 1;
                                     }
                                 }
                             }
@@ -587,14 +626,14 @@ vec3 trace_ray(vec3 ro, vec3 rd, inout uint rng) {
                         float tl = hit_aabb_t(rt_bvh_min_l(li).xyz, rt_bvh_max_c(li).xyz, ro, inv_rd, best_t);
                         float tr = hit_aabb_t(rt_bvh_min_l(ri).xyz, rt_bvh_max_c(ri).xyz, ro, inv_rd, best_t);
                         if (tl < best_t && tr < best_t) {
-                            if (sp + 2 <= 64) {
+                            if (sp + 2 <= 48) {
                                 if (tl < tr) { stack[sp++] = ri; stack[sp++] = li; }
                                 else { stack[sp++] = li; stack[sp++] = ri; }
                             }
                         } else if (tl < best_t) {
-                            if (sp + 1 <= 64) stack[sp++] = li;
+                            if (sp + 1 <= 48) stack[sp++] = li;
                         } else if (tr < best_t) {
-                            if (sp + 1 <= 64) stack[sp++] = ri;
+                            if (sp + 1 <= 48) stack[sp++] = ri;
                         }
                     }
                 }
@@ -622,6 +661,10 @@ vec3 trace_ray(vec3 ro, vec3 rd, inout uint rng) {
             hit_uv = vec2(v0_u0.w, e1_v0.w) * w +
                      vec2(e2_u1.w, n0_v1.w) * best_u +
                      vec2(n1_u2.w, n2_v2.w) * best_v;
+        }
+
+        if (bounce == 0) {
+            g_first_hit_t = (best_t < 1e29) ? best_t : 1e20;
         }
 
         if (hit_idx < 0) {
@@ -752,8 +795,8 @@ vec3 trace_ray(vec3 ro, vec3 rd, inout uint rng) {
         } else {
             break;
         }
-        if (bounce >= 3 && bounce + 1 < u_max_bounces) {
-            float p = clamp(max(throughput.x, max(throughput.y, throughput.z)), 0.05, 0.95);
+        if (bounce >= 2 && bounce + 1 < u_max_bounces) {
+            float p = clamp(max(throughput.x, max(throughput.y, throughput.z)), 0.10, 0.95);
             if (rand01(rng) > p) break;
             throughput *= (1.0 / p);
         }
@@ -858,6 +901,432 @@ vec3 trace_ray(vec3 ro, vec3 rd, inout uint rng) {
     std::string s = "#version 330 core\nvoid main() {\n";
     s += kGlslFullscreenVertBody;
     s += "}\n";
+    return s;
+}
+
+[[nodiscard]] inline std::string build_compute_sparse_clear_shader() {
+    return R"(#version 430 core
+layout(local_size_x = 8, local_size_y = 8) in;
+layout(std430, binding = 6) writeonly buffer SparseAccumBuf {
+    uint accum_px[];
+};
+layout(r32ui, binding = 0) writeonly uniform uimage2D u_depth;
+uniform int u_width;
+uniform int u_height;
+void main() {
+    ivec2 px = ivec2(gl_GlobalInvocationID.xy);
+    if (px.x >= u_width || px.y >= u_height) return;
+    uint base = uint(px.y * u_width + px.x) * 4u;
+    accum_px[base + 0u] = 0u;
+    accum_px[base + 1u] = 0u;
+    accum_px[base + 2u] = 0u;
+    accum_px[base + 3u] = 0u;
+    imageStore(u_depth, px, uvec4(0x7F800000u, 0u, 0u, 0u));
+}
+)";
+}
+
+[[nodiscard]] inline std::string build_compute_sparse_reproject_shader() {
+    return R"(#version 430 core
+layout(local_size_x = 8, local_size_y = 8) in;
+layout(std430, binding = 6) readonly buffer PrevAccumBuf {
+    uvec4 prev_accum[];
+};
+layout(std430, binding = 7) buffer CurAccumBuf {
+    uint cur_accum[];
+};
+uniform usampler2D u_prev_depth;
+layout(r32ui, binding = 0) uniform uimage2D u_cur_depth;
+uniform int u_width;
+uniform int u_height;
+uniform int u_frame_seed;
+uniform vec4 u_prev_cam_origin_fov;
+uniform vec4 u_prev_cam_forward_aspect;
+uniform vec4 u_prev_cam_right;
+uniform vec4 u_prev_cam_up;
+uniform vec4 u_cur_cam_origin_fov;
+uniform vec4 u_cur_cam_forward_aspect;
+uniform vec4 u_cur_cam_right;
+uniform vec4 u_cur_cam_up;
+
+uint rt_hash_u32(uint x) {
+    x ^= x >> 16u;
+    x *= 0x7feb352du;
+    x ^= x >> 15u;
+    x *= 0x846ca68bu;
+    x ^= x >> 16u;
+    return x;
+}
+
+void main() {
+    ivec2 prev_px = ivec2(gl_GlobalInvocationID.xy);
+    if (prev_px.x >= u_width || prev_px.y >= u_height) return;
+
+    uint idx = uint(prev_px.y * u_width + prev_px.x);
+    uvec4 pv = prev_accum[idx];
+    uint cnt = pv.w;
+    if (cnt == 0u) return;
+
+    // Retain ~75% of previous known pixels to naturally age out stale history while moving.
+    uint h = rt_hash_u32(uint(prev_px.x) * 1973u ^ uint(prev_px.y) * 9277u ^ uint(u_frame_seed) * 26699u);
+    if ((h & 3u) == 0u) return;
+
+    uint d_bits = texelFetch(u_prev_depth, prev_px, 0).r;
+    if (d_bits == 0x7F800000u) return;
+    float d = uintBitsToFloat(d_bits);
+
+    vec2 prev_uv = (vec2(prev_px) + 0.5) / vec2(float(u_width), float(u_height));
+    vec2 pndc = prev_uv * 2.0 - 1.0;
+    float p_half_h = tan(radians(u_prev_cam_origin_fov.w) * 0.5);
+    float p_half_w = p_half_h * u_prev_cam_forward_aspect.w;
+    vec3 prev_rd = normalize(u_prev_cam_forward_aspect.xyz +
+                             u_prev_cam_right.xyz * (pndc.x * p_half_w) +
+                             u_prev_cam_up.xyz * (pndc.y * p_half_h));
+
+    bool is_sky = (d >= 1e15);
+    vec3 dir_from_cur;
+    float new_d;
+    if (is_sky) {
+        dir_from_cur = prev_rd;
+        new_d = 1e20;
+    } else {
+        vec3 world_pos = u_prev_cam_origin_fov.xyz + prev_rd * d;
+        vec3 rel = world_pos - u_cur_cam_origin_fov.xyz;
+        new_d = length(rel);
+        if (new_d < 1e-4) return;
+        dir_from_cur = rel / new_d;
+    }
+
+    float z = dot(dir_from_cur, u_cur_cam_forward_aspect.xyz);
+    if (z <= 1e-4) return;
+    float c_half_h = tan(radians(u_cur_cam_origin_fov.w) * 0.5);
+    float c_half_w = c_half_h * u_cur_cam_forward_aspect.w;
+    float ndc_x = dot(dir_from_cur, u_cur_cam_right.xyz) / (z * c_half_w);
+    float ndc_y = dot(dir_from_cur, u_cur_cam_up.xyz) / (z * c_half_h);
+    vec2 cur_uv = vec2(ndc_x, ndc_y) * 0.5 + 0.5;
+    if (cur_uv.x < 0.0 || cur_uv.x >= 1.0 || cur_uv.y < 0.0 || cur_uv.y >= 1.0) return;
+
+    ivec2 new_px = ivec2(cur_uv * vec2(float(u_width), float(u_height)));
+    if (new_px.x < 0 || new_px.x >= u_width || new_px.y < 0 || new_px.y >= u_height) return;
+
+    uint new_d_bits = is_sky ? floatBitsToUint(1e20) : floatBitsToUint(new_d);
+    uint old_d_bits = imageAtomicMin(u_cur_depth, new_px, new_d_bits);
+    if (new_d_bits > old_d_bits) return;
+
+    float inv_cnt = 1.0 / float(cnt);
+    uint nr = uint(float(pv.x) * inv_cnt + 0.5);
+    uint ng = uint(float(pv.y) * inv_cnt + 0.5);
+    uint nb = uint(float(pv.z) * inv_cnt + 0.5);
+    uint dst_base = uint(new_px.y * u_width + new_px.x) * 4u;
+    atomicExchange(cur_accum[dst_base + 0u], nr);
+    atomicExchange(cur_accum[dst_base + 1u], ng);
+    atomicExchange(cur_accum[dst_base + 2u], nb);
+    atomicExchange(cur_accum[dst_base + 3u], 1u);
+}
+)";
+}
+
+[[nodiscard]] inline std::string build_compute_sparse_scatter_shader() {
+    std::string s;
+    s.reserve(8192);
+    s += "#version 430 core\n"
+         "layout(local_size_x = 8, local_size_y = 8) in;\n"
+         "layout(r32ui, binding = 0) uniform uimage2D u_depth_out;\n"
+         "layout(std430, binding = 6) buffer SparseAccumBuf {\n"
+         "    uint accum_px[];\n"
+         "};\n"
+         "uniform int u_grid_w;\n"
+         "uniform int u_grid_h;\n"
+         "uniform int u_width;\n"
+         "uniform int u_height;\n"
+         "uniform int u_frame_seed;\n";
+    s += kGlslSceneUniforms;
+    s += kGlslSsboStorage;
+    s += kGlslPathTraceCore;
+    s += R"(void main() {
+    ivec2 cell = ivec2(gl_GlobalInvocationID.xy);
+    if (cell.x >= u_grid_w || cell.y >= u_grid_h) return;
+
+    uint seed_f = rt_hash_u32(uint(u_frame_seed) * 747796405u + 2891336453u);
+    uint rng = rt_hash_u32(uint(cell.x) * 1973u ^ uint(cell.y) * 9277u ^ seed_f);
+    // Stratified 2D jitter: randomized inside each cell so 8x8 workgroups stay FOV-coherent.
+    vec2 uv = (vec2(cell) + vec2(rand01(rng), rand01(rng))) / vec2(float(u_grid_w), float(u_grid_h));
+    vec3 ro = u_cam_origin_fov.xyz;
+    vec3 rd = rt_primary_ray_dir(uv);
+    vec3 col = trace_ray(ro, rd, rng);
+
+    ivec2 px = clamp(ivec2(uv * vec2(float(u_width), float(u_height))),
+                     ivec2(0), ivec2(u_width - 1, u_height - 1));
+    imageAtomicMin(u_depth_out, px, floatBitsToUint(g_first_hit_t));
+    uint base = uint(px.y * u_width + px.x) * 4u;
+    atomicAdd(accum_px[base + 0u], uint(clamp(col.r, 0.0, 20.0) * 4096.0 + 0.5));
+    atomicAdd(accum_px[base + 1u], uint(clamp(col.g, 0.0, 20.0) * 4096.0 + 0.5));
+    atomicAdd(accum_px[base + 2u], uint(clamp(col.b, 0.0, 20.0) * 4096.0 + 0.5));
+    atomicAdd(accum_px[base + 3u], 1u);
+}
+)";
+    return s;
+}
+
+[[nodiscard]] inline std::string build_compute_pull_ssbo_shader() {
+    return R"(#version 430 core
+layout(local_size_x = 8, local_size_y = 8) in;
+layout(std430, binding = 6) readonly buffer SparseAccumBuf {
+    uvec4 accum_px[];
+};
+layout(rgba16f, binding = 0) writeonly uniform image2D u_dst;
+uniform int u_src_w;
+uniform int u_src_h;
+uniform int u_dst_w;
+uniform int u_dst_h;
+void main() {
+    ivec2 dst_px = ivec2(gl_GlobalInvocationID.xy);
+    if (dst_px.x >= u_dst_w || dst_px.y >= u_dst_h) return;
+
+    ivec2 base_px = dst_px * 2;
+    vec3 sum_rgb = vec3(0.0);
+    int known_cnt = 0;
+    for (int dy = 0; dy < 2; ++dy) {
+        int sy = base_px.y + dy;
+        if (sy >= u_src_h) continue;
+        int row = sy * u_src_w;
+        for (int dx = 0; dx < 2; ++dx) {
+            int sx = base_px.x + dx;
+            if (sx >= u_src_w) continue;
+            uvec4 v = accum_px[row + sx];
+            if (v.w > 0u) {
+                float inv = 1.0 / (4096.0 * float(v.w));
+                sum_rgb += vec3(v.xyz) * inv;
+                known_cnt += 1;
+            }
+        }
+    }
+    if (known_cnt > 0) {
+        float out_a = float(known_cnt) * 0.25;
+        vec3 mean_rgb = sum_rgb / float(known_cnt);
+        imageStore(u_dst, dst_px, vec4(mean_rgb * out_a, out_a));
+    } else {
+        imageStore(u_dst, dst_px, vec4(0.0));
+    }
+}
+)";
+}
+
+[[nodiscard]] inline std::string build_compute_pyr_bottom_shader() {
+    return R"(#version 430 core
+layout(local_size_x = 16, local_size_y = 16) in;
+layout(rgba16f, binding = 0) uniform image2D u_io;
+uniform int u_w;
+uniform int u_h;
+
+shared vec4 s0[32][32];
+shared vec4 s1[16][16];
+shared vec4 s2[8][8];
+shared vec4 s3[4][4];
+shared vec4 s4[2][2];
+shared vec4 s5;
+
+vec4 pull4(vec4 a, vec4 b, vec4 c, vec4 d) {
+    vec4 acc = a + b + c + d;
+    if (acc.a > 1e-6) {
+        float out_a = min(acc.a, 1.0);
+        return vec4((acc.rgb / acc.a) * out_a, out_a);
+    }
+    return vec4(0.0);
+}
+
+vec4 push1(vec4 fine, vec4 coarse) {
+    vec3 c_rgb = (coarse.a > 1e-5) ? (coarse.rgb / coarse.a) : vec3(0.0);
+    vec3 m_rgb = c_rgb * (1.0 - fine.a) + fine.rgb;
+    float out_a = max(fine.a, coarse.a);
+    return vec4(m_rgb * out_a, out_a);
+}
+
+void main() {
+    int lx = int(gl_LocalInvocationID.x);
+    int ly = int(gl_LocalInvocationID.y);
+    int x0 = lx * 2;
+    int y0 = ly * 2;
+
+    s0[y0 + 0][x0 + 0] = (x0 + 0 < u_w && y0 + 0 < u_h) ? imageLoad(u_io, ivec2(x0 + 0, y0 + 0)) : vec4(0.0);
+    s0[y0 + 0][x0 + 1] = (x0 + 1 < u_w && y0 + 0 < u_h) ? imageLoad(u_io, ivec2(x0 + 1, y0 + 0)) : vec4(0.0);
+    s0[y0 + 1][x0 + 0] = (x0 + 0 < u_w && y0 + 1 < u_h) ? imageLoad(u_io, ivec2(x0 + 0, y0 + 1)) : vec4(0.0);
+    s0[y0 + 1][x0 + 1] = (x0 + 1 < u_w && y0 + 1 < u_h) ? imageLoad(u_io, ivec2(x0 + 1, y0 + 1)) : vec4(0.0);
+    barrier();
+
+    s1[ly][lx] = pull4(s0[y0 + 0][x0 + 0], s0[y0 + 0][x0 + 1], s0[y0 + 1][x0 + 0], s0[y0 + 1][x0 + 1]);
+    barrier();
+
+    if (lx < 8 && ly < 8) {
+        s2[ly][lx] = pull4(s1[y0 + 0][x0 + 0], s1[y0 + 0][x0 + 1], s1[y0 + 1][x0 + 0], s1[y0 + 1][x0 + 1]);
+    }
+    barrier();
+
+    if (lx < 4 && ly < 4) {
+        s3[ly][lx] = pull4(s2[y0 + 0][x0 + 0], s2[y0 + 0][x0 + 1], s2[y0 + 1][x0 + 0], s2[y0 + 1][x0 + 1]);
+    }
+    barrier();
+
+    if (lx < 2 && ly < 2) {
+        s4[ly][lx] = pull4(s3[y0 + 0][x0 + 0], s3[y0 + 0][x0 + 1], s3[y0 + 1][x0 + 0], s3[y0 + 1][x0 + 1]);
+    }
+    barrier();
+
+    if (lx == 0 && ly == 0) {
+        s5 = pull4(s4[0][0], s4[0][1], s4[1][0], s4[1][1]);
+    }
+    barrier();
+
+    if (lx < 2 && ly < 2) {
+        s4[ly][lx] = push1(s4[ly][lx], s5);
+    }
+    barrier();
+
+    if (lx < 4 && ly < 4) {
+        s3[ly][lx] = push1(s3[ly][lx], s4[ly >> 1][lx >> 1]);
+    }
+    barrier();
+
+    if (lx < 8 && ly < 8) {
+        s2[ly][lx] = push1(s2[ly][lx], s3[ly >> 1][lx >> 1]);
+    }
+    barrier();
+
+    s1[ly][lx] = push1(s1[ly][lx], s2[ly >> 1][lx >> 1]);
+    barrier();
+
+    vec4 c = s1[ly][lx];
+    if (x0 + 0 < u_w && y0 + 0 < u_h) imageStore(u_io, ivec2(x0 + 0, y0 + 0), push1(s0[y0 + 0][x0 + 0], c));
+    if (x0 + 1 < u_w && y0 + 0 < u_h) imageStore(u_io, ivec2(x0 + 1, y0 + 0), push1(s0[y0 + 0][x0 + 1], c));
+    if (x0 + 0 < u_w && y0 + 1 < u_h) imageStore(u_io, ivec2(x0 + 0, y0 + 1), push1(s0[y0 + 1][x0 + 0], c));
+    if (x0 + 1 < u_w && y0 + 1 < u_h) imageStore(u_io, ivec2(x0 + 1, y0 + 1), push1(s0[y0 + 1][x0 + 1], c));
+}
+)";
+}
+
+[[nodiscard]] inline std::string build_compute_pull_shader() {
+    return R"(#version 430 core
+layout(local_size_x = 8, local_size_y = 8) in;
+uniform sampler2D u_src;
+layout(rgba16f, binding = 0) writeonly uniform image2D u_dst;
+uniform int u_src_w;
+uniform int u_src_h;
+uniform int u_dst_w;
+uniform int u_dst_h;
+void main() {
+    ivec2 dst_px = ivec2(gl_GlobalInvocationID.xy);
+    if (dst_px.x >= u_dst_w || dst_px.y >= u_dst_h) return;
+
+    // 4 hardware bilinear taps on premultiplied RGBA reproduce the exact (1,3,3,1)^2 tent filter.
+    vec2 inv_src = 1.0 / vec2(float(u_src_w), float(u_src_h));
+    vec2 b = vec2(dst_px * 2);
+    vec4 acc = textureLod(u_src, (b + vec2(0.25, 0.25)) * inv_src, 0.0)
+             + textureLod(u_src, (b + vec2(1.75, 0.25)) * inv_src, 0.0)
+             + textureLod(u_src, (b + vec2(0.25, 1.75)) * inv_src, 0.0)
+             + textureLod(u_src, (b + vec2(1.75, 1.75)) * inv_src, 0.0);
+    if (acc.a > 1e-6) {
+        float out_a = min(acc.a, 1.0);
+        vec3 mean_rgb = acc.rgb / acc.a;
+        imageStore(u_dst, dst_px, vec4(mean_rgb * out_a, out_a));
+    } else {
+        imageStore(u_dst, dst_px, vec4(0.0));
+    }
+}
+)";
+}
+
+[[nodiscard]] inline std::string build_compute_push_shader() {
+    return R"(#version 430 core
+layout(local_size_x = 8, local_size_y = 8) in;
+uniform sampler2D u_coarse;
+layout(rgba16f, binding = 0) uniform image2D u_dst;
+uniform int u_dst_w;
+uniform int u_dst_h;
+void main() {
+    ivec2 px = ivec2(gl_GlobalInvocationID.xy);
+    if (px.x >= u_dst_w || px.y >= u_dst_h) return;
+    vec2 uv = (vec2(px) + 0.5) / vec2(float(u_dst_w), float(u_dst_h));
+    vec4 c_raw = textureLod(u_coarse, uv, 0.0);
+    vec3 coarse_rgb = (c_raw.a > 1e-5) ? (c_raw.rgb / c_raw.a) : vec3(0.0);
+    vec4 cur = imageLoad(u_dst, px);
+    vec3 mean_rgb = coarse_rgb * (1.0 - cur.a) + cur.rgb;
+    float out_a = max(cur.a, c_raw.a);
+    imageStore(u_dst, px, vec4(mean_rgb * out_a, out_a));
+}
+)";
+}
+
+[[nodiscard]] inline std::string build_sparse_present_frag_shader() {
+    std::string s = "#version 430 core\n"
+                    "in vec2 v_uv;\n"
+                    "out vec4 frag_color;\n"
+                    "layout(std430, binding = 6) readonly buffer SparseAccumBuf {\n"
+                    "    uvec4 accum_px[];\n"
+                    "};\n"
+                    "uniform sampler2D u_coarse;\n"
+                    "uniform int u_width;\n"
+                    "uniform int u_height;\n"
+                    "uniform float u_exposure;\n"
+                    "uniform int u_use_coarse;\n";
+    s += kGlslAcesTonemap;
+    s += R"(void main() {
+    ivec2 px = clamp(ivec2(v_uv * vec2(float(u_width), float(u_height))),
+                     ivec2(0), ivec2(u_width - 1, u_height - 1));
+    uvec4 cur = accum_px[px.y * u_width + px.x];
+    vec3 out_rgb;
+    if (cur.w > 0u) {
+        float inv = 1.0 / (4096.0 * float(cur.w));
+        out_rgb = vec3(cur.xyz) * inv;
+    } else if (u_use_coarse != 0) {
+        // With half-res Pull-Push pyramid active, a 3x3 coalesced IDW blend handles immediate neighbors
+        // while hardware-bilinear u_coarse supplies smooth distance >= 2 fill at ~3x lower SSBO traffic.
+        vec4 c_raw = textureLod(u_coarse, v_uv, 0.0);
+        vec3 coarse_rgb = (c_raw.a > 1e-5) ? (c_raw.rgb / c_raw.a) : vec3(0.0);
+        vec3 idw_rgb = vec3(0.0);
+        float w_sum = 0.0;
+        for (int dy = -1; dy <= 1; ++dy) {
+            int sy = clamp(px.y + dy, 0, u_height - 1);
+            int row = sy * u_width;
+            for (int dx = -1; dx <= 1; ++dx) {
+                if (dx == 0 && dy == 0) continue;
+                int sx = clamp(px.x + dx, 0, u_width - 1);
+                uvec4 sv = accum_px[row + sx];
+                if (sv.w > 0u) {
+                    float sinv = 1.0 / (4096.0 * float(sv.w));
+                    float w = (dx == 0 || dy == 0) ? 1.0 : 0.5;
+                    idw_rgb += vec3(sv.xyz) * (sinv * w);
+                    w_sum += w;
+                }
+            }
+        }
+        out_rgb = coarse_rgb;
+        if (w_sum > 1e-6) {
+            out_rgb = mix(coarse_rgb, idw_rgb / w_sum, clamp(w_sum * 0.65, 0.0, 1.0));
+        }
+    } else {
+        // Settled direct bypass (~1.8% holes): full 5x5 Shepard IDW with coalesced 128-bit reads.
+        vec3 idw_rgb = vec3(0.0);
+        float w_sum = 0.0;
+        for (int dy = -2; dy <= 2; ++dy) {
+            int sy = clamp(px.y + dy, 0, u_height - 1);
+            int row = sy * u_width;
+            for (int dx = -2; dx <= 2; ++dx) {
+                if (dx == 0 && dy == 0) continue;
+                int sx = clamp(px.x + dx, 0, u_width - 1);
+                uvec4 sv = accum_px[row + sx];
+                if (sv.w > 0u) {
+                    float sinv = 1.0 / (4096.0 * float(sv.w));
+                    float w = 1.0 / float(dx * dx + dy * dy);
+                    idw_rgb += vec3(sv.xyz) * (sinv * w);
+                    w_sum += w;
+                }
+            }
+        }
+        out_rgb = (w_sum > 1e-6) ? (idw_rgb / w_sum) : vec3(0.0);
+    }
+    frag_color = vec4(tonemap_linear_to_srgb(out_rgb, u_exposure), 1.0);
+}
+)";
     return s;
 }
 

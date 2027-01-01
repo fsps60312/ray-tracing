@@ -7,9 +7,12 @@
 #include <memory>
 #include <optional>
 #include <span>
+#include <string>
 #include <vector>
 
 namespace rt {
+
+struct GfxContext;
 
 template <void (*DestroyFn)(uint32_t) noexcept>
 class GpuHandle;
@@ -31,6 +34,9 @@ struct TraceSettings {
     float exposure = 1.0f;
     bool vsync = true;
     bool fast_nav = true;
+    bool adaptive_sparse = true;
+    bool sparse_reproject = true;
+    float target_fps = 60.0f;
 };
 
 struct PixelInspectResult {
@@ -45,6 +51,17 @@ struct PixelInspectResult {
     Vec3 color = {};
 };
 
+struct GpuSparseTimings {
+    double sync_ms = 0.0;
+    double clear_reproj_ms = 0.0;
+    double scatter_ms = 0.0;
+    double pull_ms = 0.0;
+    double pyr_bot_ms = 0.0;
+    double push_mid_ms = 0.0;
+    double present_ms = 0.0;
+    bool bypassed_pyramid = false;
+};
+
 // RAII GPU compute path tracer (Pimpl keeps GL/gfx headers out of pure-CPU tests).
 class GpuTracer {
 public:
@@ -55,15 +72,26 @@ public:
     GpuTracer(const GpuTracer&) = delete;
     GpuTracer& operator=(const GpuTracer&) = delete;
 
-    [[nodiscard]] bool init(int width, int height);
+    [[nodiscard]] bool init(int width, int height, std::string* out_error = nullptr);
     void resize(int width, int height);
     void reset_accumulation() noexcept;
     void render_frame(Scene& scene, int max_bounces, bool interactive_nav = false, bool auto_update_detail = true);
+    void render_frame_sparse(Scene& scene, int max_bounces, int ray_count, bool clear_accum,
+                             bool allow_reproject = true, bool auto_update_detail = false);
+    void render_frame_sparse_profiled(Scene& scene, int max_bounces, int ray_count, bool clear_accum,
+                                      bool allow_reproject, GpuSparseTimings& out_t,
+                                      bool auto_update_detail = false,
+                                      GfxContext* present_gfx = nullptr, int fb_w = 0, int fb_h = 0,
+                                      float exposure = 1.0f);
+    void present_sparse(GfxContext& gfx, int fb_width, int fb_height, float exposure) const;
 
     [[nodiscard]] const GpuTexture& texture() const noexcept;
+    [[nodiscard]] bool last_bypassed_pyramid() const noexcept;
     [[nodiscard]] int frame_index() const noexcept;
     [[nodiscard]] int width() const noexcept;
     [[nodiscard]] int height() const noexcept;
+    [[nodiscard]] int last_rays_dispatched() const noexcept;
+    [[nodiscard]] uint64_t total_rays_accumulated() const noexcept;
 
 private:
     struct Impl;
@@ -95,6 +123,10 @@ public:
     // Traces a complete frame synchronously (useful for tests or offline snapshots).
     void trace_full_frame(const Scene& scene, int max_bounces);
 
+    // Experimental: scatters `ray_count` randomized FOV rays and fills unknown pixels via
+    // multi-scale Pull-Push + 5x5 Shepard IDW interpolation into `buffer_`.
+    void trace_sparse_frame(const Scene& scene, int max_bounces, int ray_count, bool clear_accum);
+
     // Traces a single pixel (GL-style origin: py=0 is bottom of image) and prints debug info.
     [[nodiscard]] std::optional<PixelInspectResult> inspect_pixel(
         const Scene& scene, int px, int py, int max_bounces, bool log_to_stderr = true) const;
@@ -103,13 +135,20 @@ public:
     [[nodiscard]] int width() const noexcept { return width_; }
     [[nodiscard]] int height() const noexcept { return height_; }
     [[nodiscard]] int frame_index() const noexcept { return frame_index_; }
+    [[nodiscard]] int known_pixel_count() const noexcept { return known_pixels_; }
+    [[nodiscard]] uint64_t total_rays_accumulated() const noexcept { return total_rays_; }
 
 private:
     std::vector<float> buffer_; // RGBA32F
+    std::vector<Vec3> sparse_rgb_;
+    std::vector<uint32_t> sparse_cnt_;
     int width_ = 0;
     int height_ = 0;
     int frame_index_ = 0;
     int next_row_ = 0;
+    int known_pixels_ = 0;
+    uint32_t sparse_seed_ = 1u;
+    uint64_t total_rays_ = 0u;
 };
 
 } // namespace rt

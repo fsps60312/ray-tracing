@@ -2,6 +2,7 @@
 #include "io/ground_gen.h"
 #include "io/proc_mesh.h"
 #include "io/scene_loader.h"
+#include "platform/log.h"
 #include "scene/bvh.h"
 #include "scene/preset_scenes.h"
 
@@ -11,6 +12,7 @@
 #include <cmath>
 #include <cstdio>
 #include <cstring>
+#include <filesystem>
 #include <thread>
 #include <utility>
 
@@ -350,6 +352,8 @@ void Scene::rebuild_acceleration(bool consume_staging) {
         pending_instances.clear();
         pending_instances.shrink_to_fit();
     }
+    tri_geom_cache.clear();
+    tri_shade_cache.clear();
     materials_dirty = true;
 }
 
@@ -367,7 +371,11 @@ bool Scene::rebuild_adaptive_lod(int budget) {
     if (budget > 0) tri_budget = budget;
     rebuild_scene_from_blueprint(*this, tri_budget);
     const Vec3 eye = camera.position();
+    const Vec3 fwd = camera.forward();
+    const float fl = std::hypot(fwd.x, fwd.z);
     lod_center_xz = {eye.x, eye.z};
+    lod_eye_pos = eye;
+    lod_fwd_xz = (fl > 1e-4f) ? Vec2{fwd.x / fl, fwd.z / fl} : Vec2{0.0f, -1.0f};
     return true;
 }
 
@@ -435,11 +443,11 @@ std::optional<GroundDetailRequest> Scene::plan_ground_detail_update(bool draft_o
     int draft_res = 512;
     int fine_res = 2048;
     float move_thresh = 0.65f;
-    if (alt < 0.65f && camera.distance < 6.0f) {
+    if (alt < 0.80f) {
         tier = 0; half_win = 1.4f; draft_res = 512; fine_res = std::min(max_res, 2048); move_thresh = 0.65f;
-    } else if (alt < 3.5f && camera.distance < 18.0f) {
+    } else if (alt < 3.5f) {
         tier = 1; half_win = 4.5f; draft_res = 512; fine_res = std::min(max_res, 1536); move_thresh = 2.0f;
-    } else if (alt < 12.0f && camera.distance < 32.0f) {
+    } else if (alt < 12.0f) {
         tier = 2; half_win = 14.0f; draft_res = 512; fine_res = std::min(max_res, 1024); move_thresh = 6.0f;
     } else {
         if (detail_mat_index != -1) {
@@ -545,10 +553,31 @@ Scene create_crystal_shrine_scene() {
 
 Scene create_taipei_city_scene() {
     std::string err;
+    std::error_code ec;
+    static constexpr const char* kRtpCandidates[] = {
+        "build/taipei/taipei_city.rtp",
+        "taipei/taipei_city.rtp",
+        "../build/taipei/taipei_city.rtp",
+    };
+    for (const char* cand : kRtpCandidates) {
+        if (std::filesystem::exists(cand, ec)) {
+            if (auto s = load_scene_from_file(cand, &err)) {
+                rt::log_fmt(rt::LogLevel::Info, "scene",
+                            "Loaded Taipei blueprint '%s' (blueprint=%d)",
+                            cand, s->blueprint ? 1 : 0);
+                return std::move(*s);
+            }
+            rt::log_fmt(rt::LogLevel::Warn, "scene",
+                        "Failed to load '%s' (%s), trying next candidate",
+                        cand, err.c_str());
+            err.clear();
+        }
+    }
     if (auto s = load_scene_from_file("assets/scenes/taipei_city.scene", &err)) {
+        rt::log_info("scene", "Loaded Taipei showcase manifest 'assets/scenes/taipei_city.scene'");
         return std::move(*s);
     }
-    std::fprintf(stderr, "[scene] WARN: taipei_city fallback (%s)\n", err.c_str());
+    rt::log_fmt(rt::LogLevel::Warn, "scene", "taipei_city fallback (%s)", err.c_str());
     return create_default_scene();
 }
 

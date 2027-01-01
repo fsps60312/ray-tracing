@@ -137,17 +137,32 @@ void AsyncSceneUpdater::worker_loop() {
                 scratch.ground_rtg_bytes = std::move(job_lod->rtg_bytes);
 
                 rebuild_scene_from_blueprint(scratch, scratch.tri_budget);
+                const size_t nt = scratch.triangles.size();
+                std::vector<GpuTriGeom> tri_geom(nt);
+                std::vector<GpuTriShade> tri_shade(nt);
+                for (size_t i = 0u; i < nt; ++i) {
+                    const auto& t = scratch.triangles[i];
+                    tri_geom[i] = GpuTriGeom{t.v0_u0, t.e1_v0, t.e2_u1};
+                    tri_shade[i] = GpuTriShade{t.n0_v1, t.n1_u2, t.n2_v2, t.mat_pad};
+                }
                 const Vec3 eye = scratch.camera.position();
+                const Vec3 fwd = scratch.camera.forward();
+                const float fl = std::hypot(fwd.x, fwd.z);
+                const Vec2 fwd_xz = (fl > 1e-4f) ? Vec2{fwd.x / fl, fwd.z / fl} : Vec2{0.0f, -1.0f};
 
                 std::lock_guard<std::mutex> lock(mutex_);
                 if (job_lod->generation == generation_) {
                     done_lod_ = AdaptiveLodResult{
                         std::move(scratch.triangles),
+                        std::move(tri_geom),
+                        std::move(tri_shade),
                         std::move(scratch.bvh_nodes),
                         std::move(scratch.instances),
                         scratch.tlas_root,
                         scratch.lod_stats,
                         Vec2{eye.x, eye.z},
+                        eye,
+                        fwd_xz,
                         job_lod->generation,
                     };
                 }

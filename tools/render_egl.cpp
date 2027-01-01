@@ -174,6 +174,7 @@ struct HeadlessEglContext::Impl {
         GLuint c_prog = 0;
         GLuint c_sph_b = 0;
         GLuint c_tri_b = 0;
+        GLuint c_tri_shade_b = 0;
         GLuint c_bvh_b = 0;
         GLuint c_mat_b = 0;
         GLuint c_inst_b = 0;
@@ -213,6 +214,7 @@ struct HeadlessEglContext::Impl {
             if (detail_tex) { glDeleteTextures(1, &detail_tex); detail_tex = 0; }
             if (c_sph_b) { g.glDeleteBuffers(1, &c_sph_b); c_sph_b = 0; }
             if (c_tri_b) { g.glDeleteBuffers(1, &c_tri_b); c_tri_b = 0; }
+            if (c_tri_shade_b) { g.glDeleteBuffers(1, &c_tri_shade_b); c_tri_shade_b = 0; }
             if (c_bvh_b) { g.glDeleteBuffers(1, &c_bvh_b); c_bvh_b = 0; }
             if (c_mat_b) { g.glDeleteBuffers(1, &c_mat_b); c_mat_b = 0; }
             if (c_inst_b) { g.glDeleteBuffers(1, &c_inst_b); c_inst_b = 0; }
@@ -548,6 +550,7 @@ std::optional<std::vector<Vec3>> render_scene_gpu_session(
             ps.c_prog = prog;
             gl.glGenBuffers(1, &ps.c_sph_b);
             gl.glGenBuffers(1, &ps.c_tri_b);
+            gl.glGenBuffers(1, &ps.c_tri_shade_b);
             gl.glGenBuffers(1, &ps.c_bvh_b);
             gl.glGenBuffers(1, &ps.c_mat_b);
             gl.glGenBuffers(1, &ps.c_inst_b);
@@ -570,8 +573,19 @@ std::optional<std::vector<Vec3>> render_scene_gpu_session(
         };
 
         if (scene_changed || scene.dirty) {
+            struct TriGeom { Vec4 v0_u0, e1_v0, e2_u1; };
+            struct TriShade { Vec4 n0_v1, n1_u2, n2_v2, mat_pad; };
+            const size_t nt = scene.triangles.size();
+            std::vector<TriGeom> t_geom(nt);
+            std::vector<TriShade> t_shade(nt);
+            for (size_t i = 0u; i < nt; ++i) {
+                const auto& t = scene.triangles[i];
+                t_geom[i] = TriGeom{t.v0_u0, t.e1_v0, t.e2_u1};
+                t_shade[i] = TriShade{t.n0_v1, t.n1_u2, t.n2_v2, t.mat_pad};
+            }
             upload_ssbo(ps.c_sph_b, scene.spheres.data(), scene.spheres.size() * sizeof(GpuSphere), sizeof(GpuSphere));
-            upload_ssbo(ps.c_tri_b, scene.triangles.data(), scene.triangles.size() * sizeof(GpuTriangle), sizeof(GpuTriangle));
+            upload_ssbo(ps.c_tri_b, t_geom.data(), t_geom.size() * sizeof(TriGeom), sizeof(TriGeom));
+            upload_ssbo(ps.c_tri_shade_b, t_shade.data(), t_shade.size() * sizeof(TriShade), sizeof(TriShade));
             upload_ssbo(ps.c_bvh_b, scene.bvh_nodes.data(), scene.bvh_nodes.size() * sizeof(GpuBvhNode), sizeof(GpuBvhNode));
             upload_ssbo(ps.c_mat_b, scene.materials.data(), scene.materials.size() * sizeof(GpuMaterial), sizeof(GpuMaterial));
             upload_ssbo(ps.c_inst_b, scene.instances.data(), scene.instances.size() * sizeof(GpuInstance), sizeof(GpuInstance));
@@ -594,6 +608,7 @@ std::optional<std::vector<Vec3>> render_scene_gpu_session(
         gl.glBindBufferBase(GL_SHADER_STORAGE_BUFFER, 3, ps.c_bvh_b);
         gl.glBindBufferBase(GL_SHADER_STORAGE_BUFFER, 4, ps.c_mat_b);
         gl.glBindBufferBase(GL_SHADER_STORAGE_BUFFER, 5, ps.c_inst_b);
+        gl.glBindBufferBase(GL_SHADER_STORAGE_BUFFER, 7, ps.c_tri_shade_b);
         gl.glActiveTexture(GL_TEXTURE0);
         glBindTexture(GL_TEXTURE_2D, ps.atlas_tex);
         gl.glUniform1i(gl.glGetUniformLocation(ps.c_prog, "u_tex_atlas"), 0);

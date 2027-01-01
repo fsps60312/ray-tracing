@@ -7,6 +7,7 @@
 #include <GL/glx.h>
 
 #include "platform/platform.h"
+#include "platform/log.h"
 
 #include <cstdio>
 #include <ctime>
@@ -54,7 +55,7 @@ double platform_get_time() noexcept {
 void platform_show_error(std::string_view title, std::string_view message) {
     const std::string title_str(title);
     const std::string msg_str(message);
-    std::fprintf(stderr, "[ERROR] %s: %s\n", title_str.c_str(), msg_str.c_str());
+    rt::log_error(title_str, msg_str);
 }
 
 [[nodiscard]] static std::optional<Key> translate_keysym(KeySym sym) noexcept {
