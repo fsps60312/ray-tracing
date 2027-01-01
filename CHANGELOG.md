@@ -7,6 +7,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+- **Open & closed modeling/rendering Q&A docs (`docs/QA_OPEN.md`, `docs/QA_CLOSED.md`):** Tracked 16 active open questions (`M-01`–`M-09`, `R-01`–`R-07`) and 20 resolved engineering decisions (`C-01`–`C-20`), linked from `docs/README.md`.
+
 ## [0.35.0] - 2027-01-02
 
 ### Added

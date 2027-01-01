@@ -6,6 +6,8 @@ Project architecture documentation, release render gallery, and generated showca
 - `ARCHITECTURE.md` — module index, render dataflow diagram, `GpuSphere`/`GpuCamera` memory layout, porting notes.
 - `DATA_LICENSES.md` — open-data attributions (ODbL v1.0, OGDL v1.0), Taiwan §58 policy, and prohibited sources.
 - `GALLERY.md` — versioned showcase of rendered example scenes with exact settings.
+- `QA_OPEN.md` — living backlog of open modeling, urban-data, rendering, and performance questions (`M-xx`, `R-xx`).
+- `QA_CLOSED.md` — decision log of resolved modeling, rendering, shader, and WebGPU/Wasm Q&As (`C-01`–`C-20`).
 - `TAIPEI_URBAN_RULES.md` — Official Taiwan/Taipei traffic, building, infrastructure, civic lower-bound, and commercial zoning survey & procedural generation spec.
 - [`renders/`](renders/README.md) — generated PNG renders referenced by `GALLERY.md` and root `README.md`.
 
