@@ -15,7 +15,7 @@ import pathlib
 from .coords import meters_to_world, wgs84_to_world_xz
 from .elevated_structures import has_3d_sidewalk
 from .geometry import ObjBuilder, signed_area_2d
-from .loaders import BuildingFootprint, MAJOR_RIVER_CHANNELS, RoadWay, TerrainSampler, TransitNode
+from .loaders import BuildingFootprint, MAJOR_RIVER_CHANNELS, RoadWay, TerrainSampler, TransitNode, UnderpassPortal
 from .road_network import (
     APRON_LIFT,
     CLS_LIFT,
@@ -198,6 +198,8 @@ def build_street_detail_obj(
     park_polys: list[list[tuple[float, float]]] | None = None,
     water_polys: list[list[tuple[float, float]]] | None = None,
     cycleways: list[RoadWay] | None = None,
+    skybridge_terminals: list[tuple[float, float, float, float, bool]] | None = None,
+    underpass_portals: list[UnderpassPortal] | None = None,
 ) -> tuple[int, int, dict[str, str]]:
     """Populate EVERY upgraded intersection and arterial road city-wide using TLAS/BLAS `instance`s.
 
@@ -481,13 +483,8 @@ def build_street_detail_obj(
             rot_in = _rot_pos_x(-ux, -uz)
             rot_sig = _rot_neg_z(-rx, -rz)
 
-            # Tactile paving & corner bollards on BOTH sides of EVERY arm
+            # Corner bollards on BOTH sides of EVERY arm (tactile paving is now baked into RTG1 texture!)
             for side in (-1.0, 1.0):
-                t_tac = side * (hw + 0.008)
-                tx = cx + ux * (s_xw0 + 0.022) + rx * t_tac
-                tz = cz + uz * (s_xw0 + 0.022) + rz * t_tac
-                if not inside_building(tx, tz):
-                    place("tactile_tile_unit.obj", tx, arm_sw_y(tx, tz, ap, arm.hw_class), tz, rot_y=_rot_neg_z(-ux, -uz))
                 t_bol = side * (hw + 0.006)
                 for bi in range(3):
                     sb = s_xw0 + 0.006 + bi * bollard_step * 1.15
@@ -521,19 +518,22 @@ def build_street_detail_obj(
                 place("pedestrian_signal_post.obj", ppx, arm_sw_y(ppx, ppz, ap, arm.hw_class), ppz, rot_y=rot_sig)
                 add_solid(ppx, ppz, 0.010)
 
-            # MOTC road signs (guide / hook-turn / stop / yield / oneway / no-entry / island chevron)
+            # MOTC road signs — front face (-Z) points OUTWARD (+ux, +uz) toward approaching drivers!
             h_arm = _hash_u32(ap_idx, a_idx, 11)
-            rot_face_oncoming = _rot_neg_z(-ux, -uz)
-            if arm.hw_class >= 3:
-                gs_side = 1.0 if (h_arm & 1) == 0 else -1.0
-                gsx = cx + ux * (s_xw0 + 0.008) + rx * gs_side * (hw + 0.015)
-                gsz = cz + uz * (s_xw0 + 0.008) + rz * gs_side * (hw + 0.015)
+            arm_ow_dir = getattr(arm, "oneway_dir", 0)
+            is_outgoing_ow = arm.oneway and arm_ow_dir > 0
+            rot_face_oncoming = _rot_neg_z(ux, uz)
+            rot_face_center = _rot_neg_z(-ux, -uz)
+            if arm.hw_class >= 3 and not is_outgoing_ow:
+                # Place approaching-driver guide/hook-turn sign on driver's right curb (-rx)
+                gsx = cx + ux * (s_xw0 + 0.008) - rx * (hw + 0.015)
+                gsz = cz + uz * (s_xw0 + 0.008) - rz * (hw + 0.015)
                 if not inside_building(gsx, gsz) and not cam_blocked(gsx, gsz, 0.012) and not hits_solid(gsx, gsz, 0.010) and claim_spot(gsx, gsz, 0.035):
                     gs_obj = "sign_hook_turn_tw.obj" if (hw >= 0.06 and (h_arm % 2) == 0) else "sign_guide_crossing_tw.obj"
                     place(gs_obj, gsx, arm_sw_y(gsx, gsz, ap, arm.hw_class), gsz, rot_y=rot_face_oncoming)
                     add_solid(gsx, gsz, 0.010)
                     road_signs_placed += 1
-            if arm.hw_class < max_arm_cls:
+            if arm.hw_class < max_arm_cls and not is_outgoing_ow:
                 syx = cx + ux * (s_xw1 + 0.045) - rx * (hw + 0.014)
                 syz = cz + uz * (s_xw1 + 0.045) - rz * (hw + 0.014)
                 if not inside_building(syx, syz) and not cam_blocked(syx, syz, 0.012) and not hits_solid(syx, syz, 0.010) and claim_spot(syx, syz, 0.035):
@@ -542,13 +542,26 @@ def build_street_detail_obj(
                     add_solid(syx, syz, 0.010)
                     road_signs_placed += 1
             if arm.oneway:
-                owx = cx + ux * (s_xw1 + 0.030) + rx * (hw + 0.014)
-                owz = cz + uz * (s_xw1 + 0.030) + rz * (hw + 0.014)
-                if not inside_building(owx, owz) and not cam_blocked(owx, owz, 0.012) and not hits_solid(owx, owz, 0.010) and claim_spot(owx, owz, 0.035):
-                    place("sign_oneway_tw.obj" if (h_arm & 2) == 0 else "sign_no_entry_tw.obj",
-                          owx, arm_sw_y(owx, owz, ap, arm.hw_class), owz, rot_y=rot_face_oncoming)
-                    add_solid(owx, owz, 0.010)
-                    road_signs_placed += 1
+                if is_outgoing_ow:
+                    # Outgoing one-way: NO ENTRY faces wrong-way traffic trying to enter from outside (+ux, +uz)
+                    owx = cx + ux * (s_xw1 + 0.030) - rx * (hw + 0.014)
+                    owz = cz + uz * (s_xw1 + 0.030) - rz * (hw + 0.014)
+                    if not inside_building(owx, owz) and not cam_blocked(owx, owz, 0.012) and not hits_solid(owx, owz, 0.010) and claim_spot(owx, owz, 0.035):
+                        place("sign_no_entry_tw.obj", owx, arm_sw_y(owx, owz, ap, arm.hw_class), owz, rot_y=rot_face_oncoming)
+                        add_solid(owx, owz, 0.010)
+                        road_signs_placed += 1
+                else:
+                    # Incoming one-way: ONE WAY faces approaching drivers (+ux, +uz) OR NO ENTRY faces intersection center (-ux, -uz)
+                    use_ow = (h_arm & 2) == 0
+                    s_side = -1.0 if use_ow else 1.0
+                    owx = cx + ux * (s_xw1 + 0.030) + rx * s_side * (hw + 0.014)
+                    owz = cz + uz * (s_xw1 + 0.030) + rz * s_side * (hw + 0.014)
+                    if not inside_building(owx, owz) and not cam_blocked(owx, owz, 0.012) and not hits_solid(owx, owz, 0.010) and claim_spot(owx, owz, 0.035):
+                        place("sign_oneway_tw.obj" if use_ow else "sign_no_entry_tw.obj",
+                              owx, arm_sw_y(owx, owz, ap, arm.hw_class), owz,
+                              rot_y=rot_face_oncoming if use_ow else rot_face_center)
+                        add_solid(owx, owz, 0.010)
+                        road_signs_placed += 1
             if arm.hw_class >= 4 and not arm.oneway and hw >= 0.09:
                 chx = cx + ux * (s_xw0 - 0.006)
                 chz = cz + uz * (s_xw0 - 0.006)
@@ -593,29 +606,31 @@ def build_street_detail_obj(
                     if not inside_building(rx_g, rz_g) and not cam_blocked(rx_g, rz_g, 0.012) and claim_spot(rx_g, rz_g, 0.04):
                         place("street_barrier_rail.obj", rx_g, arm_sw_y(rx_g, rz_g, ap, arm.hw_class), rz_g, rot_y=rot_arm)
 
-            # Lane arrow + drain grate + manhole cover on every arm approach
-            la_t = -hw * 0.45 if not arm.oneway else 0.0
-            ax_l = cx + ux * (s_xw1 + 0.095) + rx * la_t
-            az_l = cz + uz * (s_xw1 + 0.095) + rz * la_t
-            place("lane_arrow_unit.obj", ax_l, arm_road_y(ax_l, az_l, ap, arm.hw_class), az_l, rot_y=rot_in)
-            dgx = cx + ux * (s_xw1 + 0.042) + rx * (hw - 0.006)
-            dgz = cz + uz * (s_xw1 + 0.042) + rz * (hw - 0.006)
-            place("drain_grate_unit.obj", dgx, arm_road_y(dgx, dgz, ap, arm.hw_class), dgz, rot_y=rot_arm)
-            if a_idx == 0:
-                mhx = cx + ux * (s_xw1 + 0.14) + rx * (hw * 0.18)
-                mhz = cz + uz * (s_xw1 + 0.14) + rz * (hw * 0.18)
-                place("manhole_cover_unit.obj", mhx, arm_road_y(mhx, mhz, ap, arm.hw_class), mhz)
+            # Flat ground decals (lane arrows, drain grates, manhole covers) now live in RTG1 texture (zero z-fighting!).
 
-            # Waiting taxis / sedans / SUVs / buses / scooters at stop lines (deterministic per real intersection)
-            if not arm.oneway and (h_arm % 3) != 2:
+            # Waiting taxis / sedans / SUVs / buses / scooters at stop lines (right-hand traffic; skip outgoing one-way!)
+            if not is_outgoing_ow and (h_arm % 3) != 2:
                 s_veh = s_xw1 + 0.088
-                t_veh = -hw * 0.45
                 v_obj = ("sedan_taxi_taipei.obj", "sedan_car_taipei.obj", "suv_van_taipei.obj", "city_bus_taipei.obj")[(h_arm >> 4) % 4]
                 if v_obj == "city_bus_taipei.obj":
                     if hw < 0.095:
                         v_obj = "suv_van_taipei.obj"
                     else:
                         s_veh += 0.032  # keep 11.2 m bus front bumper behind crosswalk stop bar
+                if arm.oneway:
+                    # Incoming one-way arm: valid lanes span full width; buses stay in outer right (-rx) lane
+                    if hw >= 0.050:
+                        t_veh = -hw * 0.55 if v_obj == "city_bus_taipei.obj" else hw * (-0.55, 0.0, 0.55)[(h_arm >> 6) % 3]
+                    else:
+                        t_veh = 0.0
+                    t_sc = -hw * 0.55 if hw >= 0.050 else 0.0
+                else:
+                    # Two-way arm: approaching traffic uses driver's right (-rx); buses & scooters take outer lane
+                    if hw >= 0.065:
+                        t_veh = -hw * 0.72 if v_obj == "city_bus_taipei.obj" else -hw * (0.72 if ((h_arm >> 6) & 1) == 0 else 0.28)
+                    else:
+                        t_veh = -hw * 0.45
+                    t_sc = -hw * 0.72 if hw >= 0.065 else -hw * 0.45
                 vx = cx + ux * s_veh + rx * t_veh
                 vz = cz + uz * s_veh + rz * t_veh
                 bus_ok = True
@@ -627,18 +642,18 @@ def build_street_detail_obj(
                     place(v_obj, vx, arm_road_y(vx, vz, ap, arm.hw_class), vz, rot_y=rot_in)
                     add_solid(vx, vz, 0.026 if v_obj != "city_bus_taipei.obj" else 0.042)
                 # Commuter scooter waiting ahead in scooter box
-                scx = cx + ux * (s_xw1 + 0.038) + rx * (-hw * 0.35)
-                scz = cz + uz * (s_xw1 + 0.038) + rz * (-hw * 0.35)
+                scx = cx + ux * (s_xw1 + 0.038) + rx * t_sc
+                scz = cz + uz * (s_xw1 + 0.038) + rz * t_sc
                 if not in_drive_corridor(scx, scz, 0.020) and not cam_blocked(scx, scz, 0.025) and not hits_solid(scx, scz, 0.014):
                     place("scooter_taipei.obj", scx, arm_road_y(scx, scz, ap, arm.hw_class), scz, rot_y=rot_in)
 
-            # Overhead directional gantry & MRT entrance canopy on major primary boulevards
-            if arm.hw_class >= 4 and hw >= 0.115 and (h_arm % 11) == 0:
+            # Overhead directional gantry (and fallback MRT entrance only when real OSM transit_data is absent)
+            if arm.hw_class >= 4 and hw >= 0.115 and (h_arm % 11) == 0 and not is_outgoing_ow:
                 gx_s = cx + ux * (s_xw1 + 0.17)
                 gz_s = cz + uz * (s_xw1 + 0.17)
                 if not cam_blocked(gx_s, gz_s, 0.06):
                     place("overhead_gantry_sign.obj", gx_s, arm_sw_y(gx_s, gz_s, ap, arm.hw_class), gz_s, rot_y=rot_in)
-            if arm.hw_class >= 4 and (h_arm % 29) == 0:
+            if transit_data is None and arm.hw_class >= 4 and (h_arm % 29) == 0:
                 mx_e = cx + ux * (s_xw1 + 0.14) + rx * (hw + 0.036)
                 mz_e = cz + uz * (s_xw1 + 0.14) + rz * (hw + 0.036)
                 if not inside_building(mx_e, mz_e) and not cam_blocked(mx_e, mz_e, 0.05) and not hits_solid(mx_e, mz_e, 0.032) and claim_spot(mx_e, mz_e, 0.12):
@@ -815,18 +830,35 @@ def build_street_detail_obj(
                 s += shelter_step
             acc_sh = s - seg_len
 
-            # Distributed vehicles (taxis, sedans, SUVs, buses, scooters) along active lanes city-wide
+            # Distributed vehicles (taxis, sedans, SUVs, buses, scooters) respecting Taiwan right-hand & one-way rules
             s = acc_veh
             while s <= seg_len:
                 px, pz = ax + ux * s, az + uz * s
                 if not _near_river(px, pz) and not in_any_apron(px, pz, 0.08):
                     h = _hash_u32(r_idx, i, int(s * 50) + 19)
-                    side = -1.0 if (oneway or (h & 1) == 0) else 1.0
-                    vx = px + rx * side * (hw * 0.48)
-                    vz = pz + rz * side * (hw * 0.48)
                     v_obj = ("sedan_taxi_taipei.obj", "sedan_car_taipei.obj", "suv_van_taipei.obj", "scooter_taipei.obj", "city_bus_taipei.obj")[h % 5]
                     if v_obj == "city_bus_taipei.obj" and hw < 0.095:
                         v_obj = "suv_van_taipei.obj"
+                    is_outer_only = v_obj in ("city_bus_taipei.obj", "scooter_taipei.obj")
+                    if oneway:
+                        # Oneway OSM polylines run forward (+ux, +uz) -> ALWAYS rot_dir!
+                        v_rot = rot_dir
+                        if hw >= 0.050:
+                            t_off = hw * 0.60 if is_outer_only else hw * (-0.60, 0.0, 0.60)[(h >> 4) % 3]
+                        elif hw >= 0.033:
+                            t_off = hw * 0.42 if is_outer_only else hw * (-0.42, 0.42)[(h >> 4) & 1]
+                        else:
+                            t_off = 0.0
+                    else:
+                        # Two-way Taiwan right-hand traffic: side=+1 -> +rx (right of +u), side=-1 -> -rx (right of -u)
+                        side = 1.0 if (h & 1) == 0 else -1.0
+                        v_rot = rot_dir if side > 0 else rot_rev
+                        if hw >= 0.065:
+                            t_off = side * hw * (0.72 if is_outer_only else (0.72 if ((h >> 4) & 1) == 0 else 0.28))
+                        else:
+                            t_off = side * hw * 0.48
+                    vx = px + rx * t_off
+                    vz = pz + rz * t_off
                     bus_ok = True
                     if v_obj == "city_bus_taipei.obj":
                         if (hits_solid(vx + ux * 0.042, vz + uz * 0.042, 0.024)
@@ -835,7 +867,7 @@ def build_street_detail_obj(
                                 or in_any_apron(vx - ux * 0.042, vz - uz * 0.042, 0.04)):
                             bus_ok = False
                     if bus_ok and not in_drive_corridor(vx, vz, 0.030) and not cam_blocked(vx, vz, 0.035) and not hits_solid(vx, vz, 0.028) and claim_spot(vx, vz, 0.07):
-                        place(v_obj, vx, mesh_y(vx, vz) + lift, vz, rot_y=rot_dir if side > 0 else rot_rev)
+                        place(v_obj, vx, mesh_y(vx, vz) + lift, vz, rot_y=v_rot)
                         add_solid(vx, vz, 0.028 if v_obj != "city_bus_taipei.obj" else 0.042)
                 s += vehicle_step
             acc_veh = s - seg_len
@@ -907,8 +939,10 @@ def build_street_detail_obj(
                             rs_obj = ("sign_speed_50_tw.obj", "sign_no_parking_tw.obj", "sign_warn_signal_tw.obj")[hs % 3]
                         else:
                             rs_obj = "sign_no_parking_tw.obj"
+                        # Front face (-Z) ALWAYS faces approaching drivers in that lane!
+                        face_dx, face_dz = (-ux, -uz) if (oneway or side > 0) else (ux, uz)
                         place(rs_obj, sx_p, mesh_y(sx_p, sz_p) + lift + sw_h, sz_p,
-                              rot_y=_rot_neg_z(-side * rx, -side * rz) if rs_obj == "sign_oneway_tw.obj" else _rot_neg_z(ux if side > 0 else -ux, uz if side > 0 else -uz))
+                              rot_y=_rot_neg_z(face_dx, face_dz))
                         add_solid(sx_p, sz_p, 0.010)
                         road_signs_placed += 1
                 s += sign_step
@@ -954,21 +988,92 @@ def build_street_detail_obj(
                             best = (d, qx, qz, ux, uz, hwc, flg, wm, sw3d)
             return best
 
-        # Underground MRT glass-and-steel entrance canopies
-        for ent in mrt_entrances:
+        # Varied underground MRT exits: curved glass vault, modern box pavilion, open granite stairwell & accessible glass elevator
+        mrt_exit_counts = {"vault": 0, "box": 0, "open": 0, "elevator": 0}
+        for ei_m, ent in enumerate(mrt_entrances):
             ex, ez = ent.pos_xz
-            if inside_building(ex, ez) or cam_blocked(ex, ez, 0.04) or _near_river(ex, ez):
+            if inside_building(ex, ez) or in_any_carriageway(ex, ez, 0.005) or cam_blocked(ex, ez, 0.04) or _near_river(ex, ez):
                 continue
             hit = nearest_road(ex, ez, max_d=0.45)
             rot = 0.0
+            rot_face_rd = 0.0
+            ux_e, uz_e = 1.0, 0.0
             y_e = mesh_y(ex, ez)
+            wm_e = 16.0
             if hit is not None:
-                _, _, _, ux, uz, _, _, _, sw3d = hit
-                rot = _rot_pos_x(ux, uz)
+                _, qx_e, qz_e, ux_e, uz_e, _, _, wm_e, sw3d = hit
+                rx_e, rz_e = -uz_e, ux_e
+                side_e = 1.0 if ((ex - qx_e) * rx_e + (ez - qz_e) * rz_e) >= 0.0 else -1.0
+                rot = _rot_pos_x(ux_e, uz_e)
+                rot_face_rd = _rot_neg_z(-side_e * rx_e, -side_e * rz_e)
                 if sw3d:
                     y_e += 0.0015
-            place("mrt_entrance_canopy.obj", ex, y_e, ez, rot_y=rot)
-            add_solid(ex, ez, 0.035)
+            if not claim_spot(ex, ez, 0.045):
+                continue
+            he = _hash_u32(ei_m, int(ex * 100), int(ez * 100))
+            if getattr(ent, "is_elevator", False):
+                place("mrt_exit_elevator.obj", ex, y_e, ez, rot_y=rot_face_rd)
+                add_solid(ex, ez, 0.020)
+                mrt_exit_counts["elevator"] += 1
+            else:
+                lcol_e = getattr(ent, "line_color", "")
+                if wm_e < 14.0 or (he % 4) == 0:
+                    ex_obj = "mrt_exit_open_stair.obj"
+                    mrt_exit_counts["open"] += 1
+                elif lcol_e in ("red", "green", "yellow") or (he % 3) == 1:
+                    ex_obj = "mrt_exit_box_canopy.obj"
+                    mrt_exit_counts["box"] += 1
+                else:
+                    ex_obj = "mrt_entrance_canopy.obj"
+                    mrt_exit_counts["vault"] += 1
+                place(ex_obj, ex, y_e, ez, rot_y=rot)
+                add_solid(ex, ez, 0.035)
+                # Adjacent accessible glass elevator kiosk at wheelchair=yes exits on wide corridors
+                if getattr(ent, "wheelchair", "") == "yes" and wm_e >= 16.0:
+                    elx, elz = ex + ux_e * 0.048, ez + uz_e * 0.048
+                    if (not inside_building(elx, elz) and not in_any_carriageway(elx, elz, 0.005)
+                            and not cam_blocked(elx, elz, 0.03) and not hits_solid(elx, elz, 0.018)
+                            and claim_spot(elx, elz, 0.035)):
+                        place("mrt_exit_elevator.obj", elx, y_e, elz, rot_y=rot_face_rd)
+                        add_solid(elx, elz, 0.018)
+                        mrt_exit_counts["elevator"] += 1
+
+        # Grounded pedestrian overpass stair towers at free layer==1 skybridge terminal endpoints
+        overpass_stairs_placed = 0
+        if skybridge_terminals:
+            for sbx, sbz, sux, suz, _cov in skybridge_terminals:
+                tx_s, tz_s = sbx + sux * 0.032, sbz + suz * 0.032
+                if (inside_building(tx_s, tz_s) or in_any_carriageway(tx_s, tz_s, 0.004)
+                        or in_drive_corridor(tx_s, tz_s, 0.025) or cam_blocked(tx_s, tz_s, 0.04)
+                        or _near_river(tx_s, tz_s) or hits_solid(tx_s, tz_s, 0.024)
+                        or not claim_spot(tx_s, tz_s, 0.05)):
+                    continue
+                # Top deck (+X) connects to bridge end; stairs descend outward (-X -> +sux, +suz)
+                place("overpass_stair_tower.obj", tx_s, mesh_y(tx_s, tz_s), tz_s, rot_y=_rot_pos_x(-sux, -suz))
+                add_solid(tx_s, tz_s, 0.026)
+                overpass_stairs_placed += 1
+
+        # Real OSM pedestrian underpass portals (人行地下道)
+        underpasses_placed = 0
+        if underpass_portals:
+            for up in underpass_portals:
+                ux_p, uz_p = up.pos_xz
+                dux, duz = up.dir_xz
+                if (inside_building(ux_p, uz_p) or in_any_carriageway(ux_p, uz_p, 0.004)
+                        or in_drive_corridor(ux_p, uz_p, 0.025) or cam_blocked(ux_p, uz_p, 0.04)
+                        or _near_river(ux_p, uz_p) or hits_solid(ux_p, uz_p, 0.024)
+                        or not claim_spot(ux_p, uz_p, 0.05)):
+                    continue
+                hit_u = nearest_road(ux_p, uz_p, max_d=0.35)
+                y_u = mesh_y(ux_p, uz_p) + (0.0015 if (hit_u is not None and hit_u[8]) else 0.0)
+                place("ped_underpass_entry.obj", ux_p, y_u, uz_p, rot_y=_rot_pos_x(-dux, -duz))
+                add_solid(ux_p, uz_p, 0.028)
+                underpasses_placed += 1
+        print(
+            f"[street_detail] transit: mrt_exits(vault={mrt_exit_counts['vault']},box={mrt_exit_counts['box']},"
+            f"open={mrt_exit_counts['open']},elevator={mrt_exit_counts['elevator']}), "
+            f"overpass_stairs={overpass_stairs_placed}, underpasses={underpasses_placed}"
+        )
 
         # Bus stations (major terminals/hubs -> long-corridor bus island canopy)
         for bs in bus_stations:
@@ -1090,8 +1195,9 @@ def build_street_detail_obj(
                                 and not inside_building(sx_p, sz_p) and not in_no_park_zone(sx_p, sz_p)
                                 and not cam_blocked(sx_p, sz_p, 0.015)
                                 and not hits_solid(sx_p, sz_p, 0.014) and claim_spot(sx_p, sz_p, 0.045)):
+                            ow_al = (rw.flags & 2) != 0
                             place("scooter_taipei.obj", sx_p, mesh_y(sx_p, sz_p) + road_lift, sz_p,
-                                  rot_y=rot_dir if side > 0 else rot_rev)
+                                  rot_y=rot_dir if (ow_al or side > 0) else rot_rev)
                             add_solid(sx_p, sz_p, 0.012)
                             alley_scooters += 1
                     s += 0.32
@@ -1361,15 +1467,19 @@ def build_street_detail_obj(
             if (not inside_building(wsx, wsz) and not in_any_carriageway(wsx, wsz, 0.004)
                     and not in_drive_corridor(wsx, wsz, 0.018)
                     and not cam_blocked(wsx, wsz, 0.014) and not hits_solid(wsx, wsz, 0.010)):
-                place("sign_warn_ped_tw.obj", wsx, mesh_y(wsx, wsz) + road_lift, wsz, rot_y=_rot_neg_z(fx_e, fz_e))
+                place("sign_warn_ped_tw.obj", wsx, mesh_y(wsx, wsz) + road_lift, wsz, rot_y=_rot_neg_z(nz_e, -nx_e))
                 add_solid(wsx, wsz, 0.010)
                 road_signs_placed += 1
-        # Opportunistically park an ambulance parallel to the curb at hospitals & fire stations
+        # Opportunistically park an ambulance parallel to the curb at hospitals & fire stations (right-hand flow)
         if role in ("hospital", "fire_station") and not is_backfill:
             amx, amz = emx + nx_e * 0.048 + fx_e * 0.026, emz + nz_e * 0.048 + fz_e * 0.026
-            if (not inside_building(amx, amz) and not in_drive_corridor(amx, amz, 0.030) and not cam_blocked(amx, amz, 0.04)
+            if (not inside_building(amx, amz) and not in_any_carriageway(amx, amz, 0.003)
+                    and not in_drive_corridor(amx, amz, 0.030) and not cam_blocked(amx, amz, 0.04)
                     and not hits_solid(amx, amz, 0.024) and claim_spot(amx, amz, 0.08)):
-                place("civic_ambulance_taipei.obj", amx, mesh_y(amx, amz) + road_lift, amz, rot_y=_rot_pos_x(fx_e, fz_e))
+                # In Taiwan right-hand traffic, when building faces outward (+nx, +nz), road lies at +n;
+                # curbside lane adjacent to building flows along (-nz, +nx).
+                amb_dx, amb_dz = -nz_e, nx_e
+                place("civic_ambulance_taipei.obj", amx, mesh_y(amx, amz) + road_lift, amz, rot_y=_rot_pos_x(amb_dx, amb_dz))
                 add_solid(amx, amz, 0.024)
         return True
 

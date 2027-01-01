@@ -389,26 +389,98 @@ void draw_lane_arrow_aa(uint8_t* rgba, int w, int h,
         }
     }
     if (kind == 1) {
-        // Left-turn arm (facing oncoming traffic, left is +rx)
+        // Left-turn arm (facing oncoming traffic along (fx, fy), +t is driver's RIGHT, -t is driver's LEFT)
         draw_oriented_rect_aa(rgba, w, h, clip_y0, clip_y1, ax, ay, fx, fy,
-                              0.2f * ppm, 0.85f * ppm, 0.0f, 0.85f * ppm, r, g, b, a);
+                              0.2f * ppm, 0.85f * ppm, -0.85f * ppm, 0.0f, r, g, b, a);
         for (int k = 0; k < 4; ++k) {
-            const float v0 = (0.80f + static_cast<float>(k) * 0.18f) * ppm;
-            const float v1 = v0 + 0.22f * ppm;
+            const float v0 = (-0.80f - static_cast<float>(k) * 0.18f) * ppm;
+            const float v1 = v0 - 0.22f * ppm;
             const float hh = (0.52f - static_cast<float>(k) * 0.11f) * ppm;
             draw_oriented_rect_aa(rgba, w, h, clip_y0, clip_y1, ax, ay, fx, fy,
-                                  0.52f * ppm - hh, 0.52f * ppm + hh, v0, v1, r, g, b, a);
+                                  0.52f * ppm - hh, 0.52f * ppm + hh, v1, v0, r, g, b, a);
         }
     } else if (kind == 2) {
-        // Right-turn branch (facing oncoming traffic, right is -rx)
+        // Right-turn branch (facing oncoming traffic along (fx, fy), +t is driver's RIGHT)
         draw_oriented_rect_aa(rgba, w, h, clip_y0, clip_y1, ax, ay, fx, fy,
-                              -0.45f * ppm, 0.12f * ppm, -0.82f * ppm, 0.0f, r, g, b, a);
+                              -0.45f * ppm, 0.12f * ppm, 0.0f, 0.82f * ppm, r, g, b, a);
         for (int k = 0; k < 4; ++k) {
-            const float v0 = (-0.82f - static_cast<float>(k) * 0.18f) * ppm;
-            const float v1 = v0 - 0.22f * ppm;
+            const float v0 = (0.82f + static_cast<float>(k) * 0.18f) * ppm;
+            const float v1 = v0 + 0.22f * ppm;
             const float hh = (0.48f - static_cast<float>(k) * 0.10f) * ppm;
             draw_oriented_rect_aa(rgba, w, h, clip_y0, clip_y1, ax, ay, fx, fy,
-                                  -0.16f * ppm - hh, -0.16f * ppm + hh, v1, v0, r, g, b, a);
+                                  -0.16f * ppm - hh, -0.16f * ppm + hh, v0, v1, r, g, b, a);
+        }
+    }
+}
+
+// Texture-first curbside slotted cast-iron storm-drain grate (側溝水溝蓋: 1.20 m x 0.42 m)
+void draw_drain_grate_aa(uint8_t* rgba, int w, int h,
+                         int clip_y0, int clip_y1,
+                         float cx, float cy, float ux, float uy,
+                         float s_center, float t_center, float ppm,
+                         const uint16_t* owner = nullptr, int owner_row_off = 0, uint16_t my_id = 0u) noexcept {
+    if (ppm < 3.5f) return;
+    const float hs = 0.60f * ppm;
+    const float ht = 0.21f * ppm;
+    if (owner != nullptr) {
+        draw_oriented_rect_aa_masked(rgba, w, h, clip_y0, clip_y1, cx, cy, ux, uy,
+                                     s_center - hs, s_center + hs, t_center - ht, t_center + ht,
+                                     52.0f, 54.0f, 56.0f, 0.96f, owner, owner_row_off, my_id);
+        for (int si = -2; si <= 2; ++si) {
+            const float ss = s_center + static_cast<float>(si) * 0.20f * ppm;
+            const float sh = 0.042f * ppm;
+            draw_oriented_rect_aa_masked(rgba, w, h, clip_y0, clip_y1, cx, cy, ux, uy,
+                                         ss - sh, ss + sh, t_center - ht * 0.72f, t_center + ht * 0.72f,
+                                         20.0f, 21.0f, 23.0f, 0.95f, owner, owner_row_off, my_id);
+        }
+    } else {
+        draw_oriented_rect_aa(rgba, w, h, clip_y0, clip_y1, cx, cy, ux, uy,
+                              s_center - hs, s_center + hs, t_center - ht, t_center + ht,
+                              52.0f, 54.0f, 56.0f, 0.96f);
+        for (int si = -2; si <= 2; ++si) {
+            const float ss = s_center + static_cast<float>(si) * 0.20f * ppm;
+            const float sh = 0.042f * ppm;
+            draw_oriented_rect_aa(rgba, w, h, clip_y0, clip_y1, cx, cy, ux, uy,
+                                  ss - sh, ss + sh, t_center - ht * 0.72f, t_center + ht * 0.72f,
+                                  20.0f, 21.0f, 23.0f, 0.95f);
+        }
+    }
+}
+
+// Texture-first circular cast-iron street manhole cover (人孔蓋: 0.78 m dia)
+void draw_manhole_cover_aa(uint8_t* rgba, int w, int h,
+                           int clip_y0, int clip_y1,
+                           float mx, float my, float ppm,
+                           const uint16_t* owner = nullptr, int owner_row_off = 0, uint16_t my_id = 0u) noexcept {
+    if (ppm < 3.5f) return;
+    const float r_out = 0.39f * ppm;
+    const float r_mid = 0.31f * ppm;
+    const float r_in = 0.14f * ppm;
+    const int min_x = std::max(0, static_cast<int>(std::floor(mx - r_out - 1.5f)));
+    const int max_x = std::min(w - 1, static_cast<int>(std::ceil(mx + r_out + 1.5f)));
+    const int min_y = std::max(clip_y0, static_cast<int>(std::floor(my - r_out - 1.5f)));
+    const int max_y = std::min(clip_y1 - 1, static_cast<int>(std::ceil(my + r_out + 1.5f)));
+    if (min_x > max_x || min_y > max_y) return;
+    for (int py = min_y; py <= max_y; ++py) {
+        const float dy = (static_cast<float>(py) + 0.5f) - my;
+        const size_t row_i = (owner != nullptr) ? static_cast<size_t>(py - owner_row_off) * static_cast<size_t>(w) : 0u;
+        for (int px = min_x; px <= max_x; ++px) {
+            if (owner != nullptr) {
+                const uint16_t cur = owner[row_i + static_cast<size_t>(px)];
+                if (cur != 0u && cur != my_id) continue;
+            }
+            const float dx = (static_cast<float>(px) + 0.5f) - mx;
+            const float dist = std::hypot(dx, dy);
+            const float cov = clamp01(r_out + 0.5f - dist);
+            if (cov <= 0.01f) continue;
+            float cr = 58.0f, cg = 60.0f, cb = 62.0f;
+            if (dist > r_mid) {
+                cr = 34.0f; cg = 36.0f; cb = 38.0f; // dark collar ring
+            } else if (std::fabs(dist - r_in) < std::max(0.45f, 0.03f * ppm) ||
+                       (dist > r_in && (std::fabs(dx) < 0.035f * ppm || std::fabs(dy) < 0.035f * ppm))) {
+                cr = 74.0f; cg = 76.0f; cb = 78.0f; // cast relief rib
+            }
+            blend_px(rgba, w, h, px, py, cr, cg, cb, cov * 0.94f);
         }
     }
 }
@@ -501,6 +573,7 @@ struct LocalArm {
     float width_m;
     uint8_t cls;
     bool oneway;
+    int8_t oneway_dir; // 0=two-way, +1=outgoing from center, -1=incoming toward center
 };
 
 struct LocalJunc {
@@ -534,6 +607,8 @@ std::vector<LocalArm> cluster_local_arms(const std::vector<LocalArm>& raw) {
         float sx = 0.0f, sz = 0.0f;
         uint8_t max_c = 0u;
         int ow_cnt = 0;
+        bool has_out = false;
+        bool has_in = false;
         float max_w = 0.0f;
         for (const auto& a : g) {
             const float wt = static_cast<float>(a.cls + 1u);
@@ -541,15 +616,24 @@ std::vector<LocalArm> cluster_local_arms(const std::vector<LocalArm>& raw) {
             sz += std::sin(a.angle) * wt;
             max_c = std::max(max_c, a.cls);
             max_w = std::max(max_w, a.width_m);
-            if (a.oneway) ++ow_cnt;
+            if (a.oneway) {
+                ++ow_cnt;
+                if (a.oneway_dir > 0) has_out = true;
+                else if (a.oneway_dir < 0) has_in = true;
+            }
         }
         float w_m = max_w;
-        bool ow = (ow_cnt == static_cast<int>(g.size()));
-        if (g.size() >= 2u && ow_cnt >= 2) {
+        bool ow = false;
+        int8_t ow_dir = 0;
+        if (g.size() >= 2u && ow_cnt >= 2 && has_out && has_in) {
             w_m = std::min(38.0f, g[0].width_m + g[1].width_m + 3.0f);
             ow = false;
+            ow_dir = 0;
+        } else if (ow_cnt == static_cast<int>(g.size()) && (has_out != has_in)) {
+            ow = true;
+            ow_dir = has_out ? static_cast<int8_t>(1) : static_cast<int8_t>(-1);
         }
-        out.push_back(LocalArm{std::atan2(sz, sx), w_m, max_c, ow});
+        out.push_back(LocalArm{std::atan2(sz, sx), w_m, max_c, ow, ow_dir});
     }
     std::sort(out.begin(), out.end(), [](const LocalArm& a, const LocalArm& b) {
         return a.angle < b.angle;
@@ -989,12 +1073,12 @@ std::optional<ImageRgba8> rasterize_rtg_decoded(const RtgDecoded& decoded,
         std::map<std::pair<int, int>, std::array<float, 3>> sums;
         const float pad_j = 0.65f;
 
-        auto push_arm = [&](float wx, float wz, float dx, float dz, const RtgRoad& rd) {
+        auto push_arm = [&](float wx, float wz, float dx, float dz, const RtgRoad& rd, int8_t ow_dir) {
             const float el = std::hypot(dx, dz);
             if (el < 0.025f) return;
             const auto key = std::make_pair(static_cast<int>(std::lround(wx / kCell)),
                                             static_cast<int>(std::lround(wz / kCell)));
-            buckets[key].push_back(LocalArm{std::atan2(dz, dx), rd.width_m, rd.hw_class, (rd.flags & 2u) != 0u});
+            buckets[key].push_back(LocalArm{std::atan2(dz, dx), rd.width_m, rd.hw_class, (rd.flags & 2u) != 0u, ow_dir});
             auto& s = sums[key];
             s[0] += wx; s[1] += wz; s[2] += 1.0f;
         };
@@ -1002,16 +1086,17 @@ std::optional<ImageRgba8> rasterize_rtg_decoded(const RtgDecoded& decoded,
         for (const auto& rd : roads) {
             if (rd.hw_class < 1u || rd.hw_class >= 6u || (rd.flags & 1u) != 0u) continue;
             if (static_cast<uint64_t>(rd.pt_offset) + rd.pt_count > hdr.total_points || rd.pt_count < 2u) continue;
+            const bool is_ow = (rd.flags & 2u) != 0u;
             for (uint16_t i = 0u; i < rd.pt_count; ++i) {
                 const auto [wx, wz] = get_world(rd.pt_offset + i);
                 if (wx < sub_x0 - pad_j || wx > sub_x1 + pad_j || wz < sub_z0 - pad_j || wz > sub_z1 + pad_j) continue;
                 if (i + 1u < rd.pt_count) {
                     const auto [nx, nz] = get_world(rd.pt_offset + i + 1u);
-                    push_arm(wx, wz, nx - wx, nz - wz, rd);
+                    push_arm(wx, wz, nx - wx, nz - wz, rd, is_ow ? static_cast<int8_t>(1) : static_cast<int8_t>(0));
                 }
                 if (i > 0u) {
                     const auto [px, pz] = get_world(rd.pt_offset + i - 1u);
-                    push_arm(wx, wz, px - wx, pz - wz, rd);
+                    push_arm(wx, wz, px - wx, pz - wz, rd, is_ow ? static_cast<int8_t>(-1) : static_cast<int8_t>(0));
                 }
             }
         }
@@ -1568,6 +1653,30 @@ std::optional<ImageRgba8> rasterize_rtg_decoded(const RtgDecoded& decoded,
                             draw_oriented_rect_aa_masked(rgba, sz, sz, y0_strip, y1_strip, rs.x0, rs.y0, ux, uy, s - pw_hw, s + pw_hw, st_out, st_in, 232.0f, 232.0f, 226.0f, 0.82f, owner_ptr, y0_strip, rs.my_id);
                         }
                     }
+                    if (fine_street_mode && cls >= 2u && cls <= 5u && len >= 14.0f * px_per_meter) {
+                        // Texture-first curbside storm-drain grates (every 28 m) & manhole covers (every 44 m)
+                        const float ux_d = dx / len, uy_d = dy / len;
+                        const float dg_step = 28.0f * px_per_meter;
+                        const float dg_off0 = (static_cast<float>(rs.my_id % 7u) * 3.0f + 7.0f) * px_per_meter;
+                        for (float sd = dg_off0; sd <= len - 5.0f * px_per_meter; sd += dg_step) {
+                            for (const float side_d : {-1.0f, 1.0f}) {
+                                if (oneway && cls >= 3u && side_d < 0.0f) continue;
+                                const float tc_d = side_d * (rs.half_w_m - 0.34f) * px_per_meter;
+                                draw_drain_grate_aa(rgba, sz, sz, y0_strip, y1_strip, rs.x0, rs.y0, ux_d, uy_d,
+                                                    sd, tc_d, px_per_meter, owner_ptr, y0_strip, rs.my_id);
+                            }
+                        }
+                        const float mh_step = 44.0f * px_per_meter;
+                        const float mh_off0 = (static_cast<float>(rs.my_id % 11u) * 3.5f + 10.0f) * px_per_meter;
+                        const float mh_side = ((rs.my_id & 1u) == 0u) ? 1.0f : -1.0f;
+                        const float mh_t = mh_side * (rs.half_w_m * 0.22f) * px_per_meter;
+                        for (float sm = mh_off0; sm <= len - 6.0f * px_per_meter; sm += mh_step) {
+                            draw_manhole_cover_aa(rgba, sz, sz, y0_strip, y1_strip,
+                                                  rs.x0 + ux_d * sm + nx * mh_t,
+                                                  rs.y0 + uy_d * sm + ny * mh_t,
+                                                  px_per_meter, owner_ptr, y0_strip, rs.my_id);
+                        }
+                    }
                     if (fine_street_mode) {
                         // MOTC 車道線: 4 m dash, 6 m gap, 10 cm wide
                         const float d_len = 4.0f * px_per_meter;
@@ -1659,6 +1768,7 @@ std::optional<ImageRgba8> rasterize_rtg_decoded(const RtgDecoded& decoded,
                     // MOTC Art. 163 & Art. 159-1: White "慢" stencil + visual speed-reduction bars (視覺化減速標線)
                     if (fine_street_mode && jc.max_c == 2u) {
                         for (const auto& a : jc.arms) {
+                            if (a.oneway && a.oneway_dir > 0) continue; // outgoing one-way exit leg
                             const float ux = std::cos(a.angle);
                             const float uy = std::sin(a.angle);
                             const float rx = -uy, ry = ux;
@@ -1686,6 +1796,7 @@ std::optional<ImageRgba8> rasterize_rtg_decoded(const RtgDecoded& decoded,
                     }
                     continue;
                 }
+                bool first_arm_mh = true;
                 for (const auto& a : jc.arms) {
                     const float ux = std::cos(a.angle);
                     const float uy = std::sin(a.angle);
@@ -1776,6 +1887,30 @@ std::optional<ImageRgba8> rasterize_rtg_decoded(const RtgDecoded& decoded,
                             }
                         }
 
+                        // Curbside yellow tactile curb-ramp strips flanking crosswalk
+                        for (const float side : {-1.0f, 1.0f}) {
+                            const float tw0 = side * (hw_m + 0.55f) * px_per_meter;
+                            const float tw1 = side * (hw_m + 1.15f) * px_per_meter;
+                            draw_oriented_rect_aa(rgba, sz, sz, y0_strip, y1_strip, jc.cx, jc.cy, ux, uy,
+                                                  s0 + 0.4f * px_per_meter, s1 - 0.4f * px_per_meter,
+                                                  std::min(tw0, tw1), std::max(tw0, tw1),
+                                                  232.0f, 198.0f, 44.0f, 0.92f);
+                            // Texture-first curb storm-drain grate just outside crosswalk
+                            draw_drain_grate_aa(rgba, sz, sz, y0_strip, y1_strip, jc.cx, jc.cy, ux, uy,
+                                                (jc.apron_m + 5.9f) * px_per_meter,
+                                                side * (hw_m - 0.34f) * px_per_meter, px_per_meter);
+                        }
+                        if (first_arm_mh) {
+                            first_arm_mh = false;
+                            draw_manhole_cover_aa(rgba, sz, sz, y0_strip, y1_strip,
+                                                  jc.cx + ux * (jc.apron_m + 14.0f) * px_per_meter + rx * (hw_m * 0.18f) * px_per_meter,
+                                                  jc.cy + uy * (jc.apron_m + 14.0f) * px_per_meter + ry * (hw_m * 0.18f) * px_per_meter,
+                                                  px_per_meter);
+                        }
+
+                        // Skip approach-only markings on strictly outgoing one-way exit legs
+                        if (a.oneway && a.oneway_dir > 0) continue;
+
                         // MOTC Art. 174-2 & Art. 170: Scooter waiting box (機車停等區, 3.5 m deep, 20 cm front) + 40 cm stop line (停止線)
                         const float sc0 = (jc.apron_m + 6.7f) * px_per_meter;
                         const float sc1 = (jc.apron_m + 6.9f) * px_per_meter; // 20 cm front transverse bar (1.5 m buffer)
@@ -1829,12 +1964,13 @@ std::optional<ImageRgba8> rasterize_rtg_decoded(const RtgDecoded& decoded,
                         }
 
                         // MOTC Art. 172: Inverted white yield triangles (讓路線) on minor arms entering major arterials
+                        // Flat base closest to intersection (ys), sharp apex pointing toward approaching driver (+s)
                         if (a.cls < jc.max_c) {
                             const float ys = (jc.apron_m + 11.4f) * px_per_meter;
                             for (float yt = t_st_l + 0.55f * px_per_meter; yt <= t_st_end - 0.55f * px_per_meter; yt += 1.05f * px_per_meter) {
                                 for (int k = 0; k < 4; ++k) {
                                     const float s_k = ys + static_cast<float>(k) * 0.22f * px_per_meter;
-                                    const float hw_k = (0.08f + static_cast<float>(k) * 0.075f) * px_per_meter;
+                                    const float hw_k = (0.305f - static_cast<float>(k) * 0.075f) * px_per_meter;
                                     draw_oriented_rect_aa(rgba, sz, sz, y0_strip, y1_strip, jc.cx, jc.cy, ux, uy,
                                                           s_k, s_k + 0.24f * px_per_meter, yt - hw_k, yt + hw_k,
                                                           234.0f, 234.0f, 228.0f, 0.94f);
@@ -1855,9 +1991,9 @@ std::optional<ImageRgba8> rasterize_rtg_decoded(const RtgDecoded& decoded,
                             draw_lane_arrow_aa(rgba, sz, sz, y0_strip, y1_strip, jc.cx, jc.cy, ux, uy, arr_s, t_mid, px_per_meter, 0);
                         }
 
-                        // MOTC Art. 178: Yellow "禁行機車" stencil on fast inner lanes
+                        // MOTC Art. 178: Yellow "禁行機車" stencil on fast inner lanes (centered inside left lane, not on dash!)
                         if ((!a.oneway && a.width_m >= 14.0f) || (a.oneway && a.width_m >= 12.0f)) {
-                            const float nm_t = a.oneway ? (0.33f * hpx) : (-0.30f * hpx);
+                            const float nm_t = a.oneway ? (0.60f * hpx) : (-0.30f * hpx);
                             draw_pavement_stencil_no_moto(rgba, sz, sz, y0_strip, y1_strip, jc.cx, jc.cy, ux, uy,
                                                           (jc.apron_m + 21.5f) * px_per_meter, nm_t, px_per_meter);
                         }
@@ -1876,16 +2012,6 @@ std::optional<ImageRgba8> rasterize_rtg_decoded(const RtgDecoded& decoded,
                                                       bs0, bs0 + 0.10f * px_per_meter, t_st_l, t_st_end,
                                                       234.0f, 234.0f, 228.0f, 0.88f);
                             }
-                        }
-
-                        // Curbside yellow tactile curb-ramp strips flanking crosswalk
-                        for (const float side : {-1.0f, 1.0f}) {
-                            const float tw0 = side * (hw_m + 0.55f) * px_per_meter;
-                            const float tw1 = side * (hw_m + 1.15f) * px_per_meter;
-                            draw_oriented_rect_aa(rgba, sz, sz, y0_strip, y1_strip, jc.cx, jc.cy, ux, uy,
-                                                  s0 + 0.4f * px_per_meter, s1 - 0.4f * px_per_meter,
-                                                  std::min(tw0, tw1), std::max(tw0, tw1),
-                                                  232.0f, 198.0f, 44.0f, 0.92f);
                         }
                     }
                 }

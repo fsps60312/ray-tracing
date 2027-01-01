@@ -7,8 +7,35 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.36.0] - 2027-01-02
+
 ### Added
-- **Open & closed modeling/rendering Q&A docs (`docs/QA_OPEN.md`, `docs/QA_CLOSED.md`):** Tracked 16 active open questions (`M-01`–`M-09`, `R-01`–`R-07`) and 20 resolved engineering decisions (`C-01`–`C-20`), linked from `docs/README.md`.
+- **Real OSM Taipei pedestrian underpasses & varied MRT exit styles (`tools/taipei/fetch_open_data.py`, `tools/taipei/loaders.py`, `tools/taipei/prop_library.py` — now 86 units, `16,984` unique tris):**
+  - Added `fetch_underpasses()` (`--underpasses-only`) fetching `data/taipei/osm/taipei_underpasses.json` (`661` elements, `272 KB`), plus `load_osm_underpasses()` filtering noise corridors (`544` portals).
+  - Enriched `TransitNode` with `ref`, `wheelchair`, `is_elevator`, and official Taipei Metro `line_color` (`brown`, `red`, `green`, `orange`, `yellow`, `blue` — propagated within `250 m` to entrances).
+  - Added 5 new reusable transit & pedestrian props: `mrt_exit_box_canopy.obj`, `mrt_exit_open_stair.obj`, `mrt_exit_elevator.obj`, `overpass_stair_tower.obj`, and `ped_underpass_entry.obj`, plus refined `mrt_entrance_canopy.obj` (recessed stair throat, center stainless handrail, arched barrel-vault glass roof) and 5 Metro line accent materials in `props.mtl` / `taipei_city.mtl`.
+- **Line-colored elevated MRT stations & grounded overpass stair towers (`src/io/proc_mesh.cpp`, `tools/taipei/elevated_structures.py`, `tools/taipei/street_detail.py`):**
+  - Enhanced `generate_proc_station()` with a raised clerestory glass skylight ridge and ground-level entrance canopy visors/totems; mapped `57` deduplicated elevated stations to official Taipei Metro line colors.
+  - Emitted free `layer=1` skybridge terminal endpoints to place grounded `overpass_stair_tower.obj` units (`1,121` full / `811` showcase), varied MRT exits (`vault`/`box`/`open`/`elevator` + adjacent accessible elevator kiosks), and `ped_underpass_entry.obj` portals (`293` full / `349` showcase).
+- **Texture-first curbside storm-drain grates & manhole covers (`src/io/ground_gen.cpp`):**
+  - Added anti-aliased `draw_drain_grate_aa()` (`1.20 m × 0.42 m` slotted cast-iron grates every `28 m` + crosswalk flanks) and `draw_manhole_cover_aa()` (`0.78 m` circular cast-iron covers every `44 m` + junction arms) in `fine_street_mode` (SSOT across C++ & Wasm/WebGPU).
+- **Close-up visual QA audit script (`tools/taipei/qa_render_audit.py`):**
+  - Zero-dep renderer generating sign front/back close-up lineups, transit prop galleries, top-down road marking intersections, one-way/two-way vehicle checks, overpass stair towers, and MRT/underpass shots under `build/taipei/qa_audit/`.
+- **Open & closed modeling/rendering Q&A docs (`docs/QA_OPEN.md`, `docs/QA_CLOSED.md`):** Tracked active open questions (`M-01`–`M-10`, `R-01`–`R-08`) and 24 resolved engineering decisions (`C-01`–`C-24`), linked from `docs/README.md`.
+
+### Changed
+- **Removed all redundant flat ground 3D props (`tools/taipei/street_detail.py`):** Deleted 3D placements of `lane_arrow_unit.obj`, `tactile_tile_unit.obj`, `drain_grate_unit.obj`, `manhole_cover_unit.obj`, and `zebra_stripe_unit.obj` (`0` instances verified), reducing total scene instances (`showcase`: `59,499 → 54,614`, `19.67 MB`; `full`: `348,835 → 333,721`, `14.89 MB`).
+
+### Fixed
+- **Mirrored road markings & outgoing one-way exit markings (`src/io/ground_gen.cpp`, `tools/taipei/road_network.py`):**
+  - Fixed `draw_lane_arrow_aa()` left/right turn branches (`kind==1` left → `-t`, `kind==2` right → `+t`), flipped upside-down yield triangles (`讓路線`) so flat base sits toward the intersection and apex faces approaching drivers, and centered 3-lane oneway `禁行機車` (`0.33 → 0.60 * hpx`).
+  - Added signed `oneway_dir` (`0`/`+1`/`-1`) on `RoadArm` & `LocalArm` so strictly outgoing one-way legs skip approach markings and stop-line waiting vehicles.
+- **Road sign `-Z` mirror bugs, missing back plates & backwards facing vectors (`tools/taipei/prop_library.py`, `tools/taipei/street_detail.py`):**
+  - Fixed `-Z` front-face handedness on `sign_speed_50_tw.obj` (`"05" → "50"`), `sign_hook_turn_tw.obj` (`↱`), `sign_oneway_tw.obj` (vertical blue `↑`), and `sign_stop_tw.obj` (crisp `停` glyph), and added galvanized back plates to every MOTC road sign.
+  - Fixed Section 1 (`rot_face_oncoming = _rot_neg_z(ux, uz)`), Section 2 (`(-ux,-uz)` for one-way / `side>0`), and Section 2f (`sign_warn_ped_tw`) facing vectors so signs face approaching drivers.
+- **Wrong-way vehicles on one-way roads & lane placement (`tools/taipei/loaders.py`, `tools/taipei/street_detail.py`):**
+  - Reversed OSM `oneway=-1` polylines (`flags |= 2`) so `pts[0] -> pts[-1]` always matches true travel direction.
+  - Fixed Section 2 one-way vehicles and Section 2c alley scooters to always travel along `rot_dir`, enforced outer right lanes for buses/scooters (`0.72 * hw` two-way / `0.60 * hw` one-way), and aligned hospital/fire ambulances with right-hand curb flow (`-nz_e, +nx_e`).
 
 ## [0.35.0] - 2027-01-02
 

@@ -834,13 +834,31 @@ void generate_proc_station(Scene& scene, const ProcStationDesc& desc, ProcBlasCa
             emit_box_local(out, desc.mat_accent, -rhw, rhw, roof_y - 0.002f, roof_y + 0.005f, fz - 0.0015f, fz + 0.0015f);
         }
 
-        // Twin glass-enclosed escalator/stairway shafts reaching ground level on opposite sides
+        // Raised clerestory glass skylight ridge running down station roof centerline
+        const float sky_hw = hw * 0.34f;
+        const float sky_y1 = roof_y + 0.014f;
+        emit_box_local(out, desc.mat_glass, -sky_hw, sky_hw, roof_y + 0.006f, sky_y1, -hl * 0.86f, hl * 0.86f);
+        emit_box_local(out, desc.mat_rail, -sky_hw - 0.002f, sky_hw + 0.002f, sky_y1, sky_y1 + 0.0025f, -hl * 0.87f, hl * 0.87f);
+        for (int i = 0; i <= n_ribs; ++i) {
+            const float t = static_cast<float>(i) / static_cast<float>(n_ribs);
+            const float rz = -hl * 0.84f + (hl * 1.68f) * t;
+            emit_box_local(out, desc.mat_rail, -sky_hw - 0.002f, sky_hw + 0.002f, roof_y + 0.006f, sky_y1 + 0.001f, rz - 0.0022f, rz + 0.0022f);
+        }
+
+        // Twin glass-enclosed escalator/stairway shafts reaching ground level with entrance canopy visors & totems
         for (float sx : {-1.0f, 1.0f}) {
             const float ex = sx * (hw + 0.016f);
             const float ez = sx * (hl * 0.42f);
             emit_box_local(out, desc.mat_glass, ex - 0.014f, ex + 0.014f, 0.0f, conc_y + 0.018f, ez - 0.032f, ez + 0.032f);
             emit_box_local(out, desc.mat_rail, ex - 0.016f, ex + 0.016f, conc_y + 0.018f, conc_y + 0.023f, ez - 0.034f, ez + 0.034f);
             emit_box_local(out, desc.mat_accent, ex - 0.017f, ex + 0.017f, 0.026f, 0.030f, ez - 0.035f, ez + 0.035f);
+            // Street-level cantilevered rain visor + line-colored Metro totem
+            const float vx0 = (sx > 0.0f) ? (ex + 0.014f) : (ex - 0.032f);
+            const float vx1 = (sx > 0.0f) ? (ex + 0.032f) : (ex - 0.014f);
+            emit_box_local(out, desc.mat_roof, vx0, vx1, 0.028f, 0.032f, ez - 0.024f, ez + 0.024f);
+            const float tx_p = (sx > 0.0f) ? (ex + 0.034f) : (ex - 0.034f);
+            emit_box_local(out, desc.mat_rail, tx_p - 0.0022f, tx_p + 0.0022f, 0.0f, 0.039f, ez - 0.028f, ez - 0.023f);
+            emit_box_local(out, desc.mat_accent, tx_p - 0.0025f, tx_p + 0.0025f, 0.028f, 0.037f, ez - 0.0285f, ez - 0.0225f);
         }
 
         if (out.empty()) return;

@@ -415,7 +415,12 @@ def load_detailed_osm_roads(osm_dir: pathlib.Path) -> list[RoadWay]:
             flags = 0
             if is_bridge or layer > 0:
                 flags |= 1
-            if str(tags.get("oneway", "")).lower() in ("yes", "1", "true"):
+            oneway_tag = str(tags.get("oneway", "")).lower()
+            pts = [wgs84_to_world_xz(g["lat"], g["lon"]) for g in geom]
+            if oneway_tag == "-1":
+                pts.reverse()
+                flags |= 2
+            elif oneway_tag in ("yes", "1", "true"):
                 flags |= 2
             if not hw.endswith("_link") and (
                 (hw_class in (3, 4, 5) and lanes >= 6)
@@ -423,7 +428,6 @@ def load_detailed_osm_roads(osm_dir: pathlib.Path) -> list[RoadWay]:
                 or (hw_class == 4 and lanes >= 4 and str(tags.get("dual_carriageway", "")) == "yes")
             ):
                 flags |= 4
-            pts = [wgs84_to_world_xz(g["lat"], g["lon"]) for g in geom]
             out.append(RoadWay(hw_class=hw_class, flags=flags, width_m=width_m, pts_xz=pts, layer=layer, is_tunnel=is_tunnel))
     return out
 
@@ -978,6 +982,83 @@ class TransitNode:
     name: str
     has_shelter: bool
     is_elevated: bool
+    ref: str = ""
+    wheelchair: str = ""
+    is_elevator: bool = False
+    line_color: str = ""  # "brown" | "red" | "green" | "orange" | "blue" | "yellow" | ""
+
+
+@dataclass
+class UnderpassPortal:
+    pos_xz: tuple[float, float]
+    dir_xz: tuple[float, float]  # unit direction pointing OUTWARD from tunnel mouth onto sidewalk
+    name: str = ""
+
+
+# Taipei Metro official line colors for elevated & major interchange stations (when OSM lacks colour/line tags)
+_TAIPEI_MRT_STATION_COLORS: dict[str, str] = {
+    # Wenhu Line (BR - Brown)
+    "動物園": "brown", "木柵": "brown", "萬芳社區": "brown", "萬芳醫院": "brown",
+    "辛亥": "brown", "麟光": "brown", "六張犁": "brown", "科技大樓": "brown",
+    "大安": "brown", "忠孝復興": "brown", "南京復興": "brown", "中山國中": "brown",
+    "松山機場": "brown", "大直": "brown", "劍南路": "brown", "西湖": "brown",
+    "港墘": "brown", "文德": "brown", "內湖": "brown", "大湖公園": "brown",
+    "葫洲": "brown", "東湖": "brown", "南港軟體園區": "brown", "南港展覽館": "brown",
+    # Tamsui-Xinyi Line (R - Red)
+    "淡水": "red", "紅樹林": "red", "竹圍": "red", "關渡": "red", "忠義": "red",
+    "復興崗": "red", "北投": "red", "新北投": "red", "奇岩": "red", "唭哩岸": "red",
+    "石牌": "red", "明德": "red", "芝山": "red", "士林": "red", "劍潭": "red",
+    "圓山": "red", "民權西路": "red", "雙連": "red", "中山": "red", "台北車站": "red",
+    "臺北車站": "red", "台大醫院": "red", "臺大醫院": "red", "中正紀念堂": "red",
+    "東門": "red", "大安森林公園": "red", "信義安和": "red", "台北101/世貿": "red",
+    "象山": "red",
+    # Songshan-Xindian Line (G - Green)
+    "松山": "green", "南京三民": "green", "台北小巨蛋": "green", "松江南京": "green",
+    "北門": "green", "西門": "green", "小南門": "green", "古亭": "green",
+    "台電大樓": "green", "公館": "green", "萬隆": "green", "景美": "green",
+    "大坪林": "green", "七張": "green", "小碧潭": "green", "新店區公所": "green", "新店": "green",
+    # Zhonghe-Xinlu Line (O - Orange)
+    "南勢角": "orange", "景安": "orange", "永安市場": "orange", "頂溪": "orange",
+    "忠孝新生": "orange", "行天宮": "orange", "中山國小": "orange", "大橋頭": "orange",
+    "台北橋": "orange", "菜寮": "orange", "三重": "orange", "先嗇宮": "orange",
+    "頭前庄": "orange", "新莊": "orange", "輔大": "orange", "丹鳳": "orange",
+    "迴龍": "orange", "三重國小": "orange", "三和國中": "orange", "徐匯中學": "orange",
+    "三民高中": "orange", "蘆洲": "orange",
+    # Bannan Line (BL - Blue)
+    "南港": "blue", "昆陽": "blue", "後山埤": "blue", "永春": "blue", "市政府": "blue",
+    "國父紀念館": "blue", "忠孝敦化": "blue", "善導寺": "blue", "龍山寺": "blue",
+    "江子翠": "blue", "新埔": "blue", "板橋": "blue", "府中": "blue", "亞東醫院": "blue",
+    "海山": "blue", "土城": "blue", "永寧": "blue", "頂埔": "blue",
+    # Circular Line (Y - Yellow)
+    "十四張": "yellow", "秀朗橋": "yellow", "景平": "yellow", "中和": "yellow",
+    "橋和": "yellow", "中原": "yellow", "板新": "yellow", "新埔民生": "yellow",
+    "幸福": "yellow", "新北產業園區": "yellow",
+}
+
+
+def _infer_mrt_line_color(tags: dict, name: str) -> str:
+    col = str(tags.get("colour", "")).lower()
+    line = str(tags.get("line", "")).lower()
+    for token in (col, line):
+        if "brown" in token or "wenhu" in token or "#c48c31" in token or "br" == token:
+            return "brown"
+        if "red" in token or "tamsui" in token or "xinyi" in token or "#e3002c" in token:
+            return "red"
+        if "green" in token or "songshan" in token or "xindian" in token or "#008659" in token:
+            return "green"
+        if "orange" in token or "zhonghe" in token or "xinlu" in token or "#f8b61c" in token:
+            return "orange"
+        if "blue" in token or "bannan" in token or "#0070bd" in token:
+            return "blue"
+        if "yellow" in token or "circular" in token or "#ffdb00" in token:
+            return "yellow"
+    clean = name.replace("捷運", "").replace("站", "").strip()
+    if clean in _TAIPEI_MRT_STATION_COLORS:
+        return _TAIPEI_MRT_STATION_COLORS[clean]
+    for k, v in _TAIPEI_MRT_STATION_COLORS.items():
+        if k in clean:
+            return v
+    return ""
 
 
 def load_osm_transit(osm_dir: pathlib.Path) -> tuple[list[TransitNode], list[TransitNode], list[TransitNode], list[TransitNode]]:
@@ -1008,6 +1089,9 @@ def load_osm_transit(osm_dir: pathlib.Path) -> tuple[list[TransitNode], list[Tra
             continue
         px, pz = wgs84_to_world_xz(lat, lon)
         name = str(tags.get("name", ""))
+        name_en = str(tags.get("name:en", "")).lower()
+        ref = str(tags.get("ref", ""))
+        wheelchair = str(tags.get("wheelchair", "")).lower()
         rw = str(tags.get("railway", "")).lower()
         hw = str(tags.get("highway", "")).lower()
         am = str(tags.get("amenity", "")).lower()
@@ -1018,14 +1102,34 @@ def load_osm_transit(osm_dir: pathlib.Path) -> tuple[list[TransitNode], list[Tra
             or str(tags.get("location", "")).lower() in ("overground", "elevated")
             or str(tags.get("station", "")).lower() == "light_rail"
         )
+        is_elevator = ("電梯" in name or "elevator" in name_en or hw == "elevator")
         if rw == "station":
-            mrt_stations.append(TransitNode((px, pz), "mrt_station", name, True, is_elev))
+            lcol = _infer_mrt_line_color(tags, name)
+            mrt_stations.append(TransitNode((px, pz), "mrt_station", name, True, is_elev, ref=ref, wheelchair=wheelchair, is_elevator=is_elevator, line_color=lcol))
         elif rw == "subway_entrance":
-            mrt_entrances.append(TransitNode((px, pz), "mrt_entrance", name, True, False))
+            mrt_entrances.append(TransitNode((px, pz), "mrt_entrance", name, True, False, ref=ref, wheelchair=wheelchair, is_elevator=is_elevator, line_color=_infer_mrt_line_color(tags, name)))
         elif am == "bus_station":
             bus_stations.append(TransitNode((px, pz), "bus_station", name, True, False))
         elif hw == "bus_stop" or (pt == "platform" and str(tags.get("bus", "")).lower() == "yes"):
             bus_stops_raw.append(TransitNode((px, pz), "bus_stop", name, has_shelter, False))
+
+    # Propagate nearest MRT station's line_color to entrances within 250 m (2.5 world units)
+    if mrt_stations and mrt_entrances:
+        for ent in mrt_entrances:
+            if ent.line_color:
+                continue
+            ex, ez = ent.pos_xz
+            best_d = 2.50
+            best_c = ""
+            for st in mrt_stations:
+                if not st.line_color:
+                    continue
+                d = math.hypot(ex - st.pos_xz[0], ez - st.pos_xz[1])
+                if d < best_d:
+                    best_d = d
+                    best_c = st.line_color
+            if best_c:
+                ent.line_color = best_c
 
     # Deduplicate overlapping bus stop / platform nodes within 12 m (keep sheltered ones first)
     bus_stops_raw.sort(key=lambda n: (not n.has_shelter, n.name == ""))
@@ -1051,6 +1155,103 @@ def load_osm_transit(osm_dir: pathlib.Path) -> tuple[list[TransitNode], list[Tra
             grid.setdefault((gx, gz), []).append((px, pz))
 
     return mrt_stations, mrt_entrances, bus_stops, bus_stations
+
+
+def load_osm_underpasses(
+    osm_dir: pathlib.Path,
+    mrt_entrances: list[TransitNode] | None = None,
+) -> list[UnderpassPortal]:
+    """Load real OSM pedestrian underpass portals (人行地下道) from cached JSON files."""
+    sources = (
+        osm_dir / "taipei_underpasses.json",
+        osm_dir / "taipei_skybridges.json",
+        osm_dir / "taipei_cycleways.json",
+    )
+    raw_portals: list[UnderpassPortal] = []
+    seen_ways: set[int] = set()
+    seen_nodes: set[int] = set()
+
+    for fp in sources:
+        if not fp.exists():
+            continue
+        data = json.loads(fp.read_text(encoding="utf-8"))
+        for el in data.get("elements", []):
+            et = str(el.get("type", ""))
+            eid = int(el.get("id", -1))
+            tags = el.get("tags") or {}
+            if "railway" in tags:
+                continue
+            tun = str(tags.get("tunnel", "")).lower()
+            if tun == "building_passage":
+                continue
+            hw = str(tags.get("highway", "")).lower()
+            name = str(tags.get("name", ""))
+            layer_s = str(tags.get("layer", "")).strip()
+            if et == "node" and "lat" in el and "lon" in el:
+                if "地下道" in name and (tags.get("entrance") or hw == "steps"):
+                    if eid >= 0:
+                        if eid in seen_nodes:
+                            continue
+                        seen_nodes.add(eid)
+                    px, pz = wgs84_to_world_xz(float(el["lat"]), float(el["lon"]))
+                    raw_portals.append(UnderpassPortal((px, pz), (1.0, 0.0), name))
+                continue
+            if et != "way":
+                continue
+            if eid >= 0:
+                if eid in seen_ways:
+                    continue
+                seen_ways.add(eid)
+            if any(bad in name for bad in ("防火巷", "二樓", "三四樓", "登山步道", "下凹庭園", "轉乘通道")):
+                continue
+            is_ped_tun = (
+                hw in ("footway", "pedestrian", "steps", "path", "cycleway")
+                and (tun in ("yes", "passage") or (layer_s.startswith("-") and hw in ("footway", "pedestrian", "steps")))
+            )
+            if not is_ped_tun:
+                continue
+            geom = el.get("geometry")
+            if not geom or len(geom) < 2:
+                continue
+            pts = [wgs84_to_world_xz(g["lat"], g["lon"]) for g in geom]
+            length_m = _poly_length_m(pts)
+            if length_m < 8.0 or length_m > 220.0:
+                continue
+            # Emit both tunnel mouths with unit vector pointing OUTWARD from tunnel
+            for (px, pz), (qx, qz) in ((pts[0], pts[1]), (pts[-1], pts[-2])):
+                dx, dz = px - qx, pz - qz
+                dl = math.hypot(dx, dz)
+                if dl < 1e-6:
+                    continue
+                raw_portals.append(UnderpassPortal((px, pz), (dx / dl, dz / dl), name))
+
+    # Deduplicate portals within 18 m (0.18 world units) and skip any within 18 m of an MRT subway_entrance
+    cell = 0.22
+    grid: dict[tuple[int, int], list[tuple[float, float]]] = {}
+    if mrt_entrances:
+        for ent in mrt_entrances:
+            ex, ez = ent.pos_xz
+            grid.setdefault((int(math.floor(ex / cell)), int(math.floor(ez / cell))), []).append((ex, ez))
+
+    out: list[UnderpassPortal] = []
+    for p in raw_portals:
+        px, pz = p.pos_xz
+        gx, gz = int(math.floor(px / cell)), int(math.floor(pz / cell))
+        dup = False
+        for dz in (-1, 0, 1):
+            for dx in (-1, 0, 1):
+                for ox, oz in grid.get((gx + dx, gz + dz), ()):
+                    if math.hypot(px - ox, pz - oz) <= 0.18:
+                        dup = True
+                        break
+                if dup:
+                    break
+            if dup:
+                break
+        if not dup:
+            out.append(p)
+            grid.setdefault((gx, gz), []).append((px, pz))
+    return out
 
 
 def load_osm_cycleways(osm_dir: pathlib.Path) -> list[RoadWay]:

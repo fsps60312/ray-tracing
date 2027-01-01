@@ -395,10 +395,20 @@ def build_elevated_structures_scene(
 
     # Match OSM railway=station nodes against elevated rail viaducts to emit quantized station halls
     station_excl: list[tuple[float, float, float]] = []
+    placed_station_pts: list[tuple[float, float]] = []
+    _MRT_MAT_BY_COLOR = {
+        "brown": "taipei_mrt_brown",
+        "red": "taipei_mrt_red",
+        "green": "taipei_mrt_green",
+        "orange": "taipei_mrt_orange",
+        "yellow": "taipei_mrt_yellow",
+        "blue": "taipei_landmark_roof_blue",
+    }
     if mrt_stations and dedup_rails:
         for st in mrt_stations:
             sx, sz = st.pos_xz
-            best_d = 0.38 if not st.is_elevated else 0.75
+            lcol = getattr(st, "line_color", "")
+            best_d = 0.95 if (st.is_elevated or lcol in ("brown", "yellow", "red")) else 0.42
             best_hit: tuple[float, float, float, float, float, int] | None = None
             for rw in dedup_rails:
                 pts = rw.pts_xz
@@ -419,16 +429,21 @@ def build_elevated_structures_scene(
             if best_hit is None:
                 continue
             qx, qz, tx, tz, rw_w, layer = best_hit
+            # Deduplicate multi-line interchange hubs (avoid double-stacking stations within 120 m)
+            if any(math.hypot(qx - px, qz - pz) < 1.20 for px, pz in placed_station_pts):
+                continue
+            placed_station_pts.append((qx, qz))
             rot_y = math.degrees(math.atan2(tx, tz))
             deck_h = 0.105 if layer <= 1 else 0.160
             st_len = 0.74 if rw_w <= 9.6 else 0.96
             st_wid = 0.22
+            mat_accent = _MRT_MAT_BY_COLOR.get(lcol, "taipei_landmark_roof_blue")
             gy = mesh_y(qx, qz)
             lines.append(
                 f"station pos {qx:.3f} {gy:.4f} {qz:.3f} deck_h {deck_h:.3f} "
                 f"length {st_len:.2f} width {st_wid:.2f} rot {rot_y:.1f} "
                 f"mat_side taipei_bridge_deck mat_trim taipei_curb mat_glass taipei_glass_blue "
-                f"mat_roof taipei_canopy_panel mat_rail taipei_pole_metal mat_accent taipei_landmark_roof_blue"
+                f"mat_roof taipei_canopy_panel mat_rail taipei_pole_metal mat_accent {mat_accent}"
             )
             station_excl.append((qx, qz, st_len * 0.52))
             stats["mrt_stations"] += 1
@@ -469,6 +484,9 @@ def build_elevated_structures_scene(
 
     # 3. Pedestrian Overpasses & Covered Xinyi Skywalk Skybridges
     sky_eps = 0.08 if profile == "full" else 0.12
+    sb_all_verts: list[tuple[int, float, float]] = []
+    sb_emitted: list[tuple[int, list[tuple[float, float]], bool, int]] = []
+    sb_id = 0
     for sb in skybridges:
         raw_pts = _clean_polyline(_simplify_poly(sb.pts_xz, sky_eps))
         if len(raw_pts) < 2:
@@ -492,6 +510,10 @@ def build_elevated_structures_scene(
                 f"mat_roof taipei_canopy_panel mat_rail taipei_spire pts {_fmt_pts(pts3)}"
             )
             stats["skybridge_sweeps"] += 1
+            for vx, vz in pts:
+                sb_all_verts.append((sb_id, vx, vz))
+            sb_emitted.append((sb_id, pts, sb.covered, sb.layer))
+            sb_id += 1
             # End support columns (and mid-span piers every ~22 m on long spans only)
             deck_offs = [target_off] * len(pts)
             if tot >= 0.28:
@@ -512,6 +534,37 @@ def build_elevated_structures_scene(
                         f"height {h_p:.4f} cap_w {w:.3f} rot 0.0 mat taipei_pole_metal mat_trim taipei_curb"
                     )
                     stats["pillars"] += 1
+
+    # Collect free terminal endpoints of layer==1 pedestrian skybridges for grounded stair towers
+    sb_cell = 0.10
+    sb_vgrid: dict[tuple[int, int], list[tuple[int, float, float]]] = {}
+    for sid, vx, vz in sb_all_verts:
+        sb_vgrid.setdefault((int(math.floor(vx / sb_cell)), int(math.floor(vz / sb_cell))), []).append((sid, vx, vz))
+    skybridge_terminals: list[tuple[float, float, float, float, bool]] = []
+    for sid, pts, covered, layer in sb_emitted:
+        if layer > 1 or len(pts) < 2:
+            continue
+        for (px, pz), (qx, qz) in ((pts[0], pts[1]), (pts[-1], pts[-2])):
+            if _near_river(px, pz, pad=0.05):
+                continue
+            gx, gz = int(math.floor(px / sb_cell)), int(math.floor(pz / sb_cell))
+            connected = False
+            for dz_i in (-1, 0, 1):
+                for dx_i in (-1, 0, 1):
+                    for osid, ovx, ovz in sb_vgrid.get((gx + dx_i, gz + dz_i), ()):
+                        if osid != sid and math.hypot(px - ovx, pz - ovz) <= 0.07:
+                            connected = True
+                            break
+                    if connected:
+                        break
+                if connected:
+                    break
+            if not connected:
+                dx, dz = px - qx, pz - qz
+                dl = math.hypot(dx, dz)
+                if dl >= 1e-6:
+                    skybridge_terminals.append((px, pz, dx / dl, dz / dl, covered))
+    stats["skybridge_terminals"] = skybridge_terminals
 
     # 4. River Floodwalls & Levees (tapered concrete retaining walls)
     for fw in floodwalls:

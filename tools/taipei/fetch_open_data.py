@@ -274,6 +274,27 @@ def fetch_cycleways(force: bool) -> None:
     print(f"[fetch] Saved {out_path.relative_to(_ROOT)} ({count} elements, {out_path.stat().st_size} bytes)", flush=True)
 
 
+def fetch_underpasses(force: bool) -> None:
+    """Download real OSM Taipei pedestrian underpasses (人行地下道)."""
+    out_path = OSM_DIR / "taipei_underpasses.json"
+    if out_path.exists() and not force:
+        print(f"[fetch] Cached: {out_path.relative_to(_ROOT)}", flush=True)
+        return
+    s, w, n, e = TAIPEI_CITY_BBOX
+    ql = (
+        f"[out:json][timeout:90];("
+        f'way["highway"~"^(footway|pedestrian|steps|path)$"]["tunnel"~"^(yes|passage)$"]({s},{w},{n},{e});'
+        f'way["highway"~"^(footway|pedestrian|steps)$"]["layer"~"^-1"]({s},{w},{n},{e});'
+        f'node["entrance"]["name"~"地下道"]({s},{w},{n},{e});'
+        f");out geom;"
+    )
+    print("[fetch] Downloading Taipei pedestrian underpasses...", flush=True)
+    data = overpass_query(ql, mirror_offset=2)
+    count = len(data.get("elements", []))
+    out_path.write_text(json.dumps(data, separators=(",", ":")), encoding="utf-8")
+    print(f"[fetch] Saved {out_path.relative_to(_ROOT)} ({count} elements, {out_path.stat().st_size} bytes)", flush=True)
+
+
 def fetch_new_taipei_rim(force: bool) -> None:
     """Download real OSM buildings across visible opposite-riverbank urban strips (Sanchong/Luzhou & Yonghe/Zhonghe)."""
     out_path = OSM_DIR / "new_taipei_rim_full.json"
@@ -342,6 +363,7 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument("--elevated-only", action="store_true", help="Download elevated rail, skybridges, and floodwalls only.")
     ap.add_argument("--transit-only", action="store_true", help="Download MRT stations, entrances, and bus stops/stations only.")
     ap.add_argument("--cycleways-only", action="store_true", help="Download Taipei cycleways and riverside bike paths only.")
+    ap.add_argument("--underpasses-only", action="store_true", help="Download Taipei pedestrian underpasses only.")
     ap.add_argument("--rim-only", action="store_true", help="Download opposite-riverbank New Taipei building rim only.")
     ap.add_argument("--water-parks-only", action="store_true", help="Download river and park multipolygons only.")
     ap.add_argument("--workers", type=int, default=3, help="Concurrent Overpass mirror workers (capped to mirror count).")
@@ -373,6 +395,10 @@ def main(argv: list[str] | None = None) -> int:
         fetch_cycleways(args.force)
         return 0
 
+    if args.underpasses_only:
+        fetch_underpasses(args.force)
+        return 0
+
     if args.rim_only:
         fetch_new_taipei_rim(args.force)
         return 0
@@ -387,6 +413,7 @@ def main(argv: list[str] | None = None) -> int:
         fetch_elevated_structures(args.force, workers=args.workers)
         fetch_transit_nodes(args.force, workers=args.workers)
         fetch_cycleways(args.force)
+        fetch_underpasses(args.force)
         fetch_new_taipei_rim(args.force)
         fetch_dem_tiles(args.force)
 

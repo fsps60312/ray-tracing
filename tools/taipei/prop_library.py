@@ -419,6 +419,41 @@ Pr 0.20
 Ni 1.50
 illum 2
 
+newmtl prop_mrt_brown
+Kd 0.62 0.40 0.16
+Ks 0.45 0.40 0.34
+Pm 0.0
+Pr 0.28
+illum 2
+
+newmtl prop_mrt_red
+Kd 0.80 0.14 0.16
+Ks 0.65 0.55 0.55
+Pm 0.0
+Pr 0.22
+illum 2
+
+newmtl prop_mrt_green
+Kd 0.06 0.50 0.28
+Ks 0.55 0.65 0.60
+Pm 0.0
+Pr 0.24
+illum 2
+
+newmtl prop_mrt_orange
+Kd 0.90 0.52 0.08
+Ks 0.65 0.58 0.46
+Pm 0.0
+Pr 0.22
+illum 2
+
+newmtl prop_mrt_yellow
+Kd 0.88 0.72 0.08
+Ks 0.65 0.62 0.46
+Pm 0.0
+Pr 0.22
+illum 2
+
 newmtl prop_ac_body
 Kd 0.82 0.81 0.78
 illum 2
@@ -1290,28 +1325,186 @@ def _gen_overhead_gantry_sign(out_dir: pathlib.Path) -> int:
 
 def _gen_mrt_entrance_canopy(out_dir: pathlib.Path) -> int:
     ob = _new_ob()
-    # Taipei Metro curved steel-and-glass escalator entrance canopy (5.8 m X x 3.0 m Z x 3.4 m Y)
-    _add_box_bounds(ob, "prop_concrete", -0.0290, 0.0290, 0.0, 0.0020, -0.0150, 0.0150)
-    # Dark parapet curb walls flanking stairwell (-X open for entry)
-    _add_box_bounds(ob, "prop_curb_dark", -0.0260, 0.0280, 0.0020, 0.0110, 0.0118, 0.0145)
-    _add_box_bounds(ob, "prop_curb_dark", -0.0260, 0.0280, 0.0020, 0.0110, -0.0145, -0.0118)
-    _add_box_bounds(ob, "prop_curb_dark", 0.0255, 0.0285, 0.0020, 0.0110, -0.0145, 0.0145)
+    # Taipei Metro curved steel-and-glass escalator entrance canopy (5.8 m X x 3.0 m Z x 3.45 m Y, open -X)
+    # Sidewalk collar plinth framing a dark sunken stairwell throat opening
+    _add_box_bounds(ob, "prop_concrete", -0.0290, 0.0290, 0.0, 0.0018, 0.0112, 0.0150)
+    _add_box_bounds(ob, "prop_concrete", -0.0290, 0.0290, 0.0, 0.0018, -0.0150, -0.0112)
+    _add_box_bounds(ob, "prop_concrete", 0.0245, 0.0290, 0.0, 0.0018, -0.0112, 0.0112)
+    # Dark recessed descending stairwell throat + stepped stair treads + stainless center handrail
+    _add_box_bounds(ob, "prop_signal_body", -0.0260, 0.0250, 0.0, 0.0005, -0.0112, 0.0112)
+    for si in range(6):
+        sx0 = -0.0240 + si * 0.0076
+        sy_top = 0.0018 - si * 0.00022
+        _add_box_bounds(ob, "prop_curb_dark", sx0, sx0 + 0.0068, 0.0005, max(0.0007, sy_top), -0.0108, 0.0108)
+    _add_tube_segment(ob, "prop_steel_bright", (-0.0265, 0.0092, 0.0), (0.0220, 0.0092, 0.0), 0.00040, 0.00040, segs=6, cap_end=True)
+    for hx in (-0.024, -0.008, 0.008, 0.021):
+        _add_prism(ob, "prop_steel_bright", hx, 0.0, 0.0006, 0.0092, 0.00036, 0.00036, segs=6, cap_top=True)
+    # Dark granite parapet curb walls flanking stairwell
+    _add_box_bounds(ob, "prop_curb_dark", -0.0260, 0.0280, 0.0018, 0.0110, 0.0118, 0.0145)
+    _add_box_bounds(ob, "prop_curb_dark", -0.0260, 0.0280, 0.0018, 0.0110, -0.0145, -0.0118)
+    _add_box_bounds(ob, "prop_curb_dark", 0.0255, 0.0285, 0.0018, 0.0110, -0.0145, 0.0145)
     # Steel portal ribs + tinted glass side panels
     for px in (-0.024, -0.008, 0.008, 0.024):
         _add_box_bounds(ob, "prop_steel_dark", px - 0.0009, px + 0.0009, 0.0108, 0.0320, 0.0124, 0.0140)
         _add_box_bounds(ob, "prop_steel_dark", px - 0.0009, px + 0.0009, 0.0108, 0.0320, -0.0140, -0.0124)
     _add_box_bounds(ob, "prop_glass_tint", -0.024, 0.024, 0.0112, 0.0300, 0.0128, 0.0135)
     _add_box_bounds(ob, "prop_glass_tint", -0.024, 0.024, 0.0112, 0.0300, -0.0135, -0.0128)
-    # Gently arched cantilevered canopy roof + Taipei Metro blue-accent fascia strip
-    _add_box_bounds(ob, "prop_steel_dark", -0.0295, 0.0295, 0.0315, 0.0338, -0.0165, 0.0165)
-    _add_box_bounds(ob, "prop_glass_tint", -0.0280, 0.0280, 0.0338, 0.0346, -0.0145, 0.0145)
-    _add_box_bounds(ob, "prop_mrt_blue", -0.0298, -0.0288, 0.0310, 0.0342, -0.0166, 0.0166)
-    _add_box_bounds(ob, "prop_panel_glow", -0.0299, -0.0295, 0.0316, 0.0335, -0.0090, 0.0090)
+    # Barrel-vault arched glass canopy roof + Taipei Metro blue accent fascia
+    _add_box_bounds(ob, "prop_steel_dark", -0.0295, 0.0295, 0.0315, 0.0334, -0.0165, 0.0165)
+    _add_prism(ob, "prop_glass_tint", -0.0280, 0.0, 0.0334, 0.0368, 0.0148, 0.0095, segs=6, cap_top=True)
+    _add_box_bounds(ob, "prop_glass_tint", -0.0285, 0.0285, 0.0334, 0.0358, -0.0142, 0.0142)
+    _add_box_bounds(ob, "prop_steel_bright", -0.0292, 0.0292, 0.0356, 0.0366, -0.0095, 0.0095)
+    _add_box_bounds(ob, "prop_mrt_blue", -0.0298, -0.0288, 0.0308, 0.0342, -0.0166, 0.0166)
+    _add_box_bounds(ob, "prop_panel_glow", -0.0299, -0.0295, 0.0314, 0.0334, -0.0095, 0.0095)
     # Iconic Metro station totem pillar next to entry (-X, -Z)
     _add_box_bounds(ob, "prop_steel_dark", -0.0355, -0.0310, 0.0, 0.0390, -0.0165, -0.0125)
     _add_box_bounds(ob, "prop_mrt_blue", -0.0357, -0.0308, 0.0285, 0.0378, -0.0167, -0.0123)
     _add_box_bounds(ob, "prop_hydrant_red", -0.0358, -0.0307, 0.0240, 0.0280, -0.0168, -0.0122)
     return ob.write(out_dir / "mrt_entrance_canopy.obj", "Taipei Metro curved steel-and-glass entrance canopy with totem pillar")
+
+
+def _gen_mrt_exit_box_canopy(out_dir: pathlib.Path) -> int:
+    """Modern Taipei Metro cantilevered flat architectural box pavilion (5.8 m X x 3.0 m Z x 3.5 m Y, open -X)."""
+    ob = _new_ob()
+    # Flush sidewalk coping around dark descending stairwell throat
+    _add_box_bounds(ob, "prop_concrete", -0.0290, 0.0290, 0.0, 0.0018, 0.0114, 0.0150)
+    _add_box_bounds(ob, "prop_concrete", -0.0290, 0.0290, 0.0, 0.0018, -0.0150, -0.0114)
+    _add_box_bounds(ob, "prop_concrete", 0.0245, 0.0290, 0.0, 0.0018, -0.0114, 0.0114)
+    _add_box_bounds(ob, "prop_signal_body", -0.0265, 0.0248, 0.0, 0.0005, -0.0114, 0.0114)
+    for si in range(6):
+        sx0 = -0.0242 + si * 0.0076
+        sy_top = 0.0018 - si * 0.00022
+        _add_box_bounds(ob, "prop_curb_dark", sx0, sx0 + 0.0068, 0.0005, max(0.0007, sy_top), -0.0108, 0.0108)
+    # Sleek rear brushed-steel column wall & frameless tinted glass side windwalls
+    _add_box_bounds(ob, "prop_steel_dark", 0.0220, 0.0278, 0.0018, 0.0320, -0.0142, 0.0142)
+    _add_box_bounds(ob, "prop_white", 0.0216, 0.0282, 0.0018, 0.0310, -0.0128, 0.0128)
+    _add_box_bounds(ob, "prop_glass_tint", -0.0235, 0.0220, 0.0030, 0.0312, 0.0130, 0.0138)
+    _add_box_bounds(ob, "prop_glass_tint", -0.0235, 0.0220, 0.0030, 0.0312, -0.0138, -0.0130)
+    for px in (-0.0235, 0.0):
+        _add_box_bounds(ob, "prop_steel_bright", px - 0.0008, px + 0.0008, 0.0018, 0.0315, 0.0126, 0.0142)
+        _add_box_bounds(ob, "prop_steel_bright", px - 0.0008, px + 0.0008, 0.0018, 0.0315, -0.0142, -0.0126)
+    # Cantilevered crisp white/silver flat roof slab + illuminated header band + blue accent trim
+    _add_box_bounds(ob, "prop_white", -0.0315, 0.0298, 0.0315, 0.0352, -0.0170, 0.0170)
+    _add_box_bounds(ob, "prop_steel_dark", -0.0316, 0.0299, 0.0308, 0.0316, -0.0171, 0.0171)
+    _add_box_bounds(ob, "prop_mrt_blue", -0.0318, -0.0308, 0.0312, 0.0348, -0.0172, 0.0172)
+    _add_box_bounds(ob, "prop_panel_glow", -0.0319, -0.0315, 0.0318, 0.0340, -0.0110, 0.0110)
+    # Slender vertical Taipei Metro totem beside front corner (-X, -Z)
+    _add_box_bounds(ob, "prop_steel_dark", -0.0365, -0.0325, 0.0, 0.0398, -0.0170, -0.0132)
+    _add_box_bounds(ob, "prop_mrt_blue", -0.0367, -0.0323, 0.0290, 0.0384, -0.0172, -0.0130)
+    _add_box_bounds(ob, "prop_panel_glow", -0.0368, -0.0322, 0.0248, 0.0286, -0.0173, -0.0129)
+    return ob.write(out_dir / "mrt_exit_box_canopy.obj", "Modern Taipei Metro cantilevered box pavilion exit (5.8x3.0x3.5m, -X)")
+
+
+def _gen_mrt_exit_open_stair(out_dir: pathlib.Path) -> int:
+    """Open-air granite-parapet sunken Taipei MRT stairwell (5.4 m X x 2.6 m Z x 1.15 m parapet + 3.8 m totem arch, -X)."""
+    ob = _new_ob()
+    # Low granite parapet curb walls flanking sunken stairs + rear safety wall
+    _add_box_bounds(ob, "prop_concrete", -0.0270, 0.0270, 0.0, 0.0112, 0.0102, 0.0132)
+    _add_box_bounds(ob, "prop_concrete", -0.0270, 0.0270, 0.0, 0.0112, -0.0132, -0.0102)
+    _add_box_bounds(ob, "prop_concrete", 0.0240, 0.0272, 0.0, 0.0118, -0.0132, 0.0132)
+    _add_box_bounds(ob, "prop_curb_dark", -0.0274, 0.0274, 0.0112, 0.0122, 0.0100, 0.0134)
+    _add_box_bounds(ob, "prop_curb_dark", -0.0274, 0.0274, 0.0112, 0.0122, -0.0134, -0.0100)
+    # Dark recessed stair throat + treads + dual stainless handrails
+    _add_box_bounds(ob, "prop_signal_body", -0.0265, 0.0242, 0.0, 0.0005, -0.0102, 0.0102)
+    for si in range(6):
+        sx0 = -0.0245 + si * 0.0074
+        sy_top = 0.0016 - si * 0.00018
+        _add_box_bounds(ob, "prop_curb_dark", sx0, sx0 + 0.0066, 0.0005, max(0.0007, sy_top), -0.0098, 0.0098)
+    for hz in (-0.0092, 0.0, 0.0092):
+        _add_tube_segment(ob, "prop_steel_bright", (-0.0265, 0.0094, hz), (0.0215, 0.0094, hz), 0.00038, 0.00038, segs=5, cap_end=True)
+    # Entry portal arch frame + illuminated Taipei Metro header sign at -X mouth
+    for sz in (-0.0124, 0.0124):
+        _add_box_bounds(ob, "prop_steel_dark", -0.0278, -0.0248, 0.0, 0.0378, sz - 0.0014, sz + 0.0014)
+    _add_box_bounds(ob, "prop_steel_dark", -0.0282, -0.0244, 0.0315, 0.0382, -0.0142, 0.0142)
+    _add_box_bounds(ob, "prop_mrt_blue", -0.0284, -0.0242, 0.0322, 0.0374, -0.0136, 0.0136)
+    _add_box_bounds(ob, "prop_panel_glow", -0.0286, -0.0282, 0.0332, 0.0362, -0.0095, 0.0095)
+    return ob.write(out_dir / "mrt_exit_open_stair.obj", "Open-air granite-parapet sunken Taipei MRT stairwell + arch (-X)")
+
+
+def _gen_mrt_exit_elevator(out_dir: pathlib.Path) -> int:
+    """Taipei Metro accessible glass elevator kiosk (2.4 m x 2.4 m x 3.9 m, door faces -Z)."""
+    ob = _new_ob()
+    # Concrete pad & yellow tactile warning apron ahead of sliding door (-Z)
+    _add_box_bounds(ob, "prop_concrete", -0.0125, 0.0125, 0.0, 0.0012, -0.0125, 0.0125)
+    _add_box_bounds(ob, "prop_yellow_tactile", -0.0090, 0.0090, 0.0012, 0.0015, -0.0145, -0.0108)
+    # 4 brushed-steel corner structural columns
+    for sx in (-0.0110, 0.0110):
+        for sz in (-0.0110, 0.0110):
+            _add_box_bounds(ob, "prop_steel_bright", sx - 0.0012, sx + 0.0012, 0.0012, 0.0362, sz - 0.0012, sz + 0.0012)
+    # Panoramic tinted-glass shaft walls (left, right, rear) + dark stainless elevator doors (-Z)
+    _add_box_bounds(ob, "prop_glass_tint", -0.0112, -0.0104, 0.0020, 0.0345, -0.0102, 0.0102)
+    _add_box_bounds(ob, "prop_glass_tint", 0.0104, 0.0112, 0.0020, 0.0345, -0.0102, 0.0102)
+    _add_box_bounds(ob, "prop_glass_tint", -0.0102, 0.0102, 0.0020, 0.0345, 0.0104, 0.0112)
+    _add_box_bounds(ob, "prop_signal_body", -0.0092, 0.0092, 0.0012, 0.0235, -0.0110, -0.0100)
+    _add_box_bounds(ob, "prop_steel_bright", -0.0004, 0.0004, 0.0012, 0.0235, -0.0112, -0.0106)
+    _add_box_bounds(ob, "prop_glass_tint", -0.0098, 0.0098, 0.0235, 0.0345, -0.0110, -0.0102)
+    # Flat cantilevered rain visor, blue accessible header band & roof cap
+    _add_box_bounds(ob, "prop_steel_dark", -0.0140, 0.0140, 0.0358, 0.0390, -0.0165, 0.0140)
+    _add_box_bounds(ob, "prop_mrt_blue", -0.0142, 0.0142, 0.0362, 0.0384, -0.0168, -0.0162)
+    _add_box_bounds(ob, "prop_panel_glow", -0.0085, 0.0085, 0.0242, 0.0268, -0.0116, -0.0108)
+    _add_box_bounds(ob, "prop_white", -0.0128, 0.0128, 0.0390, 0.0398, -0.0130, 0.0130)
+    return ob.write(out_dir / "mrt_exit_elevator.obj", "Taipei Metro accessible glass elevator kiosk (2.4x2.4x3.9m, -Z)")
+
+
+def _gen_overpass_stair_tower(out_dir: pathlib.Path) -> int:
+    """Pedestrian overpass access staircase (2.2 m Z x 6.4 m X x 5.4 m Y; top landing at +X connects to layer=1 skybridge)."""
+    ob = _new_ob()
+    # Top connecting bridge landing at +X (y = 0.054, matching skybridge layer=1)
+    _add_box_bounds(ob, "prop_concrete", 0.0160, 0.0320, 0.0490, 0.0545, -0.0110, 0.0110)
+    # Twin galvanized support columns under top landing + mid-flight columns
+    for sx in (0.0185, 0.0295):
+        for sz in (-0.0095, 0.0095):
+            _add_box_bounds(ob, "prop_galvanized", sx - 0.0012, sx + 0.0012, 0.0, 0.0495, sz - 0.0012, sz + 0.0012)
+    for sz in (-0.0095, 0.0095):
+        _add_box_bounds(ob, "prop_galvanized", -0.0080, -0.0058, 0.0, 0.0280, sz - 0.0011, sz + 0.0011)
+    # 12 stepped concrete stair treads climbing from (-0.032, 0.0) up to (+0.016, 0.054)
+    n_steps = 12
+    for i in range(n_steps):
+        t0 = i / n_steps
+        t1 = (i + 1) / n_steps
+        x0 = -0.0320 + t0 * 0.0480
+        x1 = -0.0320 + t1 * 0.0480
+        yt = (t1) * 0.0540
+        yb = max(0.0, yt - 0.0068)
+        _add_box_bounds(ob, "prop_concrete", x0, x1 + 0.0005, yb, yt, -0.0108, 0.0108)
+    # Side steel stringer beams & safety handrails along both edges (+/-Z)
+    for sz in (-0.0106, 0.0106):
+        _add_tube_segment(ob, "prop_steel_dark", (-0.0320, 0.0015, sz), (0.0160, 0.0510, sz), 0.0010, 0.0010, segs=4)
+        _add_tube_segment(ob, "prop_steel_bright", (-0.0320, 0.0110, sz), (0.0160, 0.0640, sz), 0.0005, 0.0005, segs=5, cap_end=True)
+        _add_tube_segment(ob, "prop_steel_bright", (0.0160, 0.0640, sz), (0.0320, 0.0640, sz), 0.0005, 0.0005, segs=5, cap_end=True)
+        for pi in range(5):
+            tp = pi / 4.0
+            px = -0.0320 + tp * 0.0480
+            py_b = tp * 0.0540
+            _add_box_bounds(ob, "prop_steel_dark", px - 0.0004, px + 0.0004, py_b, py_b + 0.0105, sz - 0.0004, sz + 0.0004)
+        _add_box_bounds(ob, "prop_steel_dark", 0.0308, 0.0318, 0.0540, 0.0645, sz - 0.0004, sz + 0.0004)
+    return ob.write(out_dir / "overpass_stair_tower.obj", "Pedestrian overpass access staircase (2.2x6.4x5.4m, top at +X)")
+
+
+def _gen_ped_underpass_entry(out_dir: pathlib.Path) -> int:
+    """Taipei pedestrian underpass portal (人行地下道出入口, 4.8 m X x 2.5 m Z x 2.9 m Y, open -X)."""
+    ob = _new_ob()
+    # Low granite parapet side walls + rear closing wall
+    _add_box_bounds(ob, "prop_concrete", -0.0240, 0.0240, 0.0, 0.0098, 0.0098, 0.0125)
+    _add_box_bounds(ob, "prop_concrete", -0.0240, 0.0240, 0.0, 0.0098, -0.0125, -0.0098)
+    _add_box_bounds(ob, "prop_concrete", 0.0215, 0.0242, 0.0, 0.0104, -0.0125, 0.0125)
+    # Dark recessed descending stairwell throat + center stainless handrail
+    _add_box_bounds(ob, "prop_signal_body", -0.0235, 0.0216, 0.0, 0.0005, -0.0098, 0.0098)
+    for si in range(5):
+        sx0 = -0.0215 + si * 0.0078
+        sy_top = 0.0015 - si * 0.00020
+        _add_box_bounds(ob, "prop_curb_dark", sx0, sx0 + 0.0070, 0.0005, max(0.0007, sy_top), -0.0094, 0.0094)
+    _add_tube_segment(ob, "prop_steel_bright", (-0.0235, 0.0088, 0.0), (0.0185, 0.0088, 0.0), 0.00038, 0.00038, segs=5, cap_end=True)
+    # Galvanized steel frame columns + sloped translucent-green rain canopy
+    for px in (-0.0225, -0.0010, 0.0210):
+        _add_box_bounds(ob, "prop_steel_dark", px - 0.0008, px + 0.0008, 0.0095, 0.0278, 0.0105, 0.0120)
+        _add_box_bounds(ob, "prop_steel_dark", px - 0.0008, px + 0.0008, 0.0095, 0.0278, -0.0120, -0.0105)
+    _add_box_bounds(ob, "prop_steel_dark", -0.0255, 0.0245, 0.0268, 0.0285, -0.0140, 0.0140)
+    _add_box_bounds(ob, "prop_glass_tint", -0.0245, 0.0235, 0.0285, 0.0296, -0.0125, 0.0125)
+    # Blue pedestrian-underpass guide header plaque above entry (-X)
+    _add_box_bounds(ob, "prop_mrt_blue", -0.0260, -0.0242, 0.0250, 0.0296, -0.0135, 0.0135)
+    _add_box_bounds(ob, "prop_white", -0.0262, -0.0258, 0.0262, 0.0284, -0.0088, 0.0088)
+    return ob.write(out_dir / "ped_underpass_entry.obj", "Taipei pedestrian underpass portal (人行地下道, 4.8x2.5x2.9m, -X)")
 
 
 def _gen_youbike_rack_unit(out_dir: pathlib.Path) -> int:
@@ -2023,6 +2216,18 @@ def _add_disc_z(ob: ObjBuilder, mat: str, cy: float, r: float, z_face: float, se
         ob.add_tri(mat, c, p1, p0, normal=(0, 0, -1))
 
 
+def _add_disc_back_z(ob: ObjBuilder, mat: str, cy: float, r: float, z_face: float, segs: int = 12, rot_deg: float = 0.0) -> None:
+    """Flat n-gon galvanized back plate facing +Z."""
+    c = (0.0, cy, z_face)
+    r0 = math.radians(rot_deg)
+    for i in range(segs):
+        a0 = r0 + (i / segs) * 2.0 * math.pi
+        a1 = r0 + ((i + 1) / segs) * 2.0 * math.pi
+        p0 = (r * math.cos(a0), cy + r * math.sin(a0), z_face)
+        p1 = (r * math.cos(a1), cy + r * math.sin(a1), z_face)
+        ob.add_tri(mat, c, p0, p1, normal=(0, 0, 1))
+
+
 def _add_tri_z(ob: ObjBuilder, mat: str, pts2d: tuple[tuple[float, float], tuple[float, float], tuple[float, float]], z_face: float) -> None:
     (x0, y0), (x1, y1), (x2, y2) = pts2d
     p0, p1, p2 = (x0, y0, z_face), (x1, y1, z_face), (x2, y2, z_face)
@@ -2033,17 +2238,34 @@ def _add_tri_z(ob: ObjBuilder, mat: str, pts2d: tuple[tuple[float, float], tuple
         ob.add_tri(mat, p0, p1, p2, normal=(0, 0, -1))
 
 
+def _add_tri_back_z(ob: ObjBuilder, mat: str, pts2d: tuple[tuple[float, float], tuple[float, float], tuple[float, float]], z_face: float) -> None:
+    (x0, y0), (x1, y1), (x2, y2) = pts2d
+    p0, p1, p2 = (x0, y0, z_face), (x1, y1, z_face), (x2, y2, z_face)
+    cross_z = (x1 - x0) * (y2 - y0) - (y1 - y0) * (x2 - x0)
+    if cross_z > 0.0:
+        ob.add_tri(mat, p0, p1, p2, normal=(0, 0, 1))
+    else:
+        ob.add_tri(mat, p0, p2, p1, normal=(0, 0, 1))
+
+
 def _gen_sign_stop_tw(out_dir: pathlib.Path) -> int:
-    """MOTC octagonal red '停車再開' stop sign (75 cm face, faces -Z)."""
+    """MOTC octagonal red '停' stop sign (75 cm face, faces -Z; viewing -Z: +X is viewer LEFT)."""
     ob = _new_ob()
     _add_sign_post(ob, 0.0245)
     cy = 0.0245
     _add_disc_z(ob, "prop_galvanized", cy, 0.0040, -0.0002, segs=8, rot_deg=22.5)
     _add_disc_z(ob, "prop_white", cy, 0.00385, -0.0005, segs=8, rot_deg=22.5)
     _add_disc_z(ob, "prop_sign_red", cy, 0.00345, -0.00065, segs=8, rot_deg=22.5)
-    # Stylized bold white horizontal '停' character bar
-    _add_box_bounds(ob, "prop_white", -0.0024, 0.0024, cy - 0.0008, cy + 0.0008, -0.00085, -0.00065)
-    _add_disc_z(ob, "prop_galvanized", cy, 0.0040, 0.0001, segs=8, rot_deg=22.5)
+    # Bold geometric '停' glyph (viewer LEFT=+X: 亻 radical; viewer RIGHT=-X: 亭 stack)
+    _add_box_bounds(ob, "prop_white", 0.0011, 0.00155, cy - 0.0017, cy + 0.0011, -0.00086, -0.00065)
+    _add_box_bounds(ob, "prop_white", 0.0013, 0.00205, cy + 0.0007, cy + 0.0016, -0.00086, -0.00065)
+    _add_box_bounds(ob, "prop_white", -0.0005, -0.00005, cy + 0.0014, cy + 0.0019, -0.00086, -0.00065)
+    _add_box_bounds(ob, "prop_white", -0.0019, 0.0006, cy + 0.0010, cy + 0.0014, -0.00086, -0.00065)
+    _add_box_bounds(ob, "prop_white", -0.0016, 0.0003, cy + 0.0002, cy + 0.0007, -0.00086, -0.00065)
+    _add_box_bounds(ob, "prop_white", -0.0020, 0.0007, cy - 0.0004, cy - 0.00005, -0.00086, -0.00065)
+    _add_box_bounds(ob, "prop_white", -0.0005, -0.00005, cy - 0.0017, cy - 0.0003, -0.00086, -0.00065)
+    _add_box_bounds(ob, "prop_white", -0.0011, 0.0001, cy - 0.0017, cy - 0.0013, -0.00086, -0.00065)
+    _add_disc_back_z(ob, "prop_galvanized", cy, 0.0040, 0.00015, segs=8, rot_deg=22.5)
     return ob.write(out_dir / "sign_stop_tw.obj", "MOTC red octagon STOP sign (停車再開, 75 cm, -Z)")
 
 
@@ -2056,27 +2278,32 @@ def _gen_sign_yield_tw(out_dir: pathlib.Path) -> int:
     inner = ((0.0, cy - 0.0031), (-0.0033, cy + 0.0027), (0.0033, cy + 0.0027))
     _add_tri_z(ob, "prop_sign_red", outer, -0.0005)
     _add_tri_z(ob, "prop_white", inner, -0.00065)
-    _add_box_bounds(ob, "prop_signal_body", -0.0014, 0.0014, cy + 0.0003, cy + 0.0016, -0.00085, -0.00065)
+    _add_box_bounds(ob, "prop_signal_body", -0.0016, 0.0016, cy + 0.0012, cy + 0.00165, -0.00086, -0.00065)
+    _add_box_bounds(ob, "prop_signal_body", -0.0012, 0.0012, cy + 0.0004, cy + 0.00085, -0.00086, -0.00065)
+    _add_box_bounds(ob, "prop_signal_body", -0.0007, 0.0007, cy - 0.0006, cy + 0.0001, -0.00086, -0.00065)
+    _add_tri_back_z(ob, "prop_galvanized", outer, 0.00015)
     return ob.write(out_dir / "sign_yield_tw.obj", "MOTC inverted triangle YIELD sign (讓路, 90 cm, -Z)")
 
 
 def _gen_sign_speed_50_tw(out_dir: pathlib.Path) -> int:
-    """MOTC circular speed limit 50 sign (65 cm, faces -Z)."""
+    """MOTC circular speed limit 50 sign (65 cm, faces -Z; viewer LEFT=+X -> '5', RIGHT=-X -> '0')."""
     ob = _new_ob()
     _add_sign_post(ob, 0.0248)
     cy = 0.0250
     _add_disc_z(ob, "prop_sign_red", cy, 0.0036, -0.0005, segs=12)
     _add_disc_z(ob, "prop_white", cy, 0.00285, -0.00065, segs=12)
-    # Crisp geometric '5' (left) and '0' (right)
-    _add_box_bounds(ob, "prop_signal_body", -0.0019, -0.0003, cy + 0.0010, cy + 0.0014, -0.00082, -0.00065)
-    _add_box_bounds(ob, "prop_signal_body", -0.0019, -0.0014, cy - 0.0001, cy + 0.0014, -0.00082, -0.00065)
-    _add_box_bounds(ob, "prop_signal_body", -0.0019, -0.0003, cy - 0.0001, cy + 0.0003, -0.00082, -0.00065)
-    _add_box_bounds(ob, "prop_signal_body", -0.0008, -0.0003, cy - 0.0014, cy + 0.0003, -0.00082, -0.00065)
-    _add_box_bounds(ob, "prop_signal_body", -0.0019, -0.0003, cy - 0.0014, cy - 0.0010, -0.00082, -0.00065)
+    # Crisp geometric '5' on viewer LEFT (+X in [0.0003, 0.0019])
     _add_box_bounds(ob, "prop_signal_body", 0.0003, 0.0019, cy + 0.0010, cy + 0.0014, -0.00082, -0.00065)
+    _add_box_bounds(ob, "prop_signal_body", 0.0014, 0.0019, cy - 0.0001, cy + 0.0014, -0.00082, -0.00065)
+    _add_box_bounds(ob, "prop_signal_body", 0.0003, 0.0019, cy - 0.0001, cy + 0.0003, -0.00082, -0.00065)
+    _add_box_bounds(ob, "prop_signal_body", 0.0003, 0.0008, cy - 0.0014, cy + 0.0003, -0.00082, -0.00065)
     _add_box_bounds(ob, "prop_signal_body", 0.0003, 0.0019, cy - 0.0014, cy - 0.0010, -0.00082, -0.00065)
-    _add_box_bounds(ob, "prop_signal_body", 0.0003, 0.0008, cy - 0.0014, cy + 0.0014, -0.00082, -0.00065)
-    _add_box_bounds(ob, "prop_signal_body", 0.0014, 0.0019, cy - 0.0014, cy + 0.0014, -0.00082, -0.00065)
+    # Crisp geometric '0' on viewer RIGHT (-X in [-0.0019, -0.0003])
+    _add_box_bounds(ob, "prop_signal_body", -0.0019, -0.0003, cy + 0.0010, cy + 0.0014, -0.00082, -0.00065)
+    _add_box_bounds(ob, "prop_signal_body", -0.0019, -0.0003, cy - 0.0014, cy - 0.0010, -0.00082, -0.00065)
+    _add_box_bounds(ob, "prop_signal_body", -0.0019, -0.0014, cy - 0.0014, cy + 0.0014, -0.00082, -0.00065)
+    _add_box_bounds(ob, "prop_signal_body", -0.0008, -0.0003, cy - 0.0014, cy + 0.0014, -0.00082, -0.00065)
+    _add_disc_back_z(ob, "prop_galvanized", cy, 0.0036, 0.00015, segs=12)
     return ob.write(out_dir / "sign_speed_50_tw.obj", "MOTC circular Speed Limit 50 sign (速限50, 65 cm, -Z)")
 
 
@@ -2088,20 +2315,22 @@ def _gen_sign_no_entry_tw(out_dir: pathlib.Path) -> int:
     _add_disc_z(ob, "prop_white", cy, 0.0037, -0.00048, segs=12)
     _add_disc_z(ob, "prop_sign_red", cy, 0.00345, -0.00062, segs=12)
     _add_box_bounds(ob, "prop_white", -0.0025, 0.0025, cy - 0.0007, cy + 0.0007, -0.00082, -0.00062)
+    _add_disc_back_z(ob, "prop_galvanized", cy, 0.0037, 0.00015, segs=12)
     return ob.write(out_dir / "sign_no_entry_tw.obj", "MOTC red NO ENTRY sign (禁止進入, 65 cm, -Z)")
 
 
 def _gen_sign_oneway_tw(out_dir: pathlib.Path) -> int:
-    """MOTC blue rectangular ONE WAY sign (90 x 35 cm, faces -Z)."""
+    """MOTC vertical blue rectangular ONE WAY sign (遵20.1 單行道, 45x75 cm, bold UP arrow, faces -Z)."""
     ob = _new_ob()
-    _add_sign_post(ob, 0.0242)
-    cy = 0.0252
-    _add_box_bounds(ob, "prop_white", -0.0046, 0.0046, cy - 0.0019, cy + 0.0019, -0.0006, 0.0001)
-    _add_box_bounds(ob, "prop_mrt_blue", -0.0043, 0.0043, cy - 0.0016, cy + 0.0016, -0.00072, -0.00055)
-    # Bold white arrow shaft & head pointing +X
-    _add_box_bounds(ob, "prop_white", -0.0032, 0.0016, cy - 0.00045, cy + 0.00045, -0.00088, -0.00070)
-    _add_tri_z(ob, "prop_white", ((0.0012, cy - 0.0011), (0.0012, cy + 0.0011), (0.0034, cy)), -0.00082)
-    return ob.write(out_dir / "sign_oneway_tw.obj", "MOTC blue ONE WAY sign (單行道, 90x35 cm, -Z)")
+    _add_sign_post(ob, 0.0240)
+    cy = 0.0258
+    _add_box_bounds(ob, "prop_galvanized", -0.0025, 0.0025, cy - 0.0039, cy + 0.0039, -0.0005, 0.0002)
+    _add_box_bounds(ob, "prop_white", -0.0024, 0.0024, cy - 0.0038, cy + 0.0038, -0.00062, -0.00048)
+    _add_box_bounds(ob, "prop_mrt_blue", -0.0021, 0.0021, cy - 0.0035, cy + 0.0035, -0.00074, -0.00058)
+    # Bold symmetric upward-pointing white arrow (+Y)
+    _add_box_bounds(ob, "prop_white", -0.00055, 0.00055, cy - 0.0027, cy + 0.0008, -0.00090, -0.00072)
+    _add_tri_z(ob, "prop_white", ((-0.00145, cy + 0.0004), (0.00145, cy + 0.0004), (0.0, cy + 0.0028)), -0.00084)
+    return ob.write(out_dir / "sign_oneway_tw.obj", "MOTC blue vertical ONE WAY sign (遵20.1 單行道, 45x75 cm, -Z)")
 
 
 def _gen_sign_no_parking_tw(out_dir: pathlib.Path) -> int:
@@ -2114,20 +2343,24 @@ def _gen_sign_no_parking_tw(out_dir: pathlib.Path) -> int:
     # Diagonal red X bars representing NO STOPPING (禁止臨時停車)
     _add_tube_segment(ob, "prop_sign_red", (-0.0022, cy - 0.0022, -0.00078), (0.0022, cy + 0.0022, -0.00078), 0.00038, 0.00038, segs=4)
     _add_tube_segment(ob, "prop_sign_red", (-0.0022, cy + 0.0022, -0.00078), (0.0022, cy - 0.0022, -0.00078), 0.00038, 0.00038, segs=4)
+    _add_disc_back_z(ob, "prop_galvanized", cy, 0.0036, 0.00015, segs=12)
     return ob.write(out_dir / "sign_no_parking_tw.obj", "MOTC blue/red NO STOPPING sign (禁止臨時停車, 65 cm, -Z)")
 
 
 def _gen_sign_hook_turn_tw(out_dir: pathlib.Path) -> int:
-    """MOTC blue circular two-stage left-turn sign (機慢車兩段左轉, 65 cm, faces -Z)."""
+    """MOTC blue circular two-stage left-turn sign (機慢車兩段左轉, 65 cm, faces -Z; viewer LEFT=+X)."""
     ob = _new_ob()
     _add_sign_post(ob, 0.0252)
     cy = 0.0254
     _add_disc_z(ob, "prop_white", cy, 0.0036, -0.00048, segs=12)
     _add_disc_z(ob, "prop_mrt_blue", cy, 0.00335, -0.00062, segs=12)
-    # Stylized white 90-degree hook-turn arrow & scooter glyph block
-    _add_box_bounds(ob, "prop_white", 0.0008, 0.0014, cy - 0.0018, cy + 0.0014, -0.00080, -0.00062)
-    _add_box_bounds(ob, "prop_white", -0.0018, 0.0014, cy + 0.0009, cy + 0.0015, -0.00080, -0.00062)
-    _add_box_bounds(ob, "prop_white", -0.0020, -0.0004, cy - 0.0016, cy - 0.0004, -0.00080, -0.00062)
+    # Vertical stem on viewer RIGHT (-X) rising up then turning LEFT (+X) with crisp arrowhead pointing LEFT (+X)
+    _add_box_bounds(ob, "prop_white", -0.0015, -0.0009, cy - 0.0018, cy + 0.0014, -0.00080, -0.00062)
+    _add_box_bounds(ob, "prop_white", -0.0015, 0.0015, cy + 0.0009, cy + 0.0015, -0.00080, -0.00062)
+    _add_tri_z(ob, "prop_white", ((0.0012, cy + 0.0002), (0.0012, cy + 0.0022), (0.0024, cy + 0.0012)), -0.00078)
+    # Compact white scooter silhouette block at lower-left (+X)
+    _add_box_bounds(ob, "prop_white", 0.0002, 0.0019, cy - 0.0016, cy - 0.0004, -0.00080, -0.00062)
+    _add_disc_back_z(ob, "prop_galvanized", cy, 0.0036, 0.00015, segs=12)
     return ob.write(out_dir / "sign_hook_turn_tw.obj", "MOTC two-stage left-turn sign (兩段左轉, 65 cm, -Z)")
 
 
@@ -2140,11 +2373,14 @@ def _gen_sign_warn_ped_tw(out_dir: pathlib.Path) -> int:
     inner = ((0.0, cy + 0.0031), (-0.0033, cy - 0.0027), (0.0033, cy - 0.0027))
     _add_tri_z(ob, "prop_sign_red", outer, -0.0005)
     _add_tri_z(ob, "prop_white", inner, -0.00064)
-    # Dark walking figure silhouette
-    _add_box_bounds(ob, "prop_signal_body", -0.0004, 0.0004, cy + 0.0008, cy + 0.0017, -0.00080, -0.00064)
-    _add_box_bounds(ob, "prop_signal_body", -0.0008, 0.0008, cy - 0.0016, cy + 0.0007, -0.00080, -0.00064)
+    # Dark walking figure silhouette (head + torso + stride legs)
+    _add_box_bounds(ob, "prop_signal_body", -0.00045, 0.00045, cy + 0.0009, cy + 0.0018, -0.00080, -0.00064)
+    _add_box_bounds(ob, "prop_signal_body", -0.00065, 0.00065, cy - 0.0005, cy + 0.0008, -0.00080, -0.00064)
+    _add_box_bounds(ob, "prop_signal_body", -0.0011, -0.0003, cy - 0.0018, cy - 0.0004, -0.00080, -0.00064)
+    _add_box_bounds(ob, "prop_signal_body", 0.0003, 0.0011, cy - 0.0018, cy - 0.0004, -0.00080, -0.00064)
+    _add_tri_back_z(ob, "prop_galvanized", outer, 0.00015)
     # Yellow rectangular auxiliary plate beneath warning triangle
-    _add_box_bounds(ob, "prop_sign_yellow", -0.0036, 0.0036, cy - 0.0064, cy - 0.0042, -0.00064, 0.0001)
+    _add_box_bounds(ob, "prop_sign_yellow", -0.0036, 0.0036, cy - 0.0064, cy - 0.0042, -0.00064, 0.00015)
     _add_box_bounds(ob, "prop_signal_body", -0.0024, 0.0024, cy - 0.0056, cy - 0.0050, -0.00078, -0.00062)
     return ob.write(out_dir / "sign_warn_ped_tw.obj", "MOTC warning PEDESTRIAN/CHILDREN sign + yellow plate (-Z)")
 
@@ -2163,6 +2399,7 @@ def _gen_sign_warn_signal_tw(out_dir: pathlib.Path) -> int:
     _add_box_bounds(ob, "prop_sign_red", -0.0005, 0.0005, cy + 0.0007, cy + 0.0015, -0.00086, -0.00074)
     _add_box_bounds(ob, "prop_sign_yellow", -0.0005, 0.0005, cy - 0.0005, cy + 0.0003, -0.00086, -0.00074)
     _add_box_bounds(ob, "prop_conv_green", -0.0005, 0.0005, cy - 0.0017, cy - 0.0009, -0.00086, -0.00074)
+    _add_tri_back_z(ob, "prop_galvanized", outer, 0.00015)
     return ob.write(out_dir / "sign_warn_signal_tw.obj", "MOTC warning TRAFFIC SIGNAL AHEAD sign (注意號誌, -Z)")
 
 
@@ -2171,11 +2408,12 @@ def _gen_sign_guide_crossing_tw(out_dir: pathlib.Path) -> int:
     ob = _new_ob()
     _add_sign_post(ob, 0.0252)
     cy = 0.0254
-    _add_box_bounds(ob, "prop_white", -0.0036, 0.0036, cy - 0.0036, cy + 0.0036, -0.00058, 0.0001)
-    _add_box_bounds(ob, "prop_mrt_blue", -0.0033, 0.0033, cy - 0.0033, cy + 0.0033, -0.00068, -0.00052)
-    _add_tri_z(ob, "prop_white", ((0.0, cy + 0.0026), (-0.0027, cy - 0.0025), (0.0027, cy - 0.0025)), -0.00076)
-    _add_box_bounds(ob, "prop_signal_body", -0.0006, 0.0006, cy - 0.0012, cy + 0.0010, -0.00088, -0.00072)
-    _add_box_bounds(ob, "prop_signal_body", -0.0016, 0.0016, cy - 0.0022, cy - 0.0015, -0.00088, -0.00072)
+    _add_box_bounds(ob, "prop_galvanized", -0.0037, 0.0037, cy - 0.0037, cy + 0.0037, -0.00048, 0.00018)
+    _add_box_bounds(ob, "prop_white", -0.0036, 0.0036, cy - 0.0036, cy + 0.0036, -0.00060, -0.00046)
+    _add_box_bounds(ob, "prop_mrt_blue", -0.0033, 0.0033, cy - 0.0033, cy + 0.0033, -0.00070, -0.00054)
+    _add_tri_z(ob, "prop_white", ((0.0, cy + 0.0026), (-0.0027, cy - 0.0025), (0.0027, cy - 0.0025)), -0.00078)
+    _add_box_bounds(ob, "prop_signal_body", -0.0006, 0.0006, cy - 0.0012, cy + 0.0010, -0.00090, -0.00074)
+    _add_box_bounds(ob, "prop_signal_body", -0.0016, 0.0016, cy - 0.0022, cy - 0.0015, -0.00090, -0.00074)
     return ob.write(out_dir / "sign_guide_crossing_tw.obj", "MOTC blue square PEDESTRIAN CROSSING guide sign (-Z)")
 
 
@@ -2294,6 +2532,11 @@ def generate_prop_library(out_dir: pathlib.Path) -> dict[str, int]:
         ("balcony_bay_unit.obj", _gen_balcony_bay_unit),
         ("overhead_gantry_sign.obj", _gen_overhead_gantry_sign),
         ("mrt_entrance_canopy.obj", _gen_mrt_entrance_canopy),
+        ("mrt_exit_box_canopy.obj", _gen_mrt_exit_box_canopy),
+        ("mrt_exit_open_stair.obj", _gen_mrt_exit_open_stair),
+        ("mrt_exit_elevator.obj", _gen_mrt_exit_elevator),
+        ("overpass_stair_tower.obj", _gen_overpass_stair_tower),
+        ("ped_underpass_entry.obj", _gen_ped_underpass_entry),
         ("youbike_rack_unit.obj", _gen_youbike_rack_unit),
         ("planter_hedge_unit.obj", _gen_planter_hedge_unit),
         ("drain_grate_unit.obj", _gen_drain_grate_unit),

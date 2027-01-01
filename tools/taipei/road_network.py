@@ -55,6 +55,7 @@ class RoadArm:
     has_median: bool
     oneway: bool
     polyline_pts: list[tuple[float, float]] = field(default_factory=list)
+    oneway_dir: int = 0  # 0=two-way, +1=outgoing from center, -1=incoming toward center
 
 
 @dataclass
@@ -108,14 +109,23 @@ def _cluster_arms(raw_arms: list[RoadArm], merge_deg: float = 28.0) -> list[Road
         ux, uz = math.cos(ang), math.sin(ang)
         max_cls = max(a.hw_class for a in cl)
         oneway_cnt = sum(1 for a in cl if a.oneway)
-        if len(cl) >= 2 and oneway_cnt >= 2:
+        has_out = any(a.oneway and a.oneway_dir > 0 for a in cl)
+        has_in = any(a.oneway and a.oneway_dir < 0 for a in cl)
+        if len(cl) >= 2 and oneway_cnt >= 2 and has_out and has_in:
             width_m = min(38.0, sum(a.width_m for a in cl[:2]) + 3.0)
             has_median = True
             oneway = False
+            oneway_dir = 0
+        elif oneway_cnt == len(cl) and (has_out != has_in):
+            width_m = max(a.width_m for a in cl)
+            has_median = any(a.has_median for a in cl) or width_m >= 22.0
+            oneway = True
+            oneway_dir = 1 if has_out else -1
         else:
             width_m = max(a.width_m for a in cl)
             has_median = any(a.has_median for a in cl) or width_m >= 22.0
-            oneway = all(a.oneway for a in cl)
+            oneway = False
+            oneway_dir = 0
         best_poly = max((a.polyline_pts for a in cl), key=len, default=[])
         merged.append(RoadArm(
             angle_rad=ang,
@@ -125,6 +135,7 @@ def _cluster_arms(raw_arms: list[RoadArm], merge_deg: float = 28.0) -> list[Road
             has_median=has_median,
             oneway=oneway,
             polyline_pts=best_poly,
+            oneway_dir=oneway_dir,
         ))
     merged.sort(key=lambda a: a.angle_rad)
     return merged
@@ -145,7 +156,7 @@ def build_road_graph(roads: list[RoadWay], min_hw_class: int = 2) -> list[Inters
     buckets: dict[tuple[int, int], list[RoadArm]] = {}
     pts_sum: dict[tuple[int, int], list[float]] = {}
 
-    def add_arm(kx: int, kz: int, x: float, z: float, dx: float, dz: float, rw: RoadWay, tail_pts: list[tuple[float, float]]) -> None:
+    def add_arm(kx: int, kz: int, x: float, z: float, dx: float, dz: float, rw: RoadWay, tail_pts: list[tuple[float, float]], ow_dir: int) -> None:
         elen = math.hypot(dx, dz)
         if elen < 0.03:
             return
@@ -159,6 +170,7 @@ def build_road_graph(roads: list[RoadWay], min_hw_class: int = 2) -> list[Inters
             has_median=(rw.flags & 4) != 0,
             oneway=(rw.flags & 2) != 0,
             polyline_pts=tail_pts,
+            oneway_dir=ow_dir,
         ))
         acc = pts_sum.get(key)
         if acc is None:
@@ -173,6 +185,7 @@ def build_road_graph(roads: list[RoadWay], min_hw_class: int = 2) -> list[Inters
             continue
         pts = rw.pts_xz
         n = len(pts)
+        is_ow = (rw.flags & 2) != 0
         for i in range(n):
             x, z = pts[i]
             kx = int(round(x / cell))
@@ -184,7 +197,7 @@ def build_road_graph(roads: list[RoadWay], min_hw_class: int = 2) -> list[Inters
                     tx, tz = pts[j]
                     if math.hypot(tx - x, tz - z) >= 0.14:
                         break
-                add_arm(kx, kz, x, z, tx - x, tz - z, rw, pts[i : min(n, i + 12)])
+                add_arm(kx, kz, x, z, tx - x, tz - z, rw, pts[i : min(n, i + 12)], 1 if is_ow else 0)
             if i > 0:
                 px, pz = pts[i - 1]
                 tx, tz = px, pz
@@ -192,7 +205,7 @@ def build_road_graph(roads: list[RoadWay], min_hw_class: int = 2) -> list[Inters
                     tx, tz = pts[j]
                     if math.hypot(tx - x, tz - z) >= 0.14:
                         break
-                add_arm(kx, kz, x, z, tx - x, tz - z, rw, list(reversed(pts[max(0, i - 11) : i + 1])))
+                add_arm(kx, kz, x, z, tx - x, tz - z, rw, list(reversed(pts[max(0, i - 11) : i + 1])), -1 if is_ow else 0)
 
     raw_junc: list[tuple[float, float, float, list[RoadArm]]] = []
     for key, arms in buckets.items():

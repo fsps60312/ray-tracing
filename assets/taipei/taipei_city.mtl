@@ -341,3 +341,38 @@ illum 2
 newmtl taipei_container_navy
 Kd 0.14 0.22 0.38
 illum 2
+
+newmtl taipei_mrt_brown
+Kd 0.62 0.40 0.16
+Ks 0.35 0.32 0.28
+Pm 0.0
+Pr 0.30
+illum 2
+
+newmtl taipei_mrt_red
+Kd 0.80 0.14 0.16
+Ks 0.45 0.38 0.38
+Pm 0.0
+Pr 0.24
+illum 2
+
+newmtl taipei_mrt_green
+Kd 0.06 0.50 0.28
+Ks 0.38 0.45 0.40
+Pm 0.0
+Pr 0.26
+illum 2
+
+newmtl taipei_mrt_orange
+Kd 0.90 0.52 0.08
+Ks 0.45 0.40 0.32
+Pm 0.0
+Pr 0.24
+illum 2
+
+newmtl taipei_mrt_yellow
+Kd 0.88 0.72 0.08
+Ks 0.45 0.42 0.32
+Pm 0.0
+Pr 0.24
+illum 2

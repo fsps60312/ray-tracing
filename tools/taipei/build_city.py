@@ -48,6 +48,7 @@ from tools.taipei.loaders import (
     load_osm_polygons,
     load_osm_skybridges,
     load_osm_transit,
+    load_osm_underpasses,
 )
 from tools.taipei.materials import generate_taipei_materials
 from tools.taipei.prop_library import generate_prop_library
@@ -940,6 +941,7 @@ def main(argv: list[str] | None = None) -> int:
     floodwalls = load_osm_floodwalls(OSM_DIR)
     transit_data = load_osm_transit(OSM_DIR)
     mrt_stations, mrt_entrances, bus_stops, bus_stations = transit_data
+    underpass_portals = load_osm_underpasses(OSM_DIR, mrt_entrances=mrt_entrances)
     # Precompute likely median bus-island station coords so raised concrete medians leave clean cutouts
     bus_island_zones = [n.pos_xz for n in bus_stations]
     bus_island_zones.extend(n.pos_xz for n in bus_stops if n.has_shelter)
@@ -954,7 +956,7 @@ def main(argv: list[str] | None = None) -> int:
         f"skybridges={elev_stats['skybridge_sweeps']}, floodwalls={elev_stats['floodwall_sweeps']}, "
         f"medians={elev_stats['median_sweeps']}, sidewalks_3d={elev_stats['sidewalk_sweeps']}, pillars={elev_stats['pillars']}"
     )
-    print(f"[taipei] Transit OSM: mrt_stations={len(mrt_stations)}, entrances={len(mrt_entrances)}, bus_stops={len(bus_stops)}, bus_stations={len(bus_stations)}")
+    print(f"[taipei] Transit OSM: mrt_stations={len(mrt_stations)}, entrances={len(mrt_entrances)}, bus_stops={len(bus_stops)}, bus_stations={len(bus_stations)}, underpass_portals={len(underpass_portals)}")
 
     # Gather real OSM buildings across all 12 districts for O(1) collision avoidance & street-facing dressing
     all_osm_blds: list[BuildingFootprint] = []
@@ -979,6 +981,8 @@ def main(argv: list[str] | None = None) -> int:
         roads=roads, aprons=upgraded_aprons, all_buildings=all_osm_blds, profile=args.profile, config_path=street_cfg,
         viaduct_piers=None, transit_data=transit_data,
         park_polys=park_polys, water_polys=water_polys_ctx, cycleways=cycleways,
+        skybridge_terminals=elev_stats.get("skybridge_terminals"),
+        underpass_portals=underpass_portals,
     )
     timer.mark("street_detail")
     print(f"[taipei] Context: terrain={t_tris} tri, rivers={r_tris} tri, bridges={b_tris} tri, landmarks={l_tris} tri, intersections={len(upgraded_aprons)}, floodwalls_obj={s_tris} tri (+{s_inst} TLAS/BLAS prop instances)")

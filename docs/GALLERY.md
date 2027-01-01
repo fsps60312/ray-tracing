@@ -4,6 +4,27 @@ Example renders generated headlessly from the exact same `ScenePreset` definitio
 
 ---
 
+## v0.36.0 — 2027-01-02
+
+***Taipei transit & pedestrian infrastructure, visual road-sign/marking audit, texture-first ground cleanup & right-hand/one-way vehicle fixes:** expanded `assets/props/` from 81 to **86 reusable OBJ units** (`16,984` unique tris), fetched real OSM **pedestrian underpasses** (`data/taipei/osm/taipei_underpasses.json`, `661` raw → `544` portals), added **5 official Taipei Metro line accent colors** (`brown`, `red`, `green`, `orange`, `yellow` + `blue`) across `57` elevated stations with clerestory skylights & ground-level entry visors/totems, added **varied underground MRT exits** (`mrt_exit_box_canopy`, `mrt_exit_open_stair`, `mrt_exit_elevator` + refined `mrt_entrance_canopy`), grounded **`overpass_stair_tower.obj`** at free `layer=1` skybridge ends (`1,121` full / `811` showcase), placed **`ped_underpass_entry.obj`** portals (`293` full / `349` showcase), removed **all flat ground 3D props** (`0` instances; baked anti-aliased curbside storm-drain grates & circular manhole covers directly into `RTG1`), fixed **mirrored lane arrows/yield triangles/sign `-Z` handedness (`50`, `停`, `↰`, `↑`)**, added galvanized sign back plates & fixed oncoming sign facing vectors, and fixed **`oneway` / `oneway=-1` vehicle directions & right-hand lane rules**. `assets/taipei/taipei_city.rtb` (`showcase`, **`19.67 MB`**, `54,614` inst); `build/taipei/taipei_city.rtp` (`full`, synced to `assets/taipei/taipei_city.rtp`, **`14.89 MB`**, **`333,721`** inst).*
+
+### Nanjing Fuxing — Brown Wenhu Line Elevated MRT Station (`taipei_mrt_station`, Afternoon Sun, 128 SPP)
+![Taipei MRT Station v0.36.0](renders/taipei_mrt_station.png)
+* **Version:** `v0.36.0` | **Settings:** `800x450`, 128 SPP, 8 bounces, `afternoon_sun`, `--ground-res 4096` (`render=67.31 s`).
+* **Showcases:** Official **brown Wenhu Line** accent band on Nanjing Fuxing elevated station, raised clerestory roof skylight, street-level glass entrance shaft & totem, `UGuideway`, `1.15 m` pier collar, terracotta urban bike lane, and oncoming raked-windshield SUV in right-hand lane.
+
+### Ximending — Verified MOTC Markings, Texture Manhole & Right-Hand Traffic (`taipei_ximending`, Afternoon Sun, 128 SPP)
+![Taipei Ximending v0.36.0](renders/taipei_ximending.png)
+* **Version:** `v0.36.0` | **Settings:** `800x450`, 128 SPP, 8 bounces, `afternoon_sun`, `--ground-res 4096` (`render=49.98 s`).
+* **Showcases:** Yellow tapering V-nose channelizing chevrons (`槽化線`), inverted white yield triangles (`讓路線`), corrected left-turn lane arrow curving LEFT, centered `禁行機車` stencil, **texture-baked circular manhole cover** (`zero z-fighting`), oncoming yellow taxi (`小黃`) & outer-lane scooter.
+
+### Zhongxiao E Rd Sec. 4 — Refuge Island & Hazard Chevron Post (`taipei_zhongxiao_east`, Afternoon Sun, 128 SPP)
+![Taipei Zhongxiao East v0.36.0](renders/taipei_zhongxiao_east.png)
+* **Version:** `v0.36.0` | **Settings:** `800x450`, 128 SPP, 8 bounces, `afternoon_sun`, `--ground-res 4096` (`render=53.02 s`).
+* **Showcases:** Foreground Taipei pedestrian refuge island (`行人庇護島`) topped with `sign_chevron_hazard_tw.obj` & amber reflector, zero flat ground 3D decals, and crisp crosswalk curb termination.
+
+---
+
 ## v0.35.0 — 2027-01-02
 
 ***Official Taiwan/Taipei urban, traffic, infrastructure, civic lower-bound, commercial zoning & street-photo rules:** expanded `assets/props/` from 56 to **81 reusable OBJ units** (`15,378` unique tris, `348,835` city-wide instances across `125,952` buildings, `6,852` road signs), added **complete MOTC road markings** (Art. 159/159-1/163/165/167/168/169/170/171/172/173/174-2/177/178/185/188/190/191), **11 statutory MOTC road signs** (Warning/Regulatory/Guide/Auxiliary), **5 causal street-photo props** (convex mirrors, signal controller boxes, orange delineators, speed cameras, doorstep potted plants), **Taipei pedestrian refuge islands (`行人庇護島`)**, **`4.0 m` riverside bikeways**, **Art. 38 rooftop parapets & Art. 243 high-rise mid-tower bands**, **MRT half-height glass PSDs & `1.15 m` pier anti-collision collars**, **2-pass statutory civic lower-bound backfill**, **O(1) 9-archetype commercial zoning scorer** (`n=17,782`), **Art. 111 `5 m` hydrant / `10 m` bus-stop no-parking clearances**, and **`tools/sample_taipei_view.py` random city viewpoint sampler**. Full spec, open-data availability matrix, real-world violation gaps, lostland facilities & causal catalog live in [`TAIPEI_URBAN_RULES.md`](TAIPEI_URBAN_RULES.md).*
