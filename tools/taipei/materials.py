@@ -33,53 +33,107 @@ def _gen_window_grid(
     glass_b: tuple[float, float, float],
     mullion_u: float = 0.14,
     mullion_v: float = 0.22,
-    lit_prob: float = 0.18,
-    lit_rgb: tuple[float, float, float] = (0.78, 0.74, 0.66),
+    lit_prob: float = 0.05,
+    lit_rgb: tuple[float, float, float] = (0.72, 0.68, 0.60),
     emissive_path: pathlib.Path | None = None,
     em_lit_prob: float = 0.26,
     em_seed: int = 0,
     em_warm_rgb: tuple[float, float, float] = (0.98, 0.78, 0.42),
     em_cool_rgb: tuple[float, float, float] = (0.86, 0.90, 0.96),
+    style: str = "residential",
 ) -> None:
     buf = bytearray(size * size * 3)
     em_buf = bytearray(size * size * 3) if emissive_path is not None else None
     for y in range(size):
-        v = (y / size) * rows
-        ry = int(v)
-        fv = v - ry
+        # Engine computes wv = 1.0 - fract(v), so fv_up=0 is floor slab bottom, fv_up=1 is top of story.
+        v_up = (1.0 - (y + 0.5) / size) * rows
+        ry = int(v_up)
+        fv = v_up - ry
         for x in range(size):
-            u = (x / size) * cols
+            u = ((x + 0.5) / size) * cols
             cx = int(u)
             fu = u - cx
-            is_frame = fu < mullion_u or fu > (1.0 - mullion_u) or fv < mullion_v or fv > (1.0 - mullion_v)
+            in_win = (mullion_u <= fu <= (1.0 - mullion_u)) and (mullion_v <= fv <= (1.0 - mullion_v))
             idx = (y * size + x) * 3
-            if is_frame:
-                r, g, b = frame_rgb
+            if not in_win:
+                if style == "curtain":
+                    # Brushed aluminum vertical mullions + darker structural spandrel panels
+                    vert_mull = fu < mullion_u or fu > (1.0 - mullion_u)
+                    spandrel_shade = 0.74 if (fv < mullion_v or fv > 1.0 - mullion_v) else 0.98
+                    grain = (_hash2(x, y // 2) - 0.5) * 0.03
+                    if vert_mull:
+                        s = 0.88 + grain
+                    else:
+                        s = spandrel_shade + (0.04 if (0.0 < fv - mullion_v < 0.03) else 0.0) + grain
+                    r, g, b = frame_rgb[0] * s, frame_rgb[1] * s, frame_rgb[2] * s
+                else:
+                    # Taiwanese ceramic facade tile grid (二丁掛) + concrete floor cornice + rain streaks
+                    tx = int(x // 4)
+                    ty = int(y // 2)
+                    tile_h = (_hash2(tx, ty) - 0.5) * 0.048
+                    grout = -0.045 if (x % 4 == 0 or y % 2 == 0) else 0.0
+                    cornice = 0.0
+                    if fv < 0.045:
+                        cornice = -0.09
+                    elif fv < 0.085:
+                        cornice = 0.07
+                    # Subtropical rainwater weathering streaks trailing beneath window sill
+                    streak = 0.0
+                    if (mullion_u - 0.02 <= fu <= 1.0 - mullion_u + 0.02) and (fv < mullion_v):
+                        dist_s = (mullion_v - fv) / max(mullion_v, 1e-4)
+                        edge_f = 1.0 - min(1.0, abs(fu - 0.5) / 0.42) * 0.35
+                        n_st = _hash2(x, ry * 13 + 3)
+                        streak = -(0.06 + 0.08 * n_st) * (1.0 - dist_s * 0.65) * edge_f
+                    # Pale concrete window sill highlight right beneath opening
+                    sill = 0.12 if (mullion_u - 0.03 <= fu <= 1.0 - mullion_u + 0.03 and mullion_v - 0.055 <= fv < mullion_v) else 0.0
+                    # Dark upper lintel shadow right above opening
+                    lintel = -0.10 if (mullion_u <= fu <= 1.0 - mullion_u and 1.0 - mullion_v < fv <= 1.0 - mullion_v + 0.045) else 0.0
+                    s = 1.0 + tile_h + grout + cornice + streak + sill + lintel
+                    r, g, b = frame_rgb[0] * s, frame_rgb[1] * s, frame_rgb[2] * s
                 if em_buf is not None:
                     em_buf[idx + 0] = 0
                     em_buf[idx + 1] = 0
                     em_buf[idx + 2] = 0
             else:
+                # Normalized window interior coordinates [0, 1]
+                wu = (fu - mullion_u) / max(1e-4, 1.0 - 2.0 * mullion_u)
+                wv = (fv - mullion_v) / max(1e-4, 1.0 - 2.0 * mullion_v)
+                # Sliding-sash center mullion (2 panes residential/curtain, 3 panes commercial)
+                inner_mull = False
+                if style == "commercial":
+                    inner_mull = (0.315 <= wu <= 0.345) or (0.655 <= wu <= 0.685)
+                else:
+                    inner_mull = 0.475 <= wu <= 0.525
                 h = _hash2(cx, ry)
-                t = 0.35 + 0.65 * fv
-                r = glass_a[0] * (1.0 - t) + glass_b[0] * t
-                g = glass_a[1] * (1.0 - t) + glass_b[1] * t
-                b = glass_a[2] * (1.0 - t) + glass_b[2] * t
-                if h < lit_prob:
-                    mix = 0.28 + 0.20 * (h / max(lit_prob, 1e-4))
+                t = 0.25 + 0.75 * wv
+                r = (glass_a[0] * (1.0 - t) + glass_b[0] * t) * 0.76
+                g = (glass_a[1] * (1.0 - t) + glass_b[1] * t) * 0.76
+                b = (glass_a[2] * (1.0 - t) + glass_b[2] * t) * 0.78
+                # Subtle Venetian blind / curtain gradient at top of pane
+                if wv > 0.66 and h > 0.45:
+                    bl_mix = (wv - 0.66) * 0.42
+                    r = r * (1.0 - bl_mix) + 0.58 * bl_mix
+                    g = g * (1.0 - bl_mix) + 0.57 * bl_mix
+                    b = b * (1.0 - bl_mix) + 0.54 * bl_mix
+                if inner_mull:
+                    r, g, b = frame_rgb[0] * 0.36, frame_rgb[1] * 0.37, frame_rgb[2] * 0.39
+                elif h < lit_prob:
+                    mix = 0.22 + 0.14 * (h / max(lit_prob, 1e-4))
                     r = r * (1.0 - mix) + lit_rgb[0] * mix
                     g = g * (1.0 - mix) + lit_rgb[1] * mix
                     b = b * (1.0 - mix) + lit_rgb[2] * mix
                 else:
-                    s = 0.90 + 0.20 * h
+                    s = 0.88 + 0.22 * h
                     r, g, b = r * s, g * s, b * s
+                # Dark upper recess shadow inside window reveal
+                if wv > 0.86:
+                    r, g, b = r * 0.56, g * 0.56, b * 0.58
                 if em_buf is not None:
                     he = _hash2(cx + em_seed * 17, ry + em_seed * 31)
-                    if he < em_lit_prob:
-                        # Subtle per-pane brightness + soft top-down interior blind gradient
+                    if he < em_lit_prob and not inner_mull:
                         hv = _hash2(cx * 3 + 7, ry * 5 + em_seed)
-                        br = 0.48 + 0.52 * hv
-                        blind = 0.55 + 0.45 * fv
+                        br = 0.44 + 0.56 * hv
+                        blind = 0.52 + 0.48 * wv
                         tint = em_cool_rgb if hv > 0.78 else em_warm_rgb
                         em_buf[idx + 0] = _clamp_b(tint[0] * br * blind)
                         em_buf[idx + 1] = _clamp_b(tint[1] * br * blind)
@@ -424,86 +478,86 @@ def generate_taipei_materials(out_dir: pathlib.Path, tex_size: int = 256) -> Non
     # 7 distinct zero-trademark Taipei facade palettes + pixel-aligned map_Ke emissive window masks
     _gen_window_grid(
         tex_dir / "glass_blue.png", tex_size, cols=8, rows=12,
-        frame_rgb=(0.56, 0.64, 0.72),
-        glass_a=(0.76, 0.88, 0.96),
-        glass_b=(0.48, 0.68, 0.86),
-        mullion_u=0.09, mullion_v=0.16, lit_prob=0.16,
-        lit_rgb=(0.78, 0.74, 0.66),
+        frame_rgb=(0.50, 0.58, 0.66),
+        glass_a=(0.58, 0.72, 0.84),
+        glass_b=(0.34, 0.50, 0.68),
+        mullion_u=0.09, mullion_v=0.16, lit_prob=0.06,
+        lit_rgb=(0.74, 0.72, 0.64),
         emissive_path=tex_dir / "glass_blue_emissive.png",
-        em_lit_prob=0.30, em_seed=1,
+        em_lit_prob=0.28, em_seed=1, style="curtain",
     )
     _gen_window_grid(
         tex_dir / "glass_bronze.png", tex_size, cols=8, rows=12,
-        frame_rgb=(0.58, 0.52, 0.46),
-        glass_a=(0.76, 0.72, 0.64),
-        glass_b=(0.52, 0.46, 0.38),
-        mullion_u=0.10, mullion_v=0.16, lit_prob=0.18,
-        lit_rgb=(0.78, 0.72, 0.60),
+        frame_rgb=(0.52, 0.46, 0.40),
+        glass_a=(0.60, 0.56, 0.48),
+        glass_b=(0.38, 0.34, 0.28),
+        mullion_u=0.10, mullion_v=0.16, lit_prob=0.06,
+        lit_rgb=(0.74, 0.68, 0.58),
         emissive_path=tex_dir / "glass_bronze_emissive.png",
-        em_lit_prob=0.32, em_seed=2,
+        em_lit_prob=0.30, em_seed=2, style="curtain",
     )
     _gen_window_grid(
         tex_dir / "modern_white.png", tex_size, cols=6, rows=10,
-        frame_rgb=(0.90, 0.90, 0.88),
-        glass_a=(0.46, 0.54, 0.62),
-        glass_b=(0.34, 0.42, 0.50),
-        mullion_u=0.22, mullion_v=0.30, lit_prob=0.14,
-        lit_rgb=(0.74, 0.72, 0.66),
+        frame_rgb=(0.86, 0.85, 0.82),
+        glass_a=(0.36, 0.44, 0.52),
+        glass_b=(0.24, 0.32, 0.40),
+        mullion_u=0.20, mullion_v=0.28, lit_prob=0.05,
+        lit_rgb=(0.70, 0.68, 0.62),
         emissive_path=tex_dir / "modern_white_emissive.png",
-        em_lit_prob=0.24, em_seed=3,
+        em_lit_prob=0.24, em_seed=3, style="commercial",
     )
     _gen_window_grid(
         tex_dir / "commercial_facade.png", tex_size, cols=6, rows=10,
-        frame_rgb=(0.78, 0.77, 0.74),
-        glass_a=(0.44, 0.54, 0.64),
-        glass_b=(0.32, 0.42, 0.52),
-        mullion_u=0.18, mullion_v=0.28, lit_prob=0.16,
-        lit_rgb=(0.74, 0.71, 0.64),
+        frame_rgb=(0.75, 0.73, 0.70),
+        glass_a=(0.34, 0.44, 0.54),
+        glass_b=(0.22, 0.32, 0.42),
+        mullion_u=0.17, mullion_v=0.26, lit_prob=0.05,
+        lit_rgb=(0.70, 0.67, 0.60),
         emissive_path=tex_dir / "commercial_facade_emissive.png",
-        em_lit_prob=0.26, em_seed=4,
+        em_lit_prob=0.26, em_seed=4, style="commercial",
     )
     _gen_window_grid(
         tex_dir / "residential_cream.png", tex_size, cols=5, rows=8,
-        frame_rgb=(0.88, 0.83, 0.74),
-        glass_a=(0.44, 0.48, 0.52),
-        glass_b=(0.34, 0.38, 0.42),
-        mullion_u=0.22, mullion_v=0.34, lit_prob=0.12,
-        lit_rgb=(0.72, 0.68, 0.60),
+        frame_rgb=(0.84, 0.79, 0.70),
+        glass_a=(0.34, 0.38, 0.42),
+        glass_b=(0.24, 0.28, 0.32),
+        mullion_u=0.22, mullion_v=0.33, lit_prob=0.04,
+        lit_rgb=(0.68, 0.64, 0.56),
         emissive_path=tex_dir / "residential_cream_emissive.png",
-        em_lit_prob=0.20, em_seed=5,
+        em_lit_prob=0.20, em_seed=5, style="residential",
     )
     _gen_window_grid(
         tex_dir / "residential_warm.png", tex_size, cols=5, rows=8,
-        frame_rgb=(0.78, 0.62, 0.52),
-        glass_a=(0.42, 0.44, 0.48),
-        glass_b=(0.32, 0.34, 0.38),
-        mullion_u=0.24, mullion_v=0.35, lit_prob=0.10,
-        lit_rgb=(0.70, 0.66, 0.58),
+        frame_rgb=(0.74, 0.58, 0.48),
+        glass_a=(0.32, 0.34, 0.38),
+        glass_b=(0.22, 0.24, 0.28),
+        mullion_u=0.23, mullion_v=0.34, lit_prob=0.04,
+        lit_rgb=(0.66, 0.62, 0.54),
         emissive_path=tex_dir / "residential_warm_emissive.png",
-        em_lit_prob=0.18, em_seed=6,
+        em_lit_prob=0.18, em_seed=6, style="residential",
     )
     _gen_window_grid(
         tex_dir / "residential_slate.png", tex_size, cols=5, rows=8,
-        frame_rgb=(0.68, 0.70, 0.72),
-        glass_a=(0.42, 0.48, 0.54),
-        glass_b=(0.32, 0.36, 0.42),
-        mullion_u=0.22, mullion_v=0.34, lit_prob=0.14,
-        lit_rgb=(0.72, 0.69, 0.62),
+        frame_rgb=(0.64, 0.66, 0.68),
+        glass_a=(0.32, 0.38, 0.44),
+        glass_b=(0.22, 0.26, 0.32),
+        mullion_u=0.22, mullion_v=0.33, lit_prob=0.04,
+        lit_rgb=(0.68, 0.65, 0.58),
         emissive_path=tex_dir / "residential_slate_emissive.png",
-        em_lit_prob=0.22, em_seed=7,
+        em_lit_prob=0.22, em_seed=7, style="residential",
     )
     _gen_window_grid(
         tex_dir / "landmark_teal.png", tex_size, cols=8, rows=10,
-        frame_rgb=(0.46, 0.64, 0.66),
-        glass_a=(0.68, 0.90, 0.86),
-        glass_b=(0.44, 0.74, 0.74),
-        mullion_u=0.09, mullion_v=0.16, lit_prob=0.14,
-        lit_rgb=(0.78, 0.82, 0.76),
+        frame_rgb=(0.42, 0.60, 0.62),
+        glass_a=(0.56, 0.78, 0.76),
+        glass_b=(0.34, 0.62, 0.64),
+        mullion_u=0.09, mullion_v=0.16, lit_prob=0.06,
+        lit_rgb=(0.74, 0.78, 0.72),
         emissive_path=tex_dir / "landmark_teal_emissive.png",
-        em_lit_prob=0.34, em_seed=8,
+        em_lit_prob=0.34, em_seed=8, style="curtain",
     )
-    _gen_noise_tex(tex_dir / "park_foliage.png", tex_size, (0.22, 0.44, 0.23), (0.30, 0.52, 0.27), 3.0, 4.0)
-    _gen_noise_tex(tex_dir / "river_water.png", tex_size, (0.18, 0.42, 0.58), (0.26, 0.52, 0.68), 2.0, 4.0)
+    _gen_noise_tex(tex_dir / "park_foliage.png", tex_size, (0.20, 0.38, 0.20), (0.26, 0.44, 0.23), 3.0, 4.0)
+    _gen_noise_tex(tex_dir / "river_water.png", tex_size, (0.07, 0.14, 0.16), (0.12, 0.20, 0.22), 2.0, 4.0)
     _gen_roof_tex(tex_dir / "roof_concrete.png", 64, (0.62, 0.61, 0.58), (0.72, 0.71, 0.68), (0.50, 0.50, 0.48))
     _gen_roof_tex(tex_dir / "roof_green.png", 64, (0.28, 0.48, 0.36), (0.64, 0.64, 0.60), (0.54, 0.56, 0.54))
     _gen_asphalt_tex(tex_dir / "asphalt_road.png", 256)
@@ -526,7 +580,7 @@ illum 2
 newmtl taipei_glass_blue
 Kd 1.0 1.0 1.0
 Ks 0.90 0.95 1.0
-Ke 1.35 1.02 0.52
+Ke 1.15 0.90 0.50
 Pm 0.0
 Pr 0.10
 Ni 1.52
@@ -537,7 +591,7 @@ illum 2
 newmtl taipei_glass_bronze
 Kd 1.0 1.0 1.0
 Ks 0.92 0.86 0.78
-Ke 1.40 1.04 0.50
+Ke 1.22 0.94 0.50
 Pm 0.0
 Pr 0.10
 Ni 1.52
@@ -547,35 +601,35 @@ illum 2
 
 newmtl taipei_modern_white
 Kd 1.0 1.0 1.0
-Ke 1.15 0.86 0.44
+Ke 0.80 0.64 0.36
 map_Kd textures/modern_white.png
 map_Ke textures/modern_white_emissive.png
 illum 2
 
 newmtl taipei_commercial
 Kd 1.0 1.0 1.0
-Ke 1.25 0.92 0.46
+Ke 0.85 0.66 0.36
 map_Kd textures/commercial_facade.png
 map_Ke textures/commercial_facade_emissive.png
 illum 2
 
 newmtl taipei_residential_cream
 Kd 1.0 1.0 1.0
-Ke 0.95 0.72 0.36
+Ke 0.68 0.52 0.28
 map_Kd textures/residential_cream.png
 map_Ke textures/residential_cream_emissive.png
 illum 2
 
 newmtl taipei_residential_warm
 Kd 1.0 1.0 1.0
-Ke 0.90 0.68 0.34
+Ke 0.65 0.50 0.26
 map_Kd textures/residential_warm.png
 map_Ke textures/residential_warm_emissive.png
 illum 2
 
 newmtl taipei_residential_slate
 Kd 1.0 1.0 1.0
-Ke 1.00 0.75 0.38
+Ke 0.72 0.56 0.30
 map_Kd textures/residential_slate.png
 map_Ke textures/residential_slate_emissive.png
 illum 2
@@ -595,7 +649,7 @@ Kd 0.46 0.47 0.49
 illum 2
 
 newmtl taipei_bridge_arch
-Kd 0.78 0.20 0.16
+Kd 0.74 0.08 0.07
 illum 2
 
 newmtl taipei_landmark_teal
@@ -637,9 +691,9 @@ illum 3
 
 newmtl taipei_river
 Kd 1.0 1.0 1.0
-Ks 0.85 0.95 1.0
+Ks 0.92 0.96 1.0
 Pm 0.0
-Pr 0.06
+Pr 0.05
 Ni 1.33
 map_Kd textures/river_water.png
 illum 2
@@ -809,6 +863,13 @@ Kd 0.86 0.88 0.90
 Ks 0.35 0.35 0.38
 Pm 0.2
 Pr 0.38
+illum 2
+
+newmtl taipei_station_roof
+Kd 0.56 0.30 0.22
+Ks 0.20 0.16 0.14
+Pm 0.0
+Pr 0.58
 illum 2
 """
     (out_dir / "taipei_city.mtl").write_text(mtl, encoding="utf-8")

@@ -136,7 +136,7 @@ def build_bridges_obj(out_dir: pathlib.Path, terrain: TerrainSampler) -> int:
                     ob.add_quad("taipei_canopy_panel", r1[0], r1[1], r1[2], r1[3], normal=(0, 1, 0))
 
             # Helper for crisp double-sided crossed crimson-red stay cable ribbons
-            cable_w = 0.0045
+            cable_w = 0.0110
             def _add_red_cable(p_bot: tuple[float, float, float], p_top: tuple[float, float, float]) -> None:
                 for ox, oz in ((ux_n * cable_w, uz_n * cable_w), (ex / elen * cable_w, ez / elen * cable_w)):
                     q0 = (p_bot[0] - ox, p_bot[1], p_bot[2] - oz)

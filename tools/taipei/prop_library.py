@@ -180,19 +180,42 @@ def _add_ellipsoid(
     segs: int = 9,
     rings: int = 5,
 ) -> None:
+    def _pt_n(phi: float, ang: float) -> tuple[int, int, int]:
+        cp, sp = math.cos(phi), math.sin(phi)
+        ca, sa = math.cos(ang), math.sin(ang)
+        vx = cx + rx * cp * ca
+        vy = cy + ry * sp
+        vz = cz + rz * cp * sa
+        nx = (cp * ca) / max(rx, 1e-6)
+        ny = sp / max(ry, 1e-6)
+        nz = (cp * sa) / max(rz, 1e-6)
+        nl = math.sqrt(nx * nx + ny * ny + nz * nz)
+        if nl > 1e-8:
+            nx, ny, nz = nx / nl, ny / nl, nz / nl
+        else:
+            nx, ny, nz = 0.0, 1.0, 0.0
+        vi = ob._add_vert(vx, vy, vz)
+        ti = ob._add_uv(ang / (2.0 * math.pi), (phi + math.pi * 0.5) / math.pi)
+        ni = ob._add_norm(nx, ny, nz)
+        return (vi, ti, ni)
+
     for r in range(rings):
         p0 = (r / rings) * math.pi - math.pi * 0.5
         p1 = ((r + 1) / rings) * math.pi - math.pi * 0.5
-        cp0, sp0 = math.cos(p0), math.sin(p0)
-        cp1, sp1 = math.cos(p1), math.sin(p1)
         for s in range(segs):
             a0 = (s / segs) * 2.0 * math.pi
             a1 = ((s + 1) / segs) * 2.0 * math.pi
-            v00 = (cx + rx * cp0 * math.cos(a0), cy + ry * sp0, cz + rz * cp0 * math.sin(a0))
-            v10 = (cx + rx * cp0 * math.cos(a1), cy + ry * sp0, cz + rz * cp0 * math.sin(a1))
-            v11 = (cx + rx * cp1 * math.cos(a1), cy + ry * sp1, cz + rz * cp1 * math.sin(a1))
-            v01 = (cx + rx * cp1 * math.cos(a0), cy + ry * sp1, cz + rz * cp1 * math.sin(a0))
-            ob.add_quad(mat, v00, v10, v11, v01)
+            k00 = _pt_n(p0, a0)
+            k10 = _pt_n(p0, a1)
+            k11 = _pt_n(p1, a1)
+            k01 = _pt_n(p1, a0)
+            if r == 0:
+                ob.faces.append((mat, [k00, k01, k11]))
+            elif r == rings - 1:
+                ob.faces.append((mat, [k00, k01, k10]))
+            else:
+                ob.faces.append((mat, [k00, k01, k11]))
+                ob.faces.append((mat, [k00, k11, k10]))
 
 
 def _write_props_mtl(out_dir: pathlib.Path) -> None:
@@ -761,30 +784,22 @@ def _gen_tree_trunk_unit(out_dir: pathlib.Path) -> int:
 
 def _gen_tree_canopy_unit(out_dir: pathlib.Path) -> int:
     ob = _new_ob()
-    # Organic 18-tuft broken-silhouette subtropical banyan/camphor foliage cluster in 4 natural greens
+    # Organic 10-tuft broken-silhouette subtropical banyan/camphor foliage cluster in 4 natural greens
     tufts = (
-        ("prop_leaf_deep",    0.0000, 0.0090,  0.0000, 0.0125, 0.0080, 0.0115),
-        ("prop_leaf_deep",   -0.0105, 0.0075, -0.0075, 0.0095, 0.0065, 0.0090),
-        ("prop_leaf_deep",    0.0105, 0.0078, -0.0065, 0.0092, 0.0062, 0.0088),
-        ("prop_leaf_deep",    0.0015, 0.0070,  0.0110, 0.0090, 0.0060, 0.0082),
-        ("prop_leaf_dark",   -0.0145, 0.0115,  0.0045, 0.0088, 0.0068, 0.0082),
-        ("prop_leaf_dark",    0.0148, 0.0120,  0.0038, 0.0086, 0.0066, 0.0085),
-        ("prop_leaf_dark",   -0.0040, 0.0128, -0.0140, 0.0092, 0.0068, 0.0080),
-        ("prop_leaf_dark",    0.0068, 0.0132,  0.0122, 0.0084, 0.0065, 0.0082),
-        ("prop_leaf_dark",   -0.0095, 0.0142, -0.0020, 0.0082, 0.0068, 0.0078),
-        ("prop_leaf_bright",  0.0098, 0.0165,  0.0065, 0.0086, 0.0066, 0.0082),
-        ("prop_leaf_bright", -0.0088, 0.0172,  0.0082, 0.0080, 0.0064, 0.0078),
-        ("prop_leaf_bright",  0.0028, 0.0178, -0.0085, 0.0084, 0.0065, 0.0076),
-        ("prop_leaf_bright", -0.0132, 0.0155, -0.0080, 0.0072, 0.0056, 0.0070),
-        ("prop_leaf_bright",  0.0135, 0.0158, -0.0068, 0.0074, 0.0058, 0.0068),
-        ("prop_leaf_sun",    -0.0025, 0.0222,  0.0045, 0.0076, 0.0058, 0.0072),
-        ("prop_leaf_sun",     0.0072, 0.0212,  0.0005, 0.0070, 0.0054, 0.0066),
-        ("prop_leaf_sun",    -0.0078, 0.0205, -0.0038, 0.0068, 0.0052, 0.0064),
-        ("prop_leaf_sun",     0.0018, 0.0235, -0.0042, 0.0062, 0.0048, 0.0060),
+        ("prop_leaf_deep",    0.0000, 0.0090,  0.0000, 0.0135, 0.0085, 0.0125),
+        ("prop_leaf_deep",   -0.0110, 0.0080, -0.0075, 0.0102, 0.0068, 0.0095),
+        ("prop_leaf_deep",    0.0110, 0.0082, -0.0068, 0.0098, 0.0065, 0.0092),
+        ("prop_leaf_dark",   -0.0145, 0.0120,  0.0055, 0.0094, 0.0070, 0.0088),
+        ("prop_leaf_dark",    0.0145, 0.0125,  0.0050, 0.0092, 0.0068, 0.0088),
+        ("prop_leaf_dark",    0.0010, 0.0128, -0.0135, 0.0095, 0.0068, 0.0086),
+        ("prop_leaf_bright",  0.0095, 0.0168,  0.0065, 0.0090, 0.0068, 0.0086),
+        ("prop_leaf_bright", -0.0092, 0.0174,  0.0075, 0.0088, 0.0066, 0.0084),
+        ("prop_leaf_sun",    -0.0030, 0.0222,  0.0035, 0.0082, 0.0060, 0.0078),
+        ("prop_leaf_sun",     0.0045, 0.0228, -0.0045, 0.0078, 0.0056, 0.0074),
     )
     for mat, cx, cy, cz, rx, ry, rz in tufts:
-        _add_ellipsoid(ob, mat, cx, cy, cz, rx, ry, rz, segs=5, rings=2)
-    return ob.write(out_dir / "tree_canopy_unit.obj", "Organic 18-tuft subtropical tree foliage cluster (4 natural greens)")
+        _add_ellipsoid(ob, mat, cx, cy, cz, rx, ry, rz, segs=7, rings=3)
+    return ob.write(out_dir / "tree_canopy_unit.obj", "Organic 10-tuft subtropical tree foliage cluster (4 natural greens)")
 
 
 def _build_sedan(out_dir: pathlib.Path, fname: str, body_mat: str, is_taxi: bool) -> int:
@@ -1277,11 +1292,12 @@ def generate_prop_library(out_dir: pathlib.Path) -> dict[str, int]:
             ("street_lamp_arm.obj", 0.0, 0.0695, 0.0, 0.0, 1.0, ""),
             ("street_lamp_arm.obj", 0.0, 0.0695, 0.0, 180.0, 1.0, ""),
         ]),
-        ("tree_banyan_assembly.obj", "Composite Taipei banyan street tree (pit + trunk + 3 multi-tuft canopies)", [
+        ("tree_banyan_assembly.obj", "Composite Taipei banyan street tree (pit + trunk + 4 staggered multi-scale canopies)", [
             ("tree_trunk_unit.obj", 0.0, 0.0, 0.0, 0.0, 1.0, ""),
-            ("tree_canopy_unit.obj", 0.0, 0.030, 0.0, 0.0, 1.05, ""),
-            ("tree_canopy_unit.obj", 0.011, 0.034, 0.006, 115.0, 0.80, ""),
-            ("tree_canopy_unit.obj", -0.010, 0.032, -0.007, 230.0, 0.78, ""),
+            ("tree_canopy_unit.obj", 0.000, 0.030, 0.000, 0.0, 1.15, ""),
+            ("tree_canopy_unit.obj", 0.013, 0.033, 0.008, 118.0, 0.90, ""),
+            ("tree_canopy_unit.obj", -0.012, 0.032, -0.008, 232.0, 0.88, "prop_leaf_dark"),
+            ("tree_canopy_unit.obj", 0.001, 0.043, 0.002, 54.0, 0.76, "prop_leaf_sun"),
         ]),
         ("traffic_signal_assembly.obj", "Composite cantilever traffic mast + 3-aspect housing + glowing red lens + street sign", [
             ("pole_base_plinth.obj", 0.0, 0.0, 0.0, 0.0, 1.0, ""),

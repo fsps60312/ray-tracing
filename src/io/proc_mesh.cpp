@@ -1489,23 +1489,27 @@ void rebuild_scene_from_blueprint(Scene& scene, int tri_budget) {
         ++st.inst_active;
     }
 
-    // 5. Angular-size culling on reusable OBJ prop instances (small props disappear when < 0.0022 rad)
+    // 5. Angular-size + view-cone culling on reusable OBJ prop instances
     std::vector<float> blas_diag(bp.base_blas_meshes.size(), 0.05f);
     for (size_t bi = 0u; bi < bp.base_blas_meshes.size(); ++bi) {
         const auto& bm = bp.base_blas_meshes[bi];
         blas_diag[bi] = std::max(0.01f, length(bm.bmax - bm.bmin));
     }
-    const float ang_thresh = 0.0022f / q;
+    const float q_inst = std::clamp(q, 0.35f, 1.25f);
+    const float ang_thresh = 0.0042f / q_inst;
     for (const auto& pi : bp.prop_instances) {
         if (pi.blas_index < 0 || static_cast<size_t>(pi.blas_index) >= blas_diag.size()) continue;
         const float d = std::max(0.01f, length(pi.pos - cam_pos));
-        if (has_fwd && d > 10.0f) {
+        if (has_fwd && d > 1.8f) {
             const float dx = pi.pos.x - cam_xz.x;
             const float dz = pi.pos.z - cam_xz.y;
             const float dxz = std::hypot(dx, dz);
-            if (dxz > 1e-4f && (dx * cam_fwd_xz.x + dz * cam_fwd_xz.y) / dxz < -0.25f) {
-                ++st.inst_culled;
-                continue;
+            if (dxz > 1e-4f) {
+                const float dot_fwd = (dx * cam_fwd_xz.x + dz * cam_fwd_xz.y) / dxz;
+                if (dot_fwd < -0.15f || (d > 3.8f && dot_fwd < 0.25f)) {
+                    ++st.inst_culled;
+                    continue;
+                }
             }
         }
         const float ang = (blas_diag[static_cast<size_t>(pi.blas_index)] * pi.scale) / d;

@@ -1081,11 +1081,7 @@ def load_osm_cycleways(osm_dir: pathlib.Path) -> list[RoadWay]:
                     break
             if near_rv:
                 break
-        is_riverside_path = (
-            near_rv
-            or surf_s in ("asphalt", "concrete", "paved")
-            or any(k in name_s for k in ("河濱", "基隆河", "淡水河", "新店溪", "自行車道"))
-        )
+        is_riverside_path = near_rv or any(k in name_s for k in ("河濱", "基隆河", "淡水河", "新店溪"))
         cw_flags = 0 if is_riverside_path else 8
         out.append(RoadWay(hw_class=8, flags=cw_flags, width_m=width_m, pts_xz=pts, layer=0, is_tunnel=False))
     return out

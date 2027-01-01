@@ -176,10 +176,10 @@ def _build_ribbon_river(ob: ObjBuilder, pts_xz: list[tuple[float, float]], half_
                 z11 = az + ez * t1 + nz_v * s1
                 x01 = ax + ex * t1 + nx_v * s0
                 z01 = az + ez * t1 + nz_v * s0
-                p0 = (x00, min(terrain.sample_y(x00, z00), 0.14) + 0.058, z00)
-                p1 = (x10, min(terrain.sample_y(x10, z10), 0.14) + 0.058, z10)
-                p2 = (x11, min(terrain.sample_y(x11, z11), 0.14) + 0.058, z11)
-                p3 = (x01, min(terrain.sample_y(x01, z01), 0.14) + 0.058, z01)
+                p0 = (x00, min(terrain.sample_y(x00, z00), 0.14) + 0.046, z00)
+                p1 = (x10, min(terrain.sample_y(x10, z10), 0.14) + 0.046, z10)
+                p2 = (x11, min(terrain.sample_y(x11, z11), 0.14) + 0.046, z11)
+                p3 = (x01, min(terrain.sample_y(x01, z01), 0.14) + 0.046, z01)
                 u0, u1 = (s0 + 1.0) * 0.5, (s1 + 1.0) * 0.5
                 v0, v1 = t0 * elen * 0.1, t1 * elen * 0.1
                 _add_wave_tri(ob, "taipei_river", p0, p1, p2, (u0, v0), (u1, v0), (u1, v1))
@@ -191,11 +191,11 @@ def _build_ribbon_river(ob: ObjBuilder, pts_xz: list[tuple[float, float]], half_
 def _build_rivers(out_dir: pathlib.Path, terrain: TerrainSampler, profile: str) -> int:
     ob = ObjBuilder("taipei_city.mtl")
     count = 0
+    kept: list[tuple[float, list[tuple[float, float]]]] = []
     water_path = OSM_DIR / "taipei_water.json"
     if water_path.exists():
         polys = load_osm_polygons(water_path, lambda t: t.get("natural") == "water" or t.get("water") == "river" or t.get("waterway") == "riverbank")
         min_area = 0.25 if profile == "showcase" else 0.02
-        kept = []
         for p in polys:
             area = abs(signed_area_2d(p))
             if area >= min_area:
@@ -203,11 +203,12 @@ def _build_rivers(out_dir: pathlib.Path, terrain: TerrainSampler, profile: str) 
         kept.sort(key=lambda t: t[0], reverse=True)
         limit = 120 if profile == "showcase" else len(kept)
         for _, p in kept[:limit]:
-            count += ob.add_flat_polygon(p, lambda x, z: min(terrain.sample_y(x, z), 0.14), "taipei_river", y_offset=0.056, uv_scale=0.06)
+            count += ob.add_flat_polygon(p, lambda x, z: min(terrain.sample_y(x, z), 0.14), "taipei_river", y_offset=0.016, uv_scale=0.06)
 
-    # Narrow fallback ribbon only where real OSM river multipolygons are absent (never floods Dajia Riverside Park!)
-    for pts, hw in MAJOR_RIVER_CHANNELS:
-        count += _build_ribbon_river(ob, pts, hw * 0.72, terrain, profile)
+    # Fallback ribbon only when real OSM river multipolygons are absent (never overlap Keelung/Tamsui/Xindian polygons!)
+    if len(kept) < 10:
+        for pts, hw in MAJOR_RIVER_CHANNELS:
+            count += _build_ribbon_river(ob, pts, hw * 0.72, terrain, profile)
     return ob.write(out_dir / "rivers.obj", "Taipei rivers (Tamsui, Keelung, Xindian) — © OpenStreetMap contributors")
 
 
@@ -508,8 +509,12 @@ def _build_district_worker(args: tuple[str, str, str]) -> tuple[str, int, int]:
         # Compact parametric building directive consumed on the fly by C++ proc_mesh.cpp (4-tier LODs!)
         pts_s = ";".join(f"{px:.3f},{pz:.3f}" for px, pz in poly_use)
         rs = roof_map.get(b.roof_shape.lower(), "flat")
-        uv_u = 0.42 if b.kind == "tower" else 0.45
-        uv_v = 0.46 if b.kind == "tower" else 0.48
+        if b.kind == "tower":
+            uv_u, uv_v = 0.28, 0.42
+        elif b.kind == "commercial":
+            uv_u, uv_v = 0.22, 0.34
+        else:
+            uv_u, uv_v = 0.19, 0.26
         flags_s = ""
         if not use_obb and b.height_m >= 26.0:
             flags_s += " crown"
@@ -567,9 +572,11 @@ def _build_new_taipei_rim(out_dir: pathlib.Path, terrain: TerrainSampler, profil
         if y1 <= y0 + 0.005:
             continue
         pts_s = ";".join(f"{px:.3f},{pz:.3f}" for px, pz in b.poly_xz)
+        uv_u = 0.28 if b.kind == "tower" else (0.22 if b.kind == "commercial" else 0.19)
+        uv_v = 0.42 if b.kind == "tower" else (0.34 if b.kind == "commercial" else 0.26)
         lines.append(
             f"building y0 {y0:.4f} y1 {y1:.4f} roof flat wall {_pick_facade_mat(b)} "
-            f"roof_mat {_pick_roof_mat(b)} uv_u 0.45 uv_v 0.48 pts {pts_s}"
+            f"roof_mat {_pick_roof_mat(b)} uv_u {uv_u:.2f} uv_v {uv_v:.2f} pts {pts_s}"
         )
         b_tris_est += max(10, len(b.poly_xz) * 3)
     out_sc = out_dir / "districts" / "new_taipei_rim.scene"

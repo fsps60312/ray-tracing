@@ -267,7 +267,7 @@
       const o = riversOff + i * 12;
       const pOff = pdv.getUint32(o, true), pCnt = pdv.getUint32(o + 4, true), hw = pdv.getFloat32(o + 8, true);
       if (pCnt < 2) continue;
-      ctx.strokeStyle = "rgba(70, 108, 60, 0.88)";
+      ctx.strokeStyle = "rgb(60, 90, 50)";
       ctx.lineWidth = (hw + 0.55) * 2 * wToPx;
       tracePath(pOff, pCnt, false);
       ctx.stroke();
@@ -292,7 +292,7 @@
         }
       }
     }
-    ctx.fillStyle = "rgba(68, 118, 60, 0.84)";
+    ctx.fillStyle = "rgb(60, 90, 50)";
     for (let i = 0; i < parkCount; i++) {
       const o = parksOff + i * 8;
       const pOff = pdv.getUint32(o, true), pCnt = pdv.getUint32(o + 4, true);

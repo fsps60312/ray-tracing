@@ -204,12 +204,25 @@ def _build_presidential_office(ob: ObjBuilder, x: float, z: float, y0: float) ->
 
 
 def _build_taipei_main_station(ob: ObjBuilder, x: float, z: float, y0: float) -> None:
-    ob.add_box("taipei_landmark_stone", x, y0 - 0.12, z, 0.78, meters_to_world(24), 0.56, "taipei_roof_concrete")
+    # Beige travertine colonnade base + dark recessed entrance bays + dark timber fascia
+    ob.add_box("taipei_landmark_stone", x, y0 - 0.12, z, 0.82, meters_to_world(21), 0.58, "taipei_landmark_stone")
+    ob.add_box("taipei_pole_metal", x, y0 + meters_to_world(2.0), z, 0.83, meters_to_world(7.5), 0.34, "taipei_pole_metal")
+    ob.add_box("taipei_pole_metal", x, y0 + meters_to_world(2.0), z, 0.42, meters_to_world(7.5), 0.59, "taipei_pole_metal")
+    ob.add_box("taipei_landmark_stone", x, y0 + meters_to_world(9.5), z, 0.85, meters_to_world(1.8), 0.61, "taipei_landmark_stone")
+    ob.add_box("taipei_pole_metal", x, y0 + meters_to_world(19.5), z, 0.88, meters_to_world(2.6), 0.64, "taipei_pole_metal")
+    # Iconic double-eave terracotta hipped palace roof (重簷廡殿頂)
     _add_frustum_box(
-        ob, "taipei_roof_concrete", "taipei_roof_concrete",
-        x, z, y0 + meters_to_world(24), y0 + meters_to_world(42),
-        0.92, 0.68, 0.48, 0.24,
+        ob, "taipei_station_roof", "taipei_station_roof",
+        x, z, y0 + meters_to_world(22.1), y0 + meters_to_world(30.5),
+        1.04, 0.78, 0.78, 0.52,
     )
+    ob.add_box("taipei_landmark_stone", x, y0 + meters_to_world(30.5), z, 0.70, meters_to_world(3.2), 0.44, "taipei_pole_metal")
+    _add_frustum_box(
+        ob, "taipei_station_roof", "taipei_station_roof",
+        x, z, y0 + meters_to_world(33.7), y0 + meters_to_world(44.5),
+        0.84, 0.58, 0.46, 0.14,
+    )
+    ob.add_box("taipei_landmark_gold", x, y0 + meters_to_world(44.5), z, 0.48, meters_to_world(1.1), 0.06, "taipei_landmark_gold")
 
 
 def _build_tpac(ob: ObjBuilder, x: float, z: float, y0: float) -> None:

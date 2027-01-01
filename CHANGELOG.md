@@ -7,6 +7,25 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.16.0] - 2027-01-01
+
+### Added
+- **Real-life Taipei photo-comparison visual fidelity pass (`tools/taipei/`, `src/io/ground_gen.cpp`, `web/src/obj_loader.js`):**
+  - Upgraded `_gen_window_grid()` (`tools/taipei/materials.py`) with Taiwanese ceramic `二丁掛` tile grids, concrete floor cornices, subtropical rain streaks below sills, lintel shadows, sliding-sash vertical mullions, Venetian blinds, deeper reflective glass, and calibrated daytime `lit_prob` (`0.04–0.06`) + `Ke`, paired with true story/bay UV scales in `tools/taipei/build_city.py`.
+  - Deepened Keelung/Tamsui/Xindian urban river water (`river_water.png` + `Pr 0.05`) and rebuilt Dazhi Bridge's 25 crimson-red stay cables (`cable_w = 0.0110`) to read crisply top-to-bottom against midday sky.
+  - Rebuilt **Taipei Main Station** (`tools/taipei/landmarks.py`) with a travertine base colonnade, dark recessed entrance bays, and double-eave hipped terracotta palace roof (`taipei_station_roof`).
+  - Restored brick-terracotta urban street bike lanes (`flags = 8`) while keeping riverside park bikeways dark charcoal asphalt (`flags = 0`) in `tools/taipei/loaders.py`.
+  - Rebuilt `_add_ellipsoid()` (`tools/taipei/prop_library.py`) with smooth outward radial vertex normals and streamlined `tree_banyan_assembly.obj` to 4 staggered multi-scale clusters of 10 smooth organic tufts (`segs=7, rings=3`).
+
+### Changed
+- **Street-view TLAS/BLAS render speedup (`src/io/proc_mesh.cpp`, `tools/taipei/prop_library.py`):**
+  - Clamped prop angular-size culling quality scale (`q_inst in [0.35, 1.25]`, `ang_thresh = 0.0042f / q_inst`) and tightened view-cone culling (`d > 1.8`, `dot_fwd < -0.15`; `d > 3.8`, `dot_fwd < 0.25`) so street-level cameras cull occluded rear/distant sub-pixel props.
+  - Combined with the leaner smooth-normal banyan BLAS (`10,221` total unique prop tris), **`taipei_street_view` dropped from `~580 s` → `17.35 s`** (`inst=6,381/150,298`) and **`taipei_city` dropped from `24.40 s` → `5.83 s`** (`inst=145/150,298`) at 128 SPP on Intel Iris Xe GL 4.3 Compute.
+
+### Fixed
+- **Keelung River diagonal seam & hovering bank shadow (`tools/taipei/build_city.py`, `src/io/ground_gen.cpp`, `web/src/obj_loader.js`):** Skipped the overlapping `_build_ribbon_river()` fallback when real OSM river multipolygons are present (`len(kept) >= 10`), lowered real OSM water polygons to `y_offset=0.016` (flush with the riverbank, eliminating hovering shadow cliffs with zero terrain z-fighting), and removed the approximate centerline `emb_px` concrete strip.
+- **Riverside park grass overlap & global-map halo seams (`src/io/ground_gen.cpp`, `web/src/obj_loader.js`):** Switched park turf rendering (Pass 2a & Pass 2b) to **opaque (`alpha = 1.0f`) deterministic world-space RGB** (`park_turf_rgb`) so overlapping OSM park polygons and `u_detail_tex` boundaries cannot double-darken, guarded the concrete bikeway border pass behind `px_per_meter >= 0.5f`, and skipped bridge/expressway sidewalk curb halos (`if (is_bridge) continue;`) on the global RTG map.
+
 ## [0.15.0] - 2027-01-01
 
 ### Added

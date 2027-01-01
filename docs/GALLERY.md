@@ -4,6 +4,34 @@ Example renders generated headlessly from the exact same `ScenePreset` definitio
 
 ---
 
+## v0.16.0 — 2027-01-01
+
+***Real-life Taipei photo-comparison fidelity pass & street-view TLAS speedup:** upgraded Taiwanese ceramic `二丁掛` facades + true story/bay UV scale, deep urban river water with flush seamless real OSM river multipolygons (`y_offset=0.016`), opaque deterministic park turf (zero overlap/`u_detail_tex`/halo seams), brick-red urban bike lanes vs charcoal riverside paths, Taipei Main Station double-eave terracotta palace roof, smooth radial-normal 4-cluster banyan foliage, vivid crimson Dazhi Bridge stay cables (`cable_w = 0.0110`), and clamped view-cone/angular prop culling (`q_inst`). `build/taipei/taipei_city.rtp` (**`14.24 MB`**, **`193,051` buildings**); `assets/taipei/taipei_city.rtb` (**`14.20 MB`**, `522,642` tris). Fast-iteration `official` profile renders at **128 SPP** (`final` preserves 512 SPP).*
+
+### Taipei City — Keelung River & Dazhi Bridge (`taipei_dazhi_bridge`, Midday Sun, 128 SPP)
+![Taipei Dazhi Bridge](renders/taipei_dazhi_bridge.png)
+* **Version:** `v0.16.0` | **Settings:** `800x450`, 128 SPP, 8 bounces, `midday_crisp`, `--ground-res 4096`, `q=2.989`, `tri=1,811,926/1,850,000`, `inst=12,983/150,298` in **`4.93 s`** on native Windows Intel Iris Xe GL 4.3 Compute.
+* **Showcases:** Seamless Keelung River (no diagonal ribbon seam, flush bank at `y_offset=0.016`), uninterrupted Dajia Riverside Park lawn (no overlap seams or pale halos), and vivid top-to-bottom crimson Dazhi Bridge stay cables framing the Grand Hotel.
+
+### Taipei City — Basin Panorama (`taipei_city`, Golden Hour, 128 SPP)
+![Taipei City](renders/taipei_city.png)
+* **Version:** `v0.16.0` | **Settings:** `800x450`, 128 SPP, 8 bounces, `golden_hour`, `--ground-res 4096`, `q=0.384`, `tri=1,836,686/1,850,000`, `inst=145/150,298` in **`5.83 s`**.
+
+### Taipei City — Xinyi & Keelung (`taipei_street_view`, Afternoon Sun, 128 SPP)
+![Taipei Street View](renders/taipei_street_view.png)
+* **Version:** `v0.16.0` | **Settings:** `800x450`, 128 SPP, 8 bounces, `afternoon_sun`, `--ground-res 4096`, `q=2.989`, `tri=1,172,175/1,850,000`, `inst=6,381/150,298` in **`17.35 s`** (down from `~580 s` with unpruned dense banyan BLASes!).
+
+### Taipei City — Fuxing N Rd / Wenhu Line Elevated MRT Viaduct (`taipei_mrt_viaduct`, Afternoon Sun, 128 SPP)
+![Taipei MRT Viaduct](renders/taipei_mrt_viaduct.png)
+* **Version:** `v0.16.0` | **Settings:** `800x450`, 128 SPP, 8 bounces, `afternoon_sun`, `--ground-res 4096`, `q=2.989`, `tri=1,754,631/1,850,000`, `inst=13,794/150,298` in **`35.78 s`**.
+* **Showcases:** Smooth radial-normal organic banyan foliage, brick-red urban bike lane, realistic `二丁掛` facade UV scale, and chamfered Wenhu Line viaduct + T-piers.
+
+### Taipei City — Nanjing Fuxing Elevated MRT Station (`taipei_mrt_station`, Afternoon Sun, 128 SPP)
+![Taipei MRT Station](renders/taipei_mrt_station.png)
+* **Version:** `v0.16.0` | **Settings:** `800x450`, 128 SPP, 8 bounces, `afternoon_sun`, `--ground-res 4096`, `q=2.989`, `tri=1,773,065/1,850,000`, `inst=12,776/150,298` in **`16.31 s`**.
+
+---
+
 ## v0.15.0 — 2027-01-01
 
 ***Real-life Dazhi Bridge (`釣竿式斜張橋`) + real OSM river/park multipolygons & cycleways + highway sound barrier texture + view-cone adaptive LOD & New Taipei rim:** `build/taipei/taipei_city.rtp` (**`14.07 MB`**, **`193,051` buildings** incl. **`7,684` New Taipei rim**, **`1,584` parks**, **`2,380` cycleways**, **`1,645` expressways w/ `taipei_sound_barrier`**, `tri_budget = 1,850,000`); `assets/taipei/taipei_city.rtb` (**`13.71 MB`**, `29,000` buildings). Fast-iteration `official` profile renders at **128 SPP** (`final` preserves 512 SPP).*
