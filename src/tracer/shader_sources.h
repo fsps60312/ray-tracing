@@ -1407,7 +1407,7 @@ void main() {
                     float fade = smoothstep(0.0, 0.06, e);
                     vec4 s0 = textureLod(u_decal_tex0, duv, 0.0);
                     dec += s0 * (w_rem * fade);
-                    w_rem *= (1.0 - fade * s0.a);
+                    w_rem *= (1.0 - fade);
                 }
             }
             if (w_rem > 0.004 && u_decal_rect1.z > 0.0) {
@@ -1417,7 +1417,7 @@ void main() {
                     float fade = smoothstep(0.0, 0.06, e);
                     vec4 s1 = textureLod(u_decal_tex1, duv, 0.0);
                     dec += s1 * (w_rem * fade);
-                    w_rem *= (1.0 - fade * s1.a);
+                    w_rem *= (1.0 - fade);
                 }
             }
             if (w_rem > 0.004 && u_decal_rect2.z > 0.0) {

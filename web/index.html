@@ -4436,7 +4436,7 @@ struct DU {
           let fade = smoothstep(0.0, 0.06, e);
           let s0 = textureSampleLevel(decal_tex0, samp, duv, 0.0);
           dec += s0 * (w_rem * fade);
-          w_rem *= (1.0 - fade * s0.a);
+          w_rem *= (1.0 - fade);
         }
       }
       if (w_rem > 0.004 && d.decal_r1.z > 0.0) {
@@ -4446,7 +4446,7 @@ struct DU {
           let fade = smoothstep(0.0, 0.06, e);
           let s1 = textureSampleLevel(decal_tex1, samp, duv, 0.0);
           dec += s1 * (w_rem * fade);
-          w_rem *= (1.0 - fade * s1.a);
+          w_rem *= (1.0 - fade);
         }
       }
       if (w_rem > 0.004 && d.decal_r2.z > 0.0) {

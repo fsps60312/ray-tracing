@@ -1166,7 +1166,8 @@ static void stamp_text_rotated_rgba(uint8_t* rgba, int w, int h,
                                     uint8_t fr, uint8_t fg, uint8_t fb) noexcept {
     if (text.empty() || font_px < 4.0f) return;
     const float scale = font_px / 8.0f;
-    const float tw = static_cast<float>(text.size()) * font_px;
+    const float char_adv = font_px * 0.80f;
+    const float tw = static_cast<float>(text.size()) * char_adv;
     const float hw = tw * 0.5f;
     const float hh = font_px * 0.5f;
     const float c = std::cos(angle_rad);
@@ -1180,7 +1181,7 @@ static void stamp_text_rotated_rgba(uint8_t* rgba, int w, int h,
 
     auto sample_glyph = [&](float lx, float ly) noexcept -> bool {
         if (lx < -hw || lx >= hw || ly < -hh || ly >= hh) return false;
-        const float fx = (lx + hw) / font_px;
+        const float fx = (lx + hw) / char_adv;
         const int ci = static_cast<int>(fx);
         if (ci < 0 || ci >= nchars) return false;
         int idx = static_cast<int>(text[static_cast<size_t>(ci)]) - 32;
@@ -1224,6 +1225,7 @@ bool update_road_texture_overlay(Scene& scene,
         bool last_enabled = false;
         uint32_t last_hovered = UINT32_MAX;
         float last_yaw = 1e9f;
+        Vec4 last_world_rect{0.0f, 0.0f, 0.0f, 0.0f};
     };
     static constexpr std::array<int, Scene::kDetailRingCount> kDecalRes = {{1024, 768, 512}};
     static std::array<RingCache, Scene::kDetailRingCount> s_cache{};
@@ -1244,13 +1246,21 @@ bool update_road_texture_overlay(Scene& scene,
             c.last_gen = ring.content_gen;
             c.last_enabled = false;
             c.last_hovered = UINT32_MAX;
+            c.last_world_rect = {0.0f, 0.0f, 0.0f, 0.0f};
             continue;
         }
         const float dyaw = std::fabs(std::remainder(yaw - c.last_yaw, kTwoPi));
+        const bool rect_changed =
+            (std::fabs(ring.world_rect.x - c.last_world_rect.x) > 1e-4f) ||
+            (std::fabs(ring.world_rect.y - c.last_world_rect.y) > 1e-4f) ||
+            (std::fabs(ring.world_rect.z - c.last_world_rect.z) > 1e-4f) ||
+            (std::fabs(ring.world_rect.w - c.last_world_rect.w) > 1e-4f);
         const bool need = (ring.content_gen != c.last_gen) ||
                           !c.last_enabled ||
                           (hovered_nid != c.last_hovered) ||
-                          (dyaw > 0.61f);
+                          (dyaw > 0.61f) ||
+                          dr.rgba.empty() ||
+                          rect_changed;
         if (!need) continue;
 
         const int dw = kDecalRes[static_cast<size_t>(r)];
@@ -1293,6 +1303,7 @@ bool update_road_texture_overlay(Scene& scene,
         c.last_enabled = true;
         c.last_hovered = hovered_nid;
         c.last_yaw = yaw;
+        c.last_world_rect = ring.world_rect;
         any_changed = true;
     }
     return any_changed;
