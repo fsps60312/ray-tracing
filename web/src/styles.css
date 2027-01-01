@@ -59,6 +59,24 @@
     color: #fcd34d;
     border-color: #6b5324;
   }
+  .rt-app .rt-nav-link {
+    display: inline-block;
+    padding: 2px 9px;
+    border-radius: 999px;
+    font-size: 11px;
+    font-weight: 600;
+    color: #8cc4ff;
+    background: #1d2a40;
+    border: 1px solid #355078;
+    text-decoration: none;
+  }
+  .rt-app .rt-nav-link:hover {
+    background: #283a58;
+    color: #cde4ff;
+  }
+  .rt-app[data-rt-mode="embed"] .rt-nav-link {
+    display: none;
+  }
   .rt-stats {
     font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
     font-size: 12px;

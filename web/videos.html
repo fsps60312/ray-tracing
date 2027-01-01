@@ -1,0 +1,536 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>DIY Path Tracer — Demo Videos</title>
+  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='6' fill='%231a2232'/%3E%3Cpolygon points='12,8 24,16 12,24' fill='%238cc4ff'/%3E%3C/svg%3E">
+  <style>
+    :root {
+      color-scheme: dark;
+      --bg: #0b0f17;
+      --surface: #121722;
+      --header: #1a2232;
+      --border: #2b3648;
+      --text: #e6edf5;
+      --muted: #9eb0c7;
+      --accent: #8cc4ff;
+      --accent-bg: #25344d;
+      --accent-border: #3a5178;
+      --ok: #6ee7b7;
+      --ok-bg: #173329;
+      --ok-border: #285c49;
+    }
+    * { box-sizing: border-box; }
+    html, body {
+      margin: 0;
+      padding: 0;
+      background: var(--bg);
+      color: var(--text);
+      font-family: ui-sans-serif, system-ui, -apple-system, Segoe UI, Roboto, sans-serif;
+      font-size: 14px;
+      line-height: 1.5;
+    }
+    a { color: var(--accent); text-decoration: none; }
+    a:hover { text-decoration: underline; }
+    .page {
+      max-width: 1200px;
+      margin: 0 auto;
+      padding: 20px 16px 40px;
+    }
+    .topbar {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+      padding: 12px 16px;
+      background: var(--header);
+      border: 1px solid var(--border);
+      border-radius: 10px;
+      margin-bottom: 18px;
+    }
+    .brand {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      gap: 8px;
+      font-weight: 650;
+      font-size: 16px;
+    }
+    .badge {
+      display: inline-block;
+      padding: 2px 8px;
+      border-radius: 999px;
+      font-size: 11px;
+      font-weight: 600;
+      background: var(--accent-bg);
+      color: var(--accent);
+      border: 1px solid var(--accent-border);
+    }
+    .nav {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 8px;
+    }
+    .btn {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      padding: 6px 12px;
+      border-radius: 7px;
+      border: 1px solid var(--border);
+      background: var(--surface);
+      color: var(--text);
+      font-size: 12.5px;
+      font-weight: 550;
+      cursor: pointer;
+      transition: border-color 0.15s ease, background 0.15s ease;
+    }
+    .btn:hover {
+      border-color: var(--accent-border);
+      background: #1f293b;
+      text-decoration: none;
+    }
+    .btn.primary {
+      background: var(--accent-bg);
+      border-color: var(--accent-border);
+      color: var(--accent);
+    }
+    .btn.active {
+      background: var(--ok-bg);
+      border-color: var(--ok-border);
+      color: var(--ok);
+    }
+    .theater {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: 12px;
+      overflow: hidden;
+      margin-bottom: 22px;
+    }
+    .video-wrap {
+      position: relative;
+      width: 100%;
+      aspect-ratio: 16 / 9;
+      background: #070a10;
+    }
+    video {
+      display: block;
+      width: 100%;
+      height: 100%;
+      background: #070a10;
+    }
+    .now-playing {
+      padding: 16px 18px 14px;
+      border-top: 1px solid var(--border);
+    }
+    .np-top {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: flex-start;
+      justify-content: space-between;
+      gap: 12px;
+    }
+    .np-title {
+      margin: 0 0 4px;
+      font-size: 20px;
+      font-weight: 680;
+      letter-spacing: -0.01em;
+    }
+    .np-desc {
+      margin: 0;
+      color: var(--muted);
+      max-width: 760px;
+    }
+    .specs {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 6px;
+      margin-top: 12px;
+    }
+    .spec-pill {
+      padding: 3px 9px;
+      border-radius: 999px;
+      font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+      font-size: 11.5px;
+      background: #161e2c;
+      color: #c8d5e6;
+      border: 1px solid var(--border);
+    }
+    .controls-bar {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      justify-content: space-between;
+      gap: 10px;
+      margin-top: 14px;
+      padding-top: 12px;
+      border-top: 1px solid #202a3a;
+    }
+    .ctrl-group {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      gap: 6px;
+    }
+    .ctrl-label {
+      font-size: 12px;
+      color: var(--muted);
+      margin-right: 2px;
+    }
+    .speed-btn {
+      padding: 4px 8px;
+      font-size: 12px;
+      border-radius: 6px;
+    }
+    .section-head {
+      display: flex;
+      align-items: baseline;
+      justify-content: space-between;
+      margin: 0 0 12px;
+    }
+    .section-head h2 {
+      margin: 0;
+      font-size: 16px;
+      font-weight: 640;
+    }
+    .section-head span {
+      font-size: 12px;
+      color: var(--muted);
+    }
+    .grid {
+      display: grid;
+      grid-template-columns: repeat(auto-fill, minmax(220px, 1fr));
+      gap: 14px;
+    }
+    .card {
+      display: flex;
+      flex-direction: column;
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: 10px;
+      overflow: hidden;
+      text-align: left;
+      color: var(--text);
+      padding: 0;
+      cursor: pointer;
+      transition: transform 0.14s ease, border-color 0.14s ease;
+    }
+    .card:hover {
+      border-color: var(--accent-border);
+      transform: translateY(-2px);
+    }
+    .card.active {
+      border-color: var(--accent);
+      box-shadow: 0 0 0 1px var(--accent-border), 0 8px 24px rgba(0, 0, 0, 0.35);
+    }
+    .thumb-wrap {
+      position: relative;
+      aspect-ratio: 16 / 9;
+      background: #070a10;
+      overflow: hidden;
+    }
+    .thumb-wrap img {
+      display: block;
+      width: 100%;
+      height: 100%;
+      object-fit: cover;
+    }
+    .dur-pill {
+      position: absolute;
+      right: 7px;
+      bottom: 7px;
+      padding: 1px 6px;
+      border-radius: 4px;
+      background: rgba(7, 10, 16, 0.85);
+      color: #f1f5f9;
+      font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+      font-size: 11px;
+      border: 1px solid rgba(255, 255, 255, 0.15);
+    }
+    .active-tag {
+      position: absolute;
+      left: 7px;
+      top: 7px;
+      display: none;
+      padding: 1px 7px;
+      border-radius: 999px;
+      background: rgba(23, 51, 41, 0.92);
+      color: var(--ok);
+      border: 1px solid var(--ok-border);
+      font-size: 10.5px;
+      font-weight: 650;
+      letter-spacing: 0.02em;
+    }
+    .card.active .active-tag {
+      display: inline-block;
+    }
+    .card-body {
+      padding: 10px 12px 12px;
+      display: flex;
+      flex-direction: column;
+      gap: 4px;
+    }
+    .card-title {
+      font-size: 13.5px;
+      font-weight: 630;
+      line-height: 1.3;
+    }
+    .card-sub {
+      font-size: 12px;
+      color: var(--muted);
+      line-height: 1.35;
+    }
+    .footer {
+      margin-top: 28px;
+      padding-top: 16px;
+      border-top: 1px solid var(--border);
+      display: flex;
+      flex-wrap: wrap;
+      justify-content: space-between;
+      gap: 8px;
+      font-size: 12px;
+      color: var(--muted);
+    }
+  </style>
+</head>
+<body>
+  <div class="page">
+    <header class="topbar">
+      <div class="brand">
+        <span>DIY Path Tracer</span>
+        <span class="badge">Demo Videos</span>
+      </div>
+      <nav class="nav" aria-label="Primary links">
+        <a class="btn primary" href="./index.html">&#9654; Interactive WebGPU Preview</a>
+        <a class="btn" href="https://github.com/fsps60312/ray-tracing/blob/main/docs/GALLERY.md">Render Gallery</a>
+        <a class="btn" href="https://github.com/fsps60312/ray-tracing">GitHub Repo</a>
+      </nav>
+    </header>
+
+    <main>
+      <section class="theater" aria-label="Featured video player">
+        <div class="video-wrap">
+          <video id="player" controls playsinline preload="metadata" poster="./videos/taipei_fpv_tour.jpg">
+            <source id="player-src" src="./videos/taipei_fpv_tour.mp4" type="video/mp4">
+            Your browser does not support HTML5 MP4 playback.
+          </video>
+        </div>
+        <div class="now-playing">
+          <div class="np-top">
+            <div>
+              <h1 class="np-title" id="np-title"></h1>
+              <p class="np-desc" id="np-desc"></p>
+            </div>
+            <div class="ctrl-group">
+              <a class="btn" id="dl-link" href="./videos/taipei_fpv_tour.mp4" download>Download MP4</a>
+              <a class="btn" id="script-link" href="../assets/scenes/taipei_fpv_tour.json">Camera Script (.json)</a>
+            </div>
+          </div>
+          <div class="specs" id="np-specs"></div>
+          <div class="controls-bar">
+            <div class="ctrl-group">
+              <button type="button" class="btn" id="prev-btn">&larr; Prev</button>
+              <button type="button" class="btn" id="next-btn">Next &rarr;</button>
+              <button type="button" class="btn" id="loop-btn" aria-pressed="false">Loop: Off</button>
+            </div>
+            <div class="ctrl-group" role="group" aria-label="Playback speed">
+              <span class="ctrl-label">Speed</span>
+              <button type="button" class="btn speed-btn" data-speed="0.5">0.5&times;</button>
+              <button type="button" class="btn speed-btn active" data-speed="1">1&times;</button>
+              <button type="button" class="btn speed-btn" data-speed="1.5">1.5&times;</button>
+              <button type="button" class="btn speed-btn" data-speed="2">2&times;</button>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <section aria-label="Video playlist">
+        <div class="section-head">
+          <h2>All Path-Traced Tours</h2>
+          <span>Use &larr; / &rarr; keys or click a card to switch</span>
+        </div>
+        <div class="grid" id="playlist"></div>
+      </section>
+    </main>
+
+    <footer class="footer">
+      <div>Zero external dependencies &middot; C++23 OpenGL 4.3 Compute Path Tracer &middot; Hardware Intel Iris Xe renders</div>
+      <div>
+        Open data: &copy; OpenStreetMap contributors (ODbL v1.0) &middot; Terrain: Mapzen/SRTM &middot;
+        <a href="https://github.com/fsps60312/ray-tracing/blob/main/docs/DATA_LICENSES.md">Licenses</a>
+      </div>
+    </footer>
+  </div>
+
+  <script>
+    (function () {
+      const VIDEOS = [
+        {
+          id: "taipei_fpv_tour",
+          title: "Taipei Downtown First-Person View (FPV) Tour",
+          subtitle: "Street-level drive past City Hall, Taipei 101 & Xinyi towers",
+          desc: "Continuous 1.45 km street-level first-person loop along real OSM centerlines: Ren'ai Rd Sec. 4 \u2192 Shifu Rd past Taipei City Hall & Taipei 101 \u2192 Xinyi Rd Sec. 5 with dynamic bilingual cantilever street signs \u2192 Songzhi Rd skyscraper canyon under the skybridge.",
+          src: "./videos/taipei_fpv_tour.mp4",
+          poster: "./videos/taipei_fpv_tour.jpg",
+          script: "../assets/scenes/taipei_fpv_tour.json",
+          duration: "0:32",
+          specs: ["640\u00d7360", "20 FPS", "32s", "16 SPP", "6 bounces", "FPV Street-Level"]
+        },
+        {
+          id: "taipei_wenhu_line",
+          title: "Taipei MRT Wenhu Line (BR01\u2013BR24)",
+          subtitle: "End-to-end 24.6 km front-cab ride along elevated tracks",
+          desc: "Physics-paced front-cab flythrough tracing all 26 OSM elevated U-guideway sweeps from Taipei Zoo (BR01) through downtown glass station halls and Dazhi to Nangang Exhibition Center (BR24), automatically braking smoothly into sharp curves.",
+          src: "./videos/taipei_wenhu_line.mp4",
+          poster: "./videos/taipei_wenhu_line.jpg",
+          script: "../assets/scenes/taipei_wenhu_line.json",
+          duration: "0:36",
+          specs: ["640\u00d7360", "20 FPS", "36s", "24.6 km", "Front-Cab POV", "ATO Curve Braking"]
+        },
+        {
+          id: "taipei_elevated_route",
+          title: "Taipei Elevated Transit & Expressways",
+          subtitle: "4-act flythrough of MRT viaducts & urban highways",
+          desc: "Four-act tour following Taipei's elevated infrastructure: Wenhu Line MRT viaduct, Tamsui-Xinyi Red Line crossing Keelung River toward Jiantan & Grand Hotel, Freeway 1 Elevated, and Civic Blvd Elevated toward the Xinyi skyline.",
+          src: "./videos/taipei_elevated_route.mp4",
+          poster: "./videos/taipei_elevated_route.jpg",
+          script: "../assets/scenes/taipei_elevated_route.json",
+          duration: "0:14",
+          specs: ["640\u00d7360", "12 FPS", "14.4s", "4-Act Cut", "Elevated Route"]
+        },
+        {
+          id: "taipei_tour",
+          title: "Taipei City Showcase Tour",
+          subtitle: "Overview panorama, Taipei 101, dusk & Dazhi Bridge",
+          desc: "Cinematic multi-location tour transitioning through afternoon sun, golden hour, and Xiangshan dusk across the 12-district Taipei Basin, Taipei 101 skyline, and the crimson fishhook Dazhi Bridge.",
+          src: "./videos/taipei_tour.mp4",
+          poster: "./videos/taipei_tour.jpg",
+          script: "../assets/scenes/taipei_tour.json",
+          duration: "0:04",
+          specs: ["640\u00d7360", "12 FPS", "4s", "Multi-Lighting", "City Overview"]
+        },
+        {
+          id: "showcase_tour",
+          title: "Studio Spheres Path-Tracing Showcase",
+          subtitle: "Smooth Catmull-Rom orbit over dielectric & metal materials",
+          desc: "Classic path-tracing material showcase demonstrating glass refraction, brushed metal roughness, diffuse GI color bleeding, and emissive lighting along a smooth Catmull-Rom camera orbit.",
+          src: "./videos/showcase_tour.mp4",
+          poster: "./videos/showcase_tour.jpg",
+          script: "../assets/scenes/showcase_tour.json",
+          duration: "0:06",
+          specs: ["640\u00d7360", "24 FPS", "6s", "Catmull-Rom Orbit", "Materials"]
+        }
+      ];
+
+      const player = document.getElementById("player");
+      const npTitle = document.getElementById("np-title");
+      const npDesc = document.getElementById("np-desc");
+      const npSpecs = document.getElementById("np-specs");
+      const dlLink = document.getElementById("dl-link");
+      const scriptLink = document.getElementById("script-link");
+      const playlist = document.getElementById("playlist");
+      const prevBtn = document.getElementById("prev-btn");
+      const nextBtn = document.getElementById("next-btn");
+      const loopBtn = document.getElementById("loop-btn");
+      const speedBtns = Array.from(document.querySelectorAll("[data-speed]"));
+
+      let currentIndex = 0;
+      let currentSpeed = 1;
+      const cards = [];
+
+      function renderPlaylist() {
+        VIDEOS.forEach((v, idx) => {
+          const btn = document.createElement("button");
+          btn.type = "button";
+          btn.className = "card";
+          btn.setAttribute("data-video-id", v.id);
+          btn.innerHTML =
+            '<div class="thumb-wrap">' +
+              '<img src="' + v.poster + '" alt="' + v.title.replace(/"/g, "&quot;") + '" loading="lazy">' +
+              '<span class="active-tag">Playing</span>' +
+              '<span class="dur-pill">' + v.duration + '</span>' +
+            '</div>' +
+            '<div class="card-body">' +
+              '<div class="card-title">' + v.title + '</div>' +
+              '<div class="card-sub">' + v.subtitle + '</div>' +
+            '</div>';
+          btn.addEventListener("click", () => selectVideo(idx, true));
+          playlist.appendChild(btn);
+          cards.push(btn);
+        });
+      }
+
+      function selectVideo(idx, autoplay) {
+        currentIndex = (idx + VIDEOS.length) % VIDEOS.length;
+        const v = VIDEOS[currentIndex];
+        npTitle.textContent = v.title;
+        npDesc.textContent = v.desc;
+        npSpecs.innerHTML = "";
+        v.specs.forEach((s) => {
+          const pill = document.createElement("span");
+          pill.className = "spec-pill";
+          pill.textContent = s;
+          npSpecs.appendChild(pill);
+        });
+        dlLink.href = v.src;
+        dlLink.setAttribute("download", v.id + ".mp4");
+        scriptLink.href = v.script;
+        player.poster = v.poster;
+        if (player.getAttribute("src") !== v.src) {
+          player.setAttribute("src", v.src);
+          player.load();
+        }
+        player.playbackRate = currentSpeed;
+        cards.forEach((c, i) => {
+          c.classList.toggle("active", i === currentIndex);
+          c.setAttribute("aria-current", i === currentIndex ? "true" : "false");
+        });
+        if (window.location.hash !== "#" + v.id) {
+          history.replaceState(null, "", "#" + v.id);
+        }
+        if (autoplay) {
+          player.play().catch(() => {});
+        }
+      }
+
+      prevBtn.addEventListener("click", () => selectVideo(currentIndex - 1, true));
+      nextBtn.addEventListener("click", () => selectVideo(currentIndex + 1, true));
+      loopBtn.addEventListener("click", () => {
+        player.loop = !player.loop;
+        loopBtn.setAttribute("aria-pressed", String(player.loop));
+        loopBtn.classList.toggle("active", player.loop);
+        loopBtn.textContent = player.loop ? "Loop: On" : "Loop: Off";
+      });
+      speedBtns.forEach((btn) => {
+        btn.addEventListener("click", () => {
+          currentSpeed = parseFloat(btn.getAttribute("data-speed") || "1");
+          player.playbackRate = currentSpeed;
+          speedBtns.forEach((b) => b.classList.toggle("active", b === btn));
+        });
+      });
+
+      document.addEventListener("keydown", (e) => {
+        if (e.target === player || e.target.tagName === "INPUT" || e.target.tagName === "TEXTAREA") return;
+        if (e.key === "ArrowLeft") {
+          selectVideo(currentIndex - 1, true);
+        } else if (e.key === "ArrowRight") {
+          selectVideo(currentIndex + 1, true);
+        }
+      });
+
+      window.addEventListener("hashchange", () => {
+        const hid = window.location.hash.replace(/^#/, "");
+        const hit = VIDEOS.findIndex((v) => v.id === hid);
+        if (hit >= 0 && hit !== currentIndex) selectVideo(hit, false);
+      });
+
+      renderPlaylist();
+      const initId = window.location.hash.replace(/^#/, "");
+      const initIdx = VIDEOS.findIndex((v) => v.id === initId);
+      selectVideo(initIdx >= 0 ? initIdx : 0, false);
+    })();
+  </script>
+</body>
+</html>

@@ -7,6 +7,17 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.31.0] - 2027-01-01
+
+### Added
+- **Taipei Downtown First-Person View (FPV) city tour (`tools/taipei/gen_fpv_tour.py`, `assets/scenes/taipei_fpv_tour.json`):**
+  - Deterministic stdlib-only generator building a continuous `1.45 km` street-level loop along real OSM centerlines: Ren'ai Rd Sec. 4 → Shifu Rd past Taipei City Hall & Taipei 101 → Xinyi Rd Sec. 5 (featuring `v0.30.0` dynamic bilingual cantilever street signs) → Songzhi Rd skyscraper canyon under the skybridge.
+  - Uses smooth circular corner fillets (`14 m` radius), per-leg right-hand travel-lane offsets (`+5.5 m` Ren'ai Blvd, `+4.5 m` Shifu/Xinyi/Songzhi), triangulated terrain height sampling (`2.2 m` eye height), curvature-based braking/acceleration `speed_scale`, and an iterative Catmull-Rom 3D obstacle audit covering buildings, street props, and elevated skybridge piers (`final_bld_hits=0`, `final_prop_hits=0`, `final_pier_hits=0`).
+  - Rendered to a smooth 32 s / 20 fps / `640×360` / 16 SPP / 6-bounce MP4 (`build/videos/taipei_fpv_tour.mp4`, `23.66 MB` master; `8.4 MB` web stream) on Intel Iris Xe OpenGL 4.3 compute.
+- **GitHub Pages Demo Videos gallery (`web/videos.html`, `web/videos/`, `web/src/markup.html`, `web/src/styles.css`):**
+  - Added a zero-CDN, self-contained HTML5 theater player page showcasing all 5 path-traced tours (`taipei_fpv_tour`, `taipei_wenhu_line`, `taipei_elevated_route`, `taipei_tour`, `showcase_tour`) with fast-start H.264 MP4s (`24 MB` total), poster thumbnails, playback speed (`0.5×–2×`), loop toggle, `←`/`→` prev/next controls, URL hash deep-linking, MP4 downloads, and camera script JSON links.
+  - Added a standalone-only **Demo Videos** pill link in `web/index.html` (hidden when `data-rt-mode="embed"` so `web/blogspot-embed.html` stays self-contained).
+
 ## [0.30.0] - 2027-01-01
 
 ### Added

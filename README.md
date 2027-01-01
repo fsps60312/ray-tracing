@@ -6,10 +6,11 @@ A zero-external-dependency **C++23** GPU/CPU path tracer supporting open/portabl
 
 | Preview & Docs | Code & Automation |
 | :--- | :--- |
-| **[Live Web Preview](https://fsps60312.github.io/ray-tracing/web/)** (WebGPU / WebGL 2) | **[Source (`src/`)](src/README.md)** — C++23 engine & shaders |
-| **[Blogspot Embed](web/blogspot-embed.html)** (source: [`web/index.html`](web/index.html)) | **[Tools (`tools/`)](tools/README.md)** — renderer, PNG, web, version & doc audits |
-| **[Render Gallery](docs/GALLERY.md)** — 512 SPP showcases | **[Workspace Skills](.agents/skills/README.md)** — AI runbooks & learned notes |
-| **[Architecture](docs/ARCHITECTURE.md)** & **[Changelog](CHANGELOG.md)** | **[Releases](https://github.com/fsps60312/ray-tracing/releases)** · **[Docs Index](docs/README.md)** |
+| **[Live Web Preview](https://fsps60312.github.io/ray-tracing/web/)** (WebGPU) | **[Source (`src/`)](src/README.md)** — C++23 engine & shaders |
+| **[Demo Videos](https://fsps60312.github.io/ray-tracing/web/videos.html)** — Taipei FPV, MRT & tours | **[Tools (`tools/`)](tools/README.md)** — renderer, PNG, web, version & doc audits |
+| **[Blogspot Embed](web/blogspot-embed.html)** (source: [`web/index.html`](web/index.html)) | **[Workspace Skills](.agents/skills/README.md)** — AI runbooks & learned notes |
+| **[Render Gallery](docs/GALLERY.md)** — 512 SPP showcases | **[Releases](https://github.com/fsps60312/ray-tracing/releases)** · **[Docs Index](docs/README.md)** |
+| **[Architecture](docs/ARCHITECTURE.md)** & **[Changelog](CHANGELOG.md)** | **[Data Licenses](docs/DATA_LICENSES.md)** — ODbL v1.0 / OGDL v1.0 |
 
 ## Example Renders
 

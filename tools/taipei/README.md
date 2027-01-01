@@ -29,6 +29,7 @@ See [docs/DATA_LICENSES.md](../../docs/DATA_LICENSES.md) for ODbL v1.0 / OGDL v1
 | `fetch_open_data.py` | Parallel mirror-locked Overpass API (`--elevated-only`, `--roads-only`, `--mode full`) + 8-thread Mapzen Terrarium `z=12` DEM downloader into `data/taipei/` (gitignored) |
 | `build_city.py` | Parallel modular builder (`--profile showcase\|full`) generating `taipei_ground.rtg`, `elevated_structures.scene`, `street_instances.scene`, parametric `terrain_dem` directive & 12 compact `districts/*.scene` building blueprints |
 | `gen_wenhu_script.py` | Chains all 26 real OSM Wenhu Line `u_guideway` sweeps (`BR01 Taipei Zoo → BR24 Nangang Exhibition Center`, `24.62 km`) with tunnel surface alignment, 3D station/terrain/building clearance audit (`0` collisions), and curvature `speed_scale` into `assets/scenes/taipei_wenhu_line.json` |
+| `gen_fpv_tour.py` | Builds the downtown Taipei street-level FPV loop (`1.45 km`: Ren'ai Rd Sec. 4 → Shifu Rd → Xinyi Rd Sec. 5 → Songzhi Rd) from real OSM centerlines with circular corner fillets, building/prop/pier clearance audit (`0` hits), and curvature `speed_scale` into `assets/scenes/taipei_fpv_tour.json` |
 | `build_road_labels.py` | Extracts compact spatially-deduplicated bilingual road & bridge label anchors (`assets/taipei/road_labels.json`) from cached OSM roads for Web & C++ navigation overlays |
 
 ## Usage

@@ -1,0 +1,1913 @@
+{
+  "version": 1,
+  "name": "Taipei Downtown First-Person View (FPV) Tour",
+  "scene_file": "build/taipei/taipei_city.rtp",
+  "fallback_scene_file": "assets/taipei/taipei_city.rtb",
+  "fps": 20,
+  "width": 640,
+  "height": 360,
+  "spp": 16,
+  "bounces": 6,
+  "ground_res": 2048,
+  "tri_budget": 1850000,
+  "loop": false,
+  "interpolation": "centripetal_catmull_rom",
+  "duration": 32.0,
+  "start_ease": 1.4,
+  "end_ease": 1.8,
+  "look_ahead": 0.65,
+  "target_y_offset": 0.015,
+  "fov": 62.0,
+  "lighting_presets": {
+    "afternoon_sun": {
+      "sun": [
+        -0.68,
+        0.52,
+        -0.51
+      ],
+      "sky": 0.72,
+      "sun_direct": 3.4,
+      "haze": 0.001,
+      "exposure": 1.0
+    },
+    "xinyi_sun": {
+      "sun": [
+        -0.55,
+        0.58,
+        -0.6
+      ],
+      "sky": 0.85,
+      "sun_direct": 3.5,
+      "haze": 0.0011,
+      "exposure": 1.12
+    }
+  },
+  "checkpoints": [
+    {
+      "label": "Ren'ai Rd Sec. 4 (Eastbound)",
+      "eye": [
+        43.499,
+        0.106,
+        11.205
+      ],
+      "speed_scale": 0.913,
+      "look_ahead": 0.69,
+      "look_offset": [
+        0.0,
+        0.012,
+        0.0
+      ],
+      "lighting": "afternoon_sun"
+    },
+    {
+      "eye": [
+        43.635,
+        0.105,
+        11.22
+      ],
+      "speed_scale": 0.826,
+      "look_ahead": 0.64,
+      "look_offset": [
+        0.0,
+        0.012,
+        0.0
+      ],
+      "lighting": "afternoon_sun"
+    },
+    {
+      "eye": [
+        43.772,
+        0.104,
+        11.238
+      ],
+      "speed_scale": 0.729,
+      "look_ahead": 0.57,
+      "look_offset": [
+        0.0,
+        0.012,
+        0.0
+      ],
+      "lighting": "afternoon_sun"
+    },
+    {
+      "eye": [
+        43.908,
+        0.104,
+        11.224
+      ],
+      "speed_scale": 0.788,
+      "look_ahead": 0.61,
+      "look_offset": [
+        0.0,
+        0.012,
+        0.0
+      ],
+      "lighting": "afternoon_sun"
+    },
+    {
+      "eye": [
+        44.045,
+        0.104,
+        11.213
+      ],
+      "speed_scale": 0.686,
+      "look_ahead": 0.55,
+      "look_offset": [
+        0.0,
+        0.012,
+        0.0
+      ],
+      "lighting": "afternoon_sun"
+    },
+    {
+      "eye": [
+        44.182,
+        0.104,
+        11.215
+      ],
+      "speed_scale": 0.566,
+      "look_ahead": 0.47,
+      "look_offset": [
+        0.0,
+        0.012,
+        0.0
+      ],
+      "lighting": "afternoon_sun"
+    },
+    {
+      "eye": [
+        44.317,
+        0.104,
+        11.253
+      ],
+      "speed_scale": 0.597,
+      "look_ahead": 0.49,
+      "look_offset": [
+        0.0,
+        0.012,
+        0.0
+      ],
+      "lighting": "afternoon_sun"
+    },
+    {
+      "eye": [
+        44.457,
+        0.104,
+        11.315
+      ],
+      "speed_scale": 0.434,
+      "look_ahead": 0.38,
+      "look_offset": [
+        0.0,
+        0.012,
+        0.0
+      ],
+      "lighting": "afternoon_sun"
+    },
+    {
+      "eye": [
+        44.599,
+        0.104,
+        11.291
+      ],
+      "speed_scale": 0.556,
+      "look_ahead": 0.46,
+      "look_offset": [
+        0.0,
+        0.012,
+        0.0
+      ],
+      "lighting": "afternoon_sun"
+    },
+    {
+      "eye": [
+        44.731,
+        0.104,
+        11.237
+      ],
+      "speed_scale": 0.655,
+      "look_ahead": 0.52,
+      "look_offset": [
+        0.0,
+        0.012,
+        0.0
+      ],
+      "lighting": "afternoon_sun"
+    },
+    {
+      "eye": [
+        44.864,
+        0.104,
+        11.224
+      ],
+      "speed_scale": 0.736,
+      "look_ahead": 0.58,
+      "look_offset": [
+        0.0,
+        0.012,
+        0.0
+      ],
+      "lighting": "afternoon_sun"
+    },
+    {
+      "eye": [
+        45.002,
+        0.103,
+        11.208
+      ],
+      "speed_scale": 0.729,
+      "look_ahead": 0.57,
+      "look_offset": [
+        0.0,
+        0.012,
+        0.0
+      ],
+      "lighting": "afternoon_sun"
+    },
+    {
+      "eye": [
+        45.142,
+        0.103,
+        11.183
+      ],
+      "speed_scale": 0.613,
+      "look_ahead": 0.5,
+      "look_offset": [
+        0.0,
+        0.012,
+        0.0
+      ],
+      "lighting": "afternoon_sun"
+    },
+    {
+      "eye": [
+        45.276,
+        0.103,
+        11.2
+      ],
+      "speed_scale": 0.7,
+      "look_ahead": 0.55,
+      "look_offset": [
+        0.0,
+        0.012,
+        0.0
+      ],
+      "lighting": "afternoon_sun"
+    },
+    {
+      "eye": [
+        45.41,
+        0.103,
+        11.227
+      ],
+      "speed_scale": 0.778,
+      "look_ahead": 0.6,
+      "look_offset": [
+        0.0,
+        0.012,
+        0.0
+      ],
+      "lighting": "afternoon_sun"
+    },
+    {
+      "eye": [
+        45.546,
+        0.103,
+        11.234
+      ],
+      "speed_scale": 0.848,
+      "look_ahead": 0.65,
+      "look_offset": [
+        0.0,
+        0.012,
+        0.0
+      ],
+      "lighting": "afternoon_sun"
+    },
+    {
+      "eye": [
+        45.683,
+        0.103,
+        11.236
+      ],
+      "speed_scale": 0.913,
+      "look_ahead": 0.69,
+      "look_offset": [
+        0.0,
+        0.012,
+        0.0
+      ],
+      "lighting": "afternoon_sun"
+    },
+    {
+      "eye": [
+        45.819,
+        0.103,
+        11.238
+      ],
+      "speed_scale": 0.974,
+      "look_ahead": 0.73,
+      "look_offset": [
+        0.0,
+        0.012,
+        0.0
+      ],
+      "lighting": "afternoon_sun"
+    },
+    {
+      "eye": [
+        45.955,
+        0.103,
+        11.24
+      ],
+      "speed_scale": 1.0,
+      "look_ahead": 0.75,
+      "look_offset": [
+        0.0,
+        0.012,
+        0.0
+      ],
+      "lighting": "afternoon_sun"
+    },
+    {
+      "eye": [
+        46.092,
+        0.102,
+        11.242
+      ],
+      "speed_scale": 1.0,
+      "look_ahead": 0.75,
+      "look_offset": [
+        0.0,
+        0.012,
+        0.0
+      ],
+      "lighting": "afternoon_sun"
+    },
+    {
+      "eye": [
+        46.228,
+        0.1,
+        11.243
+      ],
+      "speed_scale": 0.928,
+      "look_ahead": 0.7,
+      "look_offset": [
+        0.0,
+        0.012,
+        0.0
+      ],
+      "lighting": "afternoon_sun"
+    },
+    {
+      "eye": [
+        46.365,
+        0.096,
+        11.245
+      ],
+      "speed_scale": 0.843,
+      "look_ahead": 0.65,
+      "look_offset": [
+        0.0,
+        0.012,
+        0.0
+      ],
+      "lighting": "afternoon_sun"
+    },
+    {
+      "eye": [
+        46.501,
+        0.094,
+        11.247
+      ],
+      "speed_scale": 0.749,
+      "look_ahead": 0.59,
+      "look_offset": [
+        0.0,
+        0.0122,
+        0.0
+      ],
+      "lighting": "afternoon_sun"
+    },
+    {
+      "eye": [
+        46.637,
+        0.093,
+        11.273
+      ],
+      "speed_scale": 0.639,
+      "look_ahead": 0.51,
+      "look_offset": [
+        0.0,
+        0.0133,
+        0.0
+      ],
+      "lighting": "afternoon_sun"
+    },
+    {
+      "eye": [
+        46.773,
+        0.093,
+        11.305
+      ],
+      "speed_scale": 0.505,
+      "look_ahead": 0.43,
+      "look_offset": [
+        0.0,
+        0.0163,
+        0.0
+      ],
+      "lighting": "afternoon_sun"
+    },
+    {
+      "eye": [
+        46.909,
+        0.093,
+        11.277
+      ],
+      "speed_scale": 0.32,
+      "look_ahead": 0.31,
+      "look_offset": [
+        0.0,
+        0.0223,
+        0.0
+      ],
+      "lighting": "afternoon_sun"
+    },
+    {
+      "label": "Songzhi Rd (Xinyi Skyscraper Canyon)",
+      "eye": [
+        46.929,
+        0.093,
+        11.245
+      ],
+      "speed_scale": 0.284,
+      "look_ahead": 0.28,
+      "look_offset": [
+        0.0,
+        0.0305,
+        0.0
+      ],
+      "lighting": "xinyi_sun"
+    },
+    {
+      "label": "Shifu Rd (Taipei City Hall & Taipei 101)",
+      "eye": [
+        46.947,
+        0.093,
+        11.251
+      ],
+      "speed_scale": 0.28,
+      "look_ahead": 0.28,
+      "look_offset": [
+        0.0,
+        0.0385,
+        0.0
+      ],
+      "lighting": "xinyi_sun"
+    },
+    {
+      "eye": [
+        46.963,
+        0.093,
+        11.26
+      ],
+      "speed_scale": 0.28,
+      "look_ahead": 0.28,
+      "look_offset": [
+        0.0,
+        0.0442,
+        0.0
+      ],
+      "lighting": "xinyi_sun"
+    },
+    {
+      "eye": [
+        46.977,
+        0.093,
+        11.271
+      ],
+      "speed_scale": 0.28,
+      "look_ahead": 0.28,
+      "look_offset": [
+        0.0,
+        0.0469,
+        0.0
+      ],
+      "lighting": "xinyi_sun"
+    },
+    {
+      "eye": [
+        46.989,
+        0.093,
+        11.286
+      ],
+      "speed_scale": 0.28,
+      "look_ahead": 0.28,
+      "look_offset": [
+        0.0,
+        0.0478,
+        0.0
+      ],
+      "lighting": "xinyi_sun"
+    },
+    {
+      "eye": [
+        46.997,
+        0.093,
+        11.302
+      ],
+      "speed_scale": 0.28,
+      "look_ahead": 0.28,
+      "look_offset": [
+        0.0,
+        0.048,
+        0.0
+      ],
+      "lighting": "xinyi_sun"
+    },
+    {
+      "eye": [
+        47.003,
+        0.093,
+        11.32
+      ],
+      "speed_scale": 0.28,
+      "look_ahead": 0.28,
+      "look_offset": [
+        0.0,
+        0.048,
+        0.0
+      ],
+      "lighting": "xinyi_sun"
+    },
+    {
+      "eye": [
+        47.004,
+        0.093,
+        11.339
+      ],
+      "speed_scale": 0.288,
+      "look_ahead": 0.28,
+      "look_offset": [
+        0.0,
+        0.048,
+        0.0
+      ],
+      "lighting": "xinyi_sun"
+    },
+    {
+      "eye": [
+        47.004,
+        0.093,
+        11.477
+      ],
+      "speed_scale": 0.446,
+      "look_ahead": 0.39,
+      "look_offset": [
+        0.0,
+        0.048,
+        0.0
+      ],
+      "lighting": "xinyi_sun"
+    },
+    {
+      "eye": [
+        47.003,
+        0.097,
+        11.616
+      ],
+      "speed_scale": 0.562,
+      "look_ahead": 0.46,
+      "look_offset": [
+        0.0,
+        0.048,
+        0.0
+      ],
+      "lighting": "xinyi_sun"
+    },
+    {
+      "eye": [
+        47.003,
+        0.104,
+        11.755
+      ],
+      "speed_scale": 0.657,
+      "look_ahead": 0.53,
+      "look_offset": [
+        0.0,
+        0.048,
+        0.0
+      ],
+      "lighting": "xinyi_sun"
+    },
+    {
+      "eye": [
+        47.002,
+        0.122,
+        11.894
+      ],
+      "speed_scale": 0.741,
+      "look_ahead": 0.58,
+      "look_offset": [
+        0.0,
+        0.048,
+        0.0
+      ],
+      "lighting": "xinyi_sun"
+    },
+    {
+      "eye": [
+        47.002,
+        0.122,
+        12.033
+      ],
+      "speed_scale": 0.816,
+      "look_ahead": 0.63,
+      "look_offset": [
+        0.0,
+        0.048,
+        0.0
+      ],
+      "lighting": "xinyi_sun"
+    },
+    {
+      "eye": [
+        47.001,
+        0.124,
+        12.172
+      ],
+      "speed_scale": 0.884,
+      "look_ahead": 0.67,
+      "look_offset": [
+        0.0,
+        0.048,
+        0.0
+      ],
+      "lighting": "xinyi_sun"
+    },
+    {
+      "eye": [
+        47.001,
+        0.125,
+        12.311
+      ],
+      "speed_scale": 0.948,
+      "look_ahead": 0.72,
+      "look_offset": [
+        0.0,
+        0.048,
+        0.0
+      ],
+      "lighting": "xinyi_sun"
+    },
+    {
+      "eye": [
+        47.0,
+        0.125,
+        12.45
+      ],
+      "speed_scale": 1.0,
+      "look_ahead": 0.75,
+      "look_offset": [
+        0.0,
+        0.048,
+        0.0
+      ],
+      "lighting": "xinyi_sun"
+    },
+    {
+      "eye": [
+        46.999,
+        0.125,
+        12.589
+      ],
+      "speed_scale": 1.0,
+      "look_ahead": 0.75,
+      "look_offset": [
+        0.0,
+        0.048,
+        0.0
+      ],
+      "lighting": "xinyi_sun"
+    },
+    {
+      "eye": [
+        46.999,
+        0.125,
+        12.728
+      ],
+      "speed_scale": 1.0,
+      "look_ahead": 0.75,
+      "look_offset": [
+        0.0,
+        0.048,
+        0.0
+      ],
+      "lighting": "xinyi_sun"
+    },
+    {
+      "eye": [
+        46.998,
+        0.125,
+        12.867
+      ],
+      "speed_scale": 1.0,
+      "look_ahead": 0.75,
+      "look_offset": [
+        0.0,
+        0.048,
+        0.0
+      ],
+      "lighting": "xinyi_sun"
+    },
+    {
+      "eye": [
+        46.998,
+        0.126,
+        13.006
+      ],
+      "speed_scale": 1.0,
+      "look_ahead": 0.75,
+      "look_offset": [
+        0.0,
+        0.048,
+        0.0
+      ],
+      "lighting": "xinyi_sun"
+    },
+    {
+      "eye": [
+        47.003,
+        0.129,
+        13.145
+      ],
+      "speed_scale": 1.0,
+      "look_ahead": 0.75,
+      "look_offset": [
+        0.0,
+        0.048,
+        0.0
+      ],
+      "lighting": "xinyi_sun"
+    },
+    {
+      "eye": [
+        47.009,
+        0.134,
+        13.284
+      ],
+      "speed_scale": 1.0,
+      "look_ahead": 0.75,
+      "look_offset": [
+        0.0,
+        0.048,
+        0.0
+      ],
+      "lighting": "xinyi_sun"
+    },
+    {
+      "eye": [
+        47.007,
+        0.136,
+        13.423
+      ],
+      "speed_scale": 1.0,
+      "look_ahead": 0.75,
+      "look_offset": [
+        0.0,
+        0.048,
+        0.0
+      ],
+      "lighting": "xinyi_sun"
+    },
+    {
+      "eye": [
+        47.008,
+        0.137,
+        13.562
+      ],
+      "speed_scale": 1.0,
+      "look_ahead": 0.75,
+      "look_offset": [
+        0.0,
+        0.048,
+        0.0
+      ],
+      "lighting": "xinyi_sun"
+    },
+    {
+      "eye": [
+        47.0,
+        0.137,
+        13.701
+      ],
+      "speed_scale": 1.0,
+      "look_ahead": 0.75,
+      "look_offset": [
+        0.0,
+        0.048,
+        0.0
+      ],
+      "lighting": "xinyi_sun"
+    },
+    {
+      "eye": [
+        46.994,
+        0.137,
+        13.839
+      ],
+      "speed_scale": 1.0,
+      "look_ahead": 0.75,
+      "look_offset": [
+        0.0,
+        0.048,
+        0.0
+      ],
+      "lighting": "xinyi_sun"
+    },
+    {
+      "eye": [
+        46.994,
+        0.137,
+        13.978
+      ],
+      "speed_scale": 1.0,
+      "look_ahead": 0.75,
+      "look_offset": [
+        0.0,
+        0.048,
+        0.0
+      ],
+      "lighting": "xinyi_sun"
+    },
+    {
+      "eye": [
+        46.993,
+        0.137,
+        14.117
+      ],
+      "speed_scale": 1.0,
+      "look_ahead": 0.75,
+      "look_offset": [
+        0.0,
+        0.048,
+        0.0
+      ],
+      "lighting": "xinyi_sun"
+    },
+    {
+      "eye": [
+        46.993,
+        0.137,
+        14.256
+      ],
+      "speed_scale": 1.0,
+      "look_ahead": 0.75,
+      "look_offset": [
+        0.0,
+        0.048,
+        0.0
+      ],
+      "lighting": "xinyi_sun"
+    },
+    {
+      "eye": [
+        46.992,
+        0.138,
+        14.395
+      ],
+      "speed_scale": 1.0,
+      "look_ahead": 0.75,
+      "look_offset": [
+        0.0,
+        0.048,
+        0.0
+      ],
+      "lighting": "xinyi_sun"
+    },
+    {
+      "eye": [
+        46.992,
+        0.14,
+        14.534
+      ],
+      "speed_scale": 1.0,
+      "look_ahead": 0.75,
+      "look_offset": [
+        0.0,
+        0.048,
+        0.0
+      ],
+      "lighting": "xinyi_sun"
+    },
+    {
+      "eye": [
+        46.991,
+        0.142,
+        14.673
+      ],
+      "speed_scale": 1.0,
+      "look_ahead": 0.75,
+      "look_offset": [
+        0.0,
+        0.048,
+        0.0
+      ],
+      "lighting": "xinyi_sun"
+    },
+    {
+      "eye": [
+        46.991,
+        0.144,
+        14.812
+      ],
+      "speed_scale": 1.0,
+      "look_ahead": 0.75,
+      "look_offset": [
+        0.0,
+        0.048,
+        0.0
+      ],
+      "lighting": "xinyi_sun"
+    },
+    {
+      "eye": [
+        46.99,
+        0.145,
+        14.951
+      ],
+      "speed_scale": 1.0,
+      "look_ahead": 0.75,
+      "look_offset": [
+        0.0,
+        0.048,
+        0.0
+      ],
+      "lighting": "xinyi_sun"
+    },
+    {
+      "eye": [
+        46.989,
+        0.145,
+        15.09
+      ],
+      "speed_scale": 1.0,
+      "look_ahead": 0.75,
+      "look_offset": [
+        0.0,
+        0.048,
+        0.0
+      ],
+      "lighting": "xinyi_sun"
+    },
+    {
+      "eye": [
+        46.989,
+        0.145,
+        15.229
+      ],
+      "speed_scale": 1.0,
+      "look_ahead": 0.75,
+      "look_offset": [
+        0.0,
+        0.048,
+        0.0
+      ],
+      "lighting": "xinyi_sun"
+    },
+    {
+      "eye": [
+        46.988,
+        0.145,
+        15.368
+      ],
+      "speed_scale": 0.968,
+      "look_ahead": 0.73,
+      "look_offset": [
+        0.0,
+        0.048,
+        0.0
+      ],
+      "lighting": "xinyi_sun"
+    },
+    {
+      "eye": [
+        46.978,
+        0.145,
+        15.506
+      ],
+      "speed_scale": 0.885,
+      "look_ahead": 0.67,
+      "look_offset": [
+        0.0,
+        0.048,
+        0.0
+      ],
+      "lighting": "xinyi_sun"
+    },
+    {
+      "eye": [
+        46.971,
+        0.145,
+        15.645
+      ],
+      "speed_scale": 0.794,
+      "look_ahead": 0.62,
+      "look_offset": [
+        0.0,
+        0.0478,
+        0.0
+      ],
+      "lighting": "xinyi_sun"
+    },
+    {
+      "eye": [
+        46.989,
+        0.145,
+        15.783
+      ],
+      "speed_scale": 0.691,
+      "look_ahead": 0.55,
+      "look_offset": [
+        0.0,
+        0.0471,
+        0.0
+      ],
+      "lighting": "xinyi_sun"
+    },
+    {
+      "eye": [
+        46.991,
+        0.146,
+        15.923
+      ],
+      "speed_scale": 0.569,
+      "look_ahead": 0.47,
+      "look_offset": [
+        0.0,
+        0.0455,
+        0.0
+      ],
+      "lighting": "xinyi_sun"
+    },
+    {
+      "eye": [
+        46.986,
+        0.148,
+        16.063
+      ],
+      "speed_scale": 0.412,
+      "look_ahead": 0.37,
+      "look_offset": [
+        0.0,
+        0.0431,
+        0.0
+      ],
+      "lighting": "xinyi_sun"
+    },
+    {
+      "label": "Songzhi Rd (Xinyi Skyscraper Canyon)",
+      "eye": [
+        46.989,
+        0.152,
+        16.098
+      ],
+      "speed_scale": 0.368,
+      "look_ahead": 0.34,
+      "look_offset": [
+        0.0,
+        0.0415,
+        0.0
+      ],
+      "lighting": "xinyi_sun"
+    },
+    {
+      "eye": [
+        46.999,
+        0.154,
+        16.132
+      ],
+      "speed_scale": 0.341,
+      "look_ahead": 0.32,
+      "look_offset": [
+        0.0,
+        0.0423,
+        0.0
+      ],
+      "lighting": "xinyi_sun"
+    },
+    {
+      "label": "Xinyi Rd Sec. 5 (Taipei 101 South)",
+      "eye": [
+        47.016,
+        0.155,
+        16.164
+      ],
+      "speed_scale": 0.328,
+      "look_ahead": 0.31,
+      "look_offset": [
+        0.0,
+        0.0453,
+        0.0
+      ],
+      "lighting": "xinyi_sun"
+    },
+    {
+      "eye": [
+        47.038,
+        0.155,
+        16.192
+      ],
+      "speed_scale": 0.325,
+      "look_ahead": 0.31,
+      "look_offset": [
+        0.0,
+        0.0487,
+        0.0
+      ],
+      "lighting": "xinyi_sun"
+    },
+    {
+      "eye": [
+        47.066,
+        0.155,
+        16.215
+      ],
+      "speed_scale": 0.33,
+      "look_ahead": 0.31,
+      "look_offset": [
+        0.0,
+        0.0509,
+        0.0
+      ],
+      "lighting": "xinyi_sun"
+    },
+    {
+      "eye": [
+        47.097,
+        0.155,
+        16.233
+      ],
+      "speed_scale": 0.344,
+      "look_ahead": 0.32,
+      "look_offset": [
+        0.0,
+        0.0518,
+        0.0
+      ],
+      "lighting": "xinyi_sun"
+    },
+    {
+      "eye": [
+        47.131,
+        0.155,
+        16.244
+      ],
+      "speed_scale": 0.371,
+      "look_ahead": 0.34,
+      "look_offset": [
+        0.0,
+        0.052,
+        0.0
+      ],
+      "lighting": "xinyi_sun"
+    },
+    {
+      "eye": [
+        47.166,
+        0.155,
+        16.248
+      ],
+      "speed_scale": 0.409,
+      "look_ahead": 0.36,
+      "look_offset": [
+        0.0,
+        0.052,
+        0.0
+      ],
+      "lighting": "xinyi_sun"
+    },
+    {
+      "eye": [
+        47.301,
+        0.155,
+        16.251
+      ],
+      "speed_scale": 0.53,
+      "look_ahead": 0.44,
+      "look_offset": [
+        0.0,
+        0.052,
+        0.0
+      ],
+      "lighting": "xinyi_sun"
+    },
+    {
+      "eye": [
+        47.435,
+        0.152,
+        16.254
+      ],
+      "speed_scale": 0.627,
+      "look_ahead": 0.51,
+      "look_offset": [
+        0.0,
+        0.052,
+        0.0
+      ],
+      "lighting": "xinyi_sun"
+    },
+    {
+      "eye": [
+        47.569,
+        0.152,
+        16.256
+      ],
+      "speed_scale": 0.711,
+      "look_ahead": 0.56,
+      "look_offset": [
+        0.0,
+        0.052,
+        0.0
+      ],
+      "lighting": "xinyi_sun"
+    },
+    {
+      "eye": [
+        47.703,
+        0.14,
+        16.259
+      ],
+      "speed_scale": 0.787,
+      "look_ahead": 0.61,
+      "look_offset": [
+        0.0,
+        0.052,
+        0.0
+      ],
+      "lighting": "xinyi_sun"
+    },
+    {
+      "eye": [
+        47.838,
+        0.135,
+        16.262
+      ],
+      "speed_scale": 0.855,
+      "look_ahead": 0.66,
+      "look_offset": [
+        0.0,
+        0.052,
+        0.0
+      ],
+      "lighting": "xinyi_sun"
+    },
+    {
+      "eye": [
+        47.972,
+        0.132,
+        16.265
+      ],
+      "speed_scale": 0.866,
+      "look_ahead": 0.66,
+      "look_offset": [
+        0.0,
+        0.052,
+        0.0
+      ],
+      "lighting": "xinyi_sun"
+    },
+    {
+      "eye": [
+        48.106,
+        0.132,
+        16.268
+      ],
+      "speed_scale": 0.776,
+      "look_ahead": 0.6,
+      "look_offset": [
+        0.0,
+        0.052,
+        0.0
+      ],
+      "lighting": "xinyi_sun"
+    },
+    {
+      "eye": [
+        48.241,
+        0.132,
+        16.247
+      ],
+      "speed_scale": 0.672,
+      "look_ahead": 0.54,
+      "look_offset": [
+        0.0,
+        0.052,
+        0.0
+      ],
+      "lighting": "xinyi_sun"
+    },
+    {
+      "eye": [
+        48.375,
+        0.132,
+        16.222
+      ],
+      "speed_scale": 0.549,
+      "look_ahead": 0.46,
+      "look_offset": [
+        0.0,
+        0.052,
+        0.0
+      ],
+      "lighting": "xinyi_sun"
+    },
+    {
+      "eye": [
+        48.509,
+        0.132,
+        16.253
+      ],
+      "speed_scale": 0.645,
+      "look_ahead": 0.52,
+      "look_offset": [
+        0.0,
+        0.052,
+        0.0
+      ],
+      "lighting": "xinyi_sun"
+    },
+    {
+      "eye": [
+        48.643,
+        0.132,
+        16.279
+      ],
+      "speed_scale": 0.551,
+      "look_ahead": 0.46,
+      "look_offset": [
+        0.0,
+        0.0518,
+        0.0
+      ],
+      "lighting": "xinyi_sun"
+    },
+    {
+      "eye": [
+        48.778,
+        0.132,
+        16.282
+      ],
+      "speed_scale": 0.394,
+      "look_ahead": 0.35,
+      "look_offset": [
+        0.0,
+        0.0509,
+        0.0
+      ],
+      "lighting": "xinyi_sun"
+    },
+    {
+      "eye": [
+        48.813,
+        0.132,
+        16.279
+      ],
+      "speed_scale": 0.36,
+      "look_ahead": 0.33,
+      "look_offset": [
+        0.0,
+        0.0486,
+        0.0
+      ],
+      "lighting": "xinyi_sun"
+    },
+    {
+      "eye": [
+        48.849,
+        0.132,
+        16.269
+      ],
+      "speed_scale": 0.339,
+      "look_ahead": 0.32,
+      "look_offset": [
+        0.0,
+        0.0445,
+        0.0
+      ],
+      "lighting": "xinyi_sun"
+    },
+    {
+      "label": "Songzhi Rd (Xinyi Skyscraper Canyon)",
+      "eye": [
+        48.881,
+        0.132,
+        16.252
+      ],
+      "speed_scale": 0.33,
+      "look_ahead": 0.31,
+      "look_offset": [
+        0.0,
+        0.0395,
+        0.0
+      ],
+      "lighting": "xinyi_sun"
+    },
+    {
+      "eye": [
+        48.91,
+        0.132,
+        16.23
+      ],
+      "speed_scale": 0.326,
+      "look_ahead": 0.31,
+      "look_offset": [
+        0.0,
+        0.0354,
+        0.0
+      ],
+      "lighting": "xinyi_sun"
+    },
+    {
+      "eye": [
+        48.933,
+        0.132,
+        16.201
+      ],
+      "speed_scale": 0.33,
+      "look_ahead": 0.31,
+      "look_offset": [
+        0.0,
+        0.0331,
+        0.0
+      ],
+      "lighting": "xinyi_sun"
+    },
+    {
+      "eye": [
+        48.951,
+        0.132,
+        16.169
+      ],
+      "speed_scale": 0.343,
+      "look_ahead": 0.32,
+      "look_offset": [
+        0.0,
+        0.0322,
+        0.0
+      ],
+      "lighting": "xinyi_sun"
+    },
+    {
+      "eye": [
+        48.962,
+        0.129,
+        16.134
+      ],
+      "speed_scale": 0.37,
+      "look_ahead": 0.34,
+      "look_offset": [
+        0.0,
+        0.032,
+        0.0
+      ],
+      "lighting": "xinyi_sun"
+    },
+    {
+      "eye": [
+        48.966,
+        0.129,
+        16.099
+      ],
+      "speed_scale": 0.409,
+      "look_ahead": 0.36,
+      "look_offset": [
+        0.0,
+        0.032,
+        0.0
+      ],
+      "lighting": "xinyi_sun"
+    },
+    {
+      "eye": [
+        48.966,
+        0.116,
+        15.959
+      ],
+      "speed_scale": 0.534,
+      "look_ahead": 0.45,
+      "look_offset": [
+        0.0,
+        0.032,
+        0.0
+      ],
+      "lighting": "xinyi_sun"
+    },
+    {
+      "eye": [
+        48.967,
+        0.111,
+        15.82
+      ],
+      "speed_scale": 0.634,
+      "look_ahead": 0.51,
+      "look_offset": [
+        0.0,
+        0.032,
+        0.0
+      ],
+      "lighting": "xinyi_sun"
+    },
+    {
+      "eye": [
+        48.968,
+        0.108,
+        15.68
+      ],
+      "speed_scale": 0.72,
+      "look_ahead": 0.57,
+      "look_offset": [
+        0.0,
+        0.032,
+        0.0
+      ],
+      "lighting": "xinyi_sun"
+    },
+    {
+      "eye": [
+        48.968,
+        0.108,
+        15.541
+      ],
+      "speed_scale": 0.797,
+      "look_ahead": 0.62,
+      "look_offset": [
+        0.0,
+        0.032,
+        0.0
+      ],
+      "lighting": "xinyi_sun"
+    },
+    {
+      "eye": [
+        48.969,
+        0.108,
+        15.402
+      ],
+      "speed_scale": 0.867,
+      "look_ahead": 0.66,
+      "look_offset": [
+        0.0,
+        0.032,
+        0.0
+      ],
+      "lighting": "xinyi_sun"
+    },
+    {
+      "eye": [
+        48.97,
+        0.108,
+        15.263
+      ],
+      "speed_scale": 0.932,
+      "look_ahead": 0.71,
+      "look_offset": [
+        0.0,
+        0.032,
+        0.0
+      ],
+      "lighting": "xinyi_sun"
+    },
+    {
+      "eye": [
+        48.971,
+        0.108,
+        15.124
+      ],
+      "speed_scale": 0.993,
+      "look_ahead": 0.75,
+      "look_offset": [
+        0.0,
+        0.032,
+        0.0
+      ],
+      "lighting": "xinyi_sun"
+    },
+    {
+      "eye": [
+        48.971,
+        0.108,
+        14.984
+      ],
+      "speed_scale": 1.0,
+      "look_ahead": 0.75,
+      "look_offset": [
+        0.0,
+        0.032,
+        0.0
+      ],
+      "lighting": "xinyi_sun"
+    },
+    {
+      "eye": [
+        48.972,
+        0.107,
+        14.845
+      ],
+      "speed_scale": 1.0,
+      "look_ahead": 0.75,
+      "look_offset": [
+        0.0,
+        0.032,
+        0.0
+      ],
+      "lighting": "xinyi_sun"
+    },
+    {
+      "eye": [
+        48.973,
+        0.105,
+        14.706
+      ],
+      "speed_scale": 0.996,
+      "look_ahead": 0.75,
+      "look_offset": [
+        0.0,
+        0.032,
+        0.0
+      ],
+      "lighting": "xinyi_sun"
+    },
+    {
+      "eye": [
+        48.981,
+        0.101,
+        14.567
+      ],
+      "speed_scale": 0.916,
+      "look_ahead": 0.7,
+      "look_offset": [
+        0.0,
+        0.032,
+        0.0
+      ],
+      "lighting": "xinyi_sun"
+    },
+    {
+      "eye": [
+        49.003,
+        0.099,
+        14.428
+      ],
+      "speed_scale": 0.827,
+      "look_ahead": 0.64,
+      "look_offset": [
+        0.0,
+        0.032,
+        0.0
+      ],
+      "lighting": "xinyi_sun"
+    },
+    {
+      "eye": [
+        49.009,
+        0.098,
+        14.288
+      ],
+      "speed_scale": 0.729,
+      "look_ahead": 0.57,
+      "look_offset": [
+        0.0,
+        0.032,
+        0.0
+      ],
+      "lighting": "xinyi_sun"
+    },
+    {
+      "eye": [
+        48.988,
+        0.098,
+        14.149
+      ],
+      "speed_scale": 0.806,
+      "look_ahead": 0.62,
+      "look_offset": [
+        0.0,
+        0.032,
+        0.0
+      ],
+      "lighting": "xinyi_sun"
+    },
+    {
+      "eye": [
+        48.976,
+        0.098,
+        14.01
+      ],
+      "speed_scale": 0.876,
+      "look_ahead": 0.67,
+      "look_offset": [
+        0.0,
+        0.032,
+        0.0
+      ],
+      "lighting": "xinyi_sun"
+    },
+    {
+      "eye": [
+        48.977,
+        0.098,
+        13.871
+      ],
+      "speed_scale": 0.94,
+      "look_ahead": 0.71,
+      "look_offset": [
+        0.0,
+        0.032,
+        0.0
+      ],
+      "lighting": "xinyi_sun"
+    },
+    {
+      "eye": [
+        48.977,
+        0.098,
+        13.731
+      ],
+      "speed_scale": 1.0,
+      "look_ahead": 0.75,
+      "look_offset": [
+        0.0,
+        0.032,
+        0.0
+      ],
+      "lighting": "xinyi_sun"
+    },
+    {
+      "eye": [
+        48.978,
+        0.098,
+        13.592
+      ],
+      "speed_scale": 1.0,
+      "look_ahead": 0.75,
+      "look_offset": [
+        0.0,
+        0.032,
+        0.0
+      ],
+      "lighting": "xinyi_sun"
+    },
+    {
+      "eye": [
+        48.979,
+        0.097,
+        13.453
+      ],
+      "speed_scale": 1.0,
+      "look_ahead": 0.75,
+      "look_offset": [
+        0.0,
+        0.032,
+        0.0
+      ],
+      "lighting": "xinyi_sun"
+    },
+    {
+      "eye": [
+        48.979,
+        0.096,
+        13.314
+      ],
+      "speed_scale": 1.0,
+      "look_ahead": 0.75,
+      "look_offset": [
+        0.0,
+        0.032,
+        0.0
+      ],
+      "lighting": "xinyi_sun"
+    },
+    {
+      "eye": [
+        48.98,
+        0.095,
+        13.175
+      ],
+      "speed_scale": 1.0,
+      "look_ahead": 0.75,
+      "look_offset": [
+        0.0,
+        0.032,
+        0.0
+      ],
+      "lighting": "xinyi_sun"
+    },
+    {
+      "eye": [
+        48.981,
+        0.094,
+        13.035
+      ],
+      "speed_scale": 1.0,
+      "look_ahead": 0.75,
+      "look_offset": [
+        0.0,
+        0.032,
+        0.0
+      ],
+      "lighting": "xinyi_sun"
+    },
+    {
+      "eye": [
+        48.982,
+        0.093,
+        12.896
+      ],
+      "speed_scale": 1.0,
+      "look_ahead": 0.75,
+      "look_offset": [
+        0.0,
+        0.032,
+        0.0
+      ],
+      "lighting": "xinyi_sun"
+    },
+    {
+      "eye": [
+        48.982,
+        0.093,
+        12.757
+      ],
+      "speed_scale": 1.0,
+      "look_ahead": 0.75,
+      "look_offset": [
+        0.0,
+        0.032,
+        0.0
+      ],
+      "lighting": "xinyi_sun"
+    },
+    {
+      "eye": [
+        48.983,
+        0.093,
+        12.618
+      ],
+      "speed_scale": 1.0,
+      "look_ahead": 0.75,
+      "look_offset": [
+        0.0,
+        0.032,
+        0.0
+      ],
+      "lighting": "xinyi_sun"
+    },
+    {
+      "eye": [
+        48.984,
+        0.093,
+        12.479
+      ],
+      "speed_scale": 1.0,
+      "look_ahead": 0.75,
+      "look_offset": [
+        0.0,
+        0.032,
+        0.0
+      ],
+      "lighting": "xinyi_sun"
+    },
+    {
+      "eye": [
+        48.984,
+        0.093,
+        12.339
+      ],
+      "speed_scale": 1.0,
+      "look_ahead": 0.75,
+      "look_offset": [
+        0.0,
+        0.032,
+        0.0
+      ],
+      "lighting": "xinyi_sun"
+    },
+    {
+      "eye": [
+        48.985,
+        0.093,
+        12.2
+      ],
+      "speed_scale": 1.0,
+      "look_ahead": 0.75,
+      "look_offset": [
+        0.0,
+        0.032,
+        0.0
+      ],
+      "lighting": "xinyi_sun"
+    }
+  ]
+}
