@@ -590,6 +590,60 @@ int main() {
                     static_cast<double>(el->duration()));
     }
 
+    // 17. Adaptive centripetal Catmull-Rom smoothing on procedural sweeps
+    {
+        auto make_sweep_scene = [](const std::vector<Vec3>& pts, ProcSweepDesc::Profile prof) -> Scene {
+            Scene sc;
+            ProcSweepDesc d{};
+            d.profile = prof;
+            d.pts = pts;
+            d.width = 0.12f;
+            d.depth = 0.016f;
+            d.wall_h = 0.010f;
+            d.barrier_h = 0.020f;
+            d.uv_v = 8.0f;
+            generate_proc_sweep(sc, d);
+            for (const auto& t : sc.triangles) {
+                require(std::isfinite(t.v0_u0.x) && std::isfinite(t.v0_u0.y) && std::isfinite(t.v0_u0.z) &&
+                        std::isfinite(t.e1_v0.x) && std::isfinite(t.e2_u1.x),
+                        "smoothed sweep triangles must be finite");
+            }
+            return sc;
+        };
+
+        // Straight 3-segment sweep -> zero extra subdivision
+        const Scene sc_straight = make_sweep_scene(
+            {{0.0f, 0.2f, 0.0f}, {1.0f, 0.2f, 0.0f}, {2.0f, 0.2f, 0.0f}, {3.0f, 0.2f, 0.0f}},
+            ProcSweepDesc::Profile::Sidewalk);
+        require(sc_straight.triangles.size() == 18u, "straight 3-seg sidewalk emits exactly 18 tris (no extra subdiv)");
+
+        // Curved ~25-deg bend sweep -> subdivided smoothly (> 18 tris)
+        const Scene sc_curved = make_sweep_scene(
+            {{0.0f, 0.2f, 0.0f}, {1.0f, 0.2f, 0.0f}, {1.9f, 0.25f, 0.45f}, {2.5f, 0.3f, 1.25f}},
+            ProcSweepDesc::Profile::Sidewalk);
+        require(sc_curved.triangles.size() > sc_straight.triangles.size(),
+                "curved sidewalk subdivides smoothly above straight baseline");
+
+        // Sharp 90-deg corner -> isolated cleanly (stays crisp, finite)
+        const Scene sc_corner = make_sweep_scene(
+            {{0.0f, 0.2f, 0.0f}, {1.0f, 0.2f, 0.0f}, {1.0f, 0.2f, 1.0f}},
+            ProcSweepDesc::Profile::Sidewalk);
+        require(sc_corner.triangles.size() == 12u, "sharp 90-deg corner is not rounded");
+
+        // Curved BoxDeck LOD 1 retains smooth curve segments
+        Scene sc_lod1;
+        ProcSweepDesc bd{};
+        bd.profile = ProcSweepDesc::Profile::BoxDeck;
+        bd.pts = {{0.0f, 0.2f, 0.0f}, {1.0f, 0.2f, 0.0f}, {1.9f, 0.2f, 0.45f}, {2.5f, 0.2f, 1.25f}};
+        bd.width = 0.14f;
+        bd.depth = 0.016f;
+        generate_proc_sweep_lod(sc_lod1, bd, 1);
+        require(sc_lod1.triangles.size() > 24u, "BoxDeck LOD 1 preserves smooth curves");
+        std::printf("[test] Smooth Catmull-Rom sweeps OK (straight=%zu curved=%zu corner=%zu lod1=%zu tri)\n",
+                    sc_straight.triangles.size(), sc_curved.triangles.size(),
+                    sc_corner.triangles.size(), sc_lod1.triangles.size());
+    }
+
     std::printf("ALL TESTS PASSED\n");
     return 0;
 }

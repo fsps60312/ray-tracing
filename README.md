@@ -1,4 +1,4 @@
-# DIY C++23 Ray Tracer (`v0.22.0`)
+# DIY C++23 Ray Tracer (`v0.23.0`)
 
 A zero-external-dependency **C++23** GPU/CPU path tracer supporting open/portable **`.obj` / `.mtl` / `.png` / `.scene`** assets with BVH acceleration, an OpenGL 4.3 compute backend, a matching pure-C++ CPU debug tracer (`Shift + LMB` / `Space` pixel inspector), a DIY immediate-mode UI, a multi-scene render gallery, and a self-contained **WebGPU / WebGL 2** browser preview.
 

@@ -353,13 +353,14 @@ void emit_portal_ribs(std::vector<GpuTriangle>& out,
 
 } // namespace
 
-void generate_proc_sweep(Scene& scene, const ProcSweepDesc& desc) {
-    if (desc.pts.size() < 2u || desc.width <= 1e-4f) return;
-
-    // Clean near-duplicate consecutive vertices
+// Adaptive centripetal Catmull-Rom (alpha = 0.5) polyline smoother.
+// Straight segments (turn < 1.5 deg) emit 0 extra vertices; sharp corners (> 72 deg) stay crisp.
+std::vector<Vec3> subdivide_smooth_polyline(const std::vector<Vec3>& in_pts,
+                                            float target_deg,
+                                            int max_subdiv) {
     std::vector<Vec3> pts;
-    pts.reserve(desc.pts.size());
-    for (const Vec3& p : desc.pts) {
+    pts.reserve(in_pts.size());
+    for (const Vec3& p : in_pts) {
         if (pts.empty()) {
             pts.push_back(p);
         } else {
@@ -369,6 +370,99 @@ void generate_proc_sweep(Scene& scene, const ProcSweepDesc& desc) {
             }
         }
     }
+    const size_t n = pts.size();
+    if (n < 3u || max_subdiv <= 1 || target_deg <= 0.1f) {
+        return pts;
+    }
+
+    std::vector<float> bend_deg(n, 0.0f);
+    std::vector<uint8_t> is_break(n, 0u);
+    if (!is_break.empty()) {
+        is_break.front() = 1u;
+        is_break.back() = 1u;
+    }
+    for (size_t i = 1u; i + 1u < n; ++i) {
+        const float dx0 = pts[i].x - pts[i - 1u].x;
+        const float dz0 = pts[i].z - pts[i - 1u].z;
+        const float l0 = std::hypot(dx0, dz0);
+        const float dx1 = pts[i + 1u].x - pts[i].x;
+        const float dz1 = pts[i + 1u].z - pts[i].z;
+        const float l1 = std::hypot(dx1, dz1);
+        if (l0 < 1e-5f || l1 < 1e-5f) {
+            is_break[i] = 1u;
+            continue;
+        }
+        const float c = clampf((dx0 * dx1 + dz0 * dz1) / (l0 * l1), -1.0f, 1.0f);
+        if (c < 0.31f) { // > ~72 deg corner stays sharp
+            is_break[i] = 1u;
+            bend_deg[i] = 0.0f;
+        } else {
+            bend_deg[i] = std::acos(c) * (180.0f / 3.14159265358979323846f);
+        }
+    }
+
+    auto eval_centripetal = [](const Vec3& p0, const Vec3& p1, const Vec3& p2, const Vec3& p3,
+                               float t0, float t1, float t2, float t3, float t) -> Vec3 {
+        auto lerpv = [](const Vec3& a, const Vec3& b, float ta, float tb, float tv) -> Vec3 {
+            const float denom = tb - ta;
+            if (denom < 1e-6f) return a;
+            const float u = (tv - ta) / denom;
+            return {a.x + (b.x - a.x) * u, a.y + (b.y - a.y) * u, a.z + (b.z - a.z) * u};
+        };
+        const Vec3 a1 = lerpv(p0, p1, t0, t1, t);
+        const Vec3 a2 = lerpv(p1, p2, t1, t2, t);
+        const Vec3 a3 = lerpv(p2, p3, t2, t3, t);
+        const Vec3 b1 = lerpv(a1, a2, t0, t2, t);
+        const Vec3 b2 = lerpv(a2, a3, t1, t3, t);
+        return lerpv(b1, b2, t1, t2, t);
+    };
+
+    std::vector<Vec3> out;
+    out.reserve(n * 2u);
+    out.push_back(pts[0]);
+    for (size_t i = 0u; i + 1u < n; ++i) {
+        const float turn_a = is_break[i] ? 0.0f : bend_deg[i];
+        const float turn_b = is_break[i + 1u] ? 0.0f : bend_deg[i + 1u];
+        const float seg_turn = std::max(turn_a, turn_b);
+        if (seg_turn < 1.5f) {
+            out.push_back(pts[i + 1u]);
+            continue;
+        }
+        const int steps = std::clamp(static_cast<int>(std::ceil(seg_turn / target_deg)), 2, max_subdiv);
+        const Vec3& p1 = pts[i];
+        const Vec3& p2 = pts[i + 1u];
+        const bool mirror_prev = (i == 0u || is_break[i] != 0u);
+        const bool mirror_next = (i + 2u >= n || is_break[i + 1u] != 0u);
+        const Vec3 p0 = mirror_prev ? (p1 - (p2 - p1)) : pts[i - 1u];
+        const Vec3 p3 = mirror_next ? (p2 + (p2 - p1)) : pts[i + 2u];
+        const float d1 = std::max(1e-4f, std::hypot(p2.x - p1.x, p2.z - p1.z));
+        const float d0 = mirror_prev ? d1 : std::max(1e-4f, std::hypot(p1.x - p0.x, p1.z - p0.z));
+        const float d2 = mirror_next ? d1 : std::max(1e-4f, std::hypot(p3.x - p2.x, p3.z - p2.z));
+        const float t0 = 0.0f;
+        const float t1 = t0 + std::sqrt(d0);
+        const float t2 = t1 + std::sqrt(d1);
+        const float t3 = t2 + std::sqrt(d2);
+        const float ymin = std::min(p1.y, p2.y) - 0.004f;
+        const float ymax = std::max(p1.y, p2.y) + 0.004f;
+        for (int k = 1; k < steps; ++k) {
+            const float u = static_cast<float>(k) / static_cast<float>(steps);
+            const float tv = t1 + (t2 - t1) * u;
+            Vec3 q = eval_centripetal(p0, p1, p2, p3, t0, t1, t2, t3, tv);
+            q.y = clampf(q.y, ymin, ymax);
+            out.push_back(q);
+        }
+        out.push_back(p2);
+    }
+    return out;
+}
+
+void generate_proc_sweep(Scene& scene, const ProcSweepDesc& desc) {
+    if (desc.pts.size() < 2u || desc.width <= 1e-4f) return;
+
+    // Smooth curved corridors adaptively while leaving straight segments and sharp corners untouched
+    const float smooth_deg = (desc.profile == ProcSweepDesc::Profile::Skybridge) ? 4.0f : 2.8f;
+    const int smooth_max = (desc.profile == ProcSweepDesc::Profile::Skybridge) ? 6 : 10;
+    const std::vector<Vec3> pts = subdivide_smooth_polyline(desc.pts, smooth_deg, smooth_max);
     if (pts.size() < 2u) return;
 
     std::vector<Vec2> miter;
@@ -912,8 +1006,11 @@ void emit_obb_prism(std::vector<GpuTriangle>& out, const ProcBuildingDesc& b) {
 }
 
 [[nodiscard]] size_t est_sweep_tris(const ProcSweepDesc& s, int lod) noexcept {
-    const size_t segs = (s.pts.size() >= 2u) ? (s.pts.size() - 1u) : 0u;
-    if (segs == 0u) return 0u;
+    const size_t raw_segs = (s.pts.size() >= 2u) ? (s.pts.size() - 1u) : 0u;
+    if (raw_segs == 0u) return 0u;
+    const size_t segs = (lod <= 1 && s.pts.size() >= 3u)
+                            ? (raw_segs + raw_segs / 3u)
+                            : raw_segs;
     if (lod == 0) {
         switch (s.profile) {
             case ProcSweepDesc::Profile::BoxDeck:   return segs * (s.barrier_h > 0.001f ? 28u : 20u);
@@ -923,8 +1020,8 @@ void emit_obb_prism(std::vector<GpuTriangle>& out, const ProcBuildingDesc& b) {
             case ProcSweepDesc::Profile::Sidewalk:  return segs * 6u;
         }
     }
-    if (lod == 1) return ((segs + 1u) / 2u) * 8u;
-    return ((segs + 3u) / 4u) * 6u;
+    if (lod == 1) return segs * 8u;
+    return ((raw_segs + 3u) / 4u) * 6u;
 }
 
 } // namespace
@@ -1124,8 +1221,9 @@ void generate_proc_sweep_lod(Scene& scene, const ProcSweepDesc& desc, int lod) {
         generate_proc_sweep(scene, desc);
         return;
     }
-    const size_t stride = (lod == 1) ? 2u : 4u;
-    const std::vector<Vec3> pts = simplify_stride(desc.pts, stride);
+    const std::vector<Vec3> pts = (lod == 1)
+                                      ? subdivide_smooth_polyline(desc.pts, 6.5f, 4)
+                                      : simplify_stride(desc.pts, 4u);
     if (pts.size() < 2u || desc.width <= 1e-4f) return;
     std::vector<Vec2> miter;
     std::vector<float> s_cum;

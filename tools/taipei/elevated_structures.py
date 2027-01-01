@@ -68,6 +68,71 @@ def _split_around_bridges(pts: list[tuple[float, float]], extra_pad: float = 0.0
     return chains
 
 
+def _chain_polylines(items: list, key_fn, allow_reverse_fn, tol: float = 0.015, min_dot: float = 0.75) -> list:
+    """Greedily chain tangent-aligned consecutive OSM ways sharing identical attributes."""
+    if len(items) < 2:
+        return items
+
+    def unit_tan(p0: tuple[float, float], p1: tuple[float, float]) -> tuple[float, float] | None:
+        dx, dz = p1[0] - p0[0], p1[1] - p0[1]
+        l = math.hypot(dx, dz)
+        return (dx / l, dz / l) if l > 1e-6 else None
+
+    groups: dict[tuple, list] = {}
+    for it in items:
+        if len(it.pts_xz) >= 2:
+            groups.setdefault(key_fn(it), []).append(it)
+
+    out = []
+    for grp in groups.values():
+        used = [False] * len(grp)
+        for start_i in range(len(grp)):
+            if used[start_i]:
+                continue
+            used[start_i] = True
+            base = grp[start_i]
+            pts = list(base.pts_xz)
+            can_rev = allow_reverse_fn(base)
+
+            # Extend forward from tail, then backward from head
+            for _pass in range(2):
+                changed = True
+                while changed:
+                    changed = False
+                    tail = pts[-1]
+                    t_out = unit_tan(pts[-2], pts[-1])
+                    if t_out is None:
+                        break
+                    best_j = -1
+                    best_rev = False
+                    best_d = tol
+                    for j, cand in enumerate(grp):
+                        if used[j]:
+                            continue
+                        cp = cand.pts_xz
+                        d_fwd = math.hypot(cp[0][0] - tail[0], cp[0][1] - tail[1])
+                        if d_fwd <= best_d:
+                            t_in = unit_tan(cp[0], cp[1])
+                            if t_in and (t_out[0] * t_in[0] + t_out[1] * t_in[1]) >= min_dot:
+                                best_d, best_j, best_rev = d_fwd, j, False
+                        if can_rev:
+                            d_rev = math.hypot(cp[-1][0] - tail[0], cp[-1][1] - tail[1])
+                            if d_rev <= best_d:
+                                t_in = unit_tan(cp[-1], cp[-2])
+                                if t_in and (t_out[0] * t_in[0] + t_out[1] * t_in[1]) >= min_dot:
+                                    best_d, best_j, best_rev = d_rev, j, True
+                    if best_j >= 0:
+                        used[best_j] = True
+                        cp = list(reversed(grp[best_j].pts_xz)) if best_rev else grp[best_j].pts_xz
+                        pts.extend(cp[1:])
+                        changed = True
+                if _pass == 0:
+                    pts.reverse()
+            pts.reverse()
+            out.append((base, pts))
+    return out
+
+
 def _cum_len(pts: list[tuple[float, float]]) -> list[float]:
     s = [0.0]
     for i in range(len(pts) - 1):
@@ -267,16 +332,22 @@ def build_elevated_structures_scene(
     }
 
     # 1. Elevated Expressways & Highway Bridges (box_deck + acoustic sound barriers + variable-height piers)
-    exp_eps = 0.18 if profile == "full" else 0.24
-    exp_seg = 1.60 if profile == "full" else 2.20
+    exp_eps = 0.015 if profile == "full" else 0.025
+    exp_seg = 1.20 if profile == "full" else 1.60
     exp_pier_sp = 0.34 if profile == "full" else 0.48
     ramp_len = 0.35
-    for rw in roads:
-        if rw.is_tunnel or rw.hw_class > 6 or len(rw.pts_xz) < 2:
-            continue
-        if not (rw.layer > 0 or (rw.flags & 1) != 0):
-            continue
-        raw_pts = _clean_polyline(_split_long_segs(_simplify_poly(rw.pts_xz, exp_eps), exp_seg))
+    elev_roads = [
+        rw for rw in roads
+        if not rw.is_tunnel and rw.hw_class <= 6 and len(rw.pts_xz) >= 2
+        and (rw.layer > 0 or (rw.flags & 1) != 0)
+    ]
+    chained_exp = _chain_polylines(
+        elev_roads,
+        key_fn=lambda rw: (rw.layer, round(rw.width_m), rw.hw_class, rw.flags & 3),
+        allow_reverse_fn=lambda rw: (rw.flags & 2) == 0,
+    )
+    for rw, chain_pts in chained_exp:
+        raw_pts = _clean_polyline(_split_long_segs(_simplify_poly(chain_pts, exp_eps), exp_seg))
         if len(raw_pts) < 2:
             continue
         ramp_s = touches_surface(raw_pts[0])
@@ -362,11 +433,16 @@ def build_elevated_structures_scene(
             station_excl.append((qx, qz, st_len * 0.52))
             stats["mrt_stations"] += 1
 
-    mrt_eps = 0.13 if profile == "full" else 0.18
-    mrt_seg = 1.30 if profile == "full" else 1.80
+    mrt_eps = 0.012 if profile == "full" else 0.020
+    mrt_seg = 1.00 if profile == "full" else 1.40
     mrt_pier_sp = 0.30 if profile == "full" else 0.42
-    for rw in dedup_rails:
-        raw_pts = _clean_polyline(_split_long_segs(_simplify_poly(rw.pts_xz, mrt_eps), mrt_seg))
+    chained_mrt = _chain_polylines(
+        dedup_rails,
+        key_fn=lambda rw: (rw.layer, round(rw.width_m), rw.railway_type),
+        allow_reverse_fn=lambda _rw: True,
+    )
+    for rw, chain_pts in chained_mrt:
+        raw_pts = _clean_polyline(_split_long_segs(_simplify_poly(chain_pts, mrt_eps), mrt_seg))
         if len(raw_pts) < 2:
             continue
         target_off = 0.105 if rw.layer <= 1 else 0.160
@@ -451,7 +527,7 @@ def build_elevated_structures_scene(
         stats["floodwall_sweeps"] += 1
 
     # 5. Raised Boulevard Medians on surface dual-carriageway arterials (outside upgraded intersections)
-    med_eps = 0.08 if profile == "full" else 0.12
+    med_eps = 0.015 if profile == "full" else 0.025
     med_seg = 0.70 if profile == "full" else 1.00
     for rw in roads:
         if rw.is_tunnel or rw.layer > 0 or (rw.flags & 1) != 0:
@@ -550,7 +626,7 @@ def build_elevated_structures_scene(
                         return True
         return False
 
-    sw_eps = 0.14 if profile == "full" else 0.18
+    sw_eps = 0.015 if profile == "full" else 0.025
     for rid, rw in enumerate(roads):
         if not has_3d_sidewalk(rw) or len(rw.pts_xz) < 2:
             continue

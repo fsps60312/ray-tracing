@@ -7,6 +7,21 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.23.0] - 2027-01-01
+
+### Added
+- **Adaptive centripetal Catmull-Rom curve smoothing (`src/io/proc_mesh.cpp`, `src/io/ground_gen.cpp`):**
+  - Added `subdivide_smooth_polyline()` (`alpha = 0.5`, sharp-corner isolation `> 72°`, ramp-`y` clamping, zero extra triangles on straight `< 1.5°` segments) across `BoxDeck`, `UGuideway`, `Sidewalk`, `Wall`, and `Skybridge` sweeps at both `LOD 0` and `LOD 1` (replacing destructive stride-2 dropping at mid distance).
+  - Added matching 2D `subdivide_road_2d()` in `rasterize_rtg_decoded()` for smooth AA curved ground roads, ramps, and riverside bikeways at street/mid LODs.
+  - Added Test 17 in `tests/test_cpu_tracer.cpp` verifying straight (`18` tri), curved (`180` tri), sharp-corner (`12` tri), and `LOD 1` (`96` tri) sweeps under release and ASan+UBSan.
+
+### Changed
+- **Tangent-aligned OSM way chaining & tightened curvature tolerances (`tools/taipei/elevated_structures.py`):**
+  - Added `_chain_polylines()` to merge consecutive split OSM ways sharing matching attributes and tangent alignment (`dot >= 0.75`), reducing broken seams (`expressways: 1,645 → 1,463`, `mrt: 140 → 108`).
+  - Tightened Douglas-Peucker tolerances from `8–18 m` down to `1.2–1.5 m` (`exp_eps=0.015`, `mrt_eps=0.012`, `sw_eps=0.015`, `med_eps=0.015`).
+- **Rebuilt Taipei models:** `assets/taipei/taipei_city.rtb` (**`566,807` tris**, **`18.65 MB`** RTB1) and `build/taipei/taipei_city.rtp` (**`126,078` bldgs**, **`13,775` sweeps**, **`13.45 MB`** RTP1).
+- **Verified `taipei_elevated_route.mp4`:** Before/after inspection confirmed silky-smooth curves across Freeway 1 (`act3`), Civic Blvd (`act4`), and Red Line MRT (`act2`) (`173 f @ 16 SPP`, `204.63 s` total, `avg=1.158 s/f`, `7.08 MB`).
+
 ## [0.22.0] - 2027-01-01
 
 ### Added

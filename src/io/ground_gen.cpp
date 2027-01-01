@@ -665,7 +665,78 @@ std::optional<ImageRgba8> rasterize_rtg_decoded(const RtgDecoded& decoded,
         if (y0i <= y1i) vis_parks.push_back(VisPark{pk.pt_offset, pk.pt_count, y0i, y1i});
     }
 
+    // Adaptive 2D centripetal Catmull-Rom smoother for curved ground roads & bikeways.
+    auto subdivide_road_2d = [](const std::vector<std::pair<float, float>>& pts,
+                                std::vector<std::pair<float, float>>& out,
+                                float target_deg = 3.5f,
+                                int max_subdiv = 6) {
+    out.clear();
+    const size_t n = pts.size();
+    if (n < 3u) {
+        out = pts;
+        return;
+    }
+    std::vector<float> bend_deg(n, 0.0f);
+    std::vector<uint8_t> is_break(n, 0u);
+    if (!is_break.empty()) {
+        is_break.front() = 1u;
+        is_break.back() = 1u;
+    }
+    for (size_t i = 1u; i + 1u < n; ++i) {
+        const float dx0 = pts[i].first - pts[i - 1u].first;
+        const float dz0 = pts[i].second - pts[i - 1u].second;
+        const float l0 = std::hypot(dx0, dz0);
+        const float dx1 = pts[i + 1u].first - pts[i].first;
+        const float dz1 = pts[i + 1u].second - pts[i].second;
+        const float l1 = std::hypot(dx1, dz1);
+        if (l0 < 1e-5f || l1 < 1e-5f) {
+            is_break[i] = 1u;
+            continue;
+        }
+        const float c = std::clamp((dx0 * dx1 + dz0 * dz1) / (l0 * l1), -1.0f, 1.0f);
+        if (c < 0.31f) is_break[i] = 1u;
+        else bend_deg[i] = std::acos(c) * (180.0f / kPi);
+    }
+    auto lerpp = [](std::pair<float, float> a, std::pair<float, float> b,
+                    float ta, float tb, float tv) -> std::pair<float, float> {
+        const float d = tb - ta;
+        if (d < 1e-6f) return a;
+        const float u = (tv - ta) / d;
+        return {a.first + (b.first - a.first) * u, a.second + (b.second - a.second) * u};
+    };
+    out.reserve(n * 2u);
+    out.push_back(pts[0]);
+    for (size_t i = 0u; i + 1u < n; ++i) {
+        const float seg_turn = std::max(is_break[i] ? 0.0f : bend_deg[i],
+                                        is_break[i + 1u] ? 0.0f : bend_deg[i + 1u]);
+        if (seg_turn < 2.5f) {
+            out.push_back(pts[i + 1u]);
+            continue;
+        }
+        const int steps = std::clamp(static_cast<int>(std::ceil(seg_turn / target_deg)), 2, max_subdiv);
+        const auto p1 = pts[i];
+        const auto p2 = pts[i + 1u];
+        const bool mp = (i == 0u || is_break[i] != 0u);
+        const bool mn = (i + 2u >= n || is_break[i + 1u] != 0u);
+        const std::pair<float, float> p0 = mp ? std::make_pair(p1.first - (p2.first - p1.first), p1.second - (p2.second - p1.second)) : pts[i - 1u];
+        const std::pair<float, float> p3 = mn ? std::make_pair(p2.first + (p2.first - p1.first), p2.second + (p2.second - p1.second)) : pts[i + 2u];
+        const float d1 = std::max(1e-4f, std::hypot(p2.first - p1.first, p2.second - p1.second));
+        const float d0 = mp ? d1 : std::max(1e-4f, std::hypot(p1.first - p0.first, p1.second - p0.second));
+        const float d2 = mn ? d1 : std::max(1e-4f, std::hypot(p3.first - p2.first, p3.second - p2.second));
+        const float t0 = 0.0f, t1 = t0 + std::sqrt(d0), t2 = t1 + std::sqrt(d1), t3 = t2 + std::sqrt(d2);
+        for (int k = 1; k < steps; ++k) {
+            const float tv = t1 + (t2 - t1) * (static_cast<float>(k) / static_cast<float>(steps));
+            const auto a1 = lerpp(p0, p1, t0, t1, tv);
+            const auto a2 = lerpp(p1, p2, t1, t2, tv);
+            const auto a3 = lerpp(p2, p3, t2, t3, tv);
+            out.push_back(lerpp(lerpp(a1, a2, t0, t2, tv), lerpp(a2, a3, t1, t3, tv), t1, t2, tv));
+        }
+        out.push_back(p2);
+    }
+    };
+
     std::array<std::vector<VisRoadSeg>, 9> vis_roads_by_cls;
+    std::vector<std::pair<float, float>> raw_rpts, smooth_rpts;
     for (size_t rd_idx = 0u; rd_idx < roads.size(); ++rd_idx) {
         const auto& rd = roads[rd_idx];
         const uint8_t cls = rd.hw_class;
@@ -683,10 +754,8 @@ std::optional<ImageRgba8> rasterize_rtg_decoded(const RtgDecoded& decoded,
             ? (170.0f * px_per_meter + 2.0f)
             : (half_px + (fine_street_mode && cls >= 1u && cls <= 5u ? sw_m * px_per_meter : 2.0f) + 2.0f);
         const uint16_t my_id = static_cast<uint16_t>((rd_idx % 65534u) + 1u);
-        for (uint16_t i = 0u; i + 1u < rd.pt_count; ++i) {
-            const auto [ax, az] = get_world(rd.pt_offset + i);
-            const auto [bx, bz] = get_world(rd.pt_offset + i + 1u);
-            if (!seg_in_view(ax, az, bx, bz, pad_w)) continue;
+        auto push_seg = [&](float ax, float az, float bx, float bz) {
+            if (!seg_in_view(ax, az, bx, bz, pad_w)) return;
             const auto [x0, y0] = world_to_px(ax, az);
             const auto [x1, y1] = world_to_px(bx, bz);
             const int py0 = std::max(0, static_cast<int>(std::floor(std::min(y0, y1) - max_pad_px)));
@@ -695,6 +764,38 @@ std::optional<ImageRgba8> rasterize_rtg_decoded(const RtgDecoded& decoded,
                 vis_roads_by_cls[cls].push_back(VisRoadSeg{
                     x0, y0, x1, y1, half_w_m, half_px, sw_m, py0, py1, my_id, cls, rd.flags, rd.width_m
                 });
+            }
+        };
+        if (street_mode && cls != 7u && rd.pt_count >= 3u) {
+            raw_rpts.resize(rd.pt_count);
+            bool any_vis = false;
+            for (uint16_t i = 0u; i < rd.pt_count; ++i) {
+                raw_rpts[i] = get_world(rd.pt_offset + i);
+                if (raw_rpts[i].first >= sub_x0 - pad_w && raw_rpts[i].first <= sub_x1 + pad_w &&
+                    raw_rpts[i].second >= sub_z0 - pad_w && raw_rpts[i].second <= sub_z1 + pad_w) {
+                    any_vis = true;
+                }
+            }
+            if (!any_vis) {
+                for (uint16_t i = 0u; i + 1u < rd.pt_count; ++i) {
+                    if (seg_in_view(raw_rpts[i].first, raw_rpts[i].second,
+                                    raw_rpts[i + 1u].first, raw_rpts[i + 1u].second, pad_w)) {
+                        any_vis = true;
+                        break;
+                    }
+                }
+            }
+            if (!any_vis) continue;
+            subdivide_road_2d(raw_rpts, smooth_rpts, 3.5f, 6);
+            for (size_t i = 0u; i + 1u < smooth_rpts.size(); ++i) {
+                push_seg(smooth_rpts[i].first, smooth_rpts[i].second,
+                         smooth_rpts[i + 1u].first, smooth_rpts[i + 1u].second);
+            }
+        } else {
+            for (uint16_t i = 0u; i + 1u < rd.pt_count; ++i) {
+                const auto [ax, az] = get_world(rd.pt_offset + i);
+                const auto [bx, bz] = get_world(rd.pt_offset + i + 1u);
+                push_seg(ax, az, bx, bz);
             }
         }
     }
