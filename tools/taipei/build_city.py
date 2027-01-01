@@ -316,12 +316,102 @@ def _point_near_river(x: float, z: float, pad: float = 0.55) -> bool:
 
 
 _INFILL_CELL = 0.12  # 12 m spatial exclusion grid for upgraded intersections & surface roads
+_RAIL_CORRIDOR_CELL = 2.0  # 200 m spatial grid for elevated MRT right-of-way exclusion
 _INFILL_BLOCKED_CELLS: set[tuple[int, int]] = set()
+_RAIL_CORRIDOR_GRID: dict[tuple[int, int], list[tuple[float, float, float, float, float]]] = {}
 _SHARED_TERRAIN: TerrainSampler | None = None
 
 
-def _build_infill_exclusion_cells(roads: list, aprons: list) -> set[tuple[int, int]]:
-    """Build city-wide O(1) exclusion grid tightly hugging roads (+4 m) & intersections."""
+def _pt_seg_dist2_2d(px: float, pz: float, ax: float, az: float, bx: float, bz: float) -> float:
+    ex, ez = bx - ax, bz - az
+    l2 = ex * ex + ez * ez
+    if l2 < 1e-10:
+        dx, dz = px - ax, pz - az
+        return dx * dx + dz * dz
+    t = max(0.0, min(1.0, ((px - ax) * ex + (pz - az) * ez) / l2))
+    dx = px - (ax + t * ex)
+    dz = pz - (az + t * ez)
+    return dx * dx + dz * dz
+
+
+def _build_rail_corridor_grid(
+    elevated_rails: list,
+    cell: float = _RAIL_CORRIDOR_CELL,
+) -> dict[tuple[int, int], list[tuple[float, float, float, float, float]]]:
+    """Spatial grid of elevated MRT rail segments (ax, az, bx, bz, half_w) for building exclusion."""
+    grid: dict[tuple[int, int], list[tuple[float, float, float, float, float]]] = {}
+    for rw in elevated_rails:
+        half_w = max(0.052, rw.width_m / 200.0 + 0.008)
+        pts = rw.pts_xz
+        for i in range(len(pts) - 1):
+            ax, az = pts[i]
+            bx, bz = pts[i + 1]
+            seg = (ax, az, bx, bz, half_w)
+            gx0 = int(math.floor((min(ax, bx) - half_w) / cell))
+            gx1 = int(math.floor((max(ax, bx) + half_w) / cell))
+            gz0 = int(math.floor((min(az, bz) - half_w) / cell))
+            gz1 = int(math.floor((max(az, bz) + half_w) / cell))
+            for gz in range(gz0, gz1 + 1):
+                for gx in range(gx0, gx1 + 1):
+                    grid.setdefault((gx, gz), []).append(seg)
+    return grid
+
+
+def _building_blocks_elevated_rail(b: BuildingFootprint) -> bool:
+    """Return True if a building footprint encroaches on an elevated MRT viaduct right-of-way."""
+    if not _RAIL_CORRIDOR_GRID or b.height_m < 5.0:
+        return False
+    poly = b.poly_xz
+    if not poly:
+        return False
+    minx = min(p[0] for p in poly)
+    maxx = max(p[0] for p in poly)
+    minz = min(p[1] for p in poly)
+    maxz = max(p[1] for p in poly)
+    pad = 0.12
+    gx0 = int(math.floor((minx - pad) / _RAIL_CORRIDOR_CELL))
+    gx1 = int(math.floor((maxx + pad) / _RAIL_CORRIDOR_CELL))
+    gz0 = int(math.floor((minz - pad) / _RAIL_CORRIDOR_CELL))
+    gz1 = int(math.floor((maxz + pad) / _RAIL_CORRIDOR_CELL))
+    cands: set[tuple[float, float, float, float, float]] = set()
+    for gz in range(gz0, gz1 + 1):
+        for gx in range(gx0, gx1 + 1):
+            segs = _RAIL_CORRIDOR_GRID.get((gx, gz))
+            if segs:
+                cands.update(segs)
+    if not cands:
+        return False
+    n = len(poly)
+    for ax, az, bx, bz, hw in cands:
+        if max(ax, bx) + hw < minx or min(ax, bx) - hw > maxx:
+            continue
+        if max(az, bz) + hw < minz or min(az, bz) - hw > maxz:
+            continue
+        hw2 = hw * hw
+        if _pt_seg_dist2_2d(b.center_xz[0], b.center_xz[1], ax, az, bx, bz) <= hw2:
+            return True
+        for i in range(n):
+            p0 = poly[i]
+            if _pt_seg_dist2_2d(p0[0], p0[1], ax, az, bx, bz) <= hw2:
+                return True
+            p1 = poly[(i + 1) % n]
+            mx = 0.5 * (p0[0] + p1[0])
+            mz = 0.5 * (p0[1] + p1[1])
+            if _pt_seg_dist2_2d(mx, mz, ax, az, bx, bz) <= hw2:
+                return True
+        seg_len = math.hypot(bx - ax, bz - az)
+        steps = max(1, int(math.ceil(seg_len / 0.08)))
+        for s_i in range(steps + 1):
+            t = s_i / steps
+            sx = ax + (bx - ax) * t
+            sz = az + (bz - az) * t
+            if minx <= sx <= maxx and minz <= sz <= maxz and _point_in_poly_2d(sx, sz, poly):
+                return True
+    return False
+
+
+def _build_infill_exclusion_cells(roads: list, aprons: list, elevated_rails: list | None = None) -> set[tuple[int, int]]:
+    """Build city-wide O(1) exclusion grid tightly hugging roads (+4 m), intersections & elevated rail."""
     blocked: set[tuple[int, int]] = set()
     inv_c = 1.0 / _INFILL_CELL
 
@@ -356,6 +446,19 @@ def _build_infill_exclusion_cells(roads: list, aprons: list) -> set[tuple[int, i
             for s_i in range(steps + 1):
                 t = s_i / steps
                 mark_circle(ax + (bx - ax) * t, az + (bz - az) * t, pad)
+
+    if elevated_rails:
+        for rw in elevated_rails:
+            pts = rw.pts_xz
+            pad = max(0.08, rw.width_m / 200.0 + 0.05)
+            for i in range(len(pts) - 1):
+                ax, az = pts[i]
+                bx, bz = pts[i + 1]
+                seg_len = math.hypot(bx - ax, bz - az)
+                steps = max(1, int(math.ceil(seg_len / _INFILL_CELL)))
+                for s_i in range(steps + 1):
+                    t = s_i / steps
+                    mark_circle(ax + (bx - ax) * t, az + (bz - az) * t, pad)
     return blocked
 
 
@@ -505,7 +608,7 @@ def _district_owns_point(slug: str, cx: float, cz: float) -> bool:
     return best_slug == slug
 
 
-def _build_district_worker(args: tuple[str, str, str]) -> tuple[str, int, int]:
+def _build_district_worker(args: tuple[str, str, str]) -> tuple[str, int, int, int]:
     slug, profile, out_dir_str = args
     out_dir = pathlib.Path(out_dir_str)
     d: DistrictInfo = next(x for x in DISTRICTS if x.slug == slug)
@@ -565,6 +668,7 @@ def _build_district_worker(args: tuple[str, str, str]) -> tuple[str, int, int]:
         return False
 
     filtered: list[BuildingFootprint] = []
+    rail_dropped = 0
     for b in blds:
         cx, cz = b.center_xz
         if not (bx0 <= cx <= bx1 and bz0 <= cz <= bz1):
@@ -574,6 +678,9 @@ def _build_district_worker(args: tuple[str, str, str]) -> tuple[str, int, int]:
         if is_excluded_by_landmark(cx, cz) or is_excluded_by_bridge(cx, cz):
             continue
         if _building_in_water(b):
+            continue
+        if _building_blocks_elevated_rail(b):
+            rail_dropped += 1
             continue
         # Drop micro-footprints (< 10 m^2 regardless of height), tall toothpick slivers (< 2.2 m wide & >= 12 m tall), and tiny low sheds
         area_w = abs(signed_area_2d(b.poly_xz))
@@ -643,7 +750,7 @@ def _build_district_worker(args: tuple[str, str, str]) -> tuple[str, int, int]:
 
     out_sc = out_dir / "districts" / f"{slug}.scene"
     out_sc.write_text("\n".join(lines) + "\n", encoding="utf-8")
-    return slug, len(tier_items), b_tris_est
+    return slug, len(tier_items), b_tris_est, rail_dropped
 
 
 def _build_new_taipei_rim(out_dir: pathlib.Path, terrain: TerrainSampler, profile: str) -> tuple[int, int]:
@@ -884,12 +991,13 @@ def main(argv: list[str] | None = None) -> int:
     (out_dir / "dem_preview.json").write_text(json.dumps(dem_preview, separators=(",", ":")), encoding="utf-8")
     timer.mark("dem_preview")
 
-    # Build city-wide road & upgraded-intersection exclusion set & share bare-earth terrain via fork
-    global _INFILL_BLOCKED_CELLS, _SHARED_TERRAIN
-    _INFILL_BLOCKED_CELLS = _build_infill_exclusion_cells(roads, upgraded_aprons)
+    # Build city-wide road, intersection & elevated-MRT exclusion grids & share bare-earth terrain via fork
+    global _INFILL_BLOCKED_CELLS, _RAIL_CORRIDOR_GRID, _SHARED_TERRAIN
+    _RAIL_CORRIDOR_GRID = _build_rail_corridor_grid(elevated_rails)
+    _INFILL_BLOCKED_CELLS = _build_infill_exclusion_cells(roads, upgraded_aprons, elevated_rails=elevated_rails)
     _SHARED_TERRAIN = terrain
     timer.mark("infill_grid")
-    print(f"[taipei] Infill exclusion grid: {len(_INFILL_BLOCKED_CELLS)} blocked 20 m cells (all hw>=1 roads + {len(upgraded_aprons)} upgraded intersections)")
+    print(f"[taipei] Infill exclusion grid: {len(_INFILL_BLOCKED_CELLS)} blocked 20 m cells (all hw>=1 roads + {len(upgraded_aprons)} upgraded intersections + {len(elevated_rails)} elevated rail ways)")
 
     tasks = [(d.slug, args.profile, str(out_dir)) for d in DISTRICTS]
     workers = min(len(tasks), os.cpu_count() or 4)
@@ -897,14 +1005,14 @@ def main(argv: list[str] | None = None) -> int:
     total_d_tris = 0
     total_tasks = len(tasks)
     t_b0 = time.monotonic()
-    results_map: dict[str, tuple[str, int, int]] = {}
+    results_map: dict[str, tuple[str, int, int, int]] = {}
     try:
         with ProcessPoolExecutor(max_workers=workers) as pool:
             fut_map = {pool.submit(_build_district_worker, t): t[0] for t in tasks}
             done_n = 0
             for fut in as_completed(fut_map):
-                slug, nb, nt = fut.result()
-                results_map[slug] = (slug, nb, nt)
+                slug, nb, nt, rd = fut.result()
+                results_map[slug] = (slug, nb, nt, rd)
                 done_n += 1
                 el = time.monotonic() - t_b0
                 eta = el * (total_tasks - done_n) / done_n if done_n > 0 else 0.0
@@ -930,10 +1038,14 @@ def main(argv: list[str] | None = None) -> int:
             )
 
     timer.mark("districts")
-    for slug, nb, nt in results:
+    total_rail_dropped = 0
+    for slug, nb, nt, rd in results:
         total_blds += nb
         total_d_tris += nt
-        print(f"  - {slug:11s}: {nb:4d} buildings, {nt:5d} tri")
+        total_rail_dropped += rd
+        rd_note = f" (rail_dropped={rd})" if rd > 0 else ""
+        print(f"  - {slug:11s}: {nb:4d} buildings, {nt:5d} tri{rd_note}")
+    print(f"[taipei] Elevated-MRT right-of-way exclusion: dropped {total_rail_dropped} track-blocking buildings across 12 districts")
 
     rim_nb, rim_nt = _build_new_taipei_rim(out_dir, terrain, args.profile)
     timer.mark("new_taipei_rim")

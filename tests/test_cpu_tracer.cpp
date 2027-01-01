@@ -778,6 +778,7 @@ int main() {
         require(std::fabs(sc_wenhu->duration() - 36.0f) < 1e-4f, "wenhu line duration is 36.0s");
         bool all_finite = true;
         float min_cruise_v = 1e9f;
+        float max_cruise_v = 0.0f;
         for (int k = 0; k <= 200; ++k) {
             const float t = (sc_wenhu->duration() * static_cast<float>(k)) / 200.0f;
             const auto smp = sc_wenhu->evaluate(t);
@@ -788,15 +789,17 @@ int main() {
                 break;
             }
             if (t >= 1.5f && t <= 34.0f) {
-                min_cruise_v = std::min(min_cruise_v, speed_at(*sc_wenhu, t, 0.02f));
+                const float v = speed_at(*sc_wenhu, t, 0.02f);
+                min_cruise_v = std::min(min_cruise_v, v);
+                max_cruise_v = std::max(max_cruise_v, v);
             }
         }
-        require(all_finite && min_cruise_v > 1.0f,
-                "wenhu line samples are finite with continuous non-zero cruise velocity");
-        std::printf("[test] Continuous checkpoints OK (v_q1=%.3f v_cp=%.3f v_q3=%.3f wenhu_cps=%zu wenhu_min_v=%.2f u/s)\n",
+        require(all_finite && min_cruise_v > 0.8f && max_cruise_v >= 2.2f * min_cruise_v,
+                "wenhu line samples are finite with continuous non-zero cruise velocity and ATO curve slowdown");
+        std::printf("[test] Continuous checkpoints OK (v_q1=%.3f v_cp=%.3f v_q3=%.3f wenhu_cps=%zu wenhu_min_v=%.2f wenhu_max_v=%.2f u/s)\n",
                     static_cast<double>(v_q1), static_cast<double>(v_cp),
                     static_cast<double>(v_q3), sc_wenhu->checkpoints.size(),
-                    static_cast<double>(min_cruise_v));
+                    static_cast<double>(min_cruise_v), static_cast<double>(max_cruise_v));
     }
 
     std::printf("ALL TESTS PASSED\n");

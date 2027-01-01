@@ -13,10 +13,10 @@
   "loop": false,
   "interpolation": "centripetal_catmull_rom",
   "duration": 36.0,
-  "start_ease": 1.0,
-  "end_ease": 1.4,
-  "look_ahead": 2.8,
-  "target_y_offset": -0.09,
+  "start_ease": 1.2,
+  "end_ease": 1.5,
+  "look_ahead": 1.1,
+  "target_y_offset": -0.018,
   "fov": 58.0,
   "lighting_presets": {
     "afternoon_sun": {
@@ -46,213 +46,691 @@
     {
       "eye": [
         63.622,
-        0.57,
+        0.443,
         54.285
       ],
-      "speed_scale": 1.0,
+      "speed_scale": 0.949,
+      "look_ahead": 1.34,
+      "look_offset": [
+        0.0,
+        -0.018,
+        0.0
+      ],
       "lighting": "afternoon_sun"
     },
     {
       "label": "BR01 Taipei Zoo",
       "eye": [
         62.979,
-        0.571,
+        0.448,
         54.711
       ],
-      "speed_scale": 1.0,
+      "speed_scale": 0.769,
+      "look_ahead": 1.14,
+      "look_offset": [
+        0.0,
+        -0.018,
+        0.0
+      ],
+      "lighting": "afternoon_sun"
+    },
+    {
+      "eye": [
+        62.337,
+        0.45,
+        55.138
+      ],
+      "speed_scale": 0.532,
+      "look_ahead": 0.88,
+      "look_offset": [
+        0.0,
+        -0.018,
+        0.0
+      ],
       "lighting": "afternoon_sun"
     },
     {
       "eye": [
         61.766,
-        0.575,
+        0.389,
         55.415
       ],
-      "speed_scale": 0.85,
+      "speed_scale": 0.373,
+      "look_ahead": 0.7,
+      "look_offset": [
+        0.0,
+        -0.018,
+        0.0
+      ],
       "lighting": "afternoon_sun"
     },
     {
       "eye": [
-        60.832,
-        0.589,
-        55.457
+        61.468,
+        0.383,
+        55.489
       ],
-      "speed_scale": 0.85,
+      "speed_scale": 0.343,
+      "look_ahead": 0.67,
+      "look_offset": [
+        0.0,
+        -0.018,
+        0.0
+      ],
+      "lighting": "afternoon_sun"
+    },
+    {
+      "eye": [
+        61.114,
+        0.375,
+        55.501
+      ],
+      "speed_scale": 0.371,
+      "look_ahead": 0.7,
+      "look_offset": [
+        0.0,
+        -0.018,
+        0.0
+      ],
+      "lighting": "afternoon_sun"
+    },
+    {
+      "eye": [
+        58.892,
+        0.362,
+        55.049
+      ],
+      "speed_scale": 0.929,
+      "look_ahead": 1.32,
+      "look_offset": [
+        0.0,
+        -0.018,
+        0.0
+      ],
       "lighting": "afternoon_sun"
     },
     {
       "label": "BR02 Muzha",
       "eye": [
         56.953,
-        0.615,
+        0.392,
         54.64
       ],
       "speed_scale": 1.0,
+      "look_ahead": 1.4,
+      "look_offset": [
+        0.0,
+        -0.018,
+        0.0
+      ],
+      "lighting": "afternoon_sun"
+    },
+    {
+      "eye": [
+        54.918,
+        0.442,
+        54.222
+      ],
+      "speed_scale": 0.599,
+      "look_ahead": 0.95,
+      "look_offset": [
+        0.0,
+        -0.018,
+        0.0
+      ],
       "lighting": "afternoon_sun"
     },
     {
       "eye": [
         54.356,
-        0.654,
+        0.456,
         54.168
       ],
-      "speed_scale": 0.85,
+      "speed_scale": 0.543,
+      "look_ahead": 0.89,
+      "look_offset": [
+        0.0,
+        -0.018,
+        0.0
+      ],
+      "lighting": "afternoon_sun"
+    },
+    {
+      "eye": [
+        53.069,
+        0.478,
+        54.212
+      ],
+      "speed_scale": 0.841,
+      "look_ahead": 1.22,
+      "look_offset": [
+        0.0,
+        -0.018,
+        0.0
+      ],
       "lighting": "afternoon_sun"
     },
     {
       "label": "BR03 Wanfang Comm",
       "eye": [
         51.725,
-        0.7,
+        0.491,
         54.31
       ],
-      "speed_scale": 1.0,
+      "speed_scale": 0.835,
+      "look_ahead": 1.22,
+      "look_offset": [
+        0.0,
+        -0.018,
+        0.0
+      ],
       "lighting": "afternoon_sun"
     },
     {
       "eye": [
-        47.655,
-        0.669,
-        55.053
+        50.557,
+        0.493,
+        54.376
       ],
-      "speed_scale": 0.85,
+      "speed_scale": 0.478,
+      "look_ahead": 0.82,
+      "look_offset": [
+        0.0,
+        -0.018,
+        0.0
+      ],
+      "lighting": "afternoon_sun"
+    },
+    {
+      "eye": [
+        48.255,
+        0.492,
+        54.9
+      ],
+      "speed_scale": 0.787,
+      "look_ahead": 1.16,
+      "look_offset": [
+        0.0,
+        -0.018,
+        0.0
+      ],
+      "lighting": "afternoon_sun"
+    },
+    {
+      "eye": [
+        47.318,
+        0.487,
+        55.163
+      ],
+      "speed_scale": 0.48,
+      "look_ahead": 0.82,
+      "look_offset": [
+        0.0,
+        -0.018,
+        0.0
+      ],
+      "lighting": "afternoon_sun"
+    },
+    {
+      "eye": [
+        45.79,
+        0.465,
+        55.882
+      ],
+      "speed_scale": 0.432,
+      "look_ahead": 0.76,
+      "look_offset": [
+        0.0,
+        -0.018,
+        0.0
+      ],
       "lighting": "afternoon_sun"
     },
     {
       "eye": [
         45.535,
-        0.633,
+        0.457,
         55.962
       ],
-      "speed_scale": 0.85,
+      "speed_scale": 0.346,
+      "look_ahead": 0.67,
+      "look_offset": [
+        0.0,
+        -0.018,
+        0.0
+      ],
+      "lighting": "afternoon_sun"
+    },
+    {
+      "eye": [
+        45.266,
+        0.446,
+        55.998
+      ],
+      "speed_scale": 0.355,
+      "look_ahead": 0.68,
+      "look_offset": [
+        0.0,
+        -0.018,
+        0.0
+      ],
       "lighting": "afternoon_sun"
     },
     {
       "eye": [
         43.888,
-        0.598,
+        0.395,
         55.854
       ],
-      "speed_scale": 0.85,
+      "speed_scale": 0.361,
+      "look_ahead": 0.69,
+      "look_offset": [
+        0.0,
+        -0.018,
+        0.0
+      ],
       "lighting": "afternoon_sun"
     },
     {
       "eye": [
-        43.175,
-        0.569,
-        55.454
+        43.551,
+        0.386,
+        55.729
       ],
-      "speed_scale": 0.68,
+      "speed_scale": 0.331,
+      "look_ahead": 0.65,
+      "look_offset": [
+        0.0,
+        -0.018,
+        0.0
+      ],
+      "lighting": "afternoon_sun"
+    },
+    {
+      "eye": [
+        43.322,
+        0.38,
+        55.583
+      ],
+      "speed_scale": 0.336,
+      "look_ahead": 0.66,
+      "look_offset": [
+        0.0,
+        -0.018,
+        0.0
+      ],
+      "lighting": "afternoon_sun"
+    },
+    {
+      "eye": [
+        43.048,
+        0.375,
+        55.309
+      ],
+      "speed_scale": 0.359,
+      "look_ahead": 0.68,
+      "look_offset": [
+        0.0,
+        -0.018,
+        0.0
+      ],
+      "lighting": "afternoon_sun"
+    },
+    {
+      "eye": [
+        42.823,
+        0.378,
+        54.914
+      ],
+      "speed_scale": 0.473,
+      "look_ahead": 0.81,
+      "look_offset": [
+        0.0,
+        -0.018,
+        0.0
+      ],
       "lighting": "afternoon_sun"
     },
     {
       "eye": [
         42.648,
-        0.551,
+        0.383,
         54.43
       ],
-      "speed_scale": 1.0,
+      "speed_scale": 0.502,
+      "look_ahead": 0.84,
+      "look_offset": [
+        0.0,
+        -0.018,
+        0.0
+      ],
+      "lighting": "afternoon_sun"
+    },
+    {
+      "eye": [
+        42.508,
+        0.386,
+        54.031
+      ],
+      "speed_scale": 0.288,
+      "look_ahead": 0.6,
+      "look_offset": [
+        0.0,
+        -0.018,
+        0.0
+      ],
       "lighting": "afternoon_sun"
     },
     {
       "eye": [
         42.171,
-        0.543,
+        0.383,
         53.706
       ],
-      "speed_scale": 0.85,
+      "speed_scale": 0.454,
+      "look_ahead": 0.79,
+      "look_offset": [
+        0.0,
+        -0.018,
+        0.0
+      ],
       "lighting": "afternoon_sun"
     },
     {
       "label": "BR04 Wanfang Hosp",
       "eye": [
         41.579,
-        0.539,
+        0.378,
         53.317
       ],
-      "speed_scale": 1.0,
+      "speed_scale": 0.643,
+      "look_ahead": 1.0,
+      "look_offset": [
+        0.0,
+        -0.018,
+        0.0
+      ],
+      "lighting": "afternoon_sun"
+    },
+    {
+      "eye": [
+        41.007,
+        0.368,
+        52.901
+      ],
+      "speed_scale": 0.361,
+      "look_ahead": 0.69,
+      "look_offset": [
+        0.0,
+        -0.018,
+        0.0
+      ],
       "lighting": "afternoon_sun"
     },
     {
       "eye": [
         40.819,
-        0.527,
+        0.365,
         52.694
       ],
-      "speed_scale": 0.68,
+      "speed_scale": 0.3,
+      "look_ahead": 0.62,
+      "look_offset": [
+        0.0,
+        -0.018,
+        0.0
+      ],
+      "lighting": "afternoon_sun"
+    },
+    {
+      "eye": [
+        40.701,
+        0.363,
+        52.48
+      ],
+      "speed_scale": 0.326,
+      "look_ahead": 0.65,
+      "look_offset": [
+        0.0,
+        -0.018,
+        0.0
+      ],
+      "lighting": "afternoon_sun"
+    },
+    {
+      "eye": [
+        40.327,
+        0.353,
+        51.016
+      ],
+      "speed_scale": 0.376,
+      "look_ahead": 0.7,
+      "look_offset": [
+        0.0,
+        -0.018,
+        0.0
+      ],
       "lighting": "afternoon_sun"
     },
     {
       "eye": [
         40.298,
-        0.524,
+        0.352,
         50.761
       ],
-      "speed_scale": 0.68,
+      "speed_scale": 0.3,
+      "look_ahead": 0.62,
+      "look_offset": [
+        0.0,
+        -0.018,
+        0.0
+      ],
+      "lighting": "afternoon_sun"
+    },
+    {
+      "eye": [
+        40.37,
+        0.354,
+        50.399
+      ],
+      "speed_scale": 0.3,
+      "look_ahead": 0.62,
+      "look_offset": [
+        0.0,
+        -0.018,
+        0.0
+      ],
+      "lighting": "afternoon_sun"
+    },
+    {
+      "eye": [
+        40.492,
+        0.357,
+        50.188
+      ],
+      "speed_scale": 0.41,
+      "look_ahead": 0.74,
+      "look_offset": [
+        0.0,
+        -0.018,
+        0.0
+      ],
+      "lighting": "afternoon_sun"
+    },
+    {
+      "eye": [
+        40.707,
+        0.363,
+        49.886
+      ],
+      "speed_scale": 0.368,
+      "look_ahead": 0.69,
+      "look_offset": [
+        0.0,
+        -0.018,
+        0.0
+      ],
       "lighting": "afternoon_sun"
     },
     {
       "eye": [
         40.806,
-        0.535,
+        0.366,
         49.663
       ],
-      "speed_scale": 0.68,
+      "speed_scale": 0.293,
+      "look_ahead": 0.61,
+      "look_offset": [
+        0.0,
+        -0.018,
+        0.0
+      ],
+      "lighting": "afternoon_sun"
+    },
+    {
+      "eye": [
+        40.852,
+        0.367,
+        49.44
+      ],
+      "speed_scale": 0.288,
+      "look_ahead": 0.6,
+      "look_offset": [
+        0.0,
+        -0.018,
+        0.0
+      ],
+      "lighting": "afternoon_sun"
+    },
+    {
+      "eye": [
+        40.828,
+        0.367,
+        49.137
+      ],
+      "speed_scale": 0.348,
+      "look_ahead": 0.67,
+      "look_offset": [
+        0.0,
+        -0.018,
+        0.0
+      ],
       "lighting": "afternoon_sun"
     },
     {
       "eye": [
         40.311,
-        0.559,
+        0.37,
         47.491
       ],
-      "speed_scale": 0.68,
+      "speed_scale": 0.255,
+      "look_ahead": 0.57,
+      "look_offset": [
+        0.0,
+        -0.018,
+        0.0
+      ],
+      "lighting": "afternoon_sun"
+    },
+    {
+      "eye": [
+        40.369,
+        0.375,
+        47.205
+      ],
+      "speed_scale": 0.297,
+      "look_ahead": 0.61,
+      "look_offset": [
+        0.0,
+        -0.018,
+        0.0
+      ],
       "lighting": "afternoon_sun"
     },
     {
       "label": "BR05 Xinhai",
       "eye": [
         40.623,
-        0.578,
+        0.384,
         46.685
       ],
-      "speed_scale": 1.0,
+      "speed_scale": 0.523,
+      "look_ahead": 0.87,
+      "look_offset": [
+        0.0,
+        -0.018,
+        0.0
+      ],
+      "lighting": "afternoon_sun"
+    },
+    {
+      "eye": [
+        40.877,
+        0.394,
+        46.165
+      ],
+      "speed_scale": 0.344,
+      "look_ahead": 0.67,
+      "look_offset": [
+        0.0,
+        -0.018,
+        0.0
+      ],
       "lighting": "afternoon_sun"
     },
     {
       "eye": [
         41.084,
-        0.591,
+        0.439,
         45.939
       ],
-      "speed_scale": 0.85,
+      "speed_scale": 0.431,
+      "look_ahead": 0.76,
+      "look_offset": [
+        0.0,
+        -0.018,
+        0.0
+      ],
       "lighting": "afternoon_sun"
     },
     {
       "eye": [
         41.79,
-        0.615,
+        0.499,
         45.326
       ],
-      "speed_scale": 0.85,
+      "speed_scale": 0.401,
+      "look_ahead": 0.73,
+      "look_offset": [
+        0.0,
+        -0.018,
+        0.0
+      ],
       "lighting": "afternoon_sun"
     },
     {
       "eye": [
         42.581,
-        0.652,
+        0.58,
         44.211
       ],
-      "speed_scale": 0.85,
+      "speed_scale": 0.286,
+      "look_ahead": 0.6,
+      "look_offset": [
+        0.0,
+        -0.018,
+        0.0
+      ],
       "lighting": "afternoon_sun"
     },
     {
       "eye": [
         42.911,
-        0.697,
+        0.677,
         41.929
       ],
-      "speed_scale": 1.25,
+      "speed_scale": 0.905,
+      "look_ahead": 2.2,
       "look_offset": [
         0.0,
         -0.14,
@@ -263,10 +741,11 @@
     {
       "eye": [
         43.24,
-        0.715,
+        0.695,
         39.647
       ],
-      "speed_scale": 1.25,
+      "speed_scale": 1.15,
+      "look_ahead": 2.2,
       "look_offset": [
         0.0,
         -0.14,
@@ -277,10 +756,11 @@
     {
       "eye": [
         43.57,
-        0.657,
+        0.603,
         37.364
       ],
-      "speed_scale": 1.25,
+      "speed_scale": 1.092,
+      "look_ahead": 2.2,
       "look_offset": [
         0.0,
         -0.14,
@@ -291,260 +771,663 @@
     {
       "eye": [
         43.9,
-        0.612,
+        0.519,
         35.082
       ],
-      "speed_scale": 1.0,
+      "speed_scale": 0.52,
+      "look_ahead": 0.86,
+      "look_offset": [
+        0.0,
+        -0.018,
+        0.0
+      ],
+      "lighting": "afternoon_sun"
+    },
+    {
+      "eye": [
+        43.901,
+        0.451,
+        34.546
+      ],
+      "speed_scale": 0.473,
+      "look_ahead": 0.81,
+      "look_offset": [
+        0.0,
+        -0.018,
+        0.0
+      ],
       "lighting": "afternoon_sun"
     },
     {
       "eye": [
         43.874,
-        0.591,
+        0.404,
         34.28
       ],
-      "speed_scale": 0.85,
+      "speed_scale": 0.378,
+      "look_ahead": 0.7,
+      "look_offset": [
+        0.0,
+        -0.018,
+        0.0
+      ],
+      "lighting": "afternoon_sun"
+    },
+    {
+      "eye": [
+        43.797,
+        0.372,
+        34.0
+      ],
+      "speed_scale": 0.364,
+      "look_ahead": 0.69,
+      "look_offset": [
+        0.0,
+        -0.018,
+        0.0
+      ],
+      "lighting": "afternoon_sun"
+    },
+    {
+      "eye": [
+        43.688,
+        0.37,
+        33.764
+      ],
+      "speed_scale": 0.363,
+      "look_ahead": 0.69,
+      "look_offset": [
+        0.0,
+        -0.018,
+        0.0
+      ],
       "lighting": "afternoon_sun"
     },
     {
       "eye": [
         43.524,
-        0.6,
+        0.367,
         33.517
       ],
-      "speed_scale": 0.85,
+      "speed_scale": 0.393,
+      "look_ahead": 0.72,
+      "look_offset": [
+        0.0,
+        -0.018,
+        0.0
+      ],
       "lighting": "afternoon_sun"
     },
     {
       "label": "BR06 Linguang",
       "eye": [
         42.434,
-        0.64,
+        0.332,
         32.419
       ],
-      "speed_scale": 1.0,
+      "speed_scale": 0.806,
+      "look_ahead": 1.18,
+      "look_offset": [
+        0.0,
+        -0.018,
+        0.0
+      ],
       "lighting": "afternoon_sun"
     },
     {
       "eye": [
-        39.483,
-        0.7,
-        29.44
+        40.844,
+        0.304,
+        30.833
       ],
       "speed_scale": 1.0,
+      "look_ahead": 1.4,
+      "look_offset": [
+        0.0,
+        -0.018,
+        0.0
+      ],
+      "lighting": "afternoon_sun"
+    },
+    {
+      "eye": [
+        38.803,
+        0.292,
+        28.743
+      ],
+      "speed_scale": 1.0,
+      "look_ahead": 1.4,
+      "look_offset": [
+        0.0,
+        -0.018,
+        0.0
+      ],
       "lighting": "afternoon_sun"
     },
     {
       "eye": [
         36.761,
-        0.608,
+        0.279,
         26.653
       ],
-      "speed_scale": 1.0,
+      "speed_scale": 0.662,
+      "look_ahead": 1.02,
+      "look_offset": [
+        0.0,
+        -0.018,
+        0.0
+      ],
       "lighting": "afternoon_sun"
     },
     {
       "label": "BR07 Liuzhangli",
       "eye": [
         36.518,
-        0.56,
+        0.278,
         26.348
       ],
-      "speed_scale": 0.85,
+      "speed_scale": 0.562,
+      "look_ahead": 0.91,
+      "look_offset": [
+        0.0,
+        -0.018,
+        0.0
+      ],
+      "lighting": "afternoon_sun"
+    },
+    {
+      "eye": [
+        36.114,
+        0.275,
+        25.936
+      ],
+      "speed_scale": 0.292,
+      "look_ahead": 0.61,
+      "look_offset": [
+        0.0,
+        -0.018,
+        0.0
+      ],
       "lighting": "afternoon_sun"
     },
     {
       "eye": [
         35.811,
-        0.579,
+        0.274,
         25.792
       ],
-      "speed_scale": 0.68,
+      "speed_scale": 0.284,
+      "look_ahead": 0.6,
+      "look_offset": [
+        0.0,
+        -0.018,
+        0.0
+      ],
       "lighting": "afternoon_sun"
     },
     {
       "eye": [
-        31.09,
-        0.649,
-        25.52
+        32.978,
+        0.273,
+        25.629
+      ],
+      "speed_scale": 0.994,
+      "look_ahead": 1.39,
+      "look_offset": [
+        0.0,
+        -0.018,
+        0.0
+      ],
+      "lighting": "afternoon_sun"
+    },
+    {
+      "eye": [
+        30.146,
+        0.278,
+        25.466
       ],
       "speed_scale": 1.0,
+      "look_ahead": 1.4,
+      "look_offset": [
+        0.0,
+        -0.018,
+        0.0
+      ],
+      "lighting": "afternoon_sun"
+    },
+    {
+      "eye": [
+        27.313,
+        0.279,
+        25.303
+      ],
+      "speed_scale": 0.395,
+      "look_ahead": 0.72,
+      "look_offset": [
+        0.0,
+        -0.018,
+        0.0
+      ],
       "lighting": "afternoon_sun"
     },
     {
       "eye": [
         27.068,
-        0.652,
+        0.279,
         25.317
       ],
-      "speed_scale": 0.68,
+      "speed_scale": 0.24,
+      "look_ahead": 0.55,
+      "look_offset": [
+        0.0,
+        -0.018,
+        0.0
+      ],
+      "lighting": "afternoon_sun"
+    },
+    {
+      "eye": [
+        26.816,
+        0.279,
+        25.125
+      ],
+      "speed_scale": 0.24,
+      "look_ahead": 0.55,
+      "look_offset": [
+        0.0,
+        -0.018,
+        0.0
+      ],
       "lighting": "afternoon_sun"
     },
     {
       "eye": [
         26.772,
-        0.657,
+        0.28,
         24.422
       ],
-      "speed_scale": 0.85,
+      "speed_scale": 0.532,
+      "look_ahead": 0.88,
+      "look_offset": [
+        0.0,
+        -0.018,
+        0.0
+      ],
       "lighting": "afternoon_sun"
     },
     {
       "label": "BR08 Tech Bldg",
       "eye": [
         26.819,
-        0.541,
+        0.28,
         23.771
       ],
-      "speed_scale": 1.0,
+      "speed_scale": 0.701,
+      "look_ahead": 1.07,
+      "look_offset": [
+        0.0,
+        -0.018,
+        0.0
+      ],
       "lighting": "afternoon_sun"
     },
     {
       "eye": [
-        26.847,
-        0.482,
-        19.227
+        26.829,
+        0.28,
+        23.12
+      ],
+      "speed_scale": 0.837,
+      "look_ahead": 1.22,
+      "look_offset": [
+        0.0,
+        -0.018,
+        0.0
+      ],
+      "lighting": "afternoon_sun"
+    },
+    {
+      "eye": [
+        26.832,
+        0.282,
+        20.222
       ],
       "speed_scale": 1.0,
+      "look_ahead": 1.4,
+      "look_offset": [
+        0.0,
+        -0.018,
+        0.0
+      ],
+      "lighting": "afternoon_sun"
+    },
+    {
+      "eye": [
+        26.876,
+        0.278,
+        17.238
+      ],
+      "speed_scale": 1.0,
+      "look_ahead": 1.4,
+      "look_offset": [
+        0.0,
+        -0.018,
+        0.0
+      ],
       "lighting": "afternoon_sun"
     },
     {
       "label": "BR09 Daan",
       "eye": [
         26.89,
-        0.477,
+        0.278,
         16.243
       ],
       "speed_scale": 1.0,
+      "look_ahead": 1.4,
+      "look_offset": [
+        0.0,
+        -0.018,
+        0.0
+      ],
       "lighting": "afternoon_sun"
     },
     {
       "eye": [
-        26.947,
-        0.456,
-        12.264
+        26.933,
+        0.278,
+        13.259
       ],
       "speed_scale": 1.0,
+      "look_ahead": 1.4,
+      "look_offset": [
+        0.0,
+        -0.018,
+        0.0
+      ],
       "lighting": "afternoon_sun"
     },
     {
       "eye": [
-        27.005,
-        0.44,
-        8.285
+        26.976,
+        0.257,
+        10.274
       ],
       "speed_scale": 1.0,
+      "look_ahead": 1.4,
+      "look_offset": [
+        0.0,
+        -0.018,
+        0.0
+      ],
+      "lighting": "afternoon_sun"
+    },
+    {
+      "eye": [
+        27.02,
+        0.306,
+        7.368
+      ],
+      "speed_scale": 1.0,
+      "look_ahead": 1.4,
+      "look_offset": [
+        0.0,
+        -0.018,
+        0.0
+      ],
       "lighting": "afternoon_sun"
     },
     {
       "label": "BR10 Zhongxiao Fuxing",
       "eye": [
         27.036,
-        0.43,
+        0.306,
         6.451
       ],
       "speed_scale": 1.0,
+      "look_ahead": 1.4,
+      "look_offset": [
+        0.0,
+        -0.018,
+        0.0
+      ],
       "lighting": "afternoon_sun"
     },
     {
       "eye": [
-        27.161,
-        0.426,
-        1.73
+        27.127,
+        0.244,
+        3.619
       ],
       "speed_scale": 1.0,
+      "look_ahead": 1.4,
+      "look_offset": [
+        0.0,
+        -0.018,
+        0.0
+      ],
       "lighting": "afternoon_sun"
     },
     {
       "eye": [
-        27.246,
-        0.435,
-        -2.992
+        27.178,
+        0.233,
+        0.786
       ],
       "speed_scale": 1.0,
+      "look_ahead": 1.4,
+      "look_offset": [
+        0.0,
+        -0.018,
+        0.0
+      ],
+      "lighting": "afternoon_sun"
+    },
+    {
+      "eye": [
+        27.229,
+        0.235,
+        -2.048
+      ],
+      "speed_scale": 1.0,
+      "look_ahead": 1.4,
+      "look_offset": [
+        0.0,
+        -0.018,
+        0.0
+      ],
       "lighting": "afternoon_sun"
     },
     {
       "label": "BR11 Nanjing Fuxing",
       "eye": [
         27.281,
-        0.472,
+        0.234,
         -4.881
       ],
       "speed_scale": 1.0,
+      "look_ahead": 1.4,
+      "look_offset": [
+        0.0,
+        -0.018,
+        0.0
+      ],
       "lighting": "afternoon_sun"
     },
     {
       "eye": [
-        27.313,
-        0.549,
-        -9.422
+        27.291,
+        0.242,
+        -7.62
       ],
       "speed_scale": 1.0,
+      "look_ahead": 1.4,
+      "look_offset": [
+        0.0,
+        -0.018,
+        0.0
+      ],
       "lighting": "afternoon_sun"
     },
     {
       "eye": [
-        27.368,
-        0.662,
-        -13.927
+        27.324,
+        0.259,
+        -10.323
       ],
       "speed_scale": 1.0,
+      "look_ahead": 1.4,
+      "look_offset": [
+        0.0,
+        -0.018,
+        0.0
+      ],
+      "lighting": "afternoon_sun"
+    },
+    {
+      "eye": [
+        27.357,
+        0.258,
+        -13.026
+      ],
+      "speed_scale": 1.0,
+      "look_ahead": 1.4,
+      "look_offset": [
+        0.0,
+        -0.018,
+        0.0
+      ],
       "lighting": "afternoon_sun"
     },
     {
       "label": "BR12 Zhongshan JH",
       "eye": [
         27.42,
-        0.783,
+        0.252,
         -14.924
       ],
       "speed_scale": 1.0,
+      "look_ahead": 1.4,
+      "look_offset": [
+        0.0,
+        -0.018,
+        0.0
+      ],
       "lighting": "afternoon_sun"
     },
     {
       "eye": [
-        27.453,
-        0.622,
-        -19.241
+        27.425,
+        0.212,
+        -17.515
       ],
       "speed_scale": 1.0,
+      "look_ahead": 1.4,
+      "look_offset": [
+        0.0,
+        -0.018,
+        0.0
+      ],
+      "lighting": "afternoon_sun"
+    },
+    {
+      "eye": [
+        27.448,
+        0.196,
+        -20.173
+      ],
+      "speed_scale": 0.404,
+      "look_ahead": 0.73,
+      "look_offset": [
+        0.0,
+        -0.018,
+        0.0
+      ],
       "lighting": "golden_hour"
     },
     {
       "eye": [
-        27.463,
-        0.514,
-        -20.37
+        27.522,
+        0.194,
+        -20.576
       ],
-      "speed_scale": 0.68,
+      "speed_scale": 0.24,
+      "look_ahead": 0.55,
+      "look_offset": [
+        0.0,
+        -0.018,
+        0.0
+      ],
       "lighting": "golden_hour"
     },
     {
       "eye": [
-        27.991,
-        0.479,
-        -20.816
+        27.819,
+        0.193,
+        -20.815
       ],
-      "speed_scale": 0.68,
+      "speed_scale": 0.24,
+      "look_ahead": 0.55,
+      "look_offset": [
+        0.0,
+        -0.018,
+        0.0
+      ],
+      "lighting": "golden_hour"
+    },
+    {
+      "eye": [
+        28.164,
+        0.236,
+        -20.751
+      ],
+      "speed_scale": 0.24,
+      "look_ahead": 0.55,
+      "look_offset": [
+        0.0,
+        -0.018,
+        0.0
+      ],
+      "lighting": "golden_hour"
+    },
+    {
+      "eye": [
+        28.385,
+        0.301,
+        -20.583
+      ],
+      "speed_scale": 0.383,
+      "look_ahead": 0.71,
+      "look_offset": [
+        0.0,
+        -0.018,
+        0.0
+      ],
       "lighting": "golden_hour"
     },
     {
       "eye": [
         29.774,
-        0.503,
+        0.399,
         -19.357
       ],
-      "speed_scale": 0.85,
+      "speed_scale": 0.344,
+      "look_ahead": 0.67,
+      "look_offset": [
+        0.0,
+        -0.018,
+        0.0
+      ],
       "lighting": "golden_hour"
     },
     {
       "eye": [
         32.4,
-        0.56,
+        0.52,
         -18.25
       ],
-      "speed_scale": 1.25,
+      "speed_scale": 1.015,
+      "look_ahead": 2.2,
       "look_offset": [
         0.0,
         -0.14,
@@ -556,10 +1439,11 @@
       "label": "BR13 Songshan Airport",
       "eye": [
         35.25,
-        0.561,
+        0.521,
         -16.98
       ],
-      "speed_scale": 1.25,
+      "speed_scale": 0.45,
+      "look_ahead": 2.2,
       "look_offset": [
         0.0,
         -0.14,
@@ -570,10 +1454,11 @@
     {
       "eye": [
         36.15,
-        0.561,
+        0.524,
         -19.3
       ],
-      "speed_scale": 1.25,
+      "speed_scale": 0.45,
+      "look_ahead": 2.2,
       "look_offset": [
         0.0,
         -0.14,
@@ -584,10 +1469,11 @@
     {
       "eye": [
         34.1,
-        0.563,
+        0.529,
         -24.6
       ],
-      "speed_scale": 1.25,
+      "speed_scale": 0.818,
+      "look_ahead": 2.2,
       "look_offset": [
         0.0,
         -0.14,
@@ -598,10 +1484,11 @@
     {
       "eye": [
         31.3,
-        0.565,
+        0.537,
         -30.5
       ],
-      "speed_scale": 1.25,
+      "speed_scale": 0.524,
+      "look_ahead": 2.2,
       "look_offset": [
         0.0,
         -0.14,
@@ -613,10 +1500,11 @@
       "label": "BR14 Dazhi",
       "eye": [
         30.03,
-        0.567,
+        0.547,
         -35.23
       ],
-      "speed_scale": 1.25,
+      "speed_scale": 0.45,
+      "look_ahead": 2.2,
       "look_offset": [
         0.0,
         -0.14,
@@ -627,10 +1515,11 @@
     {
       "eye": [
         31.9,
-        0.56,
+        0.52,
         -40.7
       ],
-      "speed_scale": 1.25,
+      "speed_scale": 0.45,
+      "look_ahead": 2.2,
       "look_offset": [
         0.0,
         -0.14,
@@ -641,461 +1530,1706 @@
     {
       "eye": [
         35.034,
-        0.498,
+        0.441,
         -42.171
       ],
-      "speed_scale": 0.85,
+      "speed_scale": 0.306,
+      "look_ahead": 0.62,
+      "look_offset": [
+        0.0,
+        -0.018,
+        0.0
+      ],
+      "lighting": "golden_hour"
+    },
+    {
+      "eye": [
+        35.428,
+        0.371,
+        -42.193
+      ],
+      "speed_scale": 0.381,
+      "look_ahead": 0.71,
+      "look_offset": [
+        0.0,
+        -0.018,
+        0.0
+      ],
       "lighting": "golden_hour"
     },
     {
       "eye": [
         36.075,
-        0.443,
+        0.309,
         -42.088
       ],
-      "speed_scale": 0.85,
+      "speed_scale": 0.51,
+      "look_ahead": 0.85,
+      "look_offset": [
+        0.0,
+        -0.018,
+        0.0
+      ],
       "lighting": "golden_hour"
     },
     {
       "label": "BR15 Jiannan Rd",
       "eye": [
         38.89,
-        0.4,
+        0.232,
         -41.192
       ],
-      "speed_scale": 1.0,
+      "speed_scale": 0.892,
+      "look_ahead": 1.28,
+      "look_offset": [
+        0.0,
+        -0.018,
+        0.0
+      ],
+      "lighting": "golden_hour"
+    },
+    {
+      "eye": [
+        39.828,
+        0.22,
+        -40.893
+      ],
+      "speed_scale": 0.634,
+      "look_ahead": 0.99,
+      "look_offset": [
+        0.0,
+        -0.018,
+        0.0
+      ],
+      "lighting": "golden_hour"
+    },
+    {
+      "eye": [
+        40.257,
+        0.219,
+        -40.799
+      ],
+      "speed_scale": 0.507,
+      "look_ahead": 0.85,
+      "look_offset": [
+        0.0,
+        -0.018,
+        0.0
+      ],
       "lighting": "golden_hour"
     },
     {
       "eye": [
         40.644,
-        0.373,
+        0.218,
         -40.754
       ],
-      "speed_scale": 0.68,
+      "speed_scale": 0.318,
+      "look_ahead": 0.64,
+      "look_offset": [
+        0.0,
+        -0.018,
+        0.0
+      ],
       "lighting": "golden_hour"
     },
     {
       "eye": [
-        42.012,
-        0.363,
-        -41.325
+        40.937,
+        0.221,
+        -40.811
       ],
-      "speed_scale": 0.85,
+      "speed_scale": 0.367,
+      "look_ahead": 0.69,
+      "look_offset": [
+        0.0,
+        -0.018,
+        0.0
+      ],
+      "lighting": "golden_hour"
+    },
+    {
+      "eye": [
+        41.336,
+        0.226,
+        -40.963
+      ],
+      "speed_scale": 0.49,
+      "look_ahead": 0.83,
+      "look_offset": [
+        0.0,
+        -0.018,
+        0.0
+      ],
+      "lighting": "golden_hour"
+    },
+    {
+      "eye": [
+        41.898,
+        0.233,
+        -41.281
+      ],
+      "speed_scale": 0.318,
+      "look_ahead": 0.64,
+      "look_offset": [
+        0.0,
+        -0.018,
+        0.0
+      ],
+      "lighting": "golden_hour"
+    },
+    {
+      "eye": [
+        42.222,
+        0.235,
+        -41.35
+      ],
+      "speed_scale": 0.324,
+      "look_ahead": 0.64,
+      "look_offset": [
+        0.0,
+        -0.018,
+        0.0
+      ],
+      "lighting": "golden_hour"
+    },
+    {
+      "eye": [
+        42.661,
+        0.232,
+        -41.319
+      ],
+      "speed_scale": 0.469,
+      "look_ahead": 0.81,
+      "look_offset": [
+        0.0,
+        -0.018,
+        0.0
+      ],
       "lighting": "golden_hour"
     },
     {
       "eye": [
         43.151,
-        0.373,
+        0.228,
         -41.2
       ],
-      "speed_scale": 0.85,
+      "speed_scale": 0.618,
+      "look_ahead": 0.97,
+      "look_offset": [
+        0.0,
+        -0.018,
+        0.0
+      ],
       "lighting": "golden_hour"
     },
     {
       "eye": [
         44.554,
-        0.404,
+        0.225,
         -40.725
       ],
-      "speed_scale": 1.0,
+      "speed_scale": 0.451,
+      "look_ahead": 0.79,
+      "look_offset": [
+        0.0,
+        -0.018,
+        0.0
+      ],
+      "lighting": "golden_hour"
+    },
+    {
+      "eye": [
+        46.568,
+        0.223,
+        -39.585
+      ],
+      "speed_scale": 0.971,
+      "look_ahead": 1.37,
+      "look_offset": [
+        0.0,
+        -0.018,
+        0.0
+      ],
+      "lighting": "golden_hour"
+    },
+    {
+      "eye": [
+        47.773,
+        0.22,
+        -38.924
+      ],
+      "speed_scale": 0.667,
+      "look_ahead": 1.03,
+      "look_offset": [
+        0.0,
+        -0.018,
+        0.0
+      ],
       "lighting": "golden_hour"
     },
     {
       "eye": [
         48.26,
-        0.454,
+        0.219,
         -38.709
       ],
-      "speed_scale": 0.85,
+      "speed_scale": 0.53,
+      "look_ahead": 0.87,
+      "look_offset": [
+        0.0,
+        -0.018,
+        0.0
+      ],
+      "lighting": "golden_hour"
+    },
+    {
+      "eye": [
+        49.4,
+        0.22,
+        -38.382
+      ],
+      "speed_scale": 0.433,
+      "look_ahead": 0.77,
+      "look_offset": [
+        0.0,
+        -0.018,
+        0.0
+      ],
       "lighting": "golden_hour"
     },
     {
       "eye": [
         49.621,
-        0.516,
+        0.221,
         -38.354
       ],
-      "speed_scale": 0.85,
+      "speed_scale": 0.463,
+      "look_ahead": 0.8,
+      "look_offset": [
+        0.0,
+        -0.018,
+        0.0
+      ],
       "lighting": "golden_hour"
     },
     {
       "label": "BR16 Xihu",
       "eye": [
         50.41,
-        0.472,
+        0.227,
         -38.334
       ],
-      "speed_scale": 1.0,
+      "speed_scale": 0.684,
+      "look_ahead": 1.05,
+      "look_offset": [
+        0.0,
+        -0.018,
+        0.0
+      ],
+      "lighting": "golden_hour"
+    },
+    {
+      "eye": [
+        51.988,
+        0.236,
+        -38.294
+      ],
+      "speed_scale": 0.567,
+      "look_ahead": 0.92,
+      "look_offset": [
+        0.0,
+        -0.018,
+        0.0
+      ],
       "lighting": "golden_hour"
     },
     {
       "eye": [
         52.307,
-        0.439,
+        0.236,
         -38.257
       ],
-      "speed_scale": 0.85,
+      "speed_scale": 0.484,
+      "look_ahead": 0.82,
+      "look_offset": [
+        0.0,
+        -0.018,
+        0.0
+      ],
       "lighting": "golden_hour"
     },
     {
       "eye": [
-        56.527,
-        0.422,
-        -36.799
+        52.62,
+        0.236,
+        -38.188
+      ],
+      "speed_scale": 0.498,
+      "look_ahead": 0.84,
+      "look_offset": [
+        0.0,
+        -0.018,
+        0.0
+      ],
+      "lighting": "golden_hour"
+    },
+    {
+      "eye": [
+        54.99,
+        0.231,
+        -37.344
       ],
       "speed_scale": 1.0,
+      "look_ahead": 1.4,
+      "look_offset": [
+        0.0,
+        -0.018,
+        0.0
+      ],
+      "lighting": "golden_hour"
+    },
+    {
+      "eye": [
+        57.181,
+        0.23,
+        -36.554
+      ],
+      "speed_scale": 1.0,
+      "look_ahead": 1.4,
+      "look_offset": [
+        0.0,
+        -0.018,
+        0.0
+      ],
       "lighting": "golden_hour"
     },
     {
       "label": "BR17 Gangqian",
       "eye": [
         58.649,
-        0.421,
+        0.23,
         -35.972
       ],
       "speed_scale": 1.0,
+      "look_ahead": 1.4,
+      "look_offset": [
+        0.0,
+        -0.018,
+        0.0
+      ],
+      "lighting": "golden_hour"
+    },
+    {
+      "eye": [
+        61.175,
+        0.234,
+        -34.904
+      ],
+      "speed_scale": 0.839,
+      "look_ahead": 1.22,
+      "look_offset": [
+        0.0,
+        -0.018,
+        0.0
+      ],
+      "lighting": "golden_hour"
+    },
+    {
+      "eye": [
+        62.073,
+        0.237,
+        -34.506
+      ],
+      "speed_scale": 0.557,
+      "look_ahead": 0.91,
+      "look_offset": [
+        0.0,
+        -0.018,
+        0.0
+      ],
       "lighting": "golden_hour"
     },
     {
       "eye": [
         62.323,
-        0.432,
+        0.238,
         -34.418
       ],
-      "speed_scale": 0.85,
+      "speed_scale": 0.468,
+      "look_ahead": 0.81,
+      "look_offset": [
+        0.0,
+        -0.018,
+        0.0
+      ],
       "lighting": "golden_hour"
     },
     {
       "eye": [
-        66.598,
-        0.453,
-        -34.328
+        62.634,
+        0.24,
+        -34.345
+      ],
+      "speed_scale": 0.505,
+      "look_ahead": 0.85,
+      "look_offset": [
+        0.0,
+        -0.018,
+        0.0
+      ],
+      "lighting": "golden_hour"
+    },
+    {
+      "eye": [
+        63.114,
+        0.243,
+        -34.291
+      ],
+      "speed_scale": 0.558,
+      "look_ahead": 0.91,
+      "look_offset": [
+        0.0,
+        -0.018,
+        0.0
+      ],
+      "lighting": "golden_hour"
+    },
+    {
+      "eye": [
+        65.727,
+        0.26,
+        -34.319
       ],
       "speed_scale": 1.0,
+      "look_ahead": 1.4,
+      "look_offset": [
+        0.0,
+        -0.018,
+        0.0
+      ],
       "lighting": "golden_hour"
     },
     {
       "label": "BR18 Wende",
       "eye": [
         68.211,
-        0.49,
+        0.264,
         -34.357
       ],
       "speed_scale": 1.0,
+      "look_ahead": 1.4,
+      "look_offset": [
+        0.0,
+        -0.018,
+        0.0
+      ],
       "lighting": "golden_hour"
     },
     {
       "eye": [
-        71.484,
-        0.602,
-        -34.68
+        70.188,
+        0.277,
+        -34.44
       ],
-      "speed_scale": 0.85,
+      "speed_scale": 0.579,
+      "look_ahead": 0.93,
+      "look_offset": [
+        0.0,
+        -0.018,
+        0.0
+      ],
+      "lighting": "golden_hour"
+    },
+    {
+      "eye": [
+        71.007,
+        0.285,
+        -34.569
+      ],
+      "speed_scale": 0.609,
+      "look_ahead": 0.96,
+      "look_offset": [
+        0.0,
+        -0.018,
+        0.0
+      ],
+      "lighting": "golden_hour"
+    },
+    {
+      "eye": [
+        72.254,
+        0.293,
+        -34.9
+      ],
+      "speed_scale": 0.451,
+      "look_ahead": 0.79,
+      "look_offset": [
+        0.0,
+        -0.018,
+        0.0
+      ],
       "lighting": "golden_hour"
     },
     {
       "eye": [
         72.632,
-        0.892,
+        0.295,
         -35.078
       ],
-      "speed_scale": 0.85,
+      "speed_scale": 0.467,
+      "look_ahead": 0.8,
+      "look_offset": [
+        0.0,
+        -0.018,
+        0.0
+      ],
+      "lighting": "golden_hour"
+    },
+    {
+      "eye": [
+        72.835,
+        0.296,
+        -35.202
+      ],
+      "speed_scale": 0.432,
+      "look_ahead": 0.77,
+      "look_offset": [
+        0.0,
+        -0.018,
+        0.0
+      ],
+      "lighting": "golden_hour"
+    },
+    {
+      "eye": [
+        73.031,
+        0.297,
+        -35.355
+      ],
+      "speed_scale": 0.516,
+      "look_ahead": 0.86,
+      "look_offset": [
+        0.0,
+        -0.018,
+        0.0
+      ],
+      "lighting": "golden_hour"
+    },
+    {
+      "eye": [
+        73.356,
+        0.298,
+        -35.658
+      ],
+      "speed_scale": 0.639,
+      "look_ahead": 1.0,
+      "look_offset": [
+        0.0,
+        -0.018,
+        0.0
+      ],
       "lighting": "golden_hour"
     },
     {
       "eye": [
         75.341,
-        1.36,
+        0.31,
         -37.835
       ],
-      "speed_scale": 1.0,
+      "speed_scale": 0.748,
+      "look_ahead": 1.12,
+      "look_offset": [
+        0.0,
+        -0.018,
+        0.0
+      ],
+      "lighting": "golden_hour"
+    },
+    {
+      "eye": [
+        75.697,
+        0.312,
+        -38.204
+      ],
+      "speed_scale": 0.595,
+      "look_ahead": 0.95,
+      "look_offset": [
+        0.0,
+        -0.018,
+        0.0
+      ],
       "lighting": "golden_hour"
     },
     {
       "label": "BR19 Neihu",
       "eye": [
         77.66,
-        1.367,
+        0.327,
         -39.842
       ],
-      "speed_scale": 1.0,
+      "speed_scale": 0.754,
+      "look_ahead": 1.12,
+      "look_offset": [
+        0.0,
+        -0.018,
+        0.0
+      ],
+      "lighting": "golden_hour"
+    },
+    {
+      "eye": [
+        78.428,
+        0.339,
+        -40.47
+      ],
+      "speed_scale": 0.414,
+      "look_ahead": 0.74,
+      "look_offset": [
+        0.0,
+        -0.018,
+        0.0
+      ],
       "lighting": "golden_hour"
     },
     {
       "eye": [
         78.716,
-        0.886,
+        0.343,
         -40.64
       ],
-      "speed_scale": 0.85,
+      "speed_scale": 0.348,
+      "look_ahead": 0.67,
+      "look_offset": [
+        0.0,
+        -0.018,
+        0.0
+      ],
+      "lighting": "golden_hour"
+    },
+    {
+      "eye": [
+        79.96,
+        0.355,
+        -40.965
+      ],
+      "speed_scale": 0.622,
+      "look_ahead": 0.98,
+      "look_offset": [
+        0.0,
+        -0.018,
+        0.0
+      ],
+      "lighting": "golden_hour"
+    },
+    {
+      "eye": [
+        81.099,
+        0.361,
+        -41.145
+      ],
+      "speed_scale": 0.648,
+      "look_ahead": 1.01,
+      "look_offset": [
+        0.0,
+        -0.018,
+        0.0
+      ],
       "lighting": "golden_hour"
     },
     {
       "eye": [
         82.438,
-        0.596,
+        0.364,
         -41.233
       ],
-      "speed_scale": 0.85,
+      "speed_scale": 0.68,
+      "look_ahead": 1.04,
+      "look_offset": [
+        0.0,
+        -0.018,
+        0.0
+      ],
+      "lighting": "golden_hour"
+    },
+    {
+      "eye": [
+        83.604,
+        0.365,
+        -41.213
+      ],
+      "speed_scale": 0.569,
+      "look_ahead": 0.92,
+      "look_offset": [
+        0.0,
+        -0.018,
+        0.0
+      ],
       "lighting": "golden_hour"
     },
     {
       "eye": [
         84.14,
-        0.502,
+        0.365,
         -41.14
       ],
-      "speed_scale": 0.85,
+      "speed_scale": 0.514,
+      "look_ahead": 0.86,
+      "look_offset": [
+        0.0,
+        -0.018,
+        0.0
+      ],
+      "lighting": "golden_hour"
+    },
+    {
+      "eye": [
+        84.569,
+        0.364,
+        -41.017
+      ],
+      "speed_scale": 0.5,
+      "look_ahead": 0.84,
+      "look_offset": [
+        0.0,
+        -0.018,
+        0.0
+      ],
       "lighting": "golden_hour"
     },
     {
       "eye": [
         84.855,
-        0.5,
+        0.364,
         -40.897
       ],
-      "speed_scale": 0.85,
+      "speed_scale": 0.482,
+      "look_ahead": 0.82,
+      "look_offset": [
+        0.0,
+        -0.018,
+        0.0
+      ],
+      "lighting": "golden_hour"
+    },
+    {
+      "eye": [
+        85.156,
+        0.363,
+        -40.73
+      ],
+      "speed_scale": 0.586,
+      "look_ahead": 0.94,
+      "look_offset": [
+        0.0,
+        -0.018,
+        0.0
+      ],
       "lighting": "golden_hour"
     },
     {
       "label": "BR20 Dahu Park",
       "eye": [
         85.79,
-        0.518,
+        0.359,
         -40.31
       ],
-      "speed_scale": 1.0,
+      "speed_scale": 0.766,
+      "look_ahead": 1.14,
+      "look_offset": [
+        0.0,
+        -0.018,
+        0.0
+      ],
+      "lighting": "golden_hour"
+    },
+    {
+      "eye": [
+        86.424,
+        0.352,
+        -39.891
+      ],
+      "speed_scale": 0.596,
+      "look_ahead": 0.95,
+      "look_offset": [
+        0.0,
+        -0.018,
+        0.0
+      ],
       "lighting": "golden_hour"
     },
     {
       "eye": [
         86.811,
-        0.502,
+        0.346,
         -39.689
       ],
-      "speed_scale": 0.85,
+      "speed_scale": 0.489,
+      "look_ahead": 0.83,
+      "look_offset": [
+        0.0,
+        -0.018,
+        0.0
+      ],
+      "lighting": "golden_hour"
+    },
+    {
+      "eye": [
+        87.29,
+        0.341,
+        -39.528
+      ],
+      "speed_scale": 0.51,
+      "look_ahead": 0.85,
+      "look_offset": [
+        0.0,
+        -0.018,
+        0.0
+      ],
+      "lighting": "golden_hour"
+    },
+    {
+      "eye": [
+        87.594,
+        0.338,
+        -39.466
+      ],
+      "speed_scale": 0.576,
+      "look_ahead": 0.93,
+      "look_offset": [
+        0.0,
+        -0.018,
+        0.0
+      ],
+      "lighting": "golden_hour"
+    },
+    {
+      "eye": [
+        88.571,
+        0.332,
+        -39.344
+      ],
+      "speed_scale": 0.539,
+      "look_ahead": 0.88,
+      "look_offset": [
+        0.0,
+        -0.018,
+        0.0
+      ],
+      "lighting": "golden_hour"
+    },
+    {
+      "eye": [
+        88.88,
+        0.333,
+        -39.275
+      ],
+      "speed_scale": 0.438,
+      "look_ahead": 0.77,
+      "look_offset": [
+        0.0,
+        -0.018,
+        0.0
+      ],
       "lighting": "golden_hour"
     },
     {
       "eye": [
         89.136,
-        0.497,
+        0.335,
         -39.184
       ],
-      "speed_scale": 0.85,
+      "speed_scale": 0.409,
+      "look_ahead": 0.74,
+      "look_offset": [
+        0.0,
+        -0.018,
+        0.0
+      ],
+      "lighting": "golden_hour"
+    },
+    {
+      "eye": [
+        89.41,
+        0.336,
+        -39.046
+      ],
+      "speed_scale": 0.371,
+      "look_ahead": 0.7,
+      "look_offset": [
+        0.0,
+        -0.018,
+        0.0
+      ],
+      "lighting": "golden_hour"
+    },
+    {
+      "eye": [
+        89.617,
+        0.338,
+        -38.892
+      ],
+      "speed_scale": 0.41,
+      "look_ahead": 0.74,
+      "look_offset": [
+        0.0,
+        -0.018,
+        0.0
+      ],
       "lighting": "golden_hour"
     },
     {
       "eye": [
         89.946,
-        0.51,
+        0.346,
         -38.558
       ],
-      "speed_scale": 0.85,
+      "speed_scale": 0.406,
+      "look_ahead": 0.74,
+      "look_offset": [
+        0.0,
+        -0.018,
+        0.0
+      ],
+      "lighting": "golden_hour"
+    },
+    {
+      "eye": [
+        90.075,
+        0.349,
+        -38.364
+      ],
+      "speed_scale": 0.464,
+      "look_ahead": 0.8,
+      "look_offset": [
+        0.0,
+        -0.018,
+        0.0
+      ],
+      "lighting": "golden_hour"
+    },
+    {
+      "eye": [
+        90.697,
+        0.384,
+        -37.229
+      ],
+      "speed_scale": 0.491,
+      "look_ahead": 0.83,
+      "look_offset": [
+        0.0,
+        -0.018,
+        0.0
+      ],
       "lighting": "golden_hour"
     },
     {
       "eye": [
         90.836,
-        0.54,
+        0.397,
         -36.882
       ],
-      "speed_scale": 0.85,
+      "speed_scale": 0.385,
+      "look_ahead": 0.71,
+      "look_offset": [
+        0.0,
+        -0.018,
+        0.0
+      ],
+      "lighting": "golden_hour"
+    },
+    {
+      "eye": [
+        90.9,
+        0.407,
+        -36.47
+      ],
+      "speed_scale": 0.468,
+      "look_ahead": 0.8,
+      "look_offset": [
+        0.0,
+        -0.018,
+        0.0
+      ],
+      "lighting": "golden_hour"
+    },
+    {
+      "eye": [
+        90.895,
+        0.419,
+        -35.338
+      ],
+      "speed_scale": 0.607,
+      "look_ahead": 0.96,
+      "look_offset": [
+        0.0,
+        -0.018,
+        0.0
+      ],
+      "lighting": "golden_hour"
+    },
+    {
+      "eye": [
+        90.796,
+        0.419,
+        -34.428
+      ],
+      "speed_scale": 0.577,
+      "look_ahead": 0.93,
+      "look_offset": [
+        0.0,
+        -0.018,
+        0.0
+      ],
       "lighting": "golden_hour"
     },
     {
       "eye": [
         90.806,
-        0.561,
+        0.419,
         -32.875
       ],
-      "speed_scale": 1.0,
+      "speed_scale": 0.693,
+      "look_ahead": 1.06,
+      "look_offset": [
+        0.0,
+        -0.018,
+        0.0
+      ],
+      "lighting": "golden_hour"
+    },
+    {
+      "eye": [
+        90.927,
+        0.414,
+        -31.474
+      ],
+      "speed_scale": 0.43,
+      "look_ahead": 0.76,
+      "look_offset": [
+        0.0,
+        -0.018,
+        0.0
+      ],
       "lighting": "golden_hour"
     },
     {
       "eye": [
         90.914,
-        0.582,
+        0.41,
         -31.203
       ],
-      "speed_scale": 0.85,
+      "speed_scale": 0.403,
+      "look_ahead": 0.73,
+      "look_offset": [
+        0.0,
+        -0.018,
+        0.0
+      ],
+      "lighting": "golden_hour"
+    },
+    {
+      "eye": [
+        90.811,
+        0.4,
+        -30.764
+      ],
+      "speed_scale": 0.432,
+      "look_ahead": 0.76,
+      "look_offset": [
+        0.0,
+        -0.018,
+        0.0
+      ],
       "lighting": "golden_hour"
     },
     {
       "eye": [
         90.658,
-        0.624,
+        0.389,
         -30.416
       ],
-      "speed_scale": 0.85,
+      "speed_scale": 0.454,
+      "look_ahead": 0.79,
+      "look_offset": [
+        0.0,
+        -0.018,
+        0.0
+      ],
       "lighting": "golden_hour"
     },
     {
       "eye": [
-        89.826,
-        0.694,
-        -29.17
+        90.486,
+        0.379,
+        -30.137
       ],
-      "speed_scale": 0.68,
+      "speed_scale": 0.558,
+      "look_ahead": 0.91,
+      "look_offset": [
+        0.0,
+        -0.018,
+        0.0
+      ],
       "lighting": "golden_hour"
     },
     {
       "eye": [
-        90.053,
-        0.779,
-        -28.409
+        89.925,
+        0.357,
+        -29.355
       ],
-      "speed_scale": 0.68,
+      "speed_scale": 0.362,
+      "look_ahead": 0.69,
+      "look_offset": [
+        0.0,
+        -0.018,
+        0.0
+      ],
+      "lighting": "golden_hour"
+    },
+    {
+      "eye": [
+        89.777,
+        0.349,
+        -28.95
+      ],
+      "speed_scale": 0.24,
+      "look_ahead": 0.55,
+      "look_offset": [
+        0.0,
+        -0.018,
+        0.0
+      ],
+      "lighting": "golden_hour"
+    },
+    {
+      "eye": [
+        89.811,
+        0.344,
+        -28.723
+      ],
+      "speed_scale": 0.24,
+      "look_ahead": 0.55,
+      "look_offset": [
+        0.0,
+        -0.018,
+        0.0
+      ],
+      "lighting": "golden_hour"
+    },
+    {
+      "eye": [
+        89.932,
+        0.34,
+        -28.515
+      ],
+      "speed_scale": 0.245,
+      "look_ahead": 0.56,
+      "look_offset": [
+        0.0,
+        -0.018,
+        0.0
+      ],
+      "lighting": "golden_hour"
+    },
+    {
+      "eye": [
+        90.171,
+        0.336,
+        -28.337
+      ],
+      "speed_scale": 0.343,
+      "look_ahead": 0.67,
+      "look_offset": [
+        0.0,
+        -0.018,
+        0.0
+      ],
       "lighting": "golden_hour"
     },
     {
       "label": "BR21 Huzhou",
       "eye": [
         90.968,
-        0.704,
+        0.333,
         -27.95
       ],
-      "speed_scale": 1.0,
+      "speed_scale": 0.633,
+      "look_ahead": 0.99,
+      "look_offset": [
+        0.0,
+        -0.018,
+        0.0
+      ],
       "lighting": "golden_hour"
     },
     {
       "eye": [
-        94.407,
-        0.63,
-        -25.985
+        93.118,
+        0.333,
+        -26.868
       ],
-      "speed_scale": 1.0,
+      "speed_scale": 0.63,
+      "look_ahead": 0.99,
+      "look_offset": [
+        0.0,
+        -0.018,
+        0.0
+      ],
       "lighting": "golden_hour"
     },
     {
       "eye": [
-        95.382,
-        0.574,
-        -25.16
+        93.784,
+        0.333,
+        -26.448
       ],
-      "speed_scale": 0.85,
+      "speed_scale": 0.606,
+      "look_ahead": 0.96,
+      "look_offset": [
+        0.0,
+        -0.018,
+        0.0
+      ],
       "lighting": "golden_hour"
     },
     {
       "eye": [
-        95.8,
-        0.535,
-        -24.406
+        95.239,
+        0.33,
+        -25.303
       ],
-      "speed_scale": 0.85,
+      "speed_scale": 0.406,
+      "look_ahead": 0.74,
+      "look_offset": [
+        0.0,
+        -0.018,
+        0.0
+      ],
+      "lighting": "golden_hour"
+    },
+    {
+      "eye": [
+        95.625,
+        0.327,
+        -24.817
+      ],
+      "speed_scale": 0.351,
+      "look_ahead": 0.67,
+      "look_offset": [
+        0.0,
+        -0.018,
+        0.0
+      ],
+      "lighting": "golden_hour"
+    },
+    {
+      "eye": [
+        95.733,
+        0.323,
+        -24.597
+      ],
+      "speed_scale": 0.353,
+      "look_ahead": 0.68,
+      "look_offset": [
+        0.0,
+        -0.018,
+        0.0
+      ],
+      "lighting": "golden_hour"
+    },
+    {
+      "eye": [
+        95.88,
+        0.314,
+        -24.012
+      ],
+      "speed_scale": 0.377,
+      "look_ahead": 0.7,
+      "look_offset": [
+        0.0,
+        -0.018,
+        0.0
+      ],
       "lighting": "golden_hour"
     },
     {
       "eye": [
         95.858,
-        0.489,
+        0.293,
         -23.098
       ],
-      "speed_scale": 0.85,
+      "speed_scale": 0.331,
+      "look_ahead": 0.65,
+      "look_offset": [
+        0.0,
+        -0.018,
+        0.0
+      ],
+      "lighting": "golden_hour"
+    },
+    {
+      "eye": [
+        95.769,
+        0.287,
+        -22.819
+      ],
+      "speed_scale": 0.364,
+      "look_ahead": 0.69,
+      "look_offset": [
+        0.0,
+        -0.018,
+        0.0
+      ],
       "lighting": "golden_hour"
     },
     {
       "label": "BR22 Donghu",
       "eye": [
         95.389,
-        0.451,
+        0.275,
         -22.12
       ],
-      "speed_scale": 1.0,
+      "speed_scale": 0.622,
+      "look_ahead": 0.98,
+      "look_offset": [
+        0.0,
+        -0.018,
+        0.0
+      ],
+      "lighting": "golden_hour"
+    },
+    {
+      "eye": [
+        95.009,
+        0.264,
+        -21.422
+      ],
+      "speed_scale": 0.493,
+      "look_ahead": 0.83,
+      "look_offset": [
+        0.0,
+        -0.018,
+        0.0
+      ],
       "lighting": "golden_hour"
     },
     {
       "eye": [
         94.898,
-        0.424,
+        0.261,
         -21.156
       ],
-      "speed_scale": 0.85,
+      "speed_scale": 0.392,
+      "look_ahead": 0.72,
+      "look_offset": [
+        0.0,
+        -0.018,
+        0.0
+      ],
       "lighting": "golden_hour"
     },
     {
       "eye": [
-        94.874,
-        0.41,
-        -19.9
+        94.823,
+        0.259,
+        -20.856
       ],
-      "speed_scale": 0.85,
+      "speed_scale": 0.382,
+      "look_ahead": 0.71,
+      "look_offset": [
+        0.0,
+        -0.018,
+        0.0
+      ],
+      "lighting": "golden_hour"
+    },
+    {
+      "eye": [
+        94.803,
+        0.253,
+        -20.447
+      ],
+      "speed_scale": 0.389,
+      "look_ahead": 0.72,
+      "look_offset": [
+        0.0,
+        -0.018,
+        0.0
+      ],
+      "lighting": "golden_hour"
+    },
+    {
+      "eye": [
+        94.866,
+        0.247,
+        -20.073
+      ],
+      "speed_scale": 0.483,
+      "look_ahead": 0.82,
+      "look_offset": [
+        0.0,
+        -0.018,
+        0.0
+      ],
+      "lighting": "golden_hour"
+    },
+    {
+      "eye": [
+        95.026,
+        0.294,
+        -19.55
+      ],
+      "speed_scale": 0.523,
+      "look_ahead": 0.87,
+      "look_offset": [
+        0.0,
+        -0.018,
+        0.0
+      ],
       "lighting": "golden_hour"
     },
     {
       "eye": [
         95.955,
-        0.406,
+        0.227,
         -17.559
       ],
-      "speed_scale": 0.85,
+      "speed_scale": 0.421,
+      "look_ahead": 0.75,
+      "look_offset": [
+        0.0,
+        -0.018,
+        0.0
+      ],
+      "lighting": "golden_hour"
+    },
+    {
+      "eye": [
+        96.278,
+        0.23,
+        -17.137
+      ],
+      "speed_scale": 0.549,
+      "look_ahead": 0.9,
+      "look_offset": [
+        0.0,
+        -0.018,
+        0.0
+      ],
+      "lighting": "golden_hour"
+    },
+    {
+      "eye": [
+        97.356,
+        0.239,
+        -16.048
+      ],
+      "speed_scale": 0.541,
+      "look_ahead": 0.89,
+      "look_offset": [
+        0.0,
+        -0.018,
+        0.0
+      ],
+      "lighting": "golden_hour"
+    },
+    {
+      "eye": [
+        98.169,
+        0.241,
+        -14.978
+      ],
+      "speed_scale": 0.598,
+      "look_ahead": 0.95,
+      "look_offset": [
+        0.0,
+        -0.018,
+        0.0
+      ],
       "lighting": "golden_hour"
     },
     {
       "eye": [
         98.491,
-        0.413,
+        0.241,
         -14.637
       ],
-      "speed_scale": 0.85,
+      "speed_scale": 0.479,
+      "look_ahead": 0.82,
+      "look_offset": [
+        0.0,
+        -0.018,
+        0.0
+      ],
+      "lighting": "golden_hour"
+    },
+    {
+      "eye": [
+        98.806,
+        0.241,
+        -14.392
+      ],
+      "speed_scale": 0.526,
+      "look_ahead": 0.87,
+      "look_offset": [
+        0.0,
+        -0.018,
+        0.0
+      ],
       "lighting": "golden_hour"
     },
     {
       "label": "BR23 Nangang Soft Park",
       "eye": [
         99.617,
-        0.428,
+        0.241,
         -13.906
       ],
-      "speed_scale": 1.0,
+      "speed_scale": 0.726,
+      "look_ahead": 1.09,
+      "look_offset": [
+        0.0,
+        -0.018,
+        0.0
+      ],
+      "lighting": "golden_hour"
+    },
+    {
+      "eye": [
+        100.427,
+        0.241,
+        -13.42
+      ],
+      "speed_scale": 0.386,
+      "look_ahead": 0.71,
+      "look_offset": [
+        0.0,
+        -0.018,
+        0.0
+      ],
       "lighting": "golden_hour"
     },
     {
       "eye": [
         100.649,
-        0.462,
+        0.241,
         -13.228
       ],
-      "speed_scale": 0.68,
+      "speed_scale": 0.309,
+      "look_ahead": 0.63,
+      "look_offset": [
+        0.0,
+        -0.018,
+        0.0
+      ],
+      "lighting": "golden_hour"
+    },
+    {
+      "eye": [
+        100.801,
+        0.24,
+        -13.014
+      ],
+      "speed_scale": 0.294,
+      "look_ahead": 0.61,
+      "look_offset": [
+        0.0,
+        -0.018,
+        0.0
+      ],
+      "lighting": "golden_hour"
+    },
+    {
+      "eye": [
+        100.899,
+        0.24,
+        -12.764
+      ],
+      "speed_scale": 0.309,
+      "look_ahead": 0.63,
+      "look_offset": [
+        0.0,
+        -0.018,
+        0.0
+      ],
       "lighting": "golden_hour"
     },
     {
       "eye": [
         100.939,
-        0.518,
+        0.238,
         -12.452
       ],
-      "speed_scale": 0.85,
+      "speed_scale": 0.383,
+      "look_ahead": 0.71,
+      "look_offset": [
+        0.0,
+        -0.018,
+        0.0
+      ],
+      "lighting": "golden_hour"
+    },
+    {
+      "eye": [
+        100.793,
+        0.16,
+        -9.995
+      ],
+      "speed_scale": 0.621,
+      "look_ahead": 0.98,
+      "look_offset": [
+        0.0,
+        -0.018,
+        0.0
+      ],
       "lighting": "golden_hour"
     },
     {
       "eye": [
         100.745,
-        0.517,
+        0.172,
         -9.176
       ],
-      "speed_scale": 0.68,
+      "speed_scale": 0.24,
+      "look_ahead": 0.55,
+      "look_offset": [
+        0.0,
+        -0.018,
+        0.0
+      ],
+      "lighting": "golden_hour"
+    },
+    {
+      "eye": [
+        100.917,
+        0.19,
+        -8.856
+      ],
+      "speed_scale": 0.24,
+      "look_ahead": 0.55,
+      "look_offset": [
+        0.0,
+        -0.018,
+        0.0
+      ],
       "lighting": "golden_hour"
     },
     {
       "label": "BR24 Nangang Exhib",
       "eye": [
         101.094,
-        0.517,
+        0.194,
         -8.778
       ],
-      "speed_scale": 0.68,
-      "lighting": "golden_hour"
-    },
-    {
-      "eye": [
-        101.737,
-        0.369,
-        -8.686
+      "speed_scale": 0.346,
+      "look_ahead": 0.67,
+      "look_offset": [
+        0.0,
+        -0.018,
+        0.0
       ],
-      "speed_scale": 1.0,
       "lighting": "golden_hour"
     }
   ]

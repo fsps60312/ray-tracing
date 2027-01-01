@@ -740,16 +740,31 @@ void generate_proc_station(Scene& scene, const ProcStationDesc& desc, ProcBlasCa
             }
         }
 
-        // Concourse deck slab & upper platform hall deck slab
+        // Concourse deck slab & lower track-channel slab (stays below u_guideway rails at plat_y + 0.0022f)
         emit_box_local(out, desc.mat_side, -conc_hw, conc_hw, conc_y, conc_y + 0.009f, -hl * 0.90f, hl * 0.90f);
-        emit_box_local(out, desc.mat_side, -hw, hw, plat_y - 0.009f, plat_y + 0.004f, -hl, hl);
+        emit_box_local(out, desc.mat_side, -hw, hw, plat_y - 0.009f, plat_y - 0.001f, -hl, hl);
 
-        // Translucent blue-tinted glass curtain walls flanking concourse + platform hall
+        // Flanking side passenger platforms leaving a 10.56 m central trackway for the dual U-guideway
+        const float track_hw = hw * 0.48f;
+        for (float sx : {-1.0f, 1.0f}) {
+            const float px0 = (sx < 0.0f) ? -hw : track_hw;
+            const float px1 = (sx < 0.0f) ? -track_hw : hw;
+            emit_box_local(out, desc.mat_roof, px0, px1, plat_y - 0.001f, plat_y + 0.011f, -hl * 0.96f, hl * 0.96f);
+            // Platform-edge safety accent strip
+            const float ex = sx * track_hw;
+            const float ex0 = (sx < 0.0f) ? (ex - 0.003f) : ex;
+            const float ex1 = (sx < 0.0f) ? ex : (ex + 0.003f);
+            emit_box_local(out, desc.mat_accent, ex0, ex1, plat_y + 0.011f, plat_y + 0.012f, -hl * 0.96f, hl * 0.96f);
+        }
+
+        // Lower concourse glass enclosure + open-air sunlit upper platform parapet & handrail
         for (float sx : {-1.0f, 1.0f}) {
             const float gx_c = sx * (conc_hw - 0.002f);
             const float gx_p = sx * (hw - 0.002f);
             emit_box_local(out, desc.mat_glass, gx_c - 0.0018f, gx_c + 0.0018f, conc_y + 0.009f, plat_y - 0.009f, -hl * 0.88f, hl * 0.88f);
-            emit_box_local(out, desc.mat_glass, gx_p - 0.0018f, gx_p + 0.0018f, plat_y + 0.004f, roof_y - 0.004f, -hl * 0.96f, hl * 0.96f);
+            // Low exterior safety parapet (1.1 m) + dark metal handrail; 3.1 m daylight bay stays open!
+            emit_box_local(out, desc.mat_roof, gx_p - 0.0018f, gx_p + 0.0018f, plat_y + 0.011f, plat_y + 0.022f, -hl * 0.96f, hl * 0.96f);
+            emit_box_local(out, desc.mat_rail, gx_p - 0.0024f, gx_p + 0.0024f, plat_y + 0.022f, plat_y + 0.0245f, -hl * 0.96f, hl * 0.96f);
         }
 
         // Dark steel structural portal ribs wrapping the platform hall (~9 m spacing)

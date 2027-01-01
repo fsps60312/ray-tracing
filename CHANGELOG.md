@@ -7,6 +7,23 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.25.2] - 2027-01-01
+
+### Fixed
+- **City-wide elevated-MRT right-of-way building exclusion (`tools/taipei/build_city.py`):**
+  - Added spatial segment grid `_RAIL_CORRIDOR_GRID` and polygon/edge distance exclusion `_building_blocks_elevated_rail()` (plus elevated rail blocking in `_build_infill_exclusion_cells()`), dropping `119` track-blocking buildings/station shells across 12 districts out of `125,952` while keeping flanking street buildings intact (`make taipei-full` `1m53.7s`).
+- **Open-air sunlit procedural MRT station halls (`src/io/proc_mesh.cpp`):**
+  - Lowered `generate_proc_station()`'s central deck slab below `u_guideway` rail strips so tracks stay visible through all 61 elevated Taipei MRT stations.
+  - Added raised flanking side passenger platforms with accent safety edge strips and replaced opaque full-height `mat_glass` upper walls (which blocked sunlight and showed glowing office-window textures) with low exterior parapets, handrails, and `3.1 m` open-air daylight bays.
+
+### Changed
+- **Real front-cab Wenhu Line tracking & ATO curve slowdown (`tools/taipei/gen_wenhu_script.py`, `assets/scenes/taipei_wenhu_line.json`):**
+  - Replaced hardcoded sweep line numbers with dynamic spatial chaining across all `108` `u_guideway` sweeps (`BR01→BR05`: `34.63 u`, `BR06→BR12`: `70.84 u`, `BR15→BR24`: `96.08 u`; `24.56 km` total, `211` checkpoints, `24` labeled stations).
+  - Upgraded `SpatialBuildings` clearance audit to exact point-in-polygon + point-to-edge distance (eliminating AABB false positives such as BR19 Neihu `y=1.13 → 0.327`), riding at real cab eye height `y_deck + 0.034` straight through open-air station halls (`elev_bld_hits=0`, `audit_bumps=0`, `final_collisions=0`, `y=[0.160..0.695]`).
+  - Added physics-based ATO curve slowdown via Menger curvature radius $R_i$ and a 2-pass backward braking / forward acceleration kinematic envelope (`speed_scale`: `0.240..1.150`, median `0.483`; `look_ahead`: `0.55..1.40 u` on tracks, `2.20 u` on tunnel flyovers).
+  - Strengthened Test 19 in `tests/test_cpu_tracer.cpp` to verify continuous non-zero speed and genuine curve deceleration (`max_cruise_v >= 2.2 * min_cruise_v`; `wenhu_min_v=2.87`, `wenhu_max_v=13.31 u/s`).
+  - Re-rendered and visually inspected full `build/videos/taipei_wenhu_line.mp4` (`720 f @ 20 fps`, `640×360 @ 16 SPP`, `25.38 MB`, `702.12 s` on Intel Iris Xe).
+
 ## [0.25.1] - 2027-01-01
 
 ### Changed
