@@ -5,7 +5,9 @@
 #include <atomic>
 #include <cmath>
 #include <limits>
+#ifndef __wasm__
 #include <thread>
+#endif
 
 namespace rt {
 namespace {
@@ -200,6 +202,7 @@ void build_recursive(std::vector<GpuTriangle>& tris,
     build_recursive(tris, nodes, left_idx + 1u, mid, end, depth + 1, frontier_tasks, frontier_threshold, frontier_max_depth);
 }
 
+#ifndef __wasm__
 void stitch_subtrees(std::vector<GpuBvhNode>& out_nodes,
                      const std::vector<BuildTask>& tasks,
                      const std::vector<std::vector<GpuBvhNode>>& sub_nodes) {
@@ -220,6 +223,7 @@ void stitch_subtrees(std::vector<GpuBvhNode>& out_nodes,
         }
     }
 }
+#endif
 
 } // namespace
 
@@ -232,6 +236,7 @@ void build_bvh(std::vector<GpuTriangle>& triangles, std::vector<GpuBvhNode>& out
     out_nodes.reserve(n * 2u);
     out_nodes.emplace_back();
 
+#ifndef __wasm__
     unsigned int nthreads = std::thread::hardware_concurrency();
     if (nthreads == 0u) nthreads = 1u;
     if (n < 65536u || nthreads <= 1u) {
@@ -268,6 +273,9 @@ void build_bvh(std::vector<GpuTriangle>& triangles, std::vector<GpuBvhNode>& out
     for (auto& th : threads) th.join();
 
     stitch_subtrees(out_nodes, tasks, sub_nodes);
+#else
+    build_recursive(triangles, out_nodes, 0u, 0u, n, 0);
+#endif
 }
 
 namespace {
@@ -417,6 +425,7 @@ void build_tlas_bvh(std::vector<GpuInstance>& instances,
     out_nodes.reserve(n * 2u);
     out_nodes.emplace_back();
 
+#ifndef __wasm__
     unsigned int nthreads = std::thread::hardware_concurrency();
     if (nthreads == 0u) nthreads = 1u;
     if (n < 16384u || nthreads <= 1u) {
@@ -448,6 +457,9 @@ void build_tlas_bvh(std::vector<GpuInstance>& instances,
             stitch_subtrees(out_nodes, tasks, sub_nodes);
         }
     }
+#else
+    build_tlas_recursive(instances, bounds, order, out_nodes, 0u, 0u, n, 0);
+#endif
 
     // Reorder instances and bounds in lockstep to match contiguous TLAS leaf ranges.
     std::vector<GpuInstance> sorted_inst(n);

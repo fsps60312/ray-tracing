@@ -23,14 +23,19 @@ make check
 Measured WSL2 (8-core) timings: cold `make clean && make check` ~38s (down from 101s), single-TU edit ~9.3s, no-op `make check` ~4.3s.
 
 Executed gates:
-1. `make web` (bundles `web/src/` + GLSL/preset SSOTs into `web/index.html` & `web/blogspot-embed.html`)
-2. `python3 tools/bump_version.py --check`
-3. `make check-docs` (`tools/check_docs.py`)
-4. `make test` (CPU layout, `constexpr`, variance, pixel inspect)
-5. `make test-san` (ASan + UBSan)
-6. `make linux` (`build/raytracer`)
-7. `make win` (`build/raytracer.exe` via Zig / MinGW)
-8. `make render-cli` (`build/render_cli`)
+1. `make wasm` (`build/rt_core.wasm` via Zig `wasm32-wasi`)
+2. `make web` (bundles `web/src/` + zlib-compressed `rt_core.wasm` + preset SSOTs into `web/index.html` & `web/blogspot-embed.html`)
+3. `python3 tools/bump_version.py --check`
+4. `make check-docs` (`tools/check_docs.py`)
+5. `make test` (CPU layout, `constexpr`, variance, pixel inspect)
+6. `make test-san` (ASan + UBSan)
+7. `make test-wasm` (`tools/test_wasm.mjs`: WASI import surface, CameraScript round-trip, RTP1 LOD/ground/memory bounds)
+8. `make linux` (`build/raytracer`)
+9. `make win` (`build/raytracer.exe` via Zig / MinGW)
+10. `make render-cli` (`build/render_cli`)
+11. `make pack-rtb` (`build/pack_rtb`)
+
+Use `make test-web` (`node tools/bench_web.mjs`) for deterministic headless Chrome WebGPU verification instead of ad-hoc scripts.
 
 ## If `make win` Fails Because `/tmp/zig` Is Missing
 WSL2 clears `/tmp` on reboot. Re-install portable Zig on Linux tmpfs (**never** extract onto `/mnt/c` — 9p is extremely slow):
@@ -84,7 +89,13 @@ Whenever any stage prints `[timing][SLOW]` or runs `> 2×` baseline:
 - **WSL2 9p `weakly_canonical()` stall:** On scenes with 100k+ `instance` directives, cache `canonical_key()` results in `ObjAssetCache::path_key_cache` so `pack_rtb` never calls `stat()` 116k times over 9p.
 - **Smooth interactive navigation & strip-parallel `RTG1`:** Keep `AsyncSceneUpdater` off the UI thread with `gen_` invalidation, split `atlas_dirty`/`materials_dirty` from `scene.dirty`, reuse `detail_tex` via `gfx_upload_texture_rgba8`, and use per-strip `owner` masks in `rasterize_rtg_decoded()` (`detail_s` dropped `1.39 s → 0.34 s` @ `2048 px`). Always drop resolution to `0.5×` & bounces to `2` during active camera input (`Fast Nav`).
 - **WSL2 `.exe` relative paths:** Windows `render_cli.exe` treats absolute Linux `/mnt/c/...` paths as `C:\mnt\c\...`. In Python wrappers (`tools/render_video.py`), pass `os.path.relpath(p.resolve(), cwd)` via `to_cli_path()` so paths work identically on Linux and Windows.
-- **WSL2 Windows `chrome.exe` cleanup:** Calling Node `chrome.kill("SIGKILL")` on a Windows `chrome.exe` spawned from WSL2 only kills the Linux interop stub and leaves the Windows Chrome process tree running at 100% CPU+GPU. Always give headless benchmark runs a unique `--user-data-dir=C:\Users\fsps6\AppData\Local\Temp\rt_bench_<ts>` and in a `finally` block run PowerShell `taskkill.exe /F /T /PID` on matching parent `chrome.exe` processes, kill any stragglers, delete the temp dir, and verify `CLEANUP_REMAINING=0`.
+- **WSL2 Windows `chrome.exe` cleanup & HTTP-injector harness:** Calling Node `chrome.kill("SIGKILL")` on a Windows `chrome.exe` spawned from WSL2 leaves the Windows Chrome process tree running at 100% CPU+GPU. Always use `tools/bench_web.mjs` (`make test-web`), which uses an HTTP-injector harness (`GET /web/index.html?rt_bench=1` + `POST /__bench_log`, `/__bench_shot`, `/__bench_done`) because WSL2 NAT blocks WSL2→Windows CDP localhost ports. Never interpolate `$var` inside double-quoted `powershell.exe -Command "..."`; pass cleanup scripts via `powershell.exe -NoProfile -EncodedCommand <utf16le-b64>` and assert `CLEANUP_REMAINING=0`.
+- **WebGPU-only preview:** WebGL 2 fallback (`backend_webgl2.js`) was dropped in `v0.27.0`; `tools/bench_web.mjs` verifies `backend === "WebGPU Compute"` with `0` console/page/GPU errors.
+- **Zig `wasm32-wasi` C++23 SSOT build (`make wasm`):**
+  - Default `wasm-ld` stack/initial memory requires `~16.7 MB`; pass `-Wl,-z,stack-size=1048576 -Wl,--initial-memory=2097152 -Wl,--max-memory=2147483648` with `-O3 -fno-exceptions -fno-rtti -msimd128 -mbulk-memory -mnontrapping-fptoint -msign-ext -flto -mexec-model=reactor -Wl,--gc-sections -Wl,--strip-all` (`raw=307 KB`, `zlib=117 KB`, only 3 WASI imports: `fd_close`, `fd_seek`, `fd_write`).
+  - **Memory growth & detachment:** Every Wasm call that allocates can grow linear memory and detach prior `TypedArray` views; always construct fresh views right before `.slice()` / transfer.
+  - **Preventing LOD rebuild memory doubling:** Swap/release old `tri_geom_cache`, `tri_shade_cache`, `triangles`, `bvh_nodes`, and `instances` *before* calling `rebuild_adaptive_lod()` so peak Wasm RAM stays `~810 MB` instead of `~1,002 MB` (`dMem=0.4 MB`).
+  - **Musl `wasm32` `hypotf()`:** Calling `std::hypot()` per pixel in `ground_gen.cpp` hits slow overflow-safe libm; using squared-distance early-out (`seg_dist_sq`) + `std::sqrt()` lowers `R0 2048px` from `739 ms → 579 ms` (`-22%`).
 - **WebGPU WGSL parity & performance notes (`web/src/backend_webgpu.js`):**
   - Keep `TriGeom` (`48 B`, `@binding(2)`) split from `TriShade` (`64 B`, `@binding(12)`), reuse a single `st[40]` stack inside `is_occluded()` (`st[48]` in `main()`), and merge `mt == 0` / `mt == 4` diffuse+NEE shadow paths into one `do_diff` block (avoids double-inlining `is_occluded()` and drops register spills; `2.41×` faster on `Studio Spheres`, `1.32×` faster on Taipei Street Dense).
   - Do **not** merge shadow rays and primary/bounce rays into a single loop with a `phase` branch (SIMD divergence made Taipei Overview `2.4×` slower: `324 ms` vs `133 ms`).

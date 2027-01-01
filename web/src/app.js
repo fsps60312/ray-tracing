@@ -42,24 +42,19 @@
     bounces: 6, exposure: 1.0, roughness: 0.08, sky: 1.0,
     sunDir: DEFAULT_SUN_DIR.slice(), haze: 0.0, sunDirect: 0.0, frame: 0,
     spheres: new Float32Array(12), sphereCount: 0,
-    tris: new Float32Array(28), triCount: 0,
+    tris: new Float32Array(28), triGeom: null, triShade: null, triCount: 0,
     bvh: new Float32Array(8), bvhCount: 0,
     mats: new Float32Array(16), matCount: 0,
     instances: new Float32Array(8), instCount: 0, tlasRoot: -1,
     atlas: { w: 1, h: 1, data: new Uint8Array([255,255,255,255]) },
-    groundRtgDecoded: null,
+    wasmHandle: 0,
+    hasBlueprint: false,
     groundMatIndex: -1,
     detailMatIndex: -1,
     detailLodTier: 3,
     detailResCurrent: 0,
     detailRings: createEmptyDetailRings(),
-    blueprint: null,
-    lodCenterXZ: [1e9, 1e9],
-    lodFwdXZ: [0, -1],
-    lodEyePos: [1e9, 1e9, 1e9],
-    lodQualityScale: 1.0,
     triBudget: 1050000,
-    isFallbackBackend: false,
     geoDirty: true,
     lastMoveAt: 0,
     fastNav: true,
@@ -106,6 +101,7 @@
     for (let i = 0; i < state.matCount; i++) {
       if (state.mats[i*16 + 3] === MAT_METAL) state.mats[i*16 + 4] = state.roughness;
     }
+    if (state.wasmHandle > 0) wasmSetRoughness(state.wasmHandle, state.roughness);
     state.geoDirty = true;
   }
 
@@ -131,19 +127,18 @@
       groundResSel.style.display = (sc.rtbBuf || sc.rtpBuf) ? "" : "none";
     }
 
-    state.groundRtgDecoded = sc.groundRtgDecoded || null;
+    state.wasmHandle = sc.wasmHandle || 0;
+    state.hasBlueprint = !!sc.hasBlueprint;
     state.groundMatIndex = (typeof sc.groundMatIndex === "number") ? sc.groundMatIndex : -1;
-    state.blueprint = sc.blueprint || null;
-    state.lodCenterXZ = sc.lodCenterXZ ? sc.lodCenterXZ.slice() : [1e9, 1e9];
-    state.lodFwdXZ = sc.lodFwdXZ ? sc.lodFwdXZ.slice() : [0, -1];
-    state.lodEyePos = sc.lodEyePos ? sc.lodEyePos.slice() : [1e9, 1e9, 1e9];
-    state.lodQualityScale = sc.lodQualityScale || 1.0;
-    state.detailRings = createEmptyDetailRings();
-    state.detailMatIndex = -1;
-    state.detailLodTier = DETAIL_RING_COUNT;
-    state.detailResCurrent = 0;
-    if (state.groundRtgDecoded && state.groundMatIndex >= 0) {
-      updateGroundDetailAll(state, false, 2048);
+    state.detailRings = sc.detailRings ? sc.detailRings.map(r => ({
+      w: r.w, h: r.h, data: r.data, uvRect: r.uvRect.slice(),
+      resCurrent: r.resCurrent, centerXZ: r.centerXZ.slice(), dirty: true
+    })) : createEmptyDetailRings();
+    state.detailMatIndex = (typeof sc.detailMatIndex === "number") ? sc.detailMatIndex : -1;
+    state.detailLodTier = (typeof sc.detailLodTier === "number") ? sc.detailLodTier : DETAIL_RING_COUNT;
+    state.detailResCurrent = sc.detailResCurrent || 0;
+    if (state.wasmHandle > 0 && state.groundMatIndex >= 0) {
+      wasmStepGroundDetail(state, false, 1000, true);
     }
 
     if (id === "taipei_city" && canFetchAssets && !realTaipeiSceneObj && !realTaipeiLoading && !realTaipeiAutoTried) {
@@ -154,7 +149,10 @@
     if (sc.prepacked) {
       const pp = sc.prepacked;
       state.spheres = pp.spheres; state.sphereCount = pp.sphereCount;
-      state.tris = pp.tris; state.triCount = pp.triCount;
+      state.tris = pp.tris || new Float32Array(28);
+      state.triGeom = pp.triGeom || null;
+      state.triShade = pp.triShade || null;
+      state.triCount = pp.triCount;
       state.bvh = pp.bvh; state.bvhCount = pp.bvhCount;
       state.mats = pp.mats; state.matCount = pp.matCount;
       state.instances = pp.instances || new Float32Array(8);
@@ -175,6 +173,8 @@
     state.spheres = new Float32Array(Math.max(1, state.sphereCount) * 12);
     for (let i = 0; i < state.sphereCount; i++) state.spheres.set(sc.spheres[i], i * 12);
 
+    state.triGeom = null;
+    state.triShade = null;
     state.triCount = trisCopy.length;
     state.tris = new Float32Array(Math.max(1, state.triCount) * 28);
     for (let i = 0; i < state.triCount; i++) {
@@ -212,7 +212,10 @@
     state.atlas = atlas;
     state.geoDirty = true;
     stopTourIfPlaying();
-    if (state.cameraScript && state.cameraScript.isBuiltin) state.cameraScript = null;
+    if (state.cameraScript && state.cameraScript.isBuiltin) {
+      destroyCameraScript(state.cameraScript);
+      state.cameraScript = null;
+    }
     syncSliders();
   }
 

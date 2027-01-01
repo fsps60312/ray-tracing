@@ -3,7 +3,9 @@
 #include "scene/scene.h"
 
 #include <cstdint>
+#ifndef __wasm__
 #include <filesystem>
+#endif
 #include <optional>
 #include <span>
 #include <string>
@@ -58,6 +60,7 @@ static_assert(sizeof(RtpHeader) == 144, "RtpHeader must be 144 bytes");
                                                   int tri_budget = 1850000,
                                                   bool build_initial_lod = true);
 
+#ifndef __wasm__
 [[nodiscard]] std::optional<Scene> load_rtp_file(const std::filesystem::path& path,
                                                  std::string* out_error = nullptr,
                                                  int ground_res = 2048,
@@ -67,5 +70,6 @@ static_assert(sizeof(RtpHeader) == 144, "RtpHeader must be 144 bytes");
 [[nodiscard]] bool write_rtp_raw(const std::filesystem::path& path,
                                  const Scene& scene,
                                  std::string* out_error = nullptr);
+#endif
 
 } // namespace rt

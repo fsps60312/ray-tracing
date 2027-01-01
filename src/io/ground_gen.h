@@ -3,7 +3,9 @@
 #include "io/png_loader.h"
 
 #include <cstdint>
+#ifndef __wasm__
 #include <filesystem>
+#endif
 #include <memory>
 #include <optional>
 #include <span>
@@ -86,8 +88,10 @@ struct RtgDecoded {
                                                             int resolution,
                                                             std::string* out_error = nullptr);
 
+#ifndef __wasm__
 [[nodiscard]] std::optional<ImageRgba8> rasterize_rtg_file(const std::filesystem::path& path,
                                                            int resolution,
                                                            std::string* out_error = nullptr);
+#endif
 
 } // namespace rt

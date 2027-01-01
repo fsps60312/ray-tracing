@@ -7,7 +7,9 @@
 #include <algorithm>
 #include <cstdint>
 #include <cstring>
+#ifndef __wasm__
 #include <fstream>
+#endif
 #include <limits>
 #include <memory>
 #include <vector>
@@ -86,9 +88,11 @@ struct DiskPropInst {
 };
 static_assert(sizeof(DiskPropInst) == 28);
 
+#ifndef __wasm__
 void write_tris(BufWriter& w, const std::vector<GpuTriangle>& tris) {
     for (const auto& t : tris) w.write_pod(t);
 }
+#endif
 
 bool read_tris(BufReader& r, uint32_t count, std::vector<GpuTriangle>& out) {
     if (count > 32000000u) return false;
@@ -98,6 +102,7 @@ bool read_tris(BufReader& r, uint32_t count, std::vector<GpuTriangle>& out) {
 
 } // namespace
 
+#ifndef __wasm__
 bool write_rtp_raw(const std::filesystem::path& path, const Scene& scene, std::string* out_error) {
     if (!scene.blueprint) {
         if (out_error) *out_error = "Scene has no procedural blueprint to export as RTP1";
@@ -234,6 +239,7 @@ bool write_rtp_raw(const std::filesystem::path& path, const Scene& scene, std::s
     }
     return true;
 }
+#endif
 
 std::optional<Scene> load_rtp_bytes(std::span<const uint8_t> bytes,
                                     std::string* out_error,
@@ -502,6 +508,7 @@ std::optional<Scene> load_rtp_bytes(std::span<const uint8_t> bytes,
     return scene;
 }
 
+#ifndef __wasm__
 std::optional<Scene> load_rtp_file(const std::filesystem::path& path,
                                    std::string* out_error,
                                    int ground_res,
@@ -525,5 +532,6 @@ std::optional<Scene> load_rtp_file(const std::filesystem::path& path,
     }
     return load_rtp_bytes(buf, out_error, ground_res, tri_budget, build_initial_lod);
 }
+#endif
 
 } // namespace rt

@@ -7,7 +7,9 @@
 #include <cstdint>
 #include <cstdio>
 #include <cstdlib>
+#ifndef __wasm__
 #include <fstream>
+#endif
 #include <iterator>
 #include <map>
 #include <string>
@@ -1289,6 +1291,7 @@ std::optional<CameraScript> parse_camera_script_json(std::string_view json_text,
     return script;
 }
 
+#ifndef __wasm__
 std::optional<CameraScript> load_camera_script_file(const std::string& path,
                                                     std::string* out_error) {
     std::ifstream ifs(path, std::ios::binary);
@@ -1300,6 +1303,7 @@ std::optional<CameraScript> load_camera_script_file(const std::string& path,
                            std::istreambuf_iterator<char>());
     return parse_camera_script_json(text, out_error);
 }
+#endif
 
 namespace {
 
@@ -1409,6 +1413,7 @@ std::string serialize_camera_snapshot_json(const Scene& scene,
     return out;
 }
 
+#ifndef __wasm__
 bool write_camera_snapshot_json(const std::string& path,
                                 const Scene& scene,
                                 float exposure,
@@ -1432,5 +1437,6 @@ bool write_camera_snapshot_json(const std::string& path,
     }
     return true;
 }
+#endif
 
 } // namespace rt

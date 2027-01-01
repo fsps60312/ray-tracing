@@ -1,6 +1,6 @@
 # Workspace Guide (`ray-tracing`)
 
-Zero-dependency **C++23** GPU/CPU path tracer (OpenGL 4.3 compute + pure-C++ debug tracer + DIY immediate-mode UI + WebGPU/WebGL 2 preview).
+Zero-dependency **C++23** GPU/CPU path tracer (OpenGL 4.3 compute + pure-C++ debug tracer + DIY UI + WebGPU/Wasm preview).
 
 ## Standing Principles
 1. **Capture skill notes:** Record non-obvious bugs, compiler/OS quirks, and workflow tips in `.agents/skills/<name>/SKILL.md` (or `references/`) so future AI sessions never rediscover them.
@@ -13,14 +13,14 @@ Zero-dependency **C++23** GPU/CPU path tracer (OpenGL 4.3 compute + pure-C++ deb
 
 ## Key Paths
 - `VERSION` / `src/version.h` / `CHANGELOG.md` — SemVer 2.0.0 (`tools/bump_version.py`).
-- `src/` — `math/`, `io/`, `scene/`, `platform/`, `gfx/`, `ui/`, `tracer/` (each has a `README.md`).
-- `tools/` — `render_cli.cpp` + `render_egl.cpp` (EGL GPU→CPU), `png_util.py`, `ppm_to_png.py`, `build_web.py`, `bump_version.py`, `check_docs.py`, `taipei/`.
+- `src/` — `math/`, `io/`, `scene/`, `platform/`, `gfx/`, `ui/`, `tracer/`, `wasm/` (each has a `README.md`).
+- `tools/` — `render_cli.cpp` + `render_egl.cpp`, `test_wasm.mjs`, `bench_web.mjs`, `build_web.py`, `bump_version.py`, `check_docs.py`, `taipei/`.
 - `web/` — `src/` sources bundled by `make web` into `index.html` (GitHub Pages) + `blogspot-embed.html` (scoped `.rt-app` CSS).
 - `docs/` — `ARCHITECTURE.md`, `GALLERY.md`, `DATA_LICENSES.md`, `renders/*.png`.
 
 ## One-Line Verification
 ```bash
-make check   # version sync + docs audit + test + test-san + linux + win + render-cli + web
+make check   # version + docs + test + test-san + test-wasm + linux + win + render-cli + wasm + web
 ```
 
 ## Environment Constraints (WSL2)

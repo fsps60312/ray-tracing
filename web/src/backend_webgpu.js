@@ -1120,16 +1120,23 @@ struct DU { w: u32, h: u32, exp: f32, use_coarse: u32 };
         device.queue.writeBuffer(b, 0, arr);
         return b;
       };
-      // Hot/cold triangle split: 48 B TriGeom (BVH leaves) + 64 B TriShade (closest-hit shading only)
-      const nTri = Math.max(1, state.triCount);
-      const triGeom = new Float32Array(nTri * 12);
-      const triShade = new Float32Array(nTri * 16);
-      for (let i = 0; i < state.triCount; i++) {
-        const o = i * 28, g = i * 12, s = i * 16;
-        for (let k = 0; k < 12; k++) triGeom[g + k] = state.tris[o + k];
-        for (let k = 0; k < 16; k++) triShade[s + k] = state.tris[o + 12 + k];
+      // Hot/cold triangle split: use zero-JS C++ SIMD split from Wasm when available
+      if (state.triGeom && state.triShade) {
+        triGeomBuf = mk(state.triGeom);
+        triShadeBuf = mk(state.triShade);
+      } else {
+        const nTri = Math.max(1, state.triCount);
+        const triGeom = new Float32Array(nTri * 12);
+        const triShade = new Float32Array(nTri * 16);
+        for (let i = 0; i < state.triCount; i++) {
+          const o = i * 28, g = i * 12, s = i * 16;
+          for (let k = 0; k < 12; k++) triGeom[g + k] = state.tris[o + k];
+          for (let k = 0; k < 16; k++) triShade[s + k] = state.tris[o + 12 + k];
+        }
+        triGeomBuf = mk(triGeom);
+        triShadeBuf = mk(triShade);
       }
-      sphBuf = mk(state.spheres); triGeomBuf = mk(triGeom); triShadeBuf = mk(triShade);
+      sphBuf = mk(state.spheres);
       bvhBuf = mk(state.bvh); matBuf = mk(state.mats); instBuf = mk(state.instances);
       atlasTex = device.createTexture({ size: [state.atlas.w, state.atlas.h], format: "rgba8unorm", usage: GPUTextureUsage.TEXTURE_BINDING | GPUTextureUsage.COPY_DST });
       uploadRgbaTex(atlasTex, state.atlas.w, state.atlas.h, state.atlas.data);
@@ -1185,7 +1192,6 @@ struct DU { w: u32, h: u32, exp: f32, use_coarse: u32 };
 
     return {
       label: "WebGPU Compute",
-      isFallback: false,
       supportsAdaptive: true,
       canRender: () => inFlight < 2,
       getStats: () => ({

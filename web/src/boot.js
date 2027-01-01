@@ -1,19 +1,19 @@
   async function boot() {
     loadScene("showcase");
     let backend = null;
-    try { backend = await initWebGPU(); } catch (err) { console.warn("WebGPU init skipped:", err); }
+    const [, gpuRes] = await Promise.all([
+      initWasmCore().catch((err) => { console.error("WASM init failed:", err); return null; }),
+      initWebGPU().catch((err) => { console.warn("WebGPU init skipped:", err); return null; })
+    ]);
+    backend = gpuRes;
     if (!backend) {
-      try { backend = initWebGL2(); } catch (err) { console.error("WebGL2 init failed:", err); }
-    }
-    if (!backend) {
-      backendEl.textContent = "Unsupported"; backendEl.classList.add("rt-fallback");
-      errorEl.style.display = "flex"; errorEl.textContent = "Neither WebGPU nor WebGL 2 is available in this browser.";
+      backendEl.textContent = "WebGPU Required"; backendEl.classList.add("rt-fallback");
+      errorEl.style.display = "flex";
+      errorEl.textContent = "WebGPU is not available in this browser. Please use a WebGPU-enabled browser (Chrome, Edge, Safari 18+, or Firefox).";
       return;
     }
     backendEl.textContent = backend.label;
-    state.isFallbackBackend = !!backend.isFallback;
-    state.triBudget = state.isFallbackBackend ? 420000 : 1050000;
-    if (backend.isFallback) backendEl.classList.add("rt-fallback");
+    state.triBudget = 1050000;
     if (adaptiveWrap && backend.supportsAdaptive) adaptiveWrap.style.display = "";
 
     let lastFrameTime = performance.now(), lastFpsTime = lastFrameTime, fpsFrames = 0, fps = 0, wasNav = false;
@@ -44,8 +44,8 @@
       if (wasNav && !nav && !(backend.supportsAdaptive && state.adaptive60)) state.frame = 0;
       wasNav = nav;
       const idleMs = state.lastMoveAt > 0 ? (now - state.lastMoveAt) : 1000;
-      stepBlueprintLod(state, nav, idleMs);
-      stepGroundDetail(state, nav, idleMs);
+      wasmStepLod(state, nav, idleMs, false);
+      wasmStepGroundDetail(state, nav, idleMs, false);
       if (!backend.canRender || backend.canRender()) {
         backend.render(backend.supportsAdaptive && state.adaptive60 ? false : nav);
         fpsFrames++;

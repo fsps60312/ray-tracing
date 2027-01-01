@@ -52,12 +52,14 @@
     if (!active || (!active.rtbBuf && !active.rtpBuf)) return;
     statsEl.textContent = `Synthesizing ${res}px ground...`;
     try {
+      const oldHandle = active.wasmHandle || 0;
       const rebuilt = active.rtpBuf
-        ? await parseRtpArrayBuffer(active.rtpBuf, active.name, res, state.triBudget)
-        : await parseRtbArrayBuffer(active.rtbBuf, active.name, res);
+        ? await wasmLoadRtp(active.rtpBuf, active.name, res, state.triBudget)
+        : await wasmLoadRtb(active.rtbBuf, active.name, res);
       if (state.sceneId === "__real_taipei") realTaipeiSceneObj = rebuilt;
       else customSceneObj = rebuilt;
       loadScene(state.sceneId);
+      if (oldHandle && oldHandle !== rebuilt.wasmHandle) wasmDestroyScene(oldHandle);
     } catch (err) {
       console.error("Ground resynth failed:", err);
       statsEl.textContent = `Ground synth failed: ${err.message || err}`;

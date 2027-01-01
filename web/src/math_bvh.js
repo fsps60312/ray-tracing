@@ -1,6 +1,5 @@
   const MAT_DIFFUSE = 0, MAT_METAL = 1, MAT_EMISSIVE = 2, MAT_DIELECTRIC = 3, MAT_COAT = 4;
   const DEFAULT_SUN_DIR = [-0.460179, 0.664703, 0.562441];
-  const DATA_TEX_W = 1024;
 
   function vSub(a, b) { return [a[0]-b[0], a[1]-b[1], a[2]-b[2]]; }
   function vAdd(a, b) { return [a[0]+b[0], a[1]+b[1], a[2]+b[2]]; }

@@ -7,7 +7,9 @@
 #include <cmath>
 #include <cstdio>
 #include <cstring>
+#ifndef __wasm__
 #include <thread>
+#endif
 
 namespace rt {
 namespace {
@@ -1485,6 +1487,7 @@ void rebuild_scene_from_blueprint(Scene& scene, int tri_budget) {
                 bld_evals[i] = BldEval{d, b.y_top - b.y_base, has_fwd && dot_fwd < -0.22f};
             }
         };
+#ifndef __wasm__
         if (nb >= 4096u) {
             unsigned int nth = std::thread::hardware_concurrency();
             if (nth == 0u) nth = 4u;
@@ -1502,6 +1505,9 @@ void rebuild_scene_from_blueprint(Scene& scene, int tri_budget) {
         } else {
             eval_chunk(0u, nb);
         }
+#else
+        eval_chunk(0u, nb);
+#endif
     }
 
     auto bld_lod_for = [&](size_t idx, float q) noexcept -> int {
@@ -1599,9 +1605,13 @@ void rebuild_scene_from_blueprint(Scene& scene, int tri_budget) {
         else ++st.bld_culled;
     }
     if (nb > 0u) {
+#ifndef __wasm__
         unsigned int nth = std::thread::hardware_concurrency();
         if (nth == 0u) nth = 4u;
         const size_t workers = std::min<size_t>(nth, std::max<size_t>(1u, nb / 512u));
+#else
+        const size_t workers = 1u;
+#endif
         std::vector<std::vector<GpuTriangle>> buckets(workers);
         const size_t chunk = (nb + workers - 1u) / workers;
         auto run_chunk = [&](size_t wi) {
@@ -1615,6 +1625,7 @@ void rebuild_scene_from_blueprint(Scene& scene, int tri_budget) {
                 }
             }
         };
+#ifndef __wasm__
         if (workers > 1u) {
             std::vector<std::thread> ths;
             ths.reserve(workers - 1u);
@@ -1624,6 +1635,9 @@ void rebuild_scene_from_blueprint(Scene& scene, int tri_budget) {
         } else {
             run_chunk(0u);
         }
+#else
+        run_chunk(0u);
+#endif
         size_t add_tris = 0u;
         for (const auto& bk : buckets) add_tris += bk.size();
         scene.triangles.reserve(scene.triangles.size() + add_tris);
@@ -1720,6 +1734,7 @@ void rebuild_scene_from_blueprint(Scene& scene, int tri_budget) {
         out_act = act;
         out_cull = culled;
     };
+#ifndef __wasm__
     if (npi >= 4096u) {
         unsigned int nth = std::thread::hardware_concurrency();
         if (nth == 0u) nth = 4u;
@@ -1752,6 +1767,14 @@ void rebuild_scene_from_blueprint(Scene& scene, int tri_budget) {
         st.inst_active += act;
         st.inst_culled += culled;
     }
+#else
+    {
+        size_t act = 0u, culled = 0u;
+        cull_props_range(0u, npi, scene.pending_instances, act, culled);
+        st.inst_active += act;
+        st.inst_culled += culled;
+    }
+#endif
 
     // Consume staging vectors only; `scene.blueprint` keeps master copies intact!
     scene.rebuild_acceleration(true);

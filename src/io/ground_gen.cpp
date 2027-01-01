@@ -7,10 +7,14 @@
 #include <cmath>
 #include <cstdint>
 #include <cstring>
+#ifndef __wasm__
 #include <fstream>
+#endif
 #include <limits>
 #include <map>
+#ifndef __wasm__
 #include <thread>
+#endif
 #include <vector>
 
 namespace rt {
@@ -76,11 +80,25 @@ inline void blend_px(uint8_t* rgba, int w, int h, int x, int y, float r, float g
     rgba[off + 3u] = 255u;
 }
 
+[[nodiscard]] inline float seg_dist_sq(float fx, float fy, float x0, float y0, float dx, float dy, float inv_l2) noexcept {
+    if (inv_l2 > 0.0f) {
+        const float t = clamp01(((fx - x0) * dx + (fy - y0) * dy) * inv_l2);
+        const float ex = fx - (x0 + t * dx);
+        const float ey = fy - (y0 + t * dy);
+        return ex * ex + ey * ey;
+    }
+    const float ex = fx - x0;
+    const float ey = fy - y0;
+    return ex * ex + ey * ey;
+}
+
 void draw_capsule_aa(uint8_t* rgba, int w, int h,
                      int clip_y0, int clip_y1,
                      float x0, float y0, float x1, float y1,
                      float half_w, float r, float g, float b, float alpha = 1.0f) noexcept {
     const float pad = half_w + 1.0f;
+    const float max_d = half_w + 0.49f;
+    const float max_d2 = max_d * max_d;
     const int min_x = std::max(0, static_cast<int>(std::floor(std::min(x0, x1) - pad)));
     const int max_x = std::min(w - 1, static_cast<int>(std::ceil(std::max(x0, x1) + pad)));
     const int min_y = std::max(clip_y0, static_cast<int>(std::floor(std::min(y0, y1) - pad)));
@@ -95,15 +113,9 @@ void draw_capsule_aa(uint8_t* rgba, int w, int h,
     for (int py = min_y; py <= max_y; ++py) {
         const float fy = static_cast<float>(py) + 0.5f;
         for (int px = min_x; px <= max_x; ++px) {
-            const float fx = static_cast<float>(px) + 0.5f;
-            float d = 0.0f;
-            if (inv_l2 > 0.0f) {
-                const float t = clamp01(((fx - x0) * dx + (fy - y0) * dy) * inv_l2);
-                d = std::hypot(fx - (x0 + t * dx), fy - (y0 + t * dy));
-            } else {
-                d = std::hypot(fx - x0, fy - y0);
-            }
-            const float cov = clamp01(half_w + 0.5f - d);
+            const float d2 = seg_dist_sq(static_cast<float>(px) + 0.5f, fy, x0, y0, dx, dy, inv_l2);
+            if (d2 >= max_d2) continue;
+            const float cov = clamp01(half_w + 0.5f - std::sqrt(d2));
             if (cov > 0.01f) {
                 blend_px(rgba, w, h, px, py, r, g, b, cov * alpha);
             }
@@ -117,6 +129,8 @@ void draw_capsule_aa_masked(uint8_t* rgba, int w, int h,
                             float half_w, float r, float g, float b, float alpha,
                             const uint16_t* owner, int owner_row_off, uint16_t my_id) noexcept {
     const float pad = half_w + 1.0f;
+    const float max_d = half_w + 0.49f;
+    const float max_d2 = max_d * max_d;
     const int min_x = std::max(0, static_cast<int>(std::floor(std::min(x0, x1) - pad)));
     const int max_x = std::min(w - 1, static_cast<int>(std::ceil(std::max(x0, x1) + pad)));
     const int min_y = std::max(clip_y0, static_cast<int>(std::floor(std::min(y0, y1) - pad)));
@@ -136,15 +150,9 @@ void draw_capsule_aa_masked(uint8_t* rgba, int w, int h,
                 const uint16_t cur = owner[row_i + static_cast<size_t>(px)];
                 if (cur != 0u && cur != my_id) continue;
             }
-            const float fx = static_cast<float>(px) + 0.5f;
-            float d = 0.0f;
-            if (inv_l2 > 0.0f) {
-                const float t = clamp01(((fx - x0) * dx + (fy - y0) * dy) * inv_l2);
-                d = std::hypot(fx - (x0 + t * dx), fy - (y0 + t * dy));
-            } else {
-                d = std::hypot(fx - x0, fy - y0);
-            }
-            const float cov = clamp01(half_w + 0.5f - d);
+            const float d2 = seg_dist_sq(static_cast<float>(px) + 0.5f, fy, x0, y0, dx, dy, inv_l2);
+            if (d2 >= max_d2) continue;
+            const float cov = clamp01(half_w + 0.5f - std::sqrt(d2));
             if (cov > 0.01f) {
                 blend_px(rgba, w, h, px, py, r, g, b, cov * alpha);
             }
@@ -160,6 +168,8 @@ void draw_capsule_world_tex(uint8_t* rgba, int w, int h,
                             uint16_t* owner = nullptr, int owner_row_off = 0,
                             uint16_t my_id = 0u, float inner_hw = 0.0f) noexcept {
     const float pad = half_w + 1.0f;
+    const float max_d = half_w + 0.49f;
+    const float max_d2 = max_d * max_d;
     const int min_x = std::max(0, static_cast<int>(std::floor(std::min(x0, x1) - pad)));
     const int max_x = std::min(w - 1, static_cast<int>(std::ceil(std::max(x0, x1) + pad)));
     const int min_y = std::max(clip_y0, static_cast<int>(std::floor(std::min(y0, y1) - pad)));
@@ -178,13 +188,9 @@ void draw_capsule_world_tex(uint8_t* rgba, int w, int h,
         const size_t row_i = static_cast<size_t>(py - owner_row_off) * static_cast<size_t>(w);
         for (int px = min_x; px <= max_x; ++px) {
             const float fx = static_cast<float>(px) + 0.5f;
-            float d = 0.0f;
-            if (inv_l2 > 0.0f) {
-                const float t = clamp01(((fx - x0) * dx + (fy - y0) * dy) * inv_l2);
-                d = std::hypot(fx - (x0 + t * dx), fy - (y0 + t * dy));
-            } else {
-                d = std::hypot(fx - x0, fy - y0);
-            }
+            const float d2 = seg_dist_sq(fx, fy, x0, y0, dx, dy, inv_l2);
+            if (d2 >= max_d2) continue;
+            const float d = std::sqrt(d2);
             const float cov = clamp01(half_w + 0.5f - d);
             if (cov <= 0.01f) continue;
 
@@ -235,12 +241,18 @@ void draw_disc_asphalt(uint8_t* rgba, int w, int h,
     const int min_y = std::max(clip_y0, static_cast<int>(std::floor(cy - pad)));
     const int max_y = std::min(clip_y1 - 1, static_cast<int>(std::ceil(cy + pad)));
     if (min_x > max_x || min_y > max_y) return;
+    const float max_d = rad + 0.49f;
+    const float max_d2 = max_d * max_d;
     for (int py = min_y; py <= max_y; ++py) {
         const float fy = static_cast<float>(py) + 0.5f;
+        const float dy_c = fy - cy;
         const float wz_m = (sub_z0 + fy * px_to_world) * 100.0f;
         for (int px = min_x; px <= max_x; ++px) {
             const float fx = static_cast<float>(px) + 0.5f;
-            const float d = std::hypot(fx - cx, fy - cy);
+            const float dx_c = fx - cx;
+            const float d2 = dx_c * dx_c + dy_c * dy_c;
+            if (d2 >= max_d2) continue;
+            const float d = std::sqrt(d2);
             const float cov = clamp01(rad + 0.5f - d);
             if (cov <= 0.01f) continue;
             const float wx_m = (sub_x0 + fx * px_to_world) * 100.0f;
@@ -910,10 +922,14 @@ std::optional<ImageRgba8> rasterize_rtg_decoded(const RtgDecoded& decoded,
         {138.0f, 66.0f, 56.0f},   // 8 bikeways (matte terracotta PU-asphalt)
     }};
 
+#ifndef __wasm__
     unsigned int nthreads = std::thread::hardware_concurrency();
     if (nthreads == 0u) nthreads = 4u;
     nthreads = std::min(nthreads, static_cast<unsigned int>(std::max(1, sz / 32)));
     if (nthreads == 0u) nthreads = 1u;
+#else
+    unsigned int nthreads = 1u;
+#endif
 
     const auto worker = [&](unsigned int tid) {
         const int y0_strip = static_cast<int>((static_cast<uint64_t>(tid) * static_cast<uint64_t>(sz)) / nthreads);
@@ -1003,19 +1019,16 @@ std::optional<ImageRgba8> rasterize_rtg_decoded(const RtgDecoded& decoded,
             const float dy = rs.y1 - rs.y0;
             const float l2 = dx * dx + dy * dy;
             const float inv_l2 = (l2 > 1e-6f) ? (1.0f / l2) : 0.0f;
+            const float max_d = rs.half_px + 0.49f;
+            const float max_d2 = max_d * max_d;
             for (int py = min_y; py <= max_y; ++py) {
                 const float fy = static_cast<float>(py) + 0.5f;
                 const float wz = sub_z0 + fy * px_to_world;
                 for (int px = min_x; px <= max_x; ++px) {
                     const float fx = static_cast<float>(px) + 0.5f;
-                    float d = 0.0f;
-                    if (inv_l2 > 0.0f) {
-                        const float t = clamp01(((fx - rs.x0) * dx + (fy - rs.y0) * dy) * inv_l2);
-                        d = std::hypot(fx - (rs.x0 + t * dx), fy - (rs.y0 + t * dy));
-                    } else {
-                        d = std::hypot(fx - rs.x0, fy - rs.y0);
-                    }
-                    const float cov = clamp01(rs.half_px + 0.5f - d);
+                    const float d2 = seg_dist_sq(fx, fy, rs.x0, rs.y0, dx, dy, inv_l2);
+                    if (d2 >= max_d2) continue;
+                    const float cov = clamp01(rs.half_px + 0.5f - std::sqrt(d2));
                     if (cov <= 0.01f) continue;
                     const float wx = sub_x0 + fx * px_to_world;
                     const RgbF c = park_turf_rgb(wx, wz);
@@ -1395,6 +1408,7 @@ std::optional<ImageRgba8> rasterize_rtg_decoded(const RtgDecoded& decoded,
         }
     };
 
+#ifndef __wasm__
     std::vector<std::thread> threads;
     if (nthreads > 1u) {
         threads.reserve(nthreads - 1u);
@@ -1402,6 +1416,9 @@ std::optional<ImageRgba8> rasterize_rtg_decoded(const RtgDecoded& decoded,
     }
     worker(0u);
     for (auto& t : threads) t.join();
+#else
+    worker(0u);
+#endif
 
     return img;
 }
@@ -1430,6 +1447,7 @@ std::optional<ImageRgba8> rasterize_rtg_bytes(std::span<const uint8_t> bytes,
     return rasterize_rtg_region(bytes, resolution, hdr.x0, hdr.x1, hdr.z0, hdr.z1, out_error);
 }
 
+#ifndef __wasm__
 std::optional<ImageRgba8> rasterize_rtg_file(const std::filesystem::path& path,
                                              int resolution,
                                              std::string* out_error) {
@@ -1451,5 +1469,6 @@ std::optional<ImageRgba8> rasterize_rtg_file(const std::filesystem::path& path,
     }
     return rasterize_rtg_bytes(buf, resolution, out_error);
 }
+#endif
 
 } // namespace rt

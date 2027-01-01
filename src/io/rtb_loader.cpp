@@ -8,7 +8,9 @@
 #include <cmath>
 #include <cstdint>
 #include <cstring>
+#ifndef __wasm__
 #include <fstream>
+#endif
 #include <limits>
 #include <unordered_map>
 #include <vector>
@@ -59,6 +61,7 @@ struct VertKeyHash {
     return true;
 }
 
+#ifndef __wasm__
 [[nodiscard]] int32_t quant_i32(float v, float scale) noexcept {
     const double d = static_cast<double>(v) * static_cast<double>(scale);
     if (!std::isfinite(d)) return 0;
@@ -74,6 +77,7 @@ struct VertKeyHash {
     if (d <= -32768.0) return -32768;
     return static_cast<int16_t>(std::llround(d));
 }
+#endif
 
 } // namespace
 
@@ -354,6 +358,7 @@ std::optional<Scene> load_rtb_bytes(std::span<const uint8_t> bytes, std::string*
     return scene;
 }
 
+#ifndef __wasm__
 std::optional<Scene> load_rtb_file(const std::filesystem::path& path, std::string* out_error, int ground_res) {
     std::ifstream in(path, std::ios::binary | std::ios::ate);
     if (!in) {
@@ -576,5 +581,6 @@ bool write_rtb_raw(const std::filesystem::path& path, const Scene& scene, std::s
     }
     return true;
 }
+#endif
 
 } // namespace rt

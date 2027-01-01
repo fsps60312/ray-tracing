@@ -10,6 +10,7 @@ Zero-dependency C++23 source tree for the native desktop path tracer (Windows Wi
 - [`gfx/`](gfx/README.md) — minimal OpenGL 4.3 loader + RAII GPU resource wrappers.
 - [`ui/`](ui/README.md) — `constexpr` 8x8 bitmap font + single-batch immediate-mode UI.
 - [`tracer/`](tracer/README.md) — GLSL 430 compute tracer (`GpuTracer`) + pure-C++ debug tracer (`CpuTracer`).
+- [`wasm/`](wasm/README.md) — thin C-ABI reactor wrapper compiling the C++23 core to `wasm32-wasi` WebAssembly (`build/rt_core.wasm`).
 
 ## Root Files
 - `version.h` — compile-time SemVer 2.0.0 constants synced from `VERSION`.

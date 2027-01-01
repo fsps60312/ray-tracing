@@ -1,0 +1,193 @@
+#!/usr/bin/env node
+// Zero-dependency deterministic WebAssembly core verifier & micro-benchmark.
+// Checks WASI import surface, CameraScript round-trip, RTP1 adaptive LOD,
+// C++ SIMD TriGeom/TriShade split, 3-ring ground detail, and linear memory bounds.
+//
+// Usage:
+//   node tools/test_wasm.mjs [--quick] [--json] [--wasm build/rt_core.wasm] [--rtp assets/taipei/taipei_city.rtp]
+
+import fs from "node:fs";
+import path from "node:path";
+import { performance } from "node:perf_hooks";
+
+const args = process.argv.slice(2);
+const flagQuick = args.includes("--quick");
+const flagJson = args.includes("--json");
+const optVal = (name, fallback) => {
+  const i = args.indexOf(name);
+  return (i >= 0 && i + 1 < args.length) ? args[i + 1] : fallback;
+};
+
+const wasmPath = path.resolve(optVal("--wasm", "build/rt_core.wasm"));
+const rtpPath = path.resolve(optVal("--rtp", "assets/taipei/taipei_city.rtp"));
+const ALLOWED_IMPORTS = new Set(["fd_close", "fd_seek", "fd_write"]);
+
+function assert(cond, msg) {
+  if (!cond) throw new Error(`ASSERTION FAILED: ${msg}`);
+}
+
+async function main() {
+  const report = { ok: false, wasmPath, quick: flagQuick };
+  assert(fs.existsSync(wasmPath), `Missing wasm binary: ${wasmPath}`);
+  const wasmBytes = fs.readFileSync(wasmPath);
+  report.wasmRawBytes = wasmBytes.length;
+
+  const t0 = performance.now();
+  const mod = await WebAssembly.compile(wasmBytes);
+  const imports = WebAssembly.Module.imports(mod);
+  const unexpected = imports.filter((im) => im.module !== "wasi_snapshot_preview1" || !ALLOWED_IMPORTS.has(im.name));
+  assert(unexpected.length === 0, `Unexpected WASM imports: ${JSON.stringify(unexpected)}`);
+  report.imports = imports.map((im) => `${im.module}.${im.name}`);
+  report.exportCount = WebAssembly.Module.exports(mod).length;
+
+  let ex;
+  const dec = new TextDecoder();
+  const enc = new TextEncoder();
+  const inst = await WebAssembly.instantiate(mod, {
+    wasi_snapshot_preview1: {
+      fd_write: (_fd, iovs, iovsLen, nw) => {
+        const dv = new DataView(ex.memory.buffer);
+        const u8 = new Uint8Array(ex.memory.buffer);
+        let tot = 0, txt = "";
+        for (let i = 0; i < iovsLen; i++) {
+          const p = dv.getUint32(iovs + i * 8, true);
+          const l = dv.getUint32(iovs + i * 8 + 4, true);
+          txt += dec.decode(u8.subarray(p, p + l));
+          tot += l;
+        }
+        dv.setUint32(nw, tot, true);
+        if (txt.trim() && !flagJson) process.stderr.write(`[wasm] ${txt.trim()}\n`);
+        return 0;
+      },
+      fd_close: () => 0,
+      fd_seek: (_fd, _off, _whence, np) => {
+        if (np) new DataView(ex.memory.buffer).setBigUint64(np, 0n, true);
+        return 0;
+      },
+    },
+  });
+  ex = inst.exports;
+  ex._initialize();
+  report.compileInitMs = Number((performance.now() - t0).toFixed(2));
+  report.initMemMB = Number((ex.memory.buffer.byteLength / 1048576).toFixed(2));
+  assert(report.initMemMB <= 4.0, `Initial linear memory too large: ${report.initMemMB} MB (> 4 MB)`);
+
+  // Test 1: CameraScript JSON export -> parse -> eval round-trip
+  const allocStr = (s) => {
+    const b = enc.encode(s);
+    const ptr = ex.rt_alloc(b.length);
+    new Uint8Array(ex.memory.buffer).set(b, ptr);
+    return [ptr, b.length];
+  };
+  const camInput = [16.1, 0.25, 11.4, -0.52, 0.08, 1.35, 42.5, -0.460179, 0.664703, 0.562441, 1.05, 0.82, 0.002, 1.15];
+  const pBuf = ex.rt_alloc(camInput.length * 4);
+  new Float32Array(ex.memory.buffer, pBuf, camInput.length).set(camInput);
+  const [np, nl] = allocStr("ABI Roundtrip");
+  const [pp, pl] = allocStr("taipei_city");
+  const jlen = ex.rt_camera_export_json(pBuf, 6, 1280, 720, 1050000, np, nl, pp, pl, 0, 0, 0, 0);
+  assert(jlen > 64, `Exported camera JSON too short: ${jlen}`);
+  const json = dec.decode(new Uint8Array(ex.memory.buffer, ex.rt_export_buf_ptr(), jlen));
+  const [jp, jl] = allocStr(json);
+  const sh = ex.rt_script_parse(jp, jl);
+  assert(sh > 0, `rt_script_parse failed`);
+  const out = ex.rt_alloc(64);
+  assert(ex.rt_script_eval(sh, 0.0, out) === 1, "rt_script_eval failed");
+  const f = new Float32Array(ex.memory.buffer, out, 16);
+  const camErr = Math.max(
+    Math.abs(f[0] - camInput[0]),
+    Math.abs(f[1] - camInput[1]),
+    Math.abs(f[2] - camInput[2]),
+    Math.abs(f[3] - camInput[3]),
+    Math.abs(f[4] - camInput[4]),
+    Math.abs(f[5] - camInput[5]),
+    Math.abs(f[6] - camInput[6]),
+    Math.abs(f[11] - camInput[10]),
+    Math.abs(f[12] - camInput[11]),
+    Math.abs(f[13] - camInput[12]),
+    Math.abs(f[14] - camInput[13]),
+  );
+  assert(camErr < 1e-4, `CameraScript round-trip max error ${camErr} >= 1e-4`);
+  assert(ex.rt_script_duration(sh) === 0, "Single-keyframe snapshot duration must be 0");
+  assert(ex.rt_script_bounces(sh) === 6, "CameraScript bounces mismatch");
+  report.cameraRoundTripMaxErr = Number(camErr.toExponential(2));
+  ex.rt_free(out);
+  ex.rt_script_destroy(sh);
+  ex.rt_free(jp);
+  ex.rt_free(pp);
+  ex.rt_free(np);
+  ex.rt_free(pBuf);
+
+  // Test 2: Full Taipei RTP1 load + street LOD rebuild + 3-ring ground detail
+  if (!flagQuick && fs.existsSync(rtpPath)) {
+    const rtp = fs.readFileSync(rtpPath);
+    const rp = ex.rt_alloc(rtp.length);
+    new Uint8Array(ex.memory.buffer).set(rtp, rp);
+    const tl0 = performance.now();
+    const h = ex.rt_load_rtp(rp, rtp.length, 1024, 1050000);
+    ex.rt_free(rp);
+    const loadMs = performance.now() - tl0;
+    if (!h) {
+      const ep = ex.rt_last_error(), el = ex.rt_last_error_len();
+      throw new Error(`rt_load_rtp failed: ${dec.decode(new Uint8Array(ex.memory.buffer, ep, el))}`);
+    }
+    const ovTris = ex.rt_scene_tri_count(h);
+    const ovBvh = ex.rt_scene_bvh_count(h);
+    const ovMemMB = ex.memory.buffer.byteLength / 1048576;
+    assert(ovTris > 900000, `Expected >900k overview tris, got ${ovTris}`);
+    assert(ovBvh > 500000, `Expected >500k overview BVH nodes, got ${ovBvh}`);
+    assert(ex.rt_scene_tri_geom_ptr(h) !== 0 && ex.rt_scene_tri_shade_ptr(h) !== 0, "Split TriGeom/TriShade pointers must be non-null");
+
+    ex.rt_scene_set_camera(h, 16.1, 0.25, 11.4, -0.5, 0.06, 1.2, 45.0);
+    const ts0 = performance.now();
+    const lodChanged = ex.rt_scene_step_lod(h, 1050000, 1);
+    const lodMs = performance.now() - ts0;
+    const stTris = ex.rt_scene_tri_count(h);
+    const stMemMB = ex.memory.buffer.byteLength / 1048576;
+    const rebuildDeltaMB = stMemMB - ovMemMB;
+    assert(lodChanged === 1, "Forced street LOD rebuild must report changed=1");
+    assert(stTris > 900000, `Expected >900k street tris, got ${stTris}`);
+    assert(stMemMB < 950.0, `Peak memory too high: ${stMemMB.toFixed(1)} MB (>= 950 MB)`);
+    assert(rebuildDeltaMB <= 32.0, `LOD rebuild memory grew by ${rebuildDeltaMB.toFixed(1)} MB (> 32 MB)`);
+
+    const tg0 = performance.now();
+    const gndChanged = ex.rt_scene_step_ground_detail(h, 0, 2048, 1);
+    const gndMs = performance.now() - tg0;
+    const tier = ex.rt_scene_detail_lod_tier(h);
+    const res = ex.rt_scene_detail_res_current(h);
+    const finalMemMB = ex.memory.buffer.byteLength / 1048576;
+    assert(gndChanged === 1, "3-ring street ground detail must report changed=1");
+    assert(tier === 0 && res === 2048, `Expected finest ring T0 2048px, got T${tier} ${res}px`);
+    assert(finalMemMB < 950.0, `Final memory too high: ${finalMemMB.toFixed(1)} MB (>= 950 MB)`);
+
+    report.rtp = {
+      loadMs: Number(loadMs.toFixed(1)),
+      overviewTris: ovTris,
+      overviewBvh: ovBvh,
+      lodMs: Number(lodMs.toFixed(1)),
+      streetTris: stTris,
+      ground3RingMs: Number(gndMs.toFixed(1)),
+      detailTier: tier,
+      detailRes: res,
+      ovMemMB: Number(ovMemMB.toFixed(1)),
+      finalMemMB: Number(finalMemMB.toFixed(1)),
+      rebuildDeltaMB: Number(rebuildDeltaMB.toFixed(1)),
+    };
+    ex.rt_scene_destroy(h);
+  }
+
+  report.ok = true;
+  if (flagJson) {
+    console.log(JSON.stringify(report));
+  } else {
+    console.log(`[test_wasm] OK compile=${report.compileInitMs}ms initMem=${report.initMemMB}MB imports=${report.imports.length} exports=${report.exportCount} camErr=${report.cameraRoundTripMaxErr}`);
+    if (report.rtp) {
+      const r = report.rtp;
+      console.log(`[test_wasm] RTP load=${r.loadMs}ms (${r.overviewTris} tri) | lod=${r.lodMs}ms (${r.streetTris} tri, dMem=${r.rebuildDeltaMB}MB) | gnd3=${r.ground3RingMs}ms (T${r.detailTier} ${r.detailRes}px) | peakMem=${r.finalMemMB}MB`);
+    }
+  }
+}
+
+main().catch((err) => {
+  console.error(`[test_wasm] FAILED: ${err.message || err}`);
+  process.exit(1);
+});

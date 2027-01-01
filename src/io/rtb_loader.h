@@ -3,7 +3,9 @@
 #include "scene/scene.h"
 
 #include <cstdint>
+#ifndef __wasm__
 #include <filesystem>
+#endif
 #include <optional>
 #include <span>
 #include <string>
@@ -62,6 +64,7 @@ static_assert(sizeof(RtbTriIdx) == 16, "RtbTriIdx must be 16 bytes");
                                                   std::string* out_error = nullptr,
                                                   int ground_res = 2048);
 
+#ifndef __wasm__
 [[nodiscard]] std::optional<Scene> load_rtb_file(const std::filesystem::path& path,
                                                  std::string* out_error = nullptr,
                                                  int ground_res = 2048);
@@ -69,5 +72,6 @@ static_assert(sizeof(RtbTriIdx) == 16, "RtbTriIdx must be 16 bytes");
 [[nodiscard]] bool write_rtb_raw(const std::filesystem::path& path,
                                  const Scene& scene,
                                  std::string* out_error = nullptr);
+#endif
 
 } // namespace rt

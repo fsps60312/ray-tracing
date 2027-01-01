@@ -1,10 +1,14 @@
 #include "scene/scene.h"
 #include "io/ground_gen.h"
 #include "io/proc_mesh.h"
+#ifndef __wasm__
 #include "io/scene_loader.h"
 #include "platform/log.h"
+#endif
 #include "scene/bvh.h"
+#ifndef __wasm__
 #include "scene/preset_scenes.h"
+#endif
 
 #include <algorithm>
 #include <array>
@@ -12,8 +16,10 @@
 #include <cmath>
 #include <cstdio>
 #include <cstring>
+#ifndef __wasm__
 #include <filesystem>
 #include <thread>
+#endif
 #include <utility>
 
 namespace rt {
@@ -220,6 +226,7 @@ void Scene::rebuild_acceleration(bool consume_staging) {
     if (!pending_instances.empty() && !blas_meshes.empty()) {
         const size_t nblas = blas_meshes.size();
         std::vector<std::vector<GpuBvhNode>> blas_node_lists(nblas);
+#ifndef __wasm__
         if (nblas > 1u) {
             unsigned int nth = std::thread::hardware_concurrency();
             if (nth == 0u) nth = 4u;
@@ -242,6 +249,13 @@ void Scene::rebuild_acceleration(bool consume_staging) {
         } else if (!blas_meshes[0].triangles.empty()) {
             build_bvh(blas_meshes[0].triangles, blas_node_lists[0]);
         }
+#else
+        for (size_t bi = 0u; bi < nblas; ++bi) {
+            if (!blas_meshes[bi].triangles.empty()) {
+                build_bvh(blas_meshes[bi].triangles, blas_node_lists[bi]);
+            }
+        }
+#endif
 
         std::vector<int> blas_roots(nblas, -1);
         for (size_t bi = 0u; bi < nblas; ++bi) {
@@ -318,6 +332,7 @@ void Scene::rebuild_acceleration(bool consume_staging) {
             }
         };
 
+#ifndef __wasm__
         if (ninst >= 1024u) {
             unsigned int nth = std::thread::hardware_concurrency();
             if (nth == 0u) nth = 4u;
@@ -341,6 +356,9 @@ void Scene::rebuild_acceleration(bool consume_staging) {
         } else {
             build_inst_range(0u, ninst, instances, inst_bounds);
         }
+#else
+        build_inst_range(0u, ninst, instances, inst_bounds);
+#endif
 
         if (!instances.empty()) {
             std::vector<GpuBvhNode> tlas_nodes;
@@ -594,6 +612,7 @@ bool Scene::update_ground_detail(int detail_res) {
     return changed;
 }
 
+#ifndef __wasm__
 Scene create_default_scene() {
     auto s = load_scene_from_text(presets::kShowcaseSceneText);
     return s ? std::move(*s) : Scene{};
@@ -672,5 +691,6 @@ std::optional<Scene> create_scene_by_id(std::string_view id) {
     }
     return std::nullopt;
 }
+#endif
 
 } // namespace rt

@@ -163,180 +163,13 @@
     };
   }
 
-  async function rasterizeRtgArrayBuffer(rtgBuf, size = 2048) {
-    const decoded = await decodeRtgArrayBuffer(rtgBuf);
-    return rasterizeRtgRegion(decoded, size, decoded.x0, decoded.x1, decoded.z0, decoded.z1);
-  }
-
-  async function parseRtbArrayBuffer(buf, name = "RTB Scene", groundRes = 2048) {
-    if (buf.byteLength < 112) throw new Error("RTB file too small");
-    const dv = new DataView(buf);
-    const magic = String.fromCharCode(dv.getUint8(0), dv.getUint8(1), dv.getUint8(2), dv.getUint8(3));
-    if (magic !== "RTB1") throw new Error("Invalid RTB magic: " + magic);
-    const version = dv.getUint32(4, true);
-    if (version !== 1 && version !== 2 && version !== 3) throw new Error("Unsupported RTB version: " + version);
-    if (version >= 3 && buf.byteLength < 120) throw new Error("RTB v3 file too small");
-    const flags = dv.getUint32(8, true);
-    const compressed = (flags & 1) !== 0;
-    const payloadRawSize = dv.getUint32(12, true);
-
-    const cam = {
-      target: [dv.getFloat32(16, true), dv.getFloat32(20, true), dv.getFloat32(24, true)],
-      yaw: dv.getFloat32(28, true), pitch: dv.getFloat32(32, true),
-      distance: dv.getFloat32(36, true), fov: dv.getFloat32(40, true)
-    };
-    const sky = dv.getFloat32(44, true);
-    const roughness = dv.getFloat32(48, true);
-    const sun = vNorm([dv.getFloat32(52, true), dv.getFloat32(56, true), dv.getFloat32(60, true)]);
-    const haze = dv.getFloat32(64, true);
-    const sunDirect = dv.getFloat32(68, true);
-
-    const sphereCount = dv.getUint32(72, true);
-    const matCount = dv.getUint32(76, true);
-    const vertCount = dv.getUint32(80, true);
-    const triCount = dv.getUint32(84, true);
-    const bvhCount = dv.getUint32(88, true);
-    const atlasW = dv.getUint32(92, true);
-    const atlasH = dv.getUint32(96, true);
-    const atlasPngSize = dv.getUint32(100, true);
-    const groundRtgSize = dv.getUint32(104, true);
-    const groundMatIdx = dv.getUint32(108, true);
-    const instCount = version >= 3 ? dv.getUint32(112, true) : 0;
-    const tlasRoot = version >= 3 ? dv.getInt32(116, true) : -1;
-
-    let off = version >= 3 ? 120 : 112;
-    let atlas = { w: 1, h: 1, data: new Uint8Array([255, 255, 255, 255]) };
-    if (compressed) {
-      if (atlasPngSize > 0) {
-        const pngBytes = new Uint8Array(buf, off, atlasPngSize);
-        atlas = await decodePngBlob(new Blob([pngBytes], { type: "image/png" }));
-      }
-      off += atlasPngSize;
-    } else if (atlasW > 0 && atlasH > 0) {
-      const n = atlasW * atlasH * 4;
-      atlas = { w: atlasW, h: atlasH, data: new Uint8Array(buf.slice(off, off + n)) };
-      off += n;
-    }
-
-    let groundRtgBuf = null;
-    if (groundRtgSize > 0) {
-      groundRtgBuf = buf.slice(off, off + groundRtgSize);
-      off += groundRtgSize;
-    }
-
-    let payloadBuf;
-    if (compressed) {
-      if (typeof DecompressionStream === "undefined") {
-        throw new Error("DecompressionStream unavailable in this browser");
-      }
-      const ds = new DecompressionStream("deflate");
-      const stream = new Blob([new Uint8Array(buf, off)]).stream().pipeThrough(ds);
-      payloadBuf = await new Response(stream).arrayBuffer();
-    } else {
-      payloadBuf = buf.slice(off, off + payloadRawSize);
-    }
-
-    let po = 0;
-    const spheres = new Float32Array(Math.max(1, sphereCount) * 12);
-    if (sphereCount > 0) {
-      spheres.set(new Float32Array(payloadBuf, po, sphereCount * 12));
-      po += sphereCount * 48;
-    }
-    const mats = new Float32Array(Math.max(1, matCount) * 16);
-    if (matCount > 0) {
-      if (version >= 2) {
-        mats.set(new Float32Array(payloadBuf, po, matCount * 16));
-        po += matCount * 64;
-      } else {
-        const oldM = new Float32Array(payloadBuf, po, matCount * 12);
-        for (let m = 0; m < matCount; m++) mats.set(oldM.subarray(m * 12, m * 12 + 12), m * 16);
-        po += matCount * 48;
-      }
-    }
-    const vertsF = new Float32Array(payloadBuf, po, vertCount * 8);
-    po += vertCount * 32;
-    const idxsU = new Uint32Array(payloadBuf, po, triCount * 4);
-    po += triCount * 16;
-    const bvh = new Float32Array(Math.max(1, bvhCount) * 8);
-    if (bvhCount > 0) {
-      bvh.set(new Float32Array(payloadBuf, po, bvhCount * 8));
-      po += bvhCount * 32;
-    }
-    const instances = new Float32Array(Math.max(1, instCount) * 8);
-    if (instCount > 0) {
-      instances.set(new Float32Array(payloadBuf, po, instCount * 8));
-      po += instCount * 32;
-    }
-
-    const tris = new Float32Array(Math.max(1, triCount) * 28);
-    for (let ti = 0; ti < triCount; ti++) {
-      const ii = ti * 4;
-      const i0 = idxsU[ii] * 8, i1 = idxsU[ii + 1] * 8, i2 = idxsU[ii + 2] * 8;
-      const o = ti * 28;
-      const x0 = vertsF[i0], y0 = vertsF[i0 + 1], z0 = vertsF[i0 + 2];
-      tris[o+0]=x0; tris[o+1]=y0; tris[o+2]=z0; tris[o+3]=vertsF[i0+6];
-      tris[o+4]=vertsF[i1]-x0; tris[o+5]=vertsF[i1+1]-y0; tris[o+6]=vertsF[i1+2]-z0; tris[o+7]=vertsF[i0+7];
-      tris[o+8]=vertsF[i2]-x0; tris[o+9]=vertsF[i2+1]-y0; tris[o+10]=vertsF[i2+2]-z0; tris[o+11]=vertsF[i1+6];
-      tris[o+12]=vertsF[i0+3]; tris[o+13]=vertsF[i0+4]; tris[o+14]=vertsF[i0+5]; tris[o+15]=vertsF[i1+7];
-      tris[o+16]=vertsF[i1+3]; tris[o+17]=vertsF[i1+4]; tris[o+18]=vertsF[i1+5]; tris[o+19]=vertsF[i2+6];
-      tris[o+20]=vertsF[i2+3]; tris[o+21]=vertsF[i2+4]; tris[o+22]=vertsF[i2+5]; tris[o+23]=vertsF[i2+7];
-      tris[o+24]=idxsU[ii + 3];
-    }
-
-    let decodedRtg = null;
-    if (groundRtgBuf) {
-      decodedRtg = await decodeRtgArrayBuffer(groundRtgBuf);
-      const gImg = rasterizeRtgRegion(decodedRtg, groundRes, decodedRtg.x0, decodedRtg.x1, decodedRtg.z0, decodedRtg.z1);
-      const gw = gImg.w, gh = gImg.h, sw = atlas.w, sh = atlas.h;
-      const cw = Math.max(gw + 2, sw), ch = gh + sh + 4, smallY0 = gh + 3;
-      const comb = new Uint8Array(cw * ch * 4);
-      comb.fill(255);
-      for (let y = 0; y < gh; y++) {
-        comb.set(gImg.data.subarray(y * gw * 4, (y + 1) * gw * 4), ((y + 1) * cw + 1) * 4);
-      }
-      for (let y = 0; y < sh; y++) {
-        comb.set(atlas.data.subarray(y * sw * 4, (y + 1) * sw * 4), (smallY0 + y) * cw * 4);
-      }
-      for (let m = 0; m < matCount; m++) {
-        const mo = m * 16;
-        const fl = (mats[mo + 7] + 0.5) | 0;
-        if (m === groundMatIdx) {
-          mats[mo + 7] = fl | 1;
-          mats[mo + 8] = 1.5 / cw; mats[mo + 9] = 1.5 / ch;
-          mats[mo + 10] = Math.max(gw - 1, 1) / cw; mats[mo + 11] = Math.max(gh - 1, 1) / ch;
-        } else {
-          if ((fl & 1) !== 0) {
-            mats[mo + 8] = (mats[mo + 8] * sw) / cw;
-            mats[mo + 9] = (smallY0 + mats[mo + 9] * sh) / ch;
-            mats[mo + 10] = (mats[mo + 10] * sw) / cw;
-            mats[mo + 11] = (mats[mo + 11] * sh) / ch;
-          }
-          if ((fl & 2) !== 0) {
-            mats[mo + 12] = (mats[mo + 12] * sw) / cw;
-            mats[mo + 13] = (smallY0 + mats[mo + 13] * sh) / ch;
-            mats[mo + 14] = (mats[mo + 14] * sw) / cw;
-            mats[mo + 15] = (mats[mo + 15] * sh) / ch;
-          }
-        }
-      }
-      atlas = { w: cw, h: ch, data: comb };
-    }
-
-    return {
-      name, cam, sky, roughness, sun, haze, sunDirect,
-      rtbBuf: groundRtgBuf ? buf : null,
-      groundRtgDecoded: decodedRtg,
-      groundMatIndex: decodedRtg ? groundMatIdx : -1,
-      prepacked: { spheres, sphereCount, tris, triCount, bvh, bvhCount, mats, matCount, instances, instCount, tlasRoot, atlas }
-    };
-  }
-
-  function applyLoadedCameraScript(parsed) {
+  async function applyLoadedCameraScript(parsed) {
     const known = ["showcase", "cornell_orbs", "crystal_shrine", "taipei_city"];
     if (parsed.preset && known.includes(parsed.preset)) {
       const sameTaipei = parsed.preset === "taipei_city" && (state.sceneId === "taipei_city" || state.sceneId === "__real_taipei");
       if (state.sceneId !== parsed.preset && !sameTaipei) {
         if (parsed.preset === "taipei_city" && canFetchAssets && !realTaipeiSceneObj) {
+          if (state.pendingReplayScript) destroyCameraScript(state.pendingReplayScript);
           state.pendingReplayScript = parsed;
           sceneSel.value = "taipei_city";
           loadScene("taipei_city");
@@ -347,17 +180,18 @@
         loadScene(parsed.preset);
       }
     }
+    if (state.cameraScript && state.cameraScript !== parsed) destroyCameraScript(state.cameraScript);
     state.cameraScript = parsed;
     state.scriptTime = 0;
     if (parsed.bounces > 0) state.bounces = parsed.bounces;
     applyCameraScriptToState(parsed, 0);
     const isBookmark = parsed.duration <= 1e-5;
     state.scriptPlaying = !isBookmark;
-    if (isBookmark) {
-      if (typeof stepBlueprintLod === "function") stepBlueprintLod(state, false, 1000);
-      if (typeof updateGroundDetailAll === "function" && state.groundRtgDecoded && state.groundMatIndex >= 0) {
-        updateGroundDetailAll(state, false, 2048);
-      }
+    if (isBookmark && state.wasmHandle > 0) {
+      const lodP = wasmStepLod(state, false, 1000, true);
+      if (lodP) await lodP;
+      const gndP = wasmStepGroundDetail(state, false, 1000, true);
+      if (gndP) await gndP;
     }
     state.frame = 0;
     state.sceneResetSeq++;
@@ -371,8 +205,9 @@
     const jsonFile = files.find(f => f.name.toLowerCase().endsWith(".json"));
     if (jsonFile && files.length === 1) {
       try {
-        const parsed = parseCameraScript(JSON.parse(await jsonFile.text()));
-        applyLoadedCameraScript(parsed);
+        await initWasmCore();
+        const parsed = parseCameraScript(await jsonFile.text());
+        await applyLoadedCameraScript(parsed);
       } catch (err) {
         console.error("Camera script load failed:", err);
         statsEl.textContent = `Script error: ${err.message || err}`;
@@ -383,7 +218,10 @@
     if (rtpFile) {
       statsEl.textContent = `Loading ${rtpFile.name}...`;
       try {
-        const built = await parseRtpArrayBuffer(await rtpFile.arrayBuffer(), rtpFile.name, 1024, state.triBudget || 1050000);
+        const oldHandle = (customSceneObj && customSceneObj.wasmHandle) || 0;
+        const built = await wasmLoadRtp(
+          await rtpFile.arrayBuffer(), rtpFile.name, 1024, state.triBudget || 1050000
+        );
         customSceneObj = built;
         let opt = sceneSel.querySelector('option[value="__custom"]');
         if (!opt) {
@@ -394,6 +232,7 @@
         opt.textContent = "RTP: " + rtpFile.name;
         sceneSel.value = "__custom";
         loadScene("__custom");
+        if (oldHandle && oldHandle !== built.wasmHandle) wasmDestroyScene(oldHandle);
       } catch (err) {
         console.error("RTP load failed:", err);
         statsEl.textContent = `RTP load failed: ${err.message || err}`;
@@ -404,8 +243,9 @@
     if (rtbFile) {
       statsEl.textContent = `Loading ${rtbFile.name}...`;
       try {
+        const oldHandle = (customSceneObj && customSceneObj.wasmHandle) || 0;
         const gRes = groundResSel ? (parseInt(groundResSel.value, 10) || 2048) : 2048;
-        const built = await parseRtbArrayBuffer(await rtbFile.arrayBuffer(), rtbFile.name, gRes);
+        const built = await wasmLoadRtb(await rtbFile.arrayBuffer(), rtbFile.name, gRes);
         customSceneObj = built;
         let opt = sceneSel.querySelector('option[value="__custom"]');
         if (!opt) {
@@ -416,6 +256,7 @@
         opt.textContent = "RTB: " + rtbFile.name;
         sceneSel.value = "__custom";
         loadScene("__custom");
+        if (oldHandle && oldHandle !== built.wasmHandle) wasmDestroyScene(oldHandle);
       } catch (err) {
         console.error("RTB load failed:", err);
         statsEl.textContent = `RTB load failed: ${err.message || err}`;
@@ -510,10 +351,10 @@
           const rtpResp = await fetch(rtpUrl);
           if (rtpResp.ok) {
             const buf = await rtpResp.arrayBuffer();
-            const budget = state.isFallbackBackend ? 420000 : 1050000;
+            const budget = 1050000;
             state.triBudget = budget;
-            statsEl.textContent = "Building adaptive Taipei City LOD...";
-            const builtRtp = await parseRtpArrayBuffer(buf, "Taipei City (Full OSM)", 1024, budget);
+            statsEl.textContent = "Building adaptive Taipei City (WASM)...";
+            const builtRtp = await wasmLoadRtp(buf, "Taipei City (Full OSM)", 1024, budget);
             realTaipeiSceneObj = builtRtp;
             let opt = sceneSel.querySelector('option[value="__real_taipei"]');
             if (!opt) {
@@ -527,7 +368,7 @@
             if (state.pendingReplayScript) {
               const p = state.pendingReplayScript;
               state.pendingReplayScript = null;
-              applyLoadedCameraScript(p);
+              await applyLoadedCameraScript(p);
             }
             return;
           }
@@ -542,8 +383,8 @@
           if (rtbResp.ok) {
             const buf = await rtbResp.arrayBuffer();
             const gRes = groundResSel ? (parseInt(groundResSel.value, 10) || 2048) : 2048;
-            statsEl.textContent = `Synthesizing ${gRes}px roads & SAH BVH...`;
-            const builtRtb = await parseRtbArrayBuffer(buf, "Taipei City (Real OSM)", gRes);
+            statsEl.textContent = `Synthesizing ${gRes}px roads & SAH BVH (WASM)...`;
+            const builtRtb = await wasmLoadRtb(buf, "Taipei City (Real OSM)", gRes);
             realTaipeiSceneObj = builtRtb;
             let opt = sceneSel.querySelector('option[value="__real_taipei"]');
             if (!opt) {
@@ -557,7 +398,7 @@
             if (state.pendingReplayScript) {
               const p = state.pendingReplayScript;
               state.pendingReplayScript = null;
-              applyLoadedCameraScript(p);
+              await applyLoadedCameraScript(p);
             }
             return;
           }

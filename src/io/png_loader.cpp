@@ -166,6 +166,7 @@ std::optional<ImageRgba8> decode_png_rgba(std::span<const uint8_t> bytes) {
     return img;
 }
 
+#ifndef __wasm__
 std::optional<ImageRgba8> load_png_rgba(const std::filesystem::path& path) {
     FILE* fp = std::fopen(path.string().c_str(), "rb");
     if (!fp) return std::nullopt;
@@ -184,5 +185,6 @@ std::optional<ImageRgba8> load_png_rgba(const std::filesystem::path& path) {
     if (got != bytes.size()) return std::nullopt;
     return decode_png_rgba(bytes);
 }
+#endif
 
 } // namespace rt

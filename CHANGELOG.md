@@ -7,6 +7,28 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.27.0] - 2027-01-01
+
+### Added
+- **C++23 WebAssembly SSOT core (`src/wasm/wasm_api.cpp`, `web/src/wasm_bridge.js`, `Makefile`, `tools/build_web.py`):**
+  - Compiled the native C++23 core (`deflate.cpp`, `png_loader.cpp`, `ground_gen.cpp`, `proc_mesh.cpp`, `rtb_loader.cpp`, `rtp_loader.cpp`, `bvh.cpp`, `camera_script.cpp`, `scene.cpp`) to `wasm32-wasi` via the existing Zig Clang 22 toolchain (`make wasm` → `build/rt_core.wasm`, `-O3 -fno-exceptions -fno-rtti -msimd128 -mbulk-memory -mnontrapping-fptoint -msign-ext -flto -mexec-model=reactor -Wl,-z,stack-size=1048576 -Wl,--gc-sections -Wl,--strip-all -Wl,--initial-memory=2097152 -Wl,--max-memory=2147483648`).
+  - Minimal 3-import WASI surface (`fd_close`, `fd_seek`, `fd_write`), zlib-9 compressed and base64-inlined into both `web/index.html` and `web/blogspot-embed.html` (`~114 KB` compressed, zero CDN/external requests).
+  - Runs all heavy `RTB1`/`RTP1`/`RTG1` decoding, 125k-building adaptive multi-LOD, 8-bin SAH BVH/BLAS/TLAS, C++ SIMD hot/cold `GpuTriGeom` (48 B) + `GpuTriShade` (64 B) splitting, and 3-ring ground detail rasterization off the main thread in an inline **Blob Web Worker**, while keeping synchronous `CameraScript` parse/eval/export on a lightweight 2 MB main-thread instance.
+  - Added `#ifndef __wasm__` guards around `<thread>`, `<filesystem>`, and `<fstream>` across `src/io/` and `src/scene/` with zero native Linux/Windows behavior change.
+- **Deterministic zero-dependency verification tools (`tools/test_wasm.mjs`, `tools/bench_web.mjs`):**
+  - `tools/test_wasm.mjs` (`make test-wasm`, integrated into `make check`) verifies allowed WASI imports, `CameraScript` export/parse/eval round-trip (`< 1e-4`), `RTP1` overview + street LOD rebuild, C++ SIMD `TriGeom`/`TriShade` split, 3-ring `2048px` ground detail, and linear memory bounds (`dMem=0.4 MB`, peak `~810 MB`).
+  - `tools/bench_web.mjs` (`make test-web`) uses a WSL2-safe HTTP-injector harness (no CDP port forwarding required) with early `GPUDevice` `uncapturederror` hooks, preset smoke tests, Taipei `RTP1` overview & street replay benchmarks, optional PNG screenshots, export round-trip check, and PowerShell `-EncodedCommand` process-tree cleanup (`CLEANUP_REMAINING=0`).
+
+### Changed
+- **WebAssembly memory & ground rasterizer optimizations (`src/wasm/wasm_api.cpp`, `src/io/ground_gen.cpp`):**
+  - Releasing prior `tri_geom_cache`, `tri_shade_cache`, `triangles`, `bvh_nodes`, and `instances` before `rebuild_adaptive_lod()` drops peak Wasm heap from `1,001.9 MB` → `810.1 MB` (`0.4 MB` rebuild delta).
+  - Replaced per-pixel `std::hypot()` with squared-distance early-out (`seg_dist_sq`) + `std::sqrt()` in `ground_gen.cpp` (`R0 2048px`: `739 ms` → `579 ms`, `-22%`).
+  - **Measured performance:** Node Wasm `compile=1.64 ms`, `RTP1` load+LOD+BVH+split `2,662.5 ms` (**1.78× faster** than JS `4,732 ms`), street LOD rebuild `1,597.3 ms` (**1.16× faster** than JS `1,857 ms`); Intel Iris Xe Chrome WebGPU **Taipei Overview `59.9 FPS`** (`1,034,489` tri), **Taipei Street `62.8 FPS`** (`1,044,819` tri, `T0..2 2048px`), Export→Replay `err=0`, `0` console/page/GPU errors.
+
+### Removed
+- **Dropped WebGL 2 fallback & ~2,550 lines of duplicated JS (`web/src/rtp_loader.js`, `web/src/ground_detail.js`, `web/src/backend_webgl2.js`):**
+  - Streamlined the web preview to **WebGPU-only** with a clear browser requirement message when `navigator.gpu` is unavailable, removing `GLSL_*` string injection from `tools/build_web.py`, `DATA_TEX_W` from `math_bvh.js`, the interleaved `rt_scene_tris_ptr` / `split_for_webgpu` Wasm branch, and ~2,550 lines of duplicated JS loaders/camera math.
+
 ## [0.26.2] - 2027-01-01
 
 ### Added
