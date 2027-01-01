@@ -156,6 +156,14 @@ struct LodStats {
     size_t inst_culled = 0;
 };
 
+struct SceneRayHit {
+    bool hit = false;
+    bool is_tri = false;
+    float t = 1e30f;
+    Vec3 pos{};
+    int mat_idx = -1;
+};
+
 struct Scene {
     std::vector<GpuSphere> spheres;
     std::vector<GpuMaterial> materials;
@@ -202,15 +210,34 @@ struct Scene {
         int width = 1;
         int height = 1;
         std::vector<uint8_t> rgba{255u, 255u, 255u, 0u};
-        Vec4 uv_rect{0.0f, 0.0f, 0.0f, 0.0f}; // z > 0 => ring active
-        int res_current = 0;                  // 0 (inactive/empty) | 512 (draft) .. 2048 (fine)
+        Vec4 uv_rect{0.0f, 0.0f, 0.0f, 0.0f};    // z > 0 => ring active
+        Vec4 world_rect{0.0f, 0.0f, 0.0f, 0.0f}; // x0, z0, x1, z1 in world units
+        int res_current = 0;                     // 0 (inactive/empty) | 512 (draft) .. 2048 (fine)
         Vec2 center_xz{1e9f, 1e9f};
+        uint32_t content_gen = 0u;
+        bool dirty = false;
+    };
+    struct SurfaceDecalRing {
+        int width = 1;
+        int height = 1;
+        std::vector<uint8_t> rgba{0u, 0u, 0u, 0u}; // premultiplied RGBA8 (alpha=0 => transparent)
+        Vec4 world_rect{0.0f, 0.0f, 0.0f, 0.0f};   // x0, z0, x1, z1 in world units
         bool dirty = false;
     };
     std::array<GroundDetailRing, kDetailRingCount> detail_rings{};
+    std::array<SurfaceDecalRing, kDetailRingCount> decal_rings{};
+    bool decals_enabled = false;
     int detail_mat_index = -1;
     int detail_lod_tier = -1;     // finest active ring 0..2, or 3 = global-only
     int detail_res_current = 0;   // resolution of finest active ring
+
+    // Runtime-only dynamic 3D Taipei street-name sign atlas & BLAS tracking (not serialized in RTP1)
+    int sign_atlas_y0 = -1;
+    int sign_mat_base = -1;
+    int sign_cantilever_blas_idx = -1;
+    int sign_pole_blas_idx = -1;
+    int sign_cantilever_blas_root = -1;
+    int sign_pole_blas_root = -1;
 
     // Optional on-the-fly parametric blueprint for camera-adaptive multi-level LOD generation
     std::shared_ptr<SceneBlueprint> blueprint;
@@ -236,6 +263,8 @@ struct Scene {
     void sync_material_params() noexcept;
     void pack_texture_atlas();
     void rebuild_acceleration(bool consume_staging = true);
+    void detect_sign_blases() noexcept;
+    [[nodiscard]] SceneRayHit raycast_primary(const Vec3& ro, const Vec3& rd) const noexcept;
     void finalize();
     bool rebuild_adaptive_lod(int budget = 0);
     bool update_adaptive_lod(float move_threshold = 1.2f);

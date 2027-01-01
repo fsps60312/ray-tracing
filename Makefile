@@ -211,16 +211,20 @@ build/obj/san/tests/nav_overlay_noui.o: src/ui/nav_overlay.cpp
 	@mkdir -p $(dir $@)
 	$(CXX_LINUX) $(SAN_FLAGS) -DRT_NAV_NO_UI -c $< -o $@
 
-build/render_cli: $(RENDER_CLI_OBJS)
+build/render_cli: $(RENDER_CLI_OBJS) build/obj/linux/tests/nav_overlay_noui.o
 	@mkdir -p $(dir $@)
 	@echo "[render] Linking $@ (EGL=$(if $(HAS_EGL),on,off))..."
-	$(CXX_LINUX) $(RENDER_CLI_OBJS) -o $@ $(RENDER_CLI_LIBS)
+	$(CXX_LINUX) $(RENDER_CLI_OBJS) build/obj/linux/tests/nav_overlay_noui.o -o $@ $(RENDER_CLI_LIBS)
 
-build/render_cli.exe: $(WIN_CLI_OBJS)
+build/render_cli.exe: $(WIN_CLI_OBJS) build/obj/win_cli/tests/nav_overlay_noui.o
 	@mkdir -p $(dir $@)
 	@echo "[render-win] Linking $@..."
-	$(WIN_CXX) $(WIN_CLI_OBJS) -o $@ -Wl,--subsystem,console -static $(WIN_LIBS)
+	$(WIN_CXX) $(WIN_CLI_OBJS) build/obj/win_cli/tests/nav_overlay_noui.o -o $@ -Wl,--subsystem,console -static $(WIN_LIBS)
 	@echo "[render-win] Done: $@"
+
+build/obj/win_cli/tests/nav_overlay_noui.o: src/ui/nav_overlay.cpp
+	@mkdir -p $(dir $@)
+	$(WIN_CXX) $(COMMON_FLAGS) -g -DRT_NAV_NO_UI -c $< -o $@
 
 build/pack_rtb: $(PACK_RTB_OBJS)
 	@mkdir -p $(dir $@)

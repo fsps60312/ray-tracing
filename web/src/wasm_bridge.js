@@ -8,8 +8,23 @@
         w: 1, h: 1,
         data: new Uint8Array([255, 255, 255, 255]),
         uvRect: [0, 0, 0, 0],
+        worldRect: [0, 0, 0, 0],
         resCurrent: 0,
         centerXZ: [1e9, 1e9],
+        baseVersion: 0,
+        dirty: true
+      });
+    }
+    return rings;
+  }
+
+  function createEmptyDecalRings() {
+    const rings = [];
+    for (let i = 0; i < DETAIL_RING_COUNT; i++) {
+      rings.push({
+        w: 1, h: 1,
+        worldRect: [0, 0, 0, 0],
+        canvasSource: null,
         dirty: true
       });
     }
@@ -83,20 +98,22 @@
     };
 
     const readDetailRings = (h, forceAll) => {
-      const tmp = ex.rt_alloc(16);
+      const tmp = ex.rt_alloc(32);
       const rings = [];
       const xfer = [];
       for (let r = 0; r < 3; r++) {
         const dirty = ex.rt_scene_detail_dirty(h, r) !== 0;
         if (!forceAll && !dirty) continue;
         ex.rt_scene_detail_uv_rect(h, r, tmp);
+        ex.rt_scene_detail_world_rect(h, r, tmp + 16);
         const uv = Array.from(new Float32Array(ex.memory.buffer, tmp, 4));
+        const wr = Array.from(new Float32Array(ex.memory.buffer, tmp + 16, 4));
         const w = Math.max(1, ex.rt_scene_detail_w(h, r));
         const hh = Math.max(1, ex.rt_scene_detail_h(h, r));
         const dp = ex.rt_scene_detail_ptr(h, r);
         const data = (dp && uv[2] > 0) ? copyU8(dp, w * hh * 4) : new Uint8Array([255, 255, 255, 255]);
         ex.rt_scene_clear_detail_dirty(h, r);
-        rings.push({ idx: r, w: uv[2] > 0 ? w : 1, h: uv[2] > 0 ? hh : 1, data, uvRect: uv });
+        rings.push({ idx: r, w: uv[2] > 0 ? w : 1, h: uv[2] > 0 ? hh : 1, data, uvRect: uv, worldRect: wr });
         xfer.push(data.buffer);
       }
       ex.rt_free(tmp);
@@ -146,6 +163,10 @@
         sunDirect: m[13],
         groundMatIndex: Math.round(m[14]),
         hasBlueprint: m[19] > 0.5,
+        signAtlasY0: ex.rt_scene_sign_atlas_y0(h),
+        signMatBase: ex.rt_scene_sign_mat_base(h),
+        signCantileverRoot: ex.rt_scene_sign_cantilever_root(h),
+        signPoleRoot: ex.rt_scene_sign_pole_root(h),
         detailMatIndex: det.detailMatIndex,
         detailLodTier: det.detailLodTier,
         detailResCurrent: det.detailResCurrent,
@@ -172,7 +193,11 @@
       const triGeom = copyF32(ex.rt_scene_tri_geom_ptr(h), triCount * 12, 12);
       const triShade = copyF32(ex.rt_scene_tri_shade_ptr(h), triCount * 16, 16);
       xfer.push(bvh.buffer, instances.buffer, triGeom.buffer, triShade.buffer);
-      return { wasmHandle: h, changed: true, triGeom, triShade, triCount, bvh, bvhCount, instances, instCount, tlasRoot };
+      return {
+        wasmHandle: h, changed: true, triGeom, triShade, triCount, bvh, bvhCount, instances, instCount, tlasRoot,
+        signCantileverRoot: ex.rt_scene_sign_cantilever_root(h),
+        signPoleRoot: ex.rt_scene_sign_pole_root(h)
+      };
     };
 
     self.onmessage = async (ev) => {
@@ -237,6 +262,19 @@
               detailUpdates: det.rings
             }
           }, det.xfer);
+          return;
+        }
+        if (cmd === "pickRay") {
+          const p = ex.rt_alloc(20);
+          const ok = ex.rt_scene_pick_ray(
+            msg.handle | 0, msg.sx, msg.sy,
+            msg.tx, msg.ty, msg.tz, msg.yaw, msg.pitch, msg.dist, msg.fov,
+            msg.vpLeft, msg.vpTop, msg.vpW, msg.vpH, p
+          );
+          const out = new Float32Array(ex.memory.buffer, p, 5);
+          const res = { isGround: ok !== 0 && out[0] > 0.5, x: out[1], y: out[2], z: out[3], t: out[4] };
+          ex.rt_free(p);
+          self.postMessage({ id, ok: true, result: res });
           return;
         }
         if (cmd === "setRoughness") {
@@ -330,7 +368,10 @@
       ring.h = u.h;
       ring.data = u.data;
       ring.uvRect = u.uvRect.slice();
+      ring.worldRect = u.worldRect ? u.worldRect.slice() : [0, 0, 0, 0];
       ring.resCurrent = u.uvRect[2] > 0 ? u.w : 0;
+      ring.baseVersion = (ring.baseVersion || 0) + 1;
+      ring.canvasSource = null;
       ring.dirty = true;
     }
   }
@@ -349,18 +390,20 @@
     };
     const copyU8 = (ptr, n) => (!ptr || n <= 0) ? new Uint8Array([255, 255, 255, 255]) : new Uint8Array(ex.memory.buffer, ptr, n).slice();
     const readDet = (h, forceAll) => {
-      const tmp = ex.rt_alloc(16);
+      const tmp = ex.rt_alloc(32);
       const rings = [];
       for (let r = 0; r < DETAIL_RING_COUNT; r++) {
         if (!forceAll && ex.rt_scene_detail_dirty(h, r) === 0) continue;
         ex.rt_scene_detail_uv_rect(h, r, tmp);
+        ex.rt_scene_detail_world_rect(h, r, tmp + 16);
         const uv = Array.from(new Float32Array(ex.memory.buffer, tmp, 4));
+        const wr = Array.from(new Float32Array(ex.memory.buffer, tmp + 16, 4));
         const w = Math.max(1, ex.rt_scene_detail_w(h, r));
         const hh = Math.max(1, ex.rt_scene_detail_h(h, r));
         const dp = ex.rt_scene_detail_ptr(h, r);
         const data = (dp && uv[2] > 0) ? copyU8(dp, w * hh * 4) : new Uint8Array([255, 255, 255, 255]);
         ex.rt_scene_clear_detail_dirty(h, r);
-        rings.push({ idx: r, w: uv[2] > 0 ? w : 1, h: uv[2] > 0 ? hh : 1, data, uvRect: uv });
+        rings.push({ idx: r, w: uv[2] > 0 ? w : 1, h: uv[2] > 0 ? hh : 1, data, uvRect: uv, worldRect: wr });
       }
       ex.rt_free(tmp);
       return {
@@ -394,6 +437,10 @@
         cam: { target: [m[0], m[1], m[2]], yaw: m[3], pitch: m[4], distance: m[5], fov: m[6] },
         sky: m[7], roughness: m[8], sun: [m[9], m[10], m[11]], haze: m[12], sunDirect: m[13],
         groundMatIndex: Math.round(m[14]), hasBlueprint: m[19] > 0.5,
+        signAtlasY0: ex.rt_scene_sign_atlas_y0(h),
+        signMatBase: ex.rt_scene_sign_mat_base(h),
+        signCantileverRoot: ex.rt_scene_sign_cantilever_root(h),
+        signPoleRoot: ex.rt_scene_sign_pole_root(h),
         detailMatIndex: det.detailMatIndex, detailLodTier: det.detailLodTier, detailResCurrent: det.detailResCurrent,
         detailUpdates: det.rings,
         prepacked: {
@@ -423,7 +470,9 @@
         triCount,
         bvh: copyF32(ex.rt_scene_bvh_ptr(h), bvhCount * 8, 8), bvhCount,
         instances: copyF32(ex.rt_scene_insts_ptr(h), instCount * 8, 8), instCount,
-        tlasRoot: ex.rt_scene_tlas_root(h)
+        tlasRoot: ex.rt_scene_tlas_root(h),
+        signCantileverRoot: ex.rt_scene_sign_cantilever_root(h),
+        signPoleRoot: ex.rt_scene_sign_pole_root(h)
       };
     }
     if (cmd === "stepGround") {
@@ -438,6 +487,18 @@
         detailMatIndex: det.detailMatIndex, detailLodTier: det.detailLodTier, detailResCurrent: det.detailResCurrent,
         detailUpdates: det.rings
       };
+    }
+    if (cmd === "pickRay") {
+      const p = ex.rt_alloc(20);
+      const ok = ex.rt_scene_pick_ray(
+        msg.handle | 0, msg.sx, msg.sy,
+        msg.tx, msg.ty, msg.tz, msg.yaw, msg.pitch, msg.dist, msg.fov,
+        msg.vpLeft, msg.vpTop, msg.vpW, msg.vpH, p
+      );
+      const out = new Float32Array(ex.memory.buffer, p, 5);
+      const res = { isGround: ok !== 0 && out[0] > 0.5, x: out[1], y: out[2], z: out[3], t: out[4] };
+      ex.rt_free(p);
+      return res;
     }
     if (cmd === "setRoughness") { ex.rt_scene_set_roughness(msg.handle | 0, msg.roughness); return true; }
     if (cmd === "destroy") { ex.rt_scene_destroy(msg.handle | 0); return true; }
@@ -517,6 +578,10 @@
       wasmHandle: res.wasmHandle,
       hasBlueprint: !!res.hasBlueprint,
       groundMatIndex: res.groundMatIndex,
+      signAtlasY0: (typeof res.signAtlasY0 === "number") ? res.signAtlasY0 : -1,
+      signMatBase: (typeof res.signMatBase === "number") ? res.signMatBase : -1,
+      signCantileverRoot: (typeof res.signCantileverRoot === "number") ? res.signCantileverRoot : -1,
+      signPoleRoot: (typeof res.signPoleRoot === "number") ? res.signPoleRoot : -1,
       detailMatIndex: res.detailMatIndex,
       detailLodTier: res.detailLodTier,
       detailResCurrent: res.detailResCurrent,
@@ -573,6 +638,9 @@
       st.instances = res.instances;
       st.instCount = res.instCount;
       st.tlasRoot = res.tlasRoot;
+      if (typeof res.signCantileverRoot === "number") st.signCantileverRoot = res.signCantileverRoot;
+      if (typeof res.signPoleRoot === "number") st.signPoleRoot = res.signPoleRoot;
+      if (typeof rtUpdateStreetSigns === "function") rtUpdateStreetSigns();
       st.geoDirty = true;
       st.frame = 0;
       st.sceneResetSeq++;
@@ -605,6 +673,7 @@
       st.detailMatIndex = res.detailMatIndex;
       st.detailLodTier = res.detailLodTier;
       st.detailResCurrent = res.detailResCurrent;
+      if (typeof rtSyncRoadTextureOverlay === "function") rtSyncRoadTextureOverlay(false);
       st.frame = 0;
       return true;
     }).catch((err) => {
@@ -612,6 +681,17 @@
       return false;
     }).finally(() => {
       rtGroundInFlight = false;
+    });
+  }
+
+  function wasmPickRay(st, sx, sy, rect) {
+    if (!st.wasmHandle) return Promise.resolve({ isGround: false, x: 0, y: 0, z: 0, t: 0 });
+    return wasmDispatchScene("pickRay", {
+      handle: st.wasmHandle,
+      sx, sy,
+      tx: st.target[0], ty: st.target[1], tz: st.target[2],
+      yaw: st.yaw, pitch: st.pitch, dist: st.distance, fov: st.fov,
+      vpLeft: rect.left, vpTop: rect.top, vpW: rect.width, vpH: rect.height
     });
   }
 

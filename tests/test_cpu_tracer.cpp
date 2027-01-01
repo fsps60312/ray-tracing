@@ -919,11 +919,133 @@ int main() {
             }
         }
         require(segs_finite, "projected road highlight segments non-empty and finite");
-        std::printf("[test] Nav overlay OK (names=%zu anchors=%zu lines=%zu labels=%zu hl_segs=%zu near='%.*s' %.0fm)\n",
+
+        // Test road-texture tile queries & screen-space terrain raymarch picking
+        std::vector<rt::TileRoadLabel> tlabels;
+        rli.query_tile_road_labels(14.6f, 9.9f, 17.6f, 12.9f, 2048, 1.0f, 0.0f, 24u, tlabels);
+        require(!tlabels.empty(), "tile road labels populated for Ring 0");
+        std::vector<rt::ScreenSegment> thl;
+        float half_w_px = 0.0f;
+        rli.query_tile_road_highlight(tlabels[0].name_idx, 14.6f, 9.9f, 17.6f, 12.9f, 2048, thl, half_w_px);
+        require(!thl.empty() && half_w_px >= 2.5f, "tile road highlight populated");
+        rt::OrbitCamera pick_cam{};
+        pick_cam.target = {16.1f, 0.05f, 11.4f};
+        pick_cam.yaw = 0.0f; pick_cam.pitch = 0.65f; pick_cam.distance = 0.8f; pick_cam.fov_deg = 45.0f;
+        const uint32_t picked = rli.pick_road_at_screen_pos(640.0f, 360.0f, pick_cam, vp, ground);
+        require(picked != UINT32_MAX, "screen-space raymarch picks road near target");
+
+        std::printf("[test] Nav overlay OK (names=%zu anchors=%zu lines=%zu labels=%zu hl_segs=%zu tile_lbl=%zu picked=%u near='%.*s' %.0fm)\n",
                     rli.name_count(), rli.anchor_count(), rli.line_count(),
-                    labels.size(), segs.size(),
+                    labels.size(), segs.size(), tlabels.size(), picked,
                     static_cast<int>(nr.primary.size()), nr.primary.data(),
                     static_cast<double>(nr.primary_dist_m));
+
+        // Test road abbreviation & dynamic 3D street-name sign atlas/resolver
+        require(rt::abbreviate_taipei_road_en("Section 2, Fuxing South Road") == "Sec. 2, Fuxing S. Rd.",
+                "abbreviate_taipei_road_en Section/South/Road");
+        require(rt::abbreviate_taipei_road_en("Chang\xE2\x80\x99" "an West Road") == "Chang'an W. Rd.",
+                "abbreviate_taipei_road_en normalizes curly apostrophe");
+        const uint32_t nid_par = rli.find_road_for_sign(16.1f, 11.4f, 1.0f, 0.0f, true);
+        const uint32_t nid_perp = rli.find_road_for_sign(16.1f, 11.4f, 1.0f, 0.0f, false);
+        require(nid_par != UINT32_MAX && nid_perp != UINT32_MAX, "find_road_for_sign resolves roads");
+
+        rt::Scene sign_sc;
+        sign_sc.atlas_width = 512;
+        sign_sc.atlas_height = 64;
+        sign_sc.atlas_rgba.assign(512u * 64u * 4u, 128u);
+        sign_sc.materials.push_back(rt::GpuMaterial{
+            .albedo_type = {1.0f, 1.0f, 1.0f, 0.0f},
+            .params = {0.5f, 1.5f, 0.0f, 1.0f},
+            .tex_rect = {0.0f, 0.0f, 1.0f, 1.0f},
+            .emissive_rect = {0.0f, 0.0f, 1.0f, 1.0f},
+        });
+        sign_sc.sign_cantilever_blas_idx = 0;
+        sign_sc.sign_pole_blas_idx = 1;
+        sign_sc.sign_cantilever_blas_root = 10;
+        sign_sc.sign_pole_blas_root = 20;
+        const int old_h = sign_sc.atlas_height;
+        require(rt::ensure_street_sign_atlas(sign_sc), "ensure_street_sign_atlas expands atlas");
+        require(sign_sc.sign_atlas_y0 == old_h && sign_sc.atlas_height > old_h, "sign band appended below atlas");
+        require(sign_sc.materials.size() == 1u + static_cast<size_t>(rt::kSignSlotCount) * 2u, "128 sign materials added");
+        require(std::fabs(sign_sc.materials[0].tex_rect.w - static_cast<float>(old_h) / static_cast<float>(sign_sc.atlas_height)) < 1e-4f,
+                "existing atlas material V-rect rescaled");
+        sign_sc.instances.push_back(rt::GpuInstance{{16.1f, 0.0f, 11.4f, 1.0f}, {1.0f, 0.0f, 10.0f, -1.0f}});
+        sign_sc.instances.push_back(rt::GpuInstance{{16.1f, 0.0f, 11.4f, 1.0f}, {0.0f, 1.0f, 20.0f, -1.0f}});
+        rt::StreetSignCache scache;
+        require(rt::update_scene_street_signs(sign_sc, rli, scache), "update_scene_street_signs assigns instances");
+        const int ov0 = static_cast<int>(sign_sc.instances[0].rot_blas.w + 0.5f);
+        const int ov1 = static_cast<int>(sign_sc.instances[1].rot_blas.w + 0.5f);
+        require(ov0 >= sign_sc.sign_mat_base && ov0 < sign_sc.sign_mat_base + rt::kSignSlotCount,
+                "cantilever sign uses LED backlit slot material");
+        require(ov1 >= sign_sc.sign_mat_base + rt::kSignSlotCount && ov1 < sign_sc.sign_mat_base + rt::kSignSlotCount * 2,
+                "pole sign uses reflective slot material");
+        std::printf("[test] Dynamic 3D street signs OK (atlas=%dx%d base_mat=%d cant_ov=%d pole_ov=%d)\n",
+                    sign_sc.atlas_width, sign_sc.atlas_height, sign_sc.sign_mat_base, ov0, ov1);
+
+        // Test exact 3D BVH+TLAS primary-ray road occlusion picking (both interleaved & split triangle buffers)
+        auto make_tri = [](const rt::Vec3& a, const rt::Vec3& b, const rt::Vec3& c, int mat_idx) {
+            const rt::Vec3 e1 = b - a;
+            const rt::Vec3 e2 = c - a;
+            const rt::Vec3 n = rt::normalize(rt::cross(e1, e2));
+            return rt::GpuTriangle{
+                {a.x, a.y, a.z, 0.0f},
+                {e1.x, e1.y, e1.z, 0.0f},
+                {e2.x, e2.y, e2.z, 0.0f},
+                {n.x, n.y, n.z, 0.0f},
+                {n.x, n.y, n.z, 0.0f},
+                {n.x, n.y, n.z, 0.0f},
+                {static_cast<float>(mat_idx), 0.0f, 0.0f, 0.0f},
+            };
+        };
+        // Straight-down hit onto ground near known anchor vs occluded center under slab
+        rt::Vec3 road_pt{16.1f, 0.0f, 11.4f};
+        for (const auto& a : rli.anchors()) {
+            if (a.name_idx == nr.primary_name_idx) { road_pt = {a.x, 0.0f, a.z}; break; }
+        }
+        rt::Scene occ2;
+        occ2.ground_mat_index = 0;
+        occ2.triangles.push_back(make_tri({road_pt.x - 2.0f, 0.0f, road_pt.z + 2.0f},
+                                          {road_pt.x + 2.0f, 0.0f, road_pt.z + 2.0f},
+                                          {road_pt.x + 2.0f, 0.0f, road_pt.z - 2.0f}, 0));
+        occ2.triangles.push_back(make_tri({road_pt.x - 2.0f, 0.0f, road_pt.z + 2.0f},
+                                          {road_pt.x + 2.0f, 0.0f, road_pt.z - 2.0f},
+                                          {road_pt.x - 2.0f, 0.0f, road_pt.z - 2.0f}, 0));
+        // Slab covering ONLY the right half (x >= road_pt.x) so left ray is unobstructed and center/right is blocked
+        occ2.triangles.push_back(make_tri({road_pt.x, 0.5f, road_pt.z + 1.0f},
+                                          {road_pt.x + 1.0f, 0.5f, road_pt.z + 1.0f},
+                                          {road_pt.x + 1.0f, 0.5f, road_pt.z - 1.0f}, 1));
+        occ2.triangles.push_back(make_tri({road_pt.x, 0.5f, road_pt.z + 1.0f},
+                                          {road_pt.x + 1.0f, 0.5f, road_pt.z - 1.0f},
+                                          {road_pt.x, 0.5f, road_pt.z - 1.0f}, 1));
+        occ2.rebuild_acceleration(true);
+
+        rt::OrbitCamera oc_cam{};
+        oc_cam.target = {road_pt.x - 0.01f, 0.0f, road_pt.z};
+        oc_cam.yaw = 0.0f; oc_cam.pitch = 1.45f; oc_cam.distance = 2.0f; oc_cam.fov_deg = 45.0f;
+        const auto h_unocc = occ2.raycast_primary({road_pt.x - 0.01f, 2.0f, road_pt.z}, {0.0f, -1.0f, 0.0f});
+        const auto h_occ = occ2.raycast_primary({road_pt.x + 0.01f, 2.0f, road_pt.z}, {0.0f, -1.0f, 0.0f});
+        require(h_unocc.hit && h_unocc.is_tri && h_unocc.mat_idx == 0, "unobstructed ray hits road ground");
+        require(h_occ.hit && h_occ.is_tri && h_occ.mat_idx == 1, "obstructed ray hits occluding building");
+        require(rli.pick_road_at_screen_pos(640.0f, 360.0f, oc_cam, vp, ground, &occ2) != UINT32_MAX,
+                "unobstructed pick returns road");
+        oc_cam.target = {road_pt.x + 0.01f, 0.0f, road_pt.z};
+        require(rli.pick_road_at_screen_pos(640.0f, 360.0f, oc_cam, vp, ground, &occ2) == UINT32_MAX,
+                "obstructed pick returns UINT32_MAX");
+
+        // Verify Wasm split tri_geom_cache + tri_shade_cache path (triangles cleared)
+        occ2.tri_geom_cache.resize(occ2.triangles.size());
+        occ2.tri_shade_cache.resize(occ2.triangles.size());
+        for (size_t i = 0u; i < occ2.triangles.size(); ++i) {
+            const auto& t = occ2.triangles[i];
+            occ2.tri_geom_cache[i] = {t.v0_u0, t.e1_v0, t.e2_u1};
+            occ2.tri_shade_cache[i] = {t.n0_v1, t.n1_u2, t.n2_v2, t.mat_pad};
+        }
+        occ2.triangles.clear();
+        const auto hs_unocc = occ2.raycast_primary({road_pt.x - 0.01f, 2.0f, road_pt.z}, {0.0f, -1.0f, 0.0f});
+        const auto hs_occ = occ2.raycast_primary({road_pt.x + 0.01f, 2.0f, road_pt.z}, {0.0f, -1.0f, 0.0f});
+        require(hs_unocc.hit && hs_unocc.mat_idx == 0 && hs_occ.hit && hs_occ.mat_idx == 1,
+                "split tri_geom_cache/tri_shade_cache raycast matches interleaved");
+        std::printf("[test] Road occlusion pick OK (interleaved + split BVH verified)\n");
     }
 
     std::printf("ALL TESTS PASSED\n");

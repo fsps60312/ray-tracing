@@ -567,17 +567,108 @@ def _gen_pedestrian_signal_post(out_dir: pathlib.Path) -> int:
 
 def _gen_street_sign_blade(out_dir: pathlib.Path) -> int:
     ob = _new_ob()
-    # Emerald green reflective street-name sign plate (2.1 m wide x 0.46 m tall, facing -X)
-    _add_box_bounds(ob, "prop_white", -0.0003, 0.0003, -0.0023, 0.0023, -0.0105, 0.0105)
-    _add_box_bounds(ob, "prop_sign_green", -0.0004, 0.0004, -0.0020, 0.0020, -0.0102, 0.0102)
-    # Crisp white graphic glyph bars (suggesting road name + section text cleanly)
-    for gz0, gz1 in ((-0.0080, -0.0052), (-0.0044, -0.0014), (-0.0006, 0.0024), (0.0034, 0.0078)):
-        ob.add_quad("prop_white", (-0.0005, 0.0003, gz0), (-0.0005, 0.0003, gz1), (-0.0005, 0.0012, gz1), (-0.0005, 0.0012, gz0), normal=(-1, 0, 0))
-    ob.add_quad("prop_white", (-0.0005, -0.0011, -0.0068), (-0.0005, -0.0011, 0.0068), (-0.0005, -0.0005, 0.0068), (-0.0005, -0.0005, -0.0068), normal=(-1, 0, 0))
-    # Mounting pipe clamps
-    for cz in (-0.0060, 0.0060):
-        _add_box_bounds(ob, "prop_galvanized", -0.0006, 0.0008, 0.0020, 0.0034, cz - 0.0005, cz + 0.0005)
-    return ob.write(out_dir / "street_sign_blade.obj", "Taipei emerald-green reflective street-name sign plate (faces -X)")
+    # Taipei double-sided cantilever LED backlit aluminum lightbox frame (1.90 m wide x 0.50 m tall x 0.11 m thick)
+    # Centered at local (0, 0.0525, -0.032) inside traffic_signal_assembly.obj so bottom clearance is 5.00 m
+    # and the cantilever arm centerline sits at local y = +0.0040 (0.0565 - 0.0525).
+    hw_x = 0.00055
+    hy = 0.0025
+    hz = 0.0095
+    frame_t = 0.00028
+    # Outer extruded galvanized aluminum perimeter housing (top, bottom, -Z tip, +Z pole side)
+    _add_box_bounds(ob, "prop_galvanized", -hw_x, hw_x, hy - frame_t, hy, -hz, hz)
+    _add_box_bounds(ob, "prop_galvanized", -hw_x, hw_x, -hy, -hy + frame_t, -hz, hz)
+    _add_box_bounds(ob, "prop_galvanized", -hw_x, hw_x, -hy, hy, -hz, -hz + frame_t)
+    _add_box_bounds(ob, "prop_galvanized", -hw_x, hw_x, -hy, hy, hz - frame_t, hz)
+    # Crisp beveled silver aluminum trim lip framing both -X and +X display faces
+    lip_h = 0.00018
+    for sx0, sx1 in ((-hw_x - 0.00004, -hw_x + 0.00002), (hw_x - 0.00002, hw_x + 0.00004)):
+        _add_box_bounds(ob, "prop_steel_bright", sx0, sx1, hy - frame_t - lip_h, hy, -hz, hz)
+        _add_box_bounds(ob, "prop_steel_bright", sx0, sx1, -hy, -hy + frame_t + lip_h, -hz, hz)
+        _add_box_bounds(ob, "prop_steel_bright", sx0, sx1, -hy, hy, -hz, -hz + frame_t + lip_h)
+        _add_box_bounds(ob, "prop_steel_bright", sx0, sx1, -hy, hy, hz - frame_t - lip_h, hz)
+    # Recessed emerald-green backing core (visible when face decal is culled or at extreme distance)
+    _add_box_bounds(ob, "prop_sign_green", -0.00048, 0.00048, -0.0022, 0.0022, -0.0092, 0.0092)
+    # Dual galvanized U-bolt pipe clamps reaching up to wrap cantilever arm centerline (y = +0.0040)
+    for cz in (-0.0062, 0.0062):
+        _add_box_bounds(ob, "prop_galvanized", -0.00060, 0.00060, hy, 0.0046, cz - 0.00055, cz + 0.00055)
+        _add_box_bounds(ob, "prop_steel_dark", -0.00145, 0.00145, 0.0034, 0.0047, cz - 0.00070, cz + 0.00070)
+    # Compact power conduit cap on the +Z inner end toward mast
+    _add_box_bounds(ob, "prop_steel_dark", -0.00045, 0.00045, -0.0007, 0.0007, hz, hz + 0.0006)
+    return ob.write(out_dir / "street_sign_blade.obj", "Taipei double-sided cantilever LED backlit street-sign lightbox frame")
+
+
+def _gen_street_sign_face(out_dir: pathlib.Path) -> int:
+    ob = _new_ob()
+    # Single-material double-sided display quad pair already positioned in traffic_signal_assembly local coords
+    # (y in [0.0503, 0.0547], z in [-0.0412, -0.0228], x = +-0.00058; 0.8 cm ahead of backing to prevent z-fighting).
+    # Inset UVs [0.005, 0.995] prevent fract() wrapping; both sides read left-to-right.
+    y0, y1 = 0.0503, 0.0547
+    z0, z1 = -0.0412, -0.0228
+    u0, u1 = 0.005, 0.995
+    v0, v1 = 0.005, 0.995
+    # Front face (-X): camera looking +X has right = +Z
+    ob.add_quad(
+        "prop_sign_green",
+        (-0.00058, y0, z0), (-0.00058, y0, z1), (-0.00058, y1, z1), (-0.00058, y1, z0),
+        (u0, v0), (u1, v0), (u1, v1), (u0, v1),
+        normal=(-1, 0, 0),
+    )
+    # Back face (+X): camera looking -X has right = -Z
+    ob.add_quad(
+        "prop_sign_green",
+        (0.00058, y0, z1), (0.00058, y0, z0), (0.00058, y1, z0), (0.00058, y1, z1),
+        (u0, v0), (u1, v0), (u1, v1), (u0, v1),
+        normal=(1, 0, 0),
+    )
+    return ob.write(out_dir / "street_sign_face.obj", "Double-sided UV-mapped cantilever street-sign display faces (single material)")
+
+
+def _gen_street_lamp_sign_frame(out_dir: pathlib.Path) -> int:
+    ob = _new_ob()
+    # Taipei projecting double-sided reflective street-name sign mounted on sidewalk lamp pole at ~3.15 m
+    # (bottom at 2.97 m, safely above Taipei's 2.2 m sidewalk clearance).
+    # Shares street_lamp_assembly.obj local coords (pole extends along +Y, lamp arm projects along -Z).
+    for cy in (0.0303, 0.0327):
+        _add_prism(ob, "prop_steel_bright", 0.0, 0.0, cy - 0.00032, cy + 0.00032, 0.00142, 0.00142, segs=10, cap_top=True)
+        # Galvanized side clamp arm linking collar to projecting sign frame
+        _add_box_bounds(ob, "prop_galvanized", -0.00032, 0.00032, cy - 0.00028, cy + 0.00028, -0.0018, -0.0010)
+    # Projecting double-sided aluminum sign frame: 1.00 m wide (z in [-0.0114, -0.0014]) x 0.36 m tall x 4.4 cm thick
+    hw_x = 0.00022
+    y0, y1 = 0.0297, 0.0333
+    z0, z1 = -0.0114, -0.0014
+    ft = 0.00018
+    _add_box_bounds(ob, "prop_steel_bright", -hw_x, hw_x, y1 - ft, y1, z0, z1)
+    _add_box_bounds(ob, "prop_steel_bright", -hw_x, hw_x, y0, y0 + ft, z0, z1)
+    _add_box_bounds(ob, "prop_steel_bright", -hw_x, hw_x, y0, y1, z0, z0 + ft)
+    _add_box_bounds(ob, "prop_steel_bright", -hw_x, hw_x, y0, y1, z1 - ft, z1)
+    # Emerald-green backing core inside frame
+    _add_box_bounds(ob, "prop_sign_green", -0.00020, 0.00020, y0 + ft, y1 - ft, z0 + ft, z1 - ft)
+    return ob.write(out_dir / "street_lamp_sign_frame.obj", "Taipei stainless-clamped projecting street-lamp sign frame (3.15 m)")
+
+
+def _gen_street_lamp_sign_face(out_dir: pathlib.Path) -> int:
+    ob = _new_ob()
+    # Single-material double-sided display quad pair matching street_lamp_sign_frame.obj local coords
+    # (y in [0.0299, 0.0331], z in [-0.0111, -0.0017], x = +-0.00028; 0.8 cm offset to prevent z-fighting).
+    y0, y1 = 0.0299, 0.0331
+    z0, z1 = -0.0111, -0.0017
+    u0, u1 = 0.005, 0.995
+    v0, v1 = 0.005, 0.995
+    # Front face (-X): right = +Z
+    ob.add_quad(
+        "prop_sign_green",
+        (-0.00028, y0, z0), (-0.00028, y0, z1), (-0.00028, y1, z1), (-0.00028, y1, z0),
+        (u0, v0), (u1, v0), (u1, v1), (u0, v1),
+        normal=(-1, 0, 0),
+    )
+    # Back face (+X): right = -Z
+    ob.add_quad(
+        "prop_sign_green",
+        (0.00028, y0, z1), (0.00028, y0, z0), (0.00028, y1, z0), (0.00028, y1, z1),
+        (u0, v0), (u1, v0), (u1, v1), (u0, v1),
+        normal=(1, 0, 0),
+    )
+    return ob.write(out_dir / "street_lamp_sign_face.obj", "Double-sided UV-mapped street-lamp sign display faces (single material)")
 
 
 def _gen_street_lamp_pole(out_dir: pathlib.Path) -> int:
@@ -1244,8 +1335,11 @@ def generate_prop_library(out_dir: pathlib.Path) -> dict[str, int]:
         ("signal_lens.obj", _gen_signal_lens),
         ("pedestrian_signal_post.obj", _gen_pedestrian_signal_post),
         ("street_sign_blade.obj", _gen_street_sign_blade),
+        ("street_sign_face.obj", _gen_street_sign_face),
         ("street_lamp_pole.obj", _gen_street_lamp_pole),
         ("street_lamp_arm.obj", _gen_street_lamp_arm),
+        ("street_lamp_sign_frame.obj", _gen_street_lamp_sign_frame),
+        ("street_lamp_sign_face.obj", _gen_street_lamp_sign_face),
         ("bollard_post.obj", _gen_bollard_post),
         ("tactile_tile_unit.obj", _gen_tactile_tile_unit),
         ("zebra_stripe_unit.obj", _gen_zebra_stripe_unit),
@@ -1304,7 +1398,7 @@ def generate_prop_library(out_dir: pathlib.Path) -> dict[str, int]:
             ("signal_lens.obj", -0.0021, 0.0528, -0.0688, 0.0, 1.0, "prop_signal_red"),
             ("signal_lens.obj", -0.0021, 0.0528, -0.0640, 0.0, 1.0, ""),
             ("signal_lens.obj", -0.0021, 0.0528, -0.0592, 0.0, 1.0, ""),
-            ("street_sign_blade.obj", 0.0, 0.0532, -0.030, 0.0, 1.0, ""),
+            ("street_sign_blade.obj", 0.0, 0.0525, -0.032, 0.0, 1.0, ""),
         ]),
     )
     for out_name, comment, parts in assemblies:

@@ -64,6 +64,14 @@
     detailLodTier: 3,
     detailResCurrent: 0,
     detailRings: createEmptyDetailRings(),
+    decalRings: createEmptyDecalRings(),
+    decalsEnabled: false,
+    signAtlasY0: -1,
+    signMatBase: -1,
+    signCantileverRoot: -1,
+    signPoleRoot: -1,
+    signAtlasDirtyTiles: [],
+    instBufDirty: false,
     triBudget: 1050000,
     geoDirty: true,
     lastMoveAt: 0,
@@ -144,8 +152,20 @@
     state.groundMatIndex = (typeof sc.groundMatIndex === "number") ? sc.groundMatIndex : -1;
     state.detailRings = sc.detailRings ? sc.detailRings.map(r => ({
       w: r.w, h: r.h, data: r.data, uvRect: r.uvRect.slice(),
-      resCurrent: r.resCurrent, centerXZ: r.centerXZ.slice(), dirty: true
+      worldRect: r.worldRect ? r.worldRect.slice() : [0, 0, 0, 0],
+      resCurrent: r.resCurrent, centerXZ: r.centerXZ.slice(),
+      baseVersion: r.baseVersion || 0,
+      dirty: true
     })) : createEmptyDetailRings();
+    state.decalRings = createEmptyDecalRings();
+    state.decalsEnabled = false;
+    state.signAtlasY0 = (typeof sc.signAtlasY0 === "number") ? sc.signAtlasY0 : -1;
+    state.signMatBase = (typeof sc.signMatBase === "number") ? sc.signMatBase : -1;
+    state.signCantileverRoot = (typeof sc.signCantileverRoot === "number") ? sc.signCantileverRoot : -1;
+    state.signPoleRoot = (typeof sc.signPoleRoot === "number") ? sc.signPoleRoot : -1;
+    state.signAtlasDirtyTiles = [];
+    state.instBufDirty = false;
+    if (typeof rtResetStreetSignCache === "function") rtResetStreetSignCache();
     state.detailMatIndex = (typeof sc.detailMatIndex === "number") ? sc.detailMatIndex : -1;
     state.detailLodTier = (typeof sc.detailLodTier === "number") ? sc.detailLodTier : DETAIL_RING_COUNT;
     state.detailResCurrent = sc.detailResCurrent || 0;
@@ -171,6 +191,11 @@
       state.instCount = pp.instCount || 0;
       state.tlasRoot = (typeof pp.tlasRoot === "number") ? pp.tlasRoot : -1;
       state.atlas = pp.atlas;
+      if (state.signAtlasY0 >= 0 && typeof ensureRoadLabelsLoaded === "function") {
+        ensureRoadLabelsLoaded().then(() => {
+          if (typeof rtUpdateStreetSigns === "function") rtUpdateStreetSigns();
+        }).catch(() => {});
+      }
       state.geoDirty = true;
       syncSliders();
       return;

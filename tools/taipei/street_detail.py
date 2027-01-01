@@ -383,13 +383,15 @@ def build_street_detail_obj(
                     if not inside_building(bx, bz) and not cam_blocked(bx, bz, 0.008):
                         place("bollard_post.obj", bx, arm_sw_y(bx, bz, ap, arm.hw_class), bz)
 
-            # Composite cantilever traffic signal assembly (+ glowing red lens & emerald street sign)
+            # Composite cantilever traffic signal assembly (+ glowing red lens & double-sided LED street sign)
             s_pole = s_xw1 + 0.020
             t_pole = hw + 0.016
             px = cx + ux * s_pole + rx * t_pole
             pz = cz + uz * s_pole + rz * t_pole
             if not inside_building(px, pz) and not cam_blocked(px, pz, 0.014) and claim_spot(px, pz, 0.04):
-                place("traffic_signal_assembly.obj", px, arm_sw_y(px, pz, ap, arm.hw_class), pz, rot_y=rot_sig)
+                y_sig = arm_sw_y(px, pz, ap, arm.hw_class)
+                place("traffic_signal_assembly.obj", px, y_sig, pz, rot_y=rot_sig)
+                place("street_sign_face.obj", px, y_sig, pz, rot_y=rot_sig)
 
             # Opposite pedestrian countdown/stop signal post on -r corner
             ppx = cx + ux * (s_xw1 + 0.014) - rx * (hw + 0.012)
@@ -535,7 +537,12 @@ def build_street_detail_obj(
                         lx = px + rx * side * (hw + 0.017)
                         lz = pz + rz * side * (hw + 0.017)
                         if not inside_building(lx, lz) and not in_any_carriageway(lx, lz, 0.004) and not cam_blocked(lx, lz, 0.015) and claim_spot(lx, lz, 0.055):
-                            place("street_lamp_assembly.obj", lx, mesh_y(lx, lz) + lift + sw_h, lz, rot_y=_rot_neg_z(-side * rx, -side * rz))
+                            ly_lamp = mesh_y(lx, lz) + lift + sw_h
+                            rot_lamp = _rot_neg_z(-side * rx, -side * rz)
+                            place("street_lamp_assembly.obj", lx, ly_lamp, lz, rot_y=rot_lamp)
+                            if rw.hw_class >= 2 and (step_i % 3 == 0) and side == (1.0 if ((step_i // 3) & 1) == 0 else -1.0):
+                                place("street_lamp_sign_frame.obj", lx, ly_lamp, lz, rot_y=rot_lamp)
+                                place("street_lamp_sign_face.obj", lx, ly_lamp, lz, rot_y=rot_lamp)
                     if has_med and (step_i % 2 == 0) and claim_spot(px, pz, 0.06):
                         place("street_lamp_median_assembly.obj", px, mesh_y(px, pz) + lift + 0.0035, pz, rot_y=_rot_neg_z(rx, rz))
                     step_i += 1

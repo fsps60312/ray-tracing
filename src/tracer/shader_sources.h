@@ -413,8 +413,10 @@ bool is_occluded(vec3 ro, vec3 rd) {
     return false;
 }
 float g_first_hit_t = 1e20;
+bool g_first_hit_is_decal = false;
 vec3 trace_ray(vec3 ro, vec3 rd, inout uint rng) {
     g_first_hit_t = 1e20;
+    g_first_hit_is_decal = false;
     vec3 throughput = vec3(1.0);
     vec3 radiance = vec3(0.0);
     bool allow_sun_disc = true;
@@ -669,6 +671,7 @@ vec3 trace_ray(vec3 ro, vec3 rd, inout uint rng) {
 
         if (bounce == 0) {
             g_first_hit_t = (best_t < 1e29) ? best_t : 1e20;
+            g_first_hit_is_decal = is_tri && u_detail_mat >= 0 && hit_idx == u_detail_mat && best_t < 1e15;
         }
 
         if (hit_idx < 0) {
@@ -1008,7 +1011,8 @@ void main() {
 
     uint d_bits = texelFetch(u_prev_depth, prev_px, 0).r;
     if (d_bits == 0x7F800000u) return;
-    float d = uintBitsToFloat(d_bits);
+    bool is_decal = (d_bits & 1u) != 0u;
+    float d = uintBitsToFloat(d_bits & 0xFFFFFFFEu);
 
     vec2 prev_uv = (vec2(prev_px) + 0.5) / vec2(float(u_width), float(u_height));
     vec2 pndc = prev_uv * 2.0 - 1.0;
@@ -1044,7 +1048,8 @@ void main() {
     ivec2 new_px = ivec2(cur_uv * vec2(float(u_width), float(u_height)));
     if (new_px.x < 0 || new_px.x >= u_width || new_px.y < 0 || new_px.y >= u_height) return;
 
-    uint new_d_bits = is_sky ? floatBitsToUint(1e20) : floatBitsToUint(new_d);
+    uint new_d_bits = (is_sky ? floatBitsToUint(1e20) : floatBitsToUint(new_d)) & 0xFFFFFFFEu;
+    if (is_decal && !is_sky) new_d_bits |= 1u;
     uint old_d_bits = imageAtomicMin(u_cur_depth, new_px, new_d_bits);
     if (new_d_bits > old_d_bits) return;
 
@@ -1092,7 +1097,9 @@ void main() {
 
     ivec2 px = clamp(ivec2(uv * vec2(float(u_width), float(u_height))),
                      ivec2(0), ivec2(u_width - 1, u_height - 1));
-    imageAtomicMin(u_depth_out, px, floatBitsToUint(g_first_hit_t));
+    uint d_packed = (floatBitsToUint(g_first_hit_t) & 0xFFFFFFFEu) |
+                    ((g_first_hit_is_decal && g_first_hit_t < 1e15) ? 1u : 0u);
+    imageAtomicMin(u_depth_out, px, d_packed);
     uint base = uint(px.y * u_width + px.x) * 4u;
     atomicAdd(accum_px[base + 0u], uint(clamp(col.r, 0.0, 20.0) * 4096.0 + 0.5));
     atomicAdd(accum_px[base + 1u], uint(clamp(col.g, 0.0, 20.0) * 4096.0 + 0.5));
@@ -1299,6 +1306,18 @@ void main() {
                     "    uvec4 accum_px[];\n"
                     "};\n"
                     "uniform sampler2D u_coarse;\n"
+                    "uniform usampler2D u_depth;\n"
+                    "uniform sampler2D u_decal_tex0;\n"
+                    "uniform sampler2D u_decal_tex1;\n"
+                    "uniform sampler2D u_decal_tex2;\n"
+                    "uniform vec4 u_decal_rect0;\n"
+                    "uniform vec4 u_decal_rect1;\n"
+                    "uniform vec4 u_decal_rect2;\n"
+                    "uniform vec4 u_cam_origin_fov;\n"
+                    "uniform vec4 u_cam_forward_aspect;\n"
+                    "uniform vec4 u_cam_right;\n"
+                    "uniform vec4 u_cam_up;\n"
+                    "uniform int u_decal_enabled;\n"
                     "uniform int u_width;\n"
                     "uniform int u_height;\n"
                     "uniform float u_exposure;\n"
@@ -1313,8 +1332,6 @@ void main() {
         float inv = 1.0 / (4096.0 * float(cur.w));
         out_rgb = vec3(cur.xyz) * inv;
     } else if (u_use_coarse != 0) {
-        // With half-res Pull-Push pyramid active, a 3x3 coalesced IDW blend handles immediate neighbors
-        // while hardware-bilinear u_coarse supplies smooth distance >= 2 fill at ~3x lower SSBO traffic.
         vec4 c_raw = textureLod(u_coarse, v_uv, 0.0);
         vec3 coarse_rgb = (c_raw.a > 1e-5) ? (c_raw.rgb / c_raw.a) : vec3(0.0);
         vec3 idw_rgb = vec3(0.0);
@@ -1339,7 +1356,6 @@ void main() {
             out_rgb = mix(coarse_rgb, idw_rgb / w_sum, clamp(w_sum * 0.65, 0.0, 1.0));
         }
     } else {
-        // Settled direct bypass (~1.8% holes): full 5x5 Shepard IDW with coalesced 128-bit reads.
         vec3 idw_rgb = vec3(0.0);
         float w_sum = 0.0;
         for (int dy = -2; dy <= 2; ++dy) {
@@ -1359,7 +1375,68 @@ void main() {
         }
         out_rgb = (w_sum > 1e-6) ? (idw_rgb / w_sum) : vec3(0.0);
     }
-    frag_color = vec4(tonemap_linear_to_srgb(out_rgb, u_exposure), 1.0);
+    vec3 srgb = tonemap_linear_to_srgb(out_rgb, u_exposure);
+    if (u_decal_enabled != 0) {
+        uint db = texelFetch(u_depth, px, 0).r;
+        if (db == 0x7F800000u) {
+            for (int dy = -1; dy <= 1; ++dy) {
+                int sy = clamp(px.y + dy, 0, u_height - 1);
+                for (int dx = -1; dx <= 1; ++dx) {
+                    int sx = clamp(px.x + dx, 0, u_width - 1);
+                    uint nb = texelFetch(u_depth, ivec2(sx, sy), 0).r;
+                    if (nb < db) db = nb;
+                }
+            }
+        }
+        if (db != 0x7F800000u && (db & 1u) != 0u) {
+            float hit_t = uintBitsToFloat(db & 0xFFFFFFFEu);
+            vec2 uv_cam = (vec2(px) + 0.5) / vec2(float(u_width), float(u_height));
+            vec2 ndc = uv_cam * 2.0 - 1.0;
+            float hh = tan(radians(u_cam_origin_fov.w) * 0.5);
+            float hw = hh * u_cam_forward_aspect.w;
+            vec3 rd = normalize(u_cam_forward_aspect.xyz +
+                                u_cam_right.xyz * (ndc.x * hw) +
+                                u_cam_up.xyz * (ndc.y * hh));
+            vec3 wp = u_cam_origin_fov.xyz + rd * hit_t;
+            vec4 dec = vec4(0.0);
+            float w_rem = 1.0;
+            if (u_decal_rect0.z > 0.0) {
+                vec2 duv = (wp.xz - u_decal_rect0.xy) * u_decal_rect0.zw;
+                if (duv.x >= 0.0 && duv.x <= 1.0 && duv.y >= 0.0 && duv.y <= 1.0) {
+                    float e = min(min(duv.x, 1.0 - duv.x), min(duv.y, 1.0 - duv.y));
+                    float fade = smoothstep(0.0, 0.06, e);
+                    vec4 s0 = textureLod(u_decal_tex0, duv, 0.0);
+                    dec += s0 * (w_rem * fade);
+                    w_rem *= (1.0 - fade);
+                }
+            }
+            if (w_rem > 0.004 && u_decal_rect1.z > 0.0) {
+                vec2 duv = (wp.xz - u_decal_rect1.xy) * u_decal_rect1.zw;
+                if (duv.x >= 0.0 && duv.x <= 1.0 && duv.y >= 0.0 && duv.y <= 1.0) {
+                    float e = min(min(duv.x, 1.0 - duv.x), min(duv.y, 1.0 - duv.y));
+                    float fade = smoothstep(0.0, 0.06, e);
+                    vec4 s1 = textureLod(u_decal_tex1, duv, 0.0);
+                    dec += s1 * (w_rem * fade);
+                    w_rem *= (1.0 - fade);
+                }
+            }
+            if (w_rem > 0.004 && u_decal_rect2.z > 0.0) {
+                vec2 duv = (wp.xz - u_decal_rect2.xy) * u_decal_rect2.zw;
+                if (duv.x >= 0.0 && duv.x <= 1.0 && duv.y >= 0.0 && duv.y <= 1.0) {
+                    float e = min(min(duv.x, 1.0 - duv.x), min(duv.y, 1.0 - duv.y));
+                    float fade = smoothstep(0.0, 0.06, e);
+                    vec4 s2 = textureLod(u_decal_tex2, duv, 0.0);
+                    dec += s2 * (w_rem * fade);
+                }
+            }
+            if (dec.a > 0.004) {
+                float lum = dot(srgb, vec3(0.299, 0.587, 0.114));
+                float shade = clamp(0.48 + lum * 1.40, 0.48, 1.15);
+                srgb = srgb * (1.0 - clamp(dec.a, 0.0, 1.0)) + clamp(dec.rgb * shade, vec3(0.0), vec3(1.0));
+            }
+        }
+    }
+    frag_color = vec4(srgb, 1.0);
 }
 )";
     return s;

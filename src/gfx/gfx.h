@@ -221,7 +221,12 @@ void gfx_blit_sparse_tonemapped(GfxContext& ctx,
                                 int fb_width,
                                 int fb_height,
                                 float exposure,
-                                bool use_coarse);
+                                bool use_coarse,
+                                const GpuTexture* depth_tex = nullptr,
+                                const GpuTexture* const decal_tex[3] = nullptr,
+                                const Vec4 decal_rect[3] = nullptr,
+                                const GpuCamera* cam = nullptr,
+                                bool decal_enabled = false);
 
 void gfx_init_ui_font(GfxContext& ctx, std::span<const uint8_t> alpha_pixels, int w, int h);
 void gfx_draw_ui(GfxContext& ctx, std::span<const UiVertex> verts, int fb_width, int fb_height);

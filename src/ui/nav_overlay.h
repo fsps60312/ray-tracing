@@ -2,7 +2,9 @@
 
 #include "scene/scene.h"
 
+#include <array>
 #include <cstdint>
+#include <span>
 #include <string>
 #include <string_view>
 #include <unordered_map>
@@ -90,9 +92,21 @@ struct ScreenSegment {
     float y1 = 0.0f;
 };
 
+struct TileRoadLabel {
+    uint32_t name_idx = 0u;
+    uint8_t hw_class = 0u;
+    float px = 0.0f;
+    float py = 0.0f;
+    float angle_rad = 0.0f;
+    float font_px = 16.0f;
+};
+
 [[nodiscard]] GeoLatLon world_xz_to_wgs84(float x, float z) noexcept;
 [[nodiscard]] int compute_cardinal_index(float heading_deg) noexcept;
 [[nodiscard]] CameraHeading compute_camera_heading(const OrbitCamera& cam) noexcept;
+[[nodiscard]] std::string normalize_ascii_punctuation(std::string_view s);
+[[nodiscard]] std::string abbreviate_taipei_road_en(std::string_view en);
+[[nodiscard]] std::string pick_ascii_road_label(const RoadName& rn);
 
 class RoadLabelIndex {
 public:
@@ -144,6 +158,29 @@ public:
                                 const NavGroundSampler& ground,
                                 std::vector<ScreenSegment>& out) const;
 
+    [[nodiscard]] uint32_t pick_road_at_world_xz(float wx, float wz, float hit_t) const;
+
+    [[nodiscard]] uint32_t pick_road_at_screen_pos(float sx, float sy,
+                                                   const OrbitCamera& cam,
+                                                   const NavViewport& vp,
+                                                   const NavGroundSampler& ground,
+                                                   const Scene* scene = nullptr) const;
+
+    [[nodiscard]] uint32_t find_road_for_sign(float wx, float wz,
+                                              float dir_x, float dir_z,
+                                              bool want_parallel) const;
+
+    void query_tile_road_labels(float wx0, float wz0, float wx1, float wz1,
+                                int tex_res, float cam_rx, float cam_rz,
+                                size_t max_labels,
+                                std::vector<TileRoadLabel>& out) const;
+
+    void query_tile_road_highlight(uint32_t name_idx,
+                                   float wx0, float wz0, float wx1, float wz1,
+                                   int tex_res,
+                                   std::vector<ScreenSegment>& out,
+                                   float& out_half_width_px) const;
+
     static constexpr float kCellSize = 2.0f; // 200 m spatial hash buckets
     [[nodiscard]] static int64_t cell_key(int cx, int cz) noexcept {
         return (static_cast<int64_t>(cx) << 32) ^ static_cast<uint32_t>(cz);
@@ -161,7 +198,57 @@ private:
     size_t line_count_ = 0u;
 };
 
+// Dynamic 3D Taipei street-name sign atlas & slot resolver (shared SSOT between C++ & Wasm).
+inline constexpr int kSignSlotW = 256;
+inline constexpr int kSignSlotH = 64;
+inline constexpr int kSignSlotCount = 64;
+
+struct SignSlotJob {
+    int slot = 0;
+    uint32_t name_idx = UINT32_MAX;
+    bool is_cantilever = true;
+};
+
+struct StreetSignCache {
+    struct Slot {
+        uint32_t name_idx = UINT32_MAX;
+        bool is_cantilever = true;
+        uint64_t last_used = 0u;
+        bool valid = false;
+    };
+    std::array<Slot, kSignSlotCount> slots{};
+    uint64_t tick = 0u;
+
+    void reset() noexcept {
+        slots.fill(Slot{});
+        tick = 0u;
+    }
+};
+
+bool ensure_street_sign_atlas(Scene& scene);
+size_t assign_street_sign_instances(std::span<GpuInstance> instances,
+                                    int cantilever_root,
+                                    int pole_root,
+                                    int sign_mat_base,
+                                    const RoadLabelIndex& roads,
+                                    StreetSignCache& cache,
+                                    std::vector<SignSlotJob>& out_dirty_slots);
+
+#ifndef __wasm__
+void rasterize_street_sign_slots(Scene& scene,
+                                 const RoadLabelIndex& roads,
+                                 const std::vector<SignSlotJob>& jobs);
+bool update_scene_street_signs(Scene& scene,
+                               const RoadLabelIndex& roads,
+                               StreetSignCache& cache);
+#endif
+
 #if !defined(RT_NAV_NO_UI) && !defined(__wasm__)
+bool update_road_texture_overlay(Scene& scene,
+                                 const RoadLabelIndex& roads,
+                                 bool enabled,
+                                 uint32_t hovered_nid);
+
 void draw_nav_overlay(UiContext& ui,
                       const Scene& scene,
                       std::string_view scene_name,
@@ -169,7 +256,8 @@ void draw_nav_overlay(UiContext& ui,
                       const RoadLabelIndex* roads,
                       int fb_width,
                       int fb_height,
-                      float left_panel_right_x = 344.0f);
+                      float left_panel_right_x = 344.0f,
+                      uint32_t hovered_nid = UINT32_MAX);
 #endif
 
 } // namespace rt

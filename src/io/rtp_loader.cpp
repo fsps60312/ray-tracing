@@ -502,6 +502,7 @@ std::optional<Scene> load_rtp_bytes(std::span<const uint8_t> bytes,
     }
 
     scene.blueprint = std::move(bp);
+    scene.detect_sign_blases();
     if (build_initial_lod) {
         scene.rebuild_adaptive_lod(scene.tri_budget);
     }
