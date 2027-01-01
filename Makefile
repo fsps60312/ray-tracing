@@ -58,6 +58,7 @@ CORE_SRCS := \
 	src/main.cpp \
 	src/gfx/gfx_gl.cpp \
 	src/ui/ui.cpp \
+	src/ui/nav_overlay.cpp \
 	$(SCENE_IO_SRCS) \
 	src/tracer/gpu_tracer.cpp \
 	src/tracer/cpu_tracer.cpp
@@ -136,7 +137,7 @@ endif
 WASM_FLAGS := -std=c++23 -O3 -fno-math-errno -fno-exceptions -fno-rtti -msimd128 -mbulk-memory -mnontrapping-fptoint -msign-ext -flto -ffunction-sections -fdata-sections -Wall -Wextra -Wshadow -Wconversion -Wsign-conversion -Wnull-dereference -Werror=return-type $(DEPFLAGS) -Isrc
 WASM_LDFLAGS := -mexec-model=reactor -flto -Wl,-z,stack-size=1048576 -Wl,--gc-sections -Wl,--strip-all -Wl,--initial-memory=2097152 -Wl,--max-memory=2147483648
 
-.PHONY: all win linux test test-san test-wasm test-web render-cli render-cli-win pack-rtb render-examples render-video taipei-fetch taipei-showcase taipei-full wasm web dashboard check-version check-docs check-all check clean
+.PHONY: all win linux test test-san test-wasm test-web render-cli render-cli-win pack-rtb render-examples render-video taipei-fetch taipei-showcase taipei-full taipei-road-labels wasm web dashboard check-version check-docs check-all check clean
 
 all: win
 
@@ -191,15 +192,23 @@ build/raytracer.exe: $(WIN_OBJS)
 	$(WIN_CXX) $(WIN_OBJS) -o $@ $(WIN_LDFLAGS) $(WIN_LIBS)
 	@echo "[win] Done: $@"
 
-build/test_cpu_tracer: $(TEST_OBJS)
+build/test_cpu_tracer: $(TEST_OBJS) build/obj/linux/tests/nav_overlay_noui.o
 	@mkdir -p $(dir $@)
 	@echo "[test] Linking $@..."
-	$(CXX_LINUX) $(TEST_OBJS) -o $@ $(TEST_LIBS)
+	$(CXX_LINUX) $(TEST_OBJS) build/obj/linux/tests/nav_overlay_noui.o -o $@ $(TEST_LIBS)
 
-build/test_cpu_tracer_san: $(SAN_OBJS)
+build/test_cpu_tracer_san: $(SAN_OBJS) build/obj/san/tests/nav_overlay_noui.o
 	@mkdir -p $(dir $@)
 	@echo "[test-san] Linking $@..."
-	$(CXX_LINUX) $(SAN_OBJS) -o $@ -fsanitize=address,undefined $(TEST_LIBS)
+	$(CXX_LINUX) $(SAN_OBJS) build/obj/san/tests/nav_overlay_noui.o -o $@ -fsanitize=address,undefined $(TEST_LIBS)
+
+build/obj/linux/tests/nav_overlay_noui.o: src/ui/nav_overlay.cpp
+	@mkdir -p $(dir $@)
+	$(CXX_LINUX) $(COMMON_FLAGS) -DRT_NAV_NO_UI -c $< -o $@
+
+build/obj/san/tests/nav_overlay_noui.o: src/ui/nav_overlay.cpp
+	@mkdir -p $(dir $@)
+	$(CXX_LINUX) $(SAN_FLAGS) -DRT_NAV_NO_UI -c $< -o $@
 
 build/render_cli: $(RENDER_CLI_OBJS)
 	@mkdir -p $(dir $@)
@@ -268,6 +277,9 @@ taipei-full: pack-rtb
 	$(PYTHON) tools/taipei/build_city.py --profile full --out-dir build/taipei --scene-out build/taipei/taipei_city.scene
 	./build/pack_rtb --rtp build/taipei/taipei_city.scene build/taipei/taipei_city.rtp
 	$(PYTHON) tools/compress_rtb.py build/taipei/taipei_city.rtp
+
+taipei-road-labels:
+	$(PYTHON) tools/taipei/build_road_labels.py
 
 preview-taipei-views: render-cli
 	$(PYTHON) tools/render_views.py --config assets/scenes/taipei_views.json --profile preview --all

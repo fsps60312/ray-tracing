@@ -52,4 +52,11 @@ bool ui_checkbox(UiContext& ui, std::string_view label, bool& value);
 bool ui_slider_float(UiContext& ui, std::string_view label, float& value, float min_v, float max_v);
 bool ui_slider_int(UiContext& ui, std::string_view label, int& value, int min_v, int max_v);
 
+// Non-interactive HUD drawing primitives (do not block viewport mouse input)
+void ui_draw_rect(UiContext& ui, float x, float y, float w, float h,
+                  float r, float g, float b, float a);
+void ui_draw_text(UiContext& ui, std::string_view text, float x, float y,
+                  float scale, float r, float g, float b, float a = 1.0f);
+void ui_draw_badge(UiContext& ui, float cx, float bottom_y, std::string_view text, float scale = 1.25f);
+
 } // namespace rt

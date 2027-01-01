@@ -46,6 +46,7 @@
       const idleMs = state.lastMoveAt > 0 ? (now - state.lastMoveAt) : 1000;
       wasmStepLod(state, nav, idleMs, false);
       wasmStepGroundDetail(state, nav, idleMs, false);
+      if (state.overlayEnabled) updateNavOverlay(false);
       if (!backend.canRender || backend.canRender()) {
         backend.render(backend.supportsAdaptive && state.adaptive60 ? false : nav);
         fpsFrames++;

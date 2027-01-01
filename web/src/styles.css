@@ -252,6 +252,139 @@
   .rt-app .rt-toast.rt-toast-show {
     opacity: 1;
   }
+  .rt-app .rt-stage:fullscreen,
+  .rt-app .rt-stage:-webkit-full-screen,
+  .rt-app .rt-stage.rt-pseudo-fs {
+    width: 100vw;
+    height: 100vh;
+    aspect-ratio: auto;
+    background: #070a10;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+  }
+  .rt-app .rt-stage.rt-pseudo-fs {
+    position: fixed;
+    inset: 0;
+    z-index: 99999;
+  }
+  .rt-app .rt-stage:fullscreen .rt-canvas,
+  .rt-app .rt-stage:-webkit-full-screen .rt-canvas,
+  .rt-app .rt-stage.rt-pseudo-fs .rt-canvas {
+    width: 100%;
+    height: 100%;
+    object-fit: contain;
+  }
+  .rt-app .rt-hud-sep {
+    width: 1px;
+    height: 22px;
+    margin: 0 3px;
+    background: rgba(148, 163, 184, 0.35);
+  }
+  .rt-app .rt-hud-toggle[aria-pressed="true"],
+  .rt-app .rt-speed-btn[aria-pressed="true"] {
+    background: rgba(23, 88, 118, 0.92);
+    color: #bae6fd;
+    box-shadow: inset 0 0 0 1px rgba(125, 211, 252, 0.65);
+  }
+  .rt-app .rt-nav-overlay {
+    position: absolute;
+    top: 10px;
+    left: 10px;
+    display: flex;
+    flex-direction: column;
+    gap: 3px;
+    padding: 7px 10px;
+    max-width: min(360px, calc(100% - 20px));
+    border-radius: 8px;
+    background: rgba(11, 14, 20, 0.78);
+    border: 1px solid rgba(58, 74, 102, 0.85);
+    backdrop-filter: blur(6px);
+    color: #e6edf5;
+    font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+    font-variant-numeric: tabular-nums;
+    font-size: 11.5px;
+    line-height: 1.35;
+    pointer-events: none;
+    z-index: 2;
+  }
+  .rt-app .rt-nav-row {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+  }
+  .rt-app .rt-compass {
+    flex-shrink: 0;
+  }
+  .rt-app .rt-compass-ring {
+    fill: rgba(15, 23, 42, 0.75);
+    stroke: rgba(148, 163, 184, 0.55);
+    stroke-width: 1.2;
+  }
+  .rt-app .rt-compass-n {
+    fill: #7dd3fc;
+    font-size: 7.5px;
+    font-weight: 700;
+    font-family: ui-sans-serif, system-ui, sans-serif;
+  }
+  .rt-app .rt-compass-tip {
+    fill: #f87171;
+  }
+  .rt-app .rt-compass-tail {
+    fill: #cbd5e1;
+  }
+  .rt-app .rt-nav-heading {
+    font-weight: 700;
+    font-size: 12px;
+    color: #f1f5f9;
+  }
+  .rt-app .rt-nav-pos {
+    color: #cbd5e1;
+  }
+  .rt-app .rt-nav-road {
+    color: #7dd3fc;
+    font-weight: 600;
+    white-space: normal;
+    word-break: break-word;
+  }
+  .rt-app .rt-nav-road-en {
+    display: block;
+    font-size: 10.5px;
+    font-weight: 400;
+    color: #bae6fd;
+  }
+  .rt-app .rt-road-labels {
+    position: absolute;
+    inset: 0;
+    overflow: hidden;
+    pointer-events: none;
+    z-index: 1;
+  }
+  .rt-app .rt-road-pin {
+    position: absolute;
+    left: 0;
+    top: 0;
+    display: none;
+    flex-direction: column;
+    align-items: center;
+    transform: translate(-50%, -100%);
+    padding: 2px 7px;
+    border-radius: 5px;
+    background: rgba(11, 14, 20, 0.76);
+    border: 1px solid rgba(125, 211, 252, 0.42);
+    color: #f8fafc;
+    font-size: 11px;
+    font-weight: 600;
+    line-height: 1.2;
+    white-space: nowrap;
+    text-shadow: 0 1px 2px rgba(0, 0, 0, 0.8);
+    will-change: transform;
+  }
+  .rt-app .rt-road-pin-en {
+    font-size: 9.5px;
+    font-weight: 400;
+    color: #bae6fd;
+  }
   .rt-file-hidden {
     display: none;
   }

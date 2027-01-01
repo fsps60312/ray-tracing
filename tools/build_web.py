@@ -55,6 +55,7 @@ JS_ORDER = [
     "wasm_bridge.js",
     "scenes.js",
     "app.js",
+    "overlay.js",
     "obj_loader.js",
     "camera_script.js",
     "controls.js",

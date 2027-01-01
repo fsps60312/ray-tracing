@@ -224,7 +224,81 @@ function buildBodyHarness(mode, cfg) {
 
       await captureShot("wasm_taipei_overview.png");
 
-      // Replay Taipei Street camera JSON via file-input DataTransfer (tests Wasm CameraScript + Worker LOD + 3-ring ground)
+      // Test Navigation / Road Overlay ON at Taipei Overview (assert real road name + compass + GPS + projected pins)
+      const overlayBtn = document.querySelector('[data-role="overlay-btn"]');
+      const navOv = document.querySelector('[data-role="nav-overlay"]');
+      const navHeading = document.querySelector('[data-role="nav-heading"]');
+      const navPos = document.querySelector('[data-role="nav-pos"]');
+      const navRoad = document.querySelector('[data-role="nav-road"]');
+      if (!overlayBtn || !navOv) throw new Error("Missing overlay button or nav-overlay element");
+      overlayBtn.click();
+      const od = Date.now() + 8000;
+      let visiblePins = 0;
+      while (Date.now() < od) {
+        visiblePins = Array.from(document.querySelectorAll(".rt-road-pin")).filter((el) => el.style.display !== "none").length;
+        const rTxt = (navRoad.textContent || "").trim();
+        if (visiblePins > 0 && rTxt && !rTxt.includes("Loading") && rTxt !== "Taipei City") break;
+        await sleep(150);
+      }
+      out.overlayOverview = {
+        visible: getComputedStyle(navOv).display !== "none",
+        heading: (navHeading.textContent || "").trim(),
+        pos: (navPos.textContent || "").trim(),
+        road: (navRoad.textContent || "").trim(),
+        visiblePins,
+      };
+      if (!out.overlayOverview.visible) throw new Error("Overlay failed to become visible");
+      if (!out.overlayOverview.pos.includes("\u00b0N") || !out.overlayOverview.pos.includes("\u00b0E")) {
+        throw new Error("Overlay position missing Taipei GPS coordinates: " + out.overlayOverview.pos);
+      }
+      await log("Overlay ON (overview): " + out.overlayOverview.heading + " | " + out.overlayOverview.road + " | pins=" + visiblePins);
+
+      // Test Fullscreen toggle ON -> OFF (accepts native fullscreen or pseudo-fullscreen fallback)
+      const fsBtn = document.querySelector('[data-role="fullscreen-btn"]');
+      const stageEl = document.querySelector('[data-role="stage"]');
+      if (!fsBtn || !stageEl) throw new Error("Missing fullscreen button or stage element");
+      fsBtn.click();
+      await sleep(250);
+      const fsActive = document.fullscreenElement === stageEl || stageEl.classList.contains("rt-pseudo-fs");
+      const fsPressedOn = fsBtn.getAttribute("aria-pressed") === "true";
+      fsBtn.click();
+      await sleep(250);
+      const fsExited = document.fullscreenElement !== stageEl && !stageEl.classList.contains("rt-pseudo-fs");
+      out.fullscreen = { activated: fsActive, pressedOn: fsPressedOn, exited: fsExited };
+      if (!fsActive || !fsExited) {
+        throw new Error("Fullscreen toggle check failed: " + JSON.stringify(out.fullscreen));
+      }
+      await log("Fullscreen toggle OK: " + JSON.stringify(out.fullscreen));
+
+      // Test inverted 1-finger touch rotation vs mouse drag
+      const canvasEl = document.querySelector(".rt-canvas");
+      const getHeadingDeg = () => {
+        const m = /(\\d{3})\\u00b0/.exec(navHeading.textContent || "");
+        return m ? parseInt(m[1], 10) : -1;
+      };
+      const wrapDiff = (a, b) => { let d = a - b; while (d > 180) d -= 360; while (d < -180) d += 360; return d; };
+      const dragCanvas = async (pointerType, dx) => {
+        const r = canvasEl.getBoundingClientRect();
+        const x0 = r.left + r.width * 0.5, y0 = r.top + r.height * 0.5;
+        canvasEl.dispatchEvent(new PointerEvent("pointerdown", { pointerId: 77, pointerType, clientX: x0, clientY: y0, bubbles: true }));
+        canvasEl.dispatchEvent(new PointerEvent("pointermove", { pointerId: 77, pointerType, clientX: x0 + dx, clientY: y0, bubbles: true }));
+        canvasEl.dispatchEvent(new PointerEvent("pointerup", { pointerId: 77, pointerType, clientX: x0 + dx, clientY: y0, bubbles: true }));
+        await sleep(160);
+      };
+      const h0 = getHeadingDeg();
+      await dragCanvas("touch", 60);
+      const hTouch = getHeadingDeg();
+      await dragCanvas("mouse", 60);
+      const hMouse = getHeadingDeg();
+      const dTouch = wrapDiff(hTouch, h0);
+      const dMouse = wrapDiff(hMouse, hTouch);
+      out.touchInvert = { h0, hTouch, hMouse, dTouch, dMouse };
+      if (!(dTouch !== 0 && dMouse !== 0 && Math.sign(dTouch) === -Math.sign(dMouse))) {
+        throw new Error("Touch rotation is not inverted vs mouse: " + JSON.stringify(out.touchInvert));
+      }
+      await log("Touch invert OK: " + JSON.stringify(out.touchInvert));
+
+      // Replay Taipei Street camera JSON via file-input DataTransfer (tests Wasm CameraScript + Worker LOD + 3-ring ground + street overlay)
       const streetJson = JSON.stringify({
         version: 1,
         name: "Taipei Street Replay",
@@ -257,6 +331,79 @@ function buildBodyHarness(mode, cfg) {
       await sleep(1600);
       out.stats.taipeiStreetSteady = statsEl.textContent || "";
       await log("Taipei Street replay=" + out.timings.streetReplayReadyMs + "ms | steady=\\"" + out.stats.taipeiStreetSteady + "\\"");
+
+      const stPins = Array.from(document.querySelectorAll(".rt-road-pin")).filter((el) => el.style.display !== "none");
+      out.overlayStreet = {
+        heading: (navHeading.textContent || "").trim(),
+        pos: (navPos.textContent || "").trim(),
+        road: (navRoad.textContent || "").trim(),
+        visiblePins: stPins.length,
+        pinSample: stPins.slice(0, 5).map((el) => (el.textContent || "").trim()),
+      };
+      await log("Overlay ON (street): " + out.overlayStreet.heading + " | " + out.overlayStreet.road + " | pins=" + stPins.length + " " + JSON.stringify(out.overlayStreet.pinSample));
+
+      // Composite WebGPU canvas + overlay card & projected road pins into wasm_taipei_overlay.png for visual inspection
+      if (CFG.captureShots && typeof GPUQueue !== "undefined") {
+        const bgUrl = await new Promise((resolve) => {
+          const timer = setTimeout(() => { window.__rtShotResolve = null; resolve(""); }, 3000);
+          window.__rtShotResolve = (u) => { clearTimeout(timer); resolve(u); };
+        });
+        if (bgUrl && bgUrl.startsWith("data:image/png;base64,")) {
+          const img = new Image();
+          img.src = bgUrl;
+          await new Promise((res, rej) => { img.onload = res; img.onerror = rej; });
+          const cc = document.createElement("canvas");
+          cc.width = img.width; cc.height = img.height;
+          const g = cc.getContext("2d");
+          g.drawImage(img, 0, 0);
+          const sr = stageEl.getBoundingClientRect();
+          const sx = img.width / Math.max(1, sr.width);
+          const sy = img.height / Math.max(1, sr.height);
+          // Draw projected road pins
+          g.font = "600 13px ui-sans-serif, system-ui, sans-serif";
+          g.textAlign = "center";
+          for (const el of stPins) {
+            const pr = el.getBoundingClientRect();
+            const px = (pr.left - sr.left + pr.width * 0.5) * sx;
+            const py = (pr.top - sr.top + pr.height * 0.5) * sy;
+            const zh = (el.children[0]?.textContent || "").trim();
+            const en = (el.children[1]?.textContent || "").trim();
+            const w = Math.max(g.measureText(zh).width, en ? g.measureText(en).width * 0.85 : 0) + 18;
+            const h = en ? 34 : 22;
+            g.fillStyle = "rgba(11,14,20,0.78)";
+            g.strokeStyle = "rgba(125,211,252,0.55)";
+            g.lineWidth = 1.5;
+            g.beginPath(); g.roundRect(px - w * 0.5, py - h * 0.5, w, h, 6); g.fill(); g.stroke();
+            g.fillStyle = "#f8fafc";
+            g.fillText(zh, px, en ? py - 3 : py + 4);
+            if (en) { g.fillStyle = "#bae6fd"; g.font = "400 10.5px ui-sans-serif, system-ui, sans-serif"; g.fillText(en, px, py + 11); g.font = "600 13px ui-sans-serif, system-ui, sans-serif"; }
+          }
+          // Draw top-left nav card matching wrapped HTML card
+          const zhLine = navRoad.firstChild && navRoad.firstChild.nodeType === 3 ? navRoad.firstChild.textContent : out.overlayStreet.road;
+          const enEl = navRoad.querySelector(".rt-nav-road-en");
+          const enLine = enEl ? enEl.textContent : "";
+          g.textAlign = "left";
+          g.font = "600 13px ui-monospace, monospace";
+          const cardW = Math.min(540, Math.max(410, g.measureText(zhLine).width + 32, g.measureText(out.overlayStreet.pos).width + 32, enLine ? g.measureText(enLine).width + 32 : 0));
+          const cardH = enLine ? 92 : 74;
+          g.fillStyle = "rgba(11,14,20,0.82)";
+          g.strokeStyle = "rgba(58,74,102,0.9)";
+          g.beginPath(); g.roundRect(14, 14, cardW, cardH, 10); g.fill(); g.stroke();
+          g.fillStyle = "#f1f5f9"; g.font = "700 15px ui-monospace, monospace";
+          g.fillText(out.overlayStreet.heading, 28, 36);
+          g.fillStyle = "#cbd5e1"; g.font = "400 13px ui-monospace, monospace";
+          g.fillText(out.overlayStreet.pos, 28, 56);
+          g.fillStyle = "#7dd3fc"; g.font = "600 13px ui-monospace, monospace";
+          g.fillText(zhLine, 28, 76);
+          if (enLine) { g.fillStyle = "#bae6fd"; g.font = "400 11.5px ui-monospace, monospace"; g.fillText(enLine, 28, 94); }
+          await postJson("/__bench_shot?name=wasm_taipei_overlay.png", { dataUrl: cc.toDataURL("image/png") });
+        }
+      }
+
+      // Turn overlay back OFF cleanly and confirm hidden
+      overlayBtn.click();
+      await sleep(100);
+      if (getComputedStyle(navOv).display !== "none") throw new Error("Overlay failed to hide on toggle OFF");
       await captureShot("wasm_taipei_street.png");
 
       // Export button -> JSON blob round-trip check

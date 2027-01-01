@@ -120,6 +120,67 @@
     setMoveSpeed(next.v, true, next.label);
   });
 
+  function setOverlayEnabled(enabled, announce = false) {
+    state.overlayEnabled = !!enabled;
+    if (navOverlayEl) navOverlayEl.style.display = state.overlayEnabled ? "flex" : "none";
+    if (roadLabelsEl) roadLabelsEl.style.display = state.overlayEnabled ? "block" : "none";
+    if (overlayBtn) overlayBtn.setAttribute("aria-pressed", state.overlayEnabled ? "true" : "false");
+    if (overlayChk) overlayChk.checked = state.overlayEnabled;
+    if (state.overlayEnabled) {
+      if (rtIsTaipeiScene()) ensureRoadLabelsLoaded();
+      updateNavOverlay(true);
+    }
+    if (announce) showToast(state.overlayEnabled ? "Overlay: On" : "Overlay: Off");
+  }
+  function toggleOverlay() {
+    setOverlayEnabled(!state.overlayEnabled, true);
+  }
+  if (overlayBtn) overlayBtn.addEventListener("click", () => { toggleOverlay(); canvas.focus({ preventScroll: true }); });
+  if (overlayChk) overlayChk.addEventListener("change", () => setOverlayEnabled(overlayChk.checked, false));
+
+  function isStageFullscreen() {
+    return document.fullscreenElement === stage ||
+      document.webkitFullscreenElement === stage ||
+      stage.classList.contains("rt-pseudo-fs");
+  }
+  function syncFullscreenUi() {
+    const active = isStageFullscreen();
+    if (fullscreenBtn) {
+      fullscreenBtn.setAttribute("aria-pressed", active ? "true" : "false");
+      fullscreenBtn.title = active ? "Exit Fullscreen (F / Esc)" : "Toggle Fullscreen (F)";
+      fullscreenBtn.innerHTML = active ? "&#x2715;" : "&#x26F6;";
+    }
+    if (state.overlayEnabled) updateNavOverlay(true);
+  }
+  async function toggleFullscreen() {
+    if (isStageFullscreen()) {
+      stage.classList.remove("rt-pseudo-fs");
+      try {
+        if (document.fullscreenElement && document.exitFullscreen) await document.exitFullscreen();
+        else if (document.webkitFullscreenElement && document.webkitExitFullscreen) document.webkitExitFullscreen();
+      } catch {}
+      syncFullscreenUi();
+      showToast("Fullscreen: Off");
+    } else {
+      let entered = false;
+      try {
+        if (stage.requestFullscreen) { await stage.requestFullscreen(); entered = true; }
+        else if (stage.webkitRequestFullscreen) { stage.webkitRequestFullscreen(); entered = true; }
+      } catch {
+        entered = false;
+      }
+      if (!entered) {
+        stage.classList.add("rt-pseudo-fs");
+      }
+      syncFullscreenUi();
+      showToast("Fullscreen: On");
+    }
+    canvas.focus({ preventScroll: true });
+  }
+  if (fullscreenBtn) fullscreenBtn.addEventListener("click", () => { toggleFullscreen(); });
+  document.addEventListener("fullscreenchange", syncFullscreenUi);
+  document.addEventListener("webkitfullscreenchange", syncFullscreenUi);
+
   bindRange("bounces", v => state.bounces = v | 0, v => String(v | 0), true);
   bindRange("exposure", v => state.exposure = v, v => v.toFixed(2), false);
   bindRange("fov", v => state.fov = v, v => String(Math.round(v)), true);
@@ -239,11 +300,12 @@
       }
       prevMidX = midX; prevMidY = midY; prevPinchDist = dist;
     } else if (pointers.size === 1 && (dx !== 0 || dy !== 0)) {
+      const rotSign = (e.pointerType === "touch") ? -1 : 1;
       if (pointerButtonPan) panCamera(dx, dy);
       else if (dragSel.value === "pan") panCamera(dx, dy);
       else if (dragSel.value === "zoom") zoomCamera(-dy * 0.05);
-      else if (dragSel.value === "orbit") orbitCamera(dx, dy);
-      else lookCamera(dx, dy);
+      else if (dragSel.value === "orbit") orbitCamera(dx * rotSign, dy * rotSign);
+      else lookCamera(dx * rotSign, dy * rotSign);
     }
   });
   const endPointer = e => {
@@ -277,9 +339,16 @@
   root.addEventListener("keydown", e => {
     shiftHeld = e.shiftKey; if (isTyping(e.target)) return;
     const k = e.key.toLowerCase();
-    const ok = ["arrowup","arrowdown","arrowleft","arrowright","w","a","s","d","q","e","+","=","-","_","[","]","r","n","p","c","1","2","3","4","0"].includes(k);
+    if (k === "escape" && stage.classList.contains("rt-pseudo-fs")) {
+      stage.classList.remove("rt-pseudo-fs");
+      syncFullscreenUi();
+      return;
+    }
+    const ok = ["arrowup","arrowdown","arrowleft","arrowright","w","a","s","d","q","e","+","=","-","_","[","]","r","n","p","c","o","f","1","2","3","4","0"].includes(k);
     if (!ok) return;
     if (k.startsWith("arrow") || k === "+" || k === "=" || k === "-" || k === "[" || k === "]") e.preventDefault();
+    if (k === "o") { toggleOverlay(); return; }
+    if (k === "f") { toggleFullscreen(); return; }
     if (k === "p") { toggleTour(); return; }
     if (k === "c") { exportCameraJson(); return; }
     if (k === "[" || k === "]") {

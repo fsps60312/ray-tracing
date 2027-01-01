@@ -7,6 +7,23 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.28.0] - 2027-01-01
+
+### Added
+- **Web preview fullscreen mode (`web/src/markup.html`, `web/src/styles.css`, `web/src/controls.js`):**
+  - Added fullscreen button (`⛶`) in the top-right HUD bar and `F` hotkey using the Fullscreen API (`stage.requestFullscreen()` / `webkitRequestFullscreen()`) with a Blogspot-safe CSS pseudo-fullscreen fallback (`.rt-pseudo-fs`, `Esc` to exit) and `object-fit: contain` scaling.
+- **Road name, position & direction HUD overlay in Web and C++ desktop (`tools/taipei/build_road_labels.py`, `assets/taipei/road_labels.json`, `web/src/overlay.js`, `src/ui/nav_overlay.{h,cpp}`, `src/ui/ui.{h,cpp}`, `src/platform/platform{,_linux,_win32}.{h,cpp}`, `src/main.cpp`, `tests/test_cpu_tracer.cpp`):**
+  - Added `tools/taipei/build_road_labels.py` (`make taipei-road-labels`) generating compact spatially-deduplicated `assets/taipei/road_labels.json` (`5,865` unique Taipei road/bridge names, `33,490` anchors, `764.6 KB` raw / `244.6 KB` zlib) from existing OSM road data.
+  - Web overlay (`O` hotkey, `HUD` button, `Overlay` checkbox): top-left glassmorphic card with inline SVG compass needle, cardinal/heading/pitch, world `(X, Y, Z)` + exact TWD97/TM2→WGS84 GPS (`lat°N, lon°E · Alt m`), wrapped bilingual nearest road + cross-street readout, and a pooled set of up to `12` altitude-adaptive, non-overlapping 3D-projected `.rt-road-pin` labels (lazy-fetched in standalone mode, major-road fallback offline).
+  - C++ desktop overlay (`Key::O` / `Nav Overlay (O)` checkbox): `RoadLabelIndex` spatial hash + top-right HUD card + up to `10` non-overlapping 3D-projected ASCII road name pills using non-interactive `ui_draw_rect`/`ui_draw_text`/`ui_draw_badge` helpers.
+  - Added C++ Test 20 verifying Taipei origin TWD97→WGS84 round-trip (`25.0478, 121.5170`), N/E/S/W heading cardinals, and `RoadLabelIndex` lookup.
+
+### Changed
+- **Inverted 1-finger touch rotation (`web/src/controls.js`):**
+  - Inverted 1-finger drag rotation (`dx`/`dy` sign flipped for `pointerType === "touch"` only) while keeping mouse drag, 2-finger pan/pinch, and 3-finger speed drag unchanged.
+- **Extended `tools/bench_web.mjs`:**
+  - Added automated assertions for inverted touch rotation vs. mouse drag, fullscreen toggle ON/OFF, overlay visibility/GPS/road-name/pin checks, and wrapped-card screenshot compositing (`wasm_taipei_overlay.png`).
+
 ## [0.27.0] - 2027-01-01
 
 ### Added

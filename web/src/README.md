@@ -12,6 +12,7 @@ Modular source files bundled by `tools/build_web.py` (`make web`) into the self-
 | `wasm_bridge.js` | C++23 Wasm SSOT bridge (inline Blob Web Worker for `RTB1`/`RTP1`/`RTG1`, LOD, BVH, SIMD `TriGeom`/`TriShade` split, 3-ring ground detail + main-thread instance for `CameraScript`) |
 | `camera_script.js` | Thin synchronous Wasm wrapper over `src/scene/camera_script.cpp` (`parse`/`eval`/`export`) + built-in preset tours |
 | `app.js` | DOM refs, scene state, `loadScene`, `computeCamera`, slider sync |
-| `controls.js` | Mouse, keyboard, touch, and touchpad navigation handlers |
+| `overlay.js` | Navigation HUD overlay (TWD97→WGS84 GPS, compass/heading/pitch, spatial-hashed nearest road + cross-street, pooled 3D-projected road labels) |
+| `controls.js` | Mouse, keyboard (`O` overlay, `F` fullscreen), inverted 1F touch rotation, multi-touch speed/pinch, and touchpad handlers |
 | `backend_webgpu.js` | WebGPU WGSL compute path-tracing backend (hot/cold triangle split, adaptive 60 FPS sparse Pull-Push + temporal reprojection, `inFlight < 2` backpressure) |
 | `boot.js` | WebGPU initialization (parallel Wasm compile/worker boot) and `requestAnimationFrame` loop |

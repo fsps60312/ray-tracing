@@ -11,6 +11,7 @@
 #include "scene/scene.h"
 #include "tracer/adaptive_budget.h"
 #include "tracer/tracer.h"
+#include "ui/nav_overlay.h"
 #include "ui/font8x8.h"
 
 #include <array>
@@ -858,6 +859,34 @@ int main() {
                     static_cast<double>(v_q1), static_cast<double>(v_cp),
                     static_cast<double>(v_q3), sc_wenhu->checkpoints.size(),
                     static_cast<double>(min_cruise_v), static_cast<double>(max_cruise_v));
+    }
+
+    // 20. Navigation overlay: TWD97->WGS84 inverse, heading cardinals & Taipei road label spatial index
+    {
+        const auto orig = rt::world_xz_to_wgs84(0.0f, 0.0f);
+        require(std::fabs(orig.lat - 25.0478) < 1e-4 && std::fabs(orig.lon - 121.5170) < 1e-4,
+                "Taipei Main Station origin round-trips to (25.0478, 121.5170)");
+
+        rt::OrbitCamera hc{};
+        hc.target = {0.0f, 0.0f, -1.0f};
+        hc.yaw = 0.0f; hc.pitch = 0.0f; hc.distance = 1.0f;
+        require(std::string_view(rt::compute_camera_heading(hc).cardinal) == "N", "heading N");
+        hc.target = {1.0f, 0.0f, 0.0f}; hc.yaw = -rt::kPi * 0.5f;
+        require(std::string_view(rt::compute_camera_heading(hc).cardinal) == "E", "heading E");
+        hc.target = {0.0f, 0.0f, 1.0f}; hc.yaw = rt::kPi;
+        require(std::string_view(rt::compute_camera_heading(hc).cardinal) == "S", "heading S");
+        hc.target = {-1.0f, 0.0f, 0.0f}; hc.yaw = rt::kPi * 0.5f;
+        require(std::string_view(rt::compute_camera_heading(hc).cardinal) == "W", "heading W");
+
+        rt::RoadLabelIndex rli;
+        require(rli.load_from_file("assets/taipei/road_labels.json"), "load assets/taipei/road_labels.json");
+        require(rli.name_count() > 2000u && rli.anchor_count() > 10000u, "road label index populated");
+        const auto nr = rli.find_nearest(16.1f, 11.4f);
+        require(nr.found && !nr.primary.empty() && nr.primary_dist_m < 150.0f, "nearest road near Daan found");
+        std::printf("[test] Nav overlay OK (names=%zu anchors=%zu near='%.*s' %.0fm)\n",
+                    rli.name_count(), rli.anchor_count(),
+                    static_cast<int>(nr.primary.size()), nr.primary.data(),
+                    static_cast<double>(nr.primary_dist_m));
     }
 
     std::printf("ALL TESTS PASSED\n");

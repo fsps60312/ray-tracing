@@ -323,4 +323,32 @@ bool ui_slider_int(UiContext& ui, std::string_view label, int& value, int min_v,
     return changed;
 }
 
+void ui_draw_rect(UiContext& ui, float x, float y, float w, float h,
+                  float r, float g, float b, float a) {
+    draw_rect(ui, x, y, w, h, r, g, b, a);
+}
+
+void ui_draw_text(UiContext& ui, std::string_view text, float x, float y,
+                  float scale, float r, float g, float b, float a) {
+    draw_text(ui, text, x, y, scale, r, g, b, a);
+}
+
+void ui_draw_badge(UiContext& ui, float cx, float bottom_y, std::string_view text, float scale) {
+    if (text.empty()) return;
+    const float gw = 8.0f * scale;
+    const float tw = static_cast<float>(text.size()) * gw;
+    const float pad_x = 6.0f;
+    const float pad_y = 4.0f;
+    const float w = tw + pad_x * 2.0f;
+    const float h = gw + pad_y * 2.0f;
+    const float x = cx - w * 0.5f;
+    const float y = bottom_y - h;
+    draw_rect(ui, x, y, w, h, 0.05f, 0.06f, 0.09f, 0.80f);
+    draw_rect(ui, x, y, w, 1.0f, 0.49f, 0.82f, 0.99f, 0.55f);
+    draw_rect(ui, x, y + h - 1.0f, w, 1.0f, 0.49f, 0.82f, 0.99f, 0.55f);
+    draw_rect(ui, x, y, 1.0f, h, 0.49f, 0.82f, 0.99f, 0.55f);
+    draw_rect(ui, x + w - 1.0f, y, 1.0f, h, 0.49f, 0.82f, 0.99f, 0.55f);
+    draw_text(ui, text, x + pad_x, y + pad_y, scale, 0.96f, 0.98f, 1.0f, 1.0f);
+}
+
 } // namespace rt

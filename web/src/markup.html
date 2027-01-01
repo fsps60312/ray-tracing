@@ -9,13 +9,32 @@
   </div>
   <div class="rt-stage" data-role="stage">
     <canvas class="rt-canvas" width="1280" height="720" tabindex="0" aria-label="Interactive Ray Tracer Viewport"></canvas>
-    <div class="rt-speed-hud" data-role="speed-hud" aria-label="Move Speed Controls">
+    <div class="rt-road-labels" data-role="road-labels" style="display:none" aria-hidden="true"></div>
+    <div class="rt-nav-overlay" data-role="nav-overlay" style="display:none" aria-live="off">
+      <div class="rt-nav-row">
+        <svg class="rt-compass" viewBox="0 0 36 36" width="28" height="28" aria-hidden="true">
+          <circle cx="18" cy="18" r="16" class="rt-compass-ring"/>
+          <text x="18" y="8" text-anchor="middle" class="rt-compass-n">N</text>
+          <g data-role="compass-needle" transform="rotate(0 18 18)">
+            <polygon points="18,9 21.5,19 18,16.5 14.5,19" class="rt-compass-tip"/>
+            <polygon points="18,27 21.5,19 18,21 14.5,19" class="rt-compass-tail"/>
+          </g>
+        </svg>
+        <span class="rt-nav-heading" data-role="nav-heading">N 000&deg; &middot; Pitch +0&deg;</span>
+      </div>
+      <div class="rt-nav-pos" data-role="nav-pos">Pos (0.00, 0.00, 0.00)</div>
+      <div class="rt-nav-road" data-role="nav-road">&mdash;</div>
+    </div>
+    <div class="rt-speed-hud" data-role="speed-hud" aria-label="Viewport Controls">
       <button type="button" class="rt-speed-btn" data-role="speed-down" title="Slower ([)">&minus;</button>
       <button type="button" class="rt-speed-val" data-role="speed-preset" title="Tap to cycle Walk / Street / Cruise / Skyline">3.50&times;</button>
       <button type="button" class="rt-speed-btn" data-role="speed-up" title="Faster (])">+</button>
+      <span class="rt-hud-sep" aria-hidden="true"></span>
+      <button type="button" class="rt-speed-btn rt-hud-toggle" data-role="overlay-btn" aria-pressed="false" title="Toggle Road / Position / Direction Overlay (O)">HUD</button>
+      <button type="button" class="rt-speed-btn" data-role="fullscreen-btn" aria-pressed="false" title="Toggle Fullscreen (F)">&#x26F6;</button>
     </div>
     <div class="rt-toast" data-role="toast"></div>
-    <div class="rt-hint">Mouse/Touch (1F Look, 2F Pan+Pinch, 3F&varr; Speed)/Keys (Arrows/WASD/QE/[]/+-/R/N/1-4) &middot; Open data: &copy; OpenStreetMap contributors (ODbL) &middot; Terrain: Mapzen/SRTM</div>
+    <div class="rt-hint">Mouse/Touch (1F Look, 2F Pan+Pinch, 3F&varr; Speed)/Keys (Arrows/WASD/QE/[]/+-/O/F/R/N/1-4) &middot; Open data: &copy; OpenStreetMap contributors (ODbL) &middot; Terrain: Mapzen/SRTM</div>
     <div class="rt-error" data-role="error"></div>
   </div>
   <div class="rt-controls">
@@ -78,6 +97,9 @@
       <button type="button" class="rt-btn" data-role="toggle-tour">Play Tour</button>
       <label class="rt-toggle" data-role="adaptive-60-wrap" style="display:none" title="Adaptive 60 FPS Sparse Pull-Push path tracing with temporal reprojection">
         <input type="checkbox" data-role="adaptive-60" checked> 60 FPS
+      </label>
+      <label class="rt-toggle" title="Toggle Road Name / Position / Direction Overlay (O)">
+        <input type="checkbox" data-role="overlay-toggle"> Overlay
       </label>
       <button type="button" class="rt-btn" data-role="load-files">Load File / .JSON</button>
       <input type="file" class="rt-file-hidden" data-role="file-input" multiple accept=".obj,.mtl,.png,.rtb,.rtp,.rtg,.json">

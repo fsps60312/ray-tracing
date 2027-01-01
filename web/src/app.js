@@ -25,6 +25,15 @@
   const speedDownBtn = root.querySelector('[data-role="speed-down"]');
   const speedUpBtn = root.querySelector('[data-role="speed-up"]');
   const speedPresetBtn = root.querySelector('[data-role="speed-preset"]');
+  const overlayBtn = root.querySelector('[data-role="overlay-btn"]');
+  const overlayChk = root.querySelector('[data-role="overlay-toggle"]');
+  const fullscreenBtn = root.querySelector('[data-role="fullscreen-btn"]');
+  const navOverlayEl = root.querySelector('[data-role="nav-overlay"]');
+  const roadLabelsEl = root.querySelector('[data-role="road-labels"]');
+  const compassNeedleEl = root.querySelector('[data-role="compass-needle"]');
+  const navHeadingEl = root.querySelector('[data-role="nav-heading"]');
+  const navPosEl = root.querySelector('[data-role="nav-pos"]');
+  const navRoadEl = root.querySelector('[data-role="nav-road"]');
   const toastEl = root.querySelector('[data-role="toast"]');
 
   let customSceneObj = null;
@@ -59,6 +68,7 @@
     lastMoveAt: 0,
     fastNav: true,
     adaptive60: true,
+    overlayEnabled: false,
     sceneResetSeq: 1,
     cameraScript: null,
     pendingReplayScript: null,

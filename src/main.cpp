@@ -7,6 +7,7 @@
 #include "scene/scene.h"
 #include "tracer/adaptive_budget.h"
 #include "tracer/tracer.h"
+#include "ui/nav_overlay.h"
 #include "ui/ui.h"
 #include "version.h"
 
@@ -404,6 +405,9 @@ int main(int argc, char** argv) {
         "Drag: Look", "Drag: Orbit", "Drag: Pan", "Drag: Zoom", "Drag: Inspect"
     }};
     float move_speed = 3.5f;
+    bool show_nav_overlay = false;
+    RoadLabelIndex road_labels;
+    bool road_labels_tried = false;
 
     const auto inspect_screen_pixel = [&](float sx, float sy) {
         const int gl_x = static_cast<int>(sx * static_cast<float>(cpu_tracer.width()) /
@@ -585,6 +589,10 @@ int main(int argc, char** argv) {
 
         if (input.key_pressed(Key::M)) {
             settings.mode = (settings.mode == TracerMode::GPU) ? TracerMode::CPU : TracerMode::GPU;
+        }
+
+        if (input.key_pressed(Key::O)) {
+            show_nav_overlay = !show_nav_overlay;
         }
 
         if (input.key_pressed(Key::P) && camera_script) {
@@ -774,7 +782,7 @@ int main(int argc, char** argv) {
                       "Ray Tracer v%.*s",
                       static_cast<int>(kVersionString.size()), kVersionString.data());
         const bool show_export_msg = !last_export_msg.empty() && (now - last_export_time) < 4.0;
-        const float panel_h = (camera_script.has_value() ? 984.0f : 840.0f) + (show_export_msg ? 20.0f : 0.0f);
+        const float panel_h = (camera_script.has_value() ? 1010.0f : 866.0f) + (show_export_msg ? 20.0f : 0.0f);
         ui_begin_panel(ui, panel_title.data(), 16.0f, 16.0f, 320.0f, panel_h);
 
         if (has_gpu_ms) {
@@ -873,6 +881,7 @@ int main(int argc, char** argv) {
             reset_all_accum();
         }
         ui_checkbox(ui, "Temporal Reproject", settings.sparse_reproject);
+        ui_checkbox(ui, "Nav Overlay (O)", show_nav_overlay);
         ui_slider_float(ui, "Target FPS", settings.target_fps, 24.0f, 144.0f);
 
         if (camera_script.has_value()) {
@@ -954,6 +963,20 @@ int main(int argc, char** argv) {
         }
 
         ui_end_panel(ui);
+        if (show_nav_overlay) {
+            const bool is_taipei = (custom_scene_path.empty() && presets[preset_idx].id == "taipei_city") ||
+                                   (scene.ground_mat_index >= 0);
+            if (is_taipei && !road_labels_tried) {
+                road_labels_tried = true;
+                (void)road_labels.load_default_taipei();
+            }
+            const std::string_view disp_name = custom_scene_path.empty()
+                                                   ? presets[preset_idx].name
+                                                   : std::string_view("Custom Scene");
+            draw_nav_overlay(ui, scene, disp_name, is_taipei,
+                             is_taipei ? &road_labels : nullptr,
+                             input.fb_width, input.fb_height, 344.0f);
+        }
         ui_end(ui, *gfx, input.fb_width, input.fb_height);
         if (settings.mode == TracerMode::GPU) {
             gfx_gpu_timer_end(*gfx);
