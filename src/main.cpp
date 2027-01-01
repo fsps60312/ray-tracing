@@ -14,6 +14,7 @@
 #include <array>
 #include <cmath>
 #include <cstdio>
+#include <cstdlib>
 #include <filesystem>
 #include <optional>
 #include <string>
@@ -27,6 +28,9 @@ int main(int argc, char** argv) {
 
     std::string log_file_path = "raytracer.log";
     bool check_shaders_only = false;
+    int profile_frames = 0;
+    bool has_cam_override = false;
+    OrbitCamera cam_override{};
     std::string custom_scene_path;
     std::string script_path;
     bool start_paused = false;
@@ -36,6 +40,16 @@ int main(int argc, char** argv) {
             log_file_path = argv[++i];
         } else if (arg == "--check-shaders") {
             check_shaders_only = true;
+        } else if (arg == "--profile" && i + 1 < argc) {
+            profile_frames = std::max(1, std::atoi(argv[++i]));
+        } else if (arg == "--cam" && i + 6 < argc) {
+            cam_override.target.x = static_cast<float>(std::atof(argv[++i]));
+            cam_override.target.y = static_cast<float>(std::atof(argv[++i]));
+            cam_override.target.z = static_cast<float>(std::atof(argv[++i]));
+            cam_override.yaw = static_cast<float>(std::atof(argv[++i]));
+            cam_override.pitch = static_cast<float>(std::atof(argv[++i]));
+            cam_override.distance = static_cast<float>(std::atof(argv[++i]));
+            has_cam_override = true;
         } else if (arg == "--script" && i + 1 < argc) {
             script_path = argv[++i];
         } else if (arg == "--paused") {
@@ -140,6 +154,16 @@ int main(int argc, char** argv) {
         scene.tri_budget = camera_script->tri_budget;
         camera_script->apply_to(scene, settings.exposure, 0.0f);
     }
+    if (has_cam_override) {
+        cam_override.fov_deg = scene.camera.fov_deg;
+        scene.camera = cam_override;
+        if (scene.blueprint) {
+            (void)scene.rebuild_adaptive_lod(scene.tri_budget);
+        }
+        if (scene.ground_mat_index >= 0 && !scene.ground_rtg_bytes.empty()) {
+            (void)scene.update_ground_detail(2048);
+        }
+    }
 
     GpuTracer gpu_tracer;
     std::string gpu_err;
@@ -167,6 +191,125 @@ int main(int argc, char** argv) {
             return 1;
         }
         rt::log_info("main", "check-shaders PASSED: all 6 compute shaders compiled and sparse_smoke_frame executed with zero GL errors.");
+        return 0;
+    }
+
+    if (profile_frames > 0) {
+        platform_set_vsync(*win, false);
+        InputState p_input{};
+        p_input.fb_width = kInitWidth;
+        p_input.fb_height = kInitHeight;
+        const Vec3 eye = scene.camera.position();
+        rt::log_fmt(rt::LogLevel::Info, "profile",
+                    "Scene ready: eye=(%.2f,%.2f,%.2f) tris=%zu bvh=%zu inst=%zu/%zu (blueprint=%d) gnd=T%d/%dpx bounces=%d",
+                    static_cast<double>(eye.x), static_cast<double>(eye.y), static_cast<double>(eye.z),
+                    scene.triangles.size(), scene.bvh_nodes.size(),
+                    scene.lod_stats.inst_active, scene.lod_stats.inst_active + scene.lod_stats.inst_culled,
+                    scene.blueprint ? 1 : 0, scene.detail_lod_tier, scene.detail_res_current, settings.max_bounces);
+
+        // Warm up scene buffers and shaders once before timing.
+        gpu_tracer.render_frame_sparse(scene, settings.max_bounces, 32768, true, false);
+        gfx_finish();
+
+        auto render_profile_ui = [&](int rays_shown) {
+            ui_begin(ui, p_input);
+            ui_begin_panel(ui, "Profile", 16.0f, 16.0f, 320.0f, 220.0f);
+            ui_labelf(ui, "Rays/f: %d", rays_shown);
+            ui_labelf(ui, "Geo: %zu tri", scene.triangles.size());
+            ui_end_panel(ui);
+            ui_end(ui, *gfx, kInitWidth, kInitHeight);
+        };
+
+        // Pass 1: Un-stalled interactive loop with adaptive 60 FPS ray budget
+        AdaptiveRayBudget p_budget{};
+        p_budget.target_fps = settings.target_fps;
+        p_budget.reset(kInitWidth, kInitHeight, 32768);
+        double sum_submit = 0.0, sum_swap = 0.0, sum_total = 0.0;
+        double prev_t = platform_get_time();
+        int last_rays = 32768;
+        for (int f = 0; f < profile_frames; ++f) {
+            (void)platform_poll_events(*win, p_input);
+            const double t0 = platform_get_time();
+            const float dt_ms = static_cast<float>((t0 - prev_t) * 1000.0);
+            prev_t = t0;
+            last_rays = (f == 0) ? 32768 : p_budget.update(dt_ms);
+            gpu_tracer.render_frame_sparse(scene, settings.max_bounces, last_rays, f == 0, false);
+            gfx_blit_tonemapped(*gfx, gpu_tracer.texture(), kInitWidth, kInitHeight, settings.exposure);
+            render_profile_ui(last_rays);
+            const double t1 = platform_get_time();
+            platform_swap_buffers(*win);
+            const double t2 = platform_get_time();
+            sum_submit += (t1 - t0) * 1000.0;
+            sum_swap += (t2 - t1) * 1000.0;
+            sum_total += (t2 - t0) * 1000.0;
+        }
+        gfx_finish();
+        const double inv_n = 1.0 / static_cast<double>(profile_frames);
+        const double avg_total = sum_total * inv_n;
+        rt::log_fmt(rt::LogLevel::Info, "profile",
+                    "Pass 1 (interactive %d f, vsync=off): submit=%.2f ms | swap=%.2f ms | total=%.2f ms (%.1f FPS) | final_rays=%d",
+                    profile_frames, sum_submit * inv_n, sum_swap * inv_n, avg_total,
+                    avg_total > 1e-4 ? (1000.0 / avg_total) : 0.0, last_rays);
+
+        // Pass 2: Synchronized per-stage GPU breakdown
+        const auto run_stage_prof = [&](int rays, int iters) {
+            GpuSparseTimings acc{};
+            double tonemap_ms = 0.0, ui_ms = 0.0;
+            for (int f = 0; f < iters; ++f) {
+                GpuSparseTimings cur{};
+                gpu_tracer.render_frame_sparse_profiled(scene, settings.max_bounces, rays, f == 0, cur, false);
+                acc.sync_ms += cur.sync_ms;
+                acc.clear_ms += cur.clear_ms;
+                acc.scatter_ms += cur.scatter_ms;
+                acc.resolve_ms += cur.resolve_ms;
+                acc.pull_ms += cur.pull_ms;
+                acc.push_mid_ms += cur.push_mid_ms;
+                acc.push_base_ms += cur.push_base_ms;
+
+                double t0 = platform_get_time();
+                gfx_blit_tonemapped(*gfx, gpu_tracer.texture(), kInitWidth, kInitHeight, settings.exposure);
+                gfx_finish();
+                tonemap_ms += (platform_get_time() - t0) * 1000.0;
+
+                t0 = platform_get_time();
+                render_profile_ui(rays);
+                gfx_finish();
+                ui_ms += (platform_get_time() - t0) * 1000.0;
+            }
+            const double inv = 1.0 / static_cast<double>(iters);
+            const double s_sync = acc.sync_ms * inv;
+            const double s_clr = acc.clear_ms * inv;
+            const double s_scat = acc.scatter_ms * inv;
+            const double s_res = acc.resolve_ms * inv;
+            const double s_pull = acc.pull_ms * inv;
+            const double s_pmid = acc.push_mid_ms * inv;
+            const double s_pbase = acc.push_base_ms * inv;
+            const double s_tm = tonemap_ms * inv;
+            const double s_ui = ui_ms * inv;
+            const double tot = s_sync + s_clr + s_scat + s_res + s_pull + s_pmid + s_pbase + s_tm + s_ui;
+            const double pct = tot > 1e-6 ? (100.0 / tot) : 0.0;
+            rt::log_fmt(rt::LogLevel::Info, "profile",
+                        "Pass 2 (%d rays, %d f avg): total=%.2f ms (%.1f FPS) | sync=%.2f (%.1f%%) clear=%.2f (%.1f%%) scatter=%.2f (%.1f%%) resolve=%.2f (%.1f%%) pull=%.2f (%.1f%%) push_mid=%.2f (%.1f%%) push_base=%.2f (%.1f%%) tonemap=%.2f (%.1f%%) ui=%.2f (%.1f%%)",
+                        rays, iters, tot, tot > 1e-4 ? (1000.0 / tot) : 0.0,
+                        s_sync, s_sync * pct, s_clr, s_clr * pct, s_scat, s_scat * pct,
+                        s_res, s_res * pct, s_pull, s_pull * pct, s_pmid, s_pmid * pct,
+                        s_pbase, s_pbase * pct, s_tm, s_tm * pct, s_ui, s_ui * pct);
+        };
+        run_stage_prof(32768, 10);
+        run_stage_prof(16384, 10);
+
+        // Pass 3: Dense 1-SPP baseline (1280x720 = 921,600 rays/f)
+        constexpr int kDenseIters = 10;
+        gpu_tracer.reset_accumulation();
+        const double td0 = platform_get_time();
+        for (int f = 0; f < kDenseIters; ++f) {
+            gpu_tracer.render_frame(scene, settings.max_bounces, false, false);
+            gfx_finish();
+        }
+        const double dense_ms = (platform_get_time() - td0) * 1000.0 / static_cast<double>(kDenseIters);
+        rt::log_fmt(rt::LogLevel::Info, "profile",
+                    "Pass 3 (dense 1-SPP 1280x720, %d f avg): %.2f ms (%.1f FPS)",
+                    kDenseIters, dense_ms, dense_ms > 1e-4 ? (1000.0 / dense_ms) : 0.0);
         return 0;
     }
 
@@ -422,7 +565,15 @@ int main(int argc, char** argv) {
             scene.tlas_root = lod_res->tlas_root;
             scene.lod_stats = lod_res->lod_stats;
             scene.lod_center_xz = lod_res->lod_center_xz;
+            scene.lod_eye_pos = lod_res->lod_eye_pos;
+            scene.lod_fwd_xz = lod_res->lod_fwd_xz;
             scene.dirty = true;
+            rt::log_fmt(rt::LogLevel::Info, "lod",
+                        "Applied adaptive LOD: tris=%zu inst=%zu/%zu q=%.2f",
+                        scene.triangles.size(),
+                        scene.lod_stats.inst_active,
+                        scene.lod_stats.inst_active + scene.lod_stats.inst_culled,
+                        static_cast<double>(scene.lod_stats.quality_scale));
             reset_all_accum();
         }
 
@@ -452,10 +603,16 @@ int main(int argc, char** argv) {
         }
 
         // Schedule debounced non-blocking adaptive blueprint LOD rebuild after camera settles
-        if (!interactive_nav && idle_s >= 0.22 && scene.blueprint && !async_updater.adaptive_lod_busy()) {
+        if (!cam_moving && idle_s >= 0.22 && scene.blueprint && !async_updater.adaptive_lod_busy()) {
             const Vec3 eye = scene.camera.position();
-            const float moved = std::hypot(eye.x - scene.lod_center_xz.x, eye.z - scene.lod_center_xz.y);
-            if (pending_budget_rebuild || moved >= 2.0f) {
+            const float moved_xz = std::hypot(eye.x - scene.lod_eye_pos.x, eye.z - scene.lod_eye_pos.z);
+            const float moved_y = std::fabs(eye.y - scene.lod_eye_pos.y);
+            const Vec3 cam_fwd = scene.camera.forward();
+            const float fl = std::hypot(cam_fwd.x, cam_fwd.z);
+            const Vec2 fwd_xz = (fl > 1e-4f) ? Vec2{cam_fwd.x / fl, cam_fwd.z / fl} : scene.lod_fwd_xz;
+            const float fwd_dot = fwd_xz.x * scene.lod_fwd_xz.x + fwd_xz.y * scene.lod_fwd_xz.y;
+            const float xz_thresh = (eye.y < 1.5f) ? 0.6f : 2.0f;
+            if (pending_budget_rebuild || moved_xz >= xz_thresh || moved_y >= 0.45f || fwd_dot < 0.75f) {
                 async_updater.submit_adaptive_lod(scene.blueprint, scene.camera, scene.tri_budget,
                                                   scene.ground_mat_index, scene.ground_rtg_decoded,
                                                   scene.ground_rtg_bytes);

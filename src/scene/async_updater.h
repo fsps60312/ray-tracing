@@ -27,6 +27,8 @@ struct AdaptiveLodResult {
     int tlas_root = -1;
     LodStats lod_stats{};
     Vec2 lod_center_xz{};
+    Vec3 lod_eye_pos{};
+    Vec2 lod_fwd_xz{0.0f, -1.0f};
     uint64_t generation = 0u;
 };
 

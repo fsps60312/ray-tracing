@@ -11,6 +11,7 @@
 #include <cmath>
 #include <cstdio>
 #include <cstring>
+#include <filesystem>
 #include <thread>
 #include <utility>
 
@@ -367,7 +368,11 @@ bool Scene::rebuild_adaptive_lod(int budget) {
     if (budget > 0) tri_budget = budget;
     rebuild_scene_from_blueprint(*this, tri_budget);
     const Vec3 eye = camera.position();
+    const Vec3 fwd = camera.forward();
+    const float fl = std::hypot(fwd.x, fwd.z);
     lod_center_xz = {eye.x, eye.z};
+    lod_eye_pos = eye;
+    lod_fwd_xz = (fl > 1e-4f) ? Vec2{fwd.x / fl, fwd.z / fl} : Vec2{0.0f, -1.0f};
     return true;
 }
 
@@ -545,6 +550,14 @@ Scene create_crystal_shrine_scene() {
 
 Scene create_taipei_city_scene() {
     std::string err;
+    std::error_code ec;
+    if (std::filesystem::exists("build/taipei/taipei_city.rtp", ec)) {
+        if (auto s = load_scene_from_file("build/taipei/taipei_city.rtp", &err)) {
+            return std::move(*s);
+        }
+        std::fprintf(stderr, "[scene] WARN: taipei_city.rtp load failed (%s), falling back to .scene\n", err.c_str());
+        err.clear();
+    }
     if (auto s = load_scene_from_file("assets/scenes/taipei_city.scene", &err)) {
         return std::move(*s);
     }

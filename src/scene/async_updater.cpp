@@ -138,6 +138,9 @@ void AsyncSceneUpdater::worker_loop() {
 
                 rebuild_scene_from_blueprint(scratch, scratch.tri_budget);
                 const Vec3 eye = scratch.camera.position();
+                const Vec3 fwd = scratch.camera.forward();
+                const float fl = std::hypot(fwd.x, fwd.z);
+                const Vec2 fwd_xz = (fl > 1e-4f) ? Vec2{fwd.x / fl, fwd.z / fl} : Vec2{0.0f, -1.0f};
 
                 std::lock_guard<std::mutex> lock(mutex_);
                 if (job_lod->generation == generation_) {
@@ -148,6 +151,8 @@ void AsyncSceneUpdater::worker_loop() {
                         scratch.tlas_root,
                         scratch.lod_stats,
                         Vec2{eye.x, eye.z},
+                        eye,
+                        fwd_xz,
                         job_lod->generation,
                     };
                 }

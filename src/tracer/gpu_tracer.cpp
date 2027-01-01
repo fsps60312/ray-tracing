@@ -4,6 +4,7 @@
 #include "platform/log.h"
 
 #include <algorithm>
+#include <chrono>
 #include <cstdio>
 #include <span>
 #include <string>
@@ -307,6 +308,109 @@ void GpuTracer::render_frame_sparse(Scene& scene,
         const auto& dst = impl_->pyr[i - 1u];
         const bool is_base = (i == 1u);
         gfx_dispatch_push(impl_->push_prog, coarse.tex, impl_->known_tex, dst.tex, dst.w, dst.h, is_base);
+    }
+
+    impl_->last_rays = safe_rays;
+    impl_->total_rays += static_cast<uint64_t>(safe_rays);
+    ++impl_->frame_index;
+    impl_->last_was_sparse = true;
+    impl_->last_was_nav = false;
+}
+
+void GpuTracer::render_frame_sparse_profiled(Scene& scene,
+                                             int max_bounces,
+                                             int ray_count,
+                                             bool clear_accum,
+                                             GpuSparseTimings& out_t,
+                                             bool auto_update_detail) {
+    out_t = GpuSparseTimings{};
+    if (!impl_ || !impl_->sparse_scatter_prog || impl_->pyr.empty() ||
+        impl_->width <= 0 || impl_->height <= 0) {
+        return;
+    }
+    using Clock = std::chrono::steady_clock;
+    auto ms_since = [](Clock::time_point t0) -> double {
+        return std::chrono::duration<double, std::milli>(Clock::now() - t0).count();
+    };
+
+    auto t0 = Clock::now();
+    impl_->sync_scene(scene, auto_update_detail);
+    gfx_finish();
+    out_t.sync_ms = ms_since(t0);
+
+    const int px_count = impl_->width * impl_->height;
+    const int safe_rays = std::max(1, ray_count);
+    if (clear_accum || impl_->sparse_needs_clear) {
+        t0 = Clock::now();
+        gfx_dispatch_sparse_clear(impl_->sparse_clear_prog, impl_->sparse_ssbo, px_count);
+        gfx_finish();
+        out_t.clear_ms = ms_since(t0);
+        impl_->total_rays = 0u;
+        impl_->frame_index = 0;
+        impl_->sparse_needs_clear = false;
+    }
+
+    const float aspect = static_cast<float>(impl_->width) / static_cast<float>(impl_->height);
+    const GpuCamera cam = scene.camera.compute_gpu_camera(aspect);
+    t0 = Clock::now();
+    gfx_dispatch_sparse_scatter(
+        impl_->sparse_scatter_prog,
+        impl_->sparse_ssbo,
+        impl_->sphere_ssbo,
+        static_cast<int>(scene.spheres.size()),
+        impl_->tri_ssbo,
+        impl_->bvh_ssbo,
+        static_cast<int>(scene.bvh_nodes.size()),
+        impl_->mat_ssbo,
+        static_cast<int>(scene.materials.size()),
+        impl_->inst_ssbo,
+        scene.tlas_root,
+        impl_->tex_atlas,
+        impl_->detail_tex,
+        scene.detail_uv_rect,
+        scene.detail_mat_index,
+        cam,
+        impl_->width,
+        impl_->height,
+        safe_rays,
+        impl_->sparse_seed++,
+        max_bounces,
+        scene.sky_intensity,
+        Vec4(scene.sun_dir, scene.haze_density),
+        scene.sun_direct);
+    gfx_finish();
+    out_t.scatter_ms = ms_since(t0);
+
+    t0 = Clock::now();
+    gfx_dispatch_sparse_resolve(impl_->sparse_resolve_prog, impl_->sparse_ssbo, impl_->known_tex, impl_->width, impl_->height);
+    gfx_dispatch_sparse_resolve(impl_->sparse_resolve_prog, impl_->sparse_ssbo, impl_->pyr[0].tex, impl_->width, impl_->height);
+    gfx_finish();
+    out_t.resolve_ms = ms_since(t0);
+
+    t0 = Clock::now();
+    for (size_t i = 1u; i < impl_->pyr.size(); ++i) {
+        const auto& src = impl_->pyr[i - 1u];
+        const auto& dst = impl_->pyr[i];
+        gfx_dispatch_pull(impl_->pull_prog, src.tex, dst.tex, src.w, src.h, dst.w, dst.h);
+    }
+    gfx_finish();
+    out_t.pull_ms = ms_since(t0);
+
+    t0 = Clock::now();
+    for (size_t i = impl_->pyr.size() - 1u; i > 1u; --i) {
+        const auto& coarse = impl_->pyr[i];
+        const auto& dst = impl_->pyr[i - 1u];
+        gfx_dispatch_push(impl_->push_prog, coarse.tex, impl_->known_tex, dst.tex, dst.w, dst.h, false);
+    }
+    gfx_finish();
+    out_t.push_mid_ms = ms_since(t0);
+
+    if (impl_->pyr.size() >= 2u) {
+        t0 = Clock::now();
+        gfx_dispatch_push(impl_->push_prog, impl_->pyr[1].tex, impl_->known_tex, impl_->pyr[0].tex,
+                          impl_->pyr[0].w, impl_->pyr[0].h, true);
+        gfx_finish();
+        out_t.push_base_ms = ms_since(t0);
     }
 
     impl_->last_rays = safe_rays;

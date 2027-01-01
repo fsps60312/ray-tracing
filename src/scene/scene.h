@@ -191,6 +191,8 @@ struct Scene {
     std::shared_ptr<SceneBlueprint> blueprint;
     LodStats lod_stats{};
     Vec2 lod_center_xz{1e9f, 1e9f};
+    Vec3 lod_eye_pos{1e9f, 1e9f, 1e9f};
+    Vec2 lod_fwd_xz{0.0f, -1.0f};
     int tri_budget = 1850000;
 
     OrbitCamera camera;

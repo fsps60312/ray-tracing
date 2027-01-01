@@ -48,6 +48,16 @@ struct PixelInspectResult {
     Vec3 color = {};
 };
 
+struct GpuSparseTimings {
+    double sync_ms = 0.0;
+    double clear_ms = 0.0;
+    double scatter_ms = 0.0;
+    double resolve_ms = 0.0;
+    double pull_ms = 0.0;
+    double push_mid_ms = 0.0;
+    double push_base_ms = 0.0;
+};
+
 // RAII GPU compute path tracer (Pimpl keeps GL/gfx headers out of pure-CPU tests).
 class GpuTracer {
 public:
@@ -63,6 +73,8 @@ public:
     void reset_accumulation() noexcept;
     void render_frame(Scene& scene, int max_bounces, bool interactive_nav = false, bool auto_update_detail = true);
     void render_frame_sparse(Scene& scene, int max_bounces, int ray_count, bool clear_accum, bool auto_update_detail = false);
+    void render_frame_sparse_profiled(Scene& scene, int max_bounces, int ray_count, bool clear_accum,
+                                      GpuSparseTimings& out_t, bool auto_update_detail = false);
 
     [[nodiscard]] const GpuTexture& texture() const noexcept;
     [[nodiscard]] int frame_index() const noexcept;
