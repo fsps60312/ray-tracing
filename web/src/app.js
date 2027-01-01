@@ -20,6 +20,11 @@
   const fileInput = root.querySelector('[data-role="file-input"]');
   const btnResetCam = root.querySelector('[data-role="reset-cam"]');
   const btnResetAccum = root.querySelector('[data-role="reset-accum"]');
+  const speedHud = root.querySelector('[data-role="speed-hud"]');
+  const speedDownBtn = root.querySelector('[data-role="speed-down"]');
+  const speedUpBtn = root.querySelector('[data-role="speed-up"]');
+  const speedPresetBtn = root.querySelector('[data-role="speed-preset"]');
+  const toastEl = root.querySelector('[data-role="toast"]');
 
   let customSceneObj = null;
   let realTaipeiSceneObj = null;
@@ -47,6 +52,13 @@
     detailLodTier: 3,
     detailResCurrent: 0,
     detailRings: createEmptyDetailRings(),
+    blueprint: null,
+    lodCenterXZ: [1e9, 1e9],
+    lodFwdXZ: [0, -1],
+    lodEyePos: [1e9, 1e9, 1e9],
+    lodQualityScale: 1.0,
+    triBudget: 1050000,
+    isFallbackBackend: false,
     geoDirty: true,
     lastMoveAt: 0,
     fastNav: true,
@@ -80,6 +92,7 @@
     set("exposure", state.exposure, v => Number(v).toFixed(2));
     set("fov", state.fov, v => String(Math.round(v)));
     set("move-speed", state.moveSpeed, v => Number(v).toFixed(2));
+    if (speedPresetBtn) speedPresetBtn.textContent = `${state.moveSpeed.toFixed(2)}\u00d7`;
     set("roughness", state.roughness, v => Number(v).toFixed(2));
     set("sky", state.sky, v => Number(v).toFixed(2));
   }
@@ -113,11 +126,16 @@
       btnRealTaipei.textContent = (id === "__real_taipei") ? "Real OSM Loaded" : "Load Real OSM";
     }
     if (groundResSel) {
-      groundResSel.style.display = sc.rtbBuf ? "" : "none";
+      groundResSel.style.display = (sc.rtbBuf || sc.rtpBuf) ? "" : "none";
     }
 
     state.groundRtgDecoded = sc.groundRtgDecoded || null;
     state.groundMatIndex = (typeof sc.groundMatIndex === "number") ? sc.groundMatIndex : -1;
+    state.blueprint = sc.blueprint || null;
+    state.lodCenterXZ = sc.lodCenterXZ ? sc.lodCenterXZ.slice() : [1e9, 1e9];
+    state.lodFwdXZ = sc.lodFwdXZ ? sc.lodFwdXZ.slice() : [0, -1];
+    state.lodEyePos = sc.lodEyePos ? sc.lodEyePos.slice() : [1e9, 1e9, 1e9];
+    state.lodQualityScale = sc.lodQualityScale || 1.0;
     state.detailRings = createEmptyDetailRings();
     state.detailMatIndex = -1;
     state.detailLodTier = DETAIL_RING_COUNT;

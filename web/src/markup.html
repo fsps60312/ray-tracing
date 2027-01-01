@@ -9,7 +9,13 @@
   </div>
   <div class="rt-stage" data-role="stage">
     <canvas class="rt-canvas" width="1280" height="720" tabindex="0" aria-label="Interactive Ray Tracer Viewport"></canvas>
-    <div class="rt-hint">Mouse/Touch/Pad/Keys (Arrows/WASD/QE/[]/+-/R/N/1-4) &middot; Open data: &copy; OpenStreetMap contributors (ODbL) &middot; Terrain: Mapzen/SRTM</div>
+    <div class="rt-speed-hud" data-role="speed-hud" aria-label="Move Speed Controls">
+      <button type="button" class="rt-speed-btn" data-role="speed-down" title="Slower ([)">&minus;</button>
+      <button type="button" class="rt-speed-val" data-role="speed-preset" title="Tap to cycle Walk / Street / Cruise / Skyline">3.50&times;</button>
+      <button type="button" class="rt-speed-btn" data-role="speed-up" title="Faster (])">+</button>
+    </div>
+    <div class="rt-toast" data-role="toast"></div>
+    <div class="rt-hint">Mouse/Touch (1F Look, 2F Pan+Pinch, 3F&varr; Speed)/Keys (Arrows/WASD/QE/[]/+-/R/N/1-4) &middot; Open data: &copy; OpenStreetMap contributors (ODbL) &middot; Terrain: Mapzen/SRTM</div>
     <div class="rt-error" data-role="error"></div>
   </div>
   <div class="rt-controls">
@@ -73,8 +79,8 @@
       <label class="rt-toggle" data-role="adaptive-60-wrap" style="display:none" title="Adaptive 60 FPS Sparse Pull-Push path tracing with temporal reprojection">
         <input type="checkbox" data-role="adaptive-60" checked> 60 FPS
       </label>
-      <button type="button" class="rt-btn" data-role="load-files">Load .OBJ/.RTB/.JSON</button>
-      <input type="file" class="rt-file-hidden" data-role="file-input" multiple accept=".obj,.mtl,.png,.rtb,.rtg,.json">
+      <button type="button" class="rt-btn" data-role="load-files">Load .OBJ/.RTB/.RTP</button>
+      <input type="file" class="rt-file-hidden" data-role="file-input" multiple accept=".obj,.mtl,.png,.rtb,.rtp,.rtg,.json">
       <button type="button" class="rt-btn" data-role="reset-cam">Reset Cam</button>
       <button type="button" class="rt-btn" data-role="reset-accum">Reset SPP</button>
     </div>

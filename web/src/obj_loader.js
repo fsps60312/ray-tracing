@@ -351,6 +351,27 @@
       }
       return;
     }
+    const rtpFile = files.find(f => f.name.toLowerCase().endsWith(".rtp"));
+    if (rtpFile) {
+      statsEl.textContent = `Loading ${rtpFile.name}...`;
+      try {
+        const built = await parseRtpArrayBuffer(await rtpFile.arrayBuffer(), rtpFile.name, 1024, state.triBudget || 1050000);
+        customSceneObj = built;
+        let opt = sceneSel.querySelector('option[value="__custom"]');
+        if (!opt) {
+          opt = document.createElement("option");
+          opt.value = "__custom";
+          sceneSel.appendChild(opt);
+        }
+        opt.textContent = "RTP: " + rtpFile.name;
+        sceneSel.value = "__custom";
+        loadScene("__custom");
+      } catch (err) {
+        console.error("RTP load failed:", err);
+        statsEl.textContent = `RTP load failed: ${err.message || err}`;
+      }
+      return;
+    }
     const rtbFile = files.find(f => f.name.toLowerCase().endsWith(".rtb"));
     if (rtbFile) {
       statsEl.textContent = `Loading ${rtbFile.name}...`;
@@ -453,8 +474,34 @@
     if (btnRealTaipei) { btnRealTaipei.disabled = true; btnRealTaipei.textContent = "Loading..."; }
     try {
       const assetsBase = resolveRepoAssetsBase();
-      // Fast path: fetch compact prebuilt-BVH RTB1 binary in a single request
+      // Primary fast path: full 125,952-building parametric RTP1 blueprint with adaptive multi-LOD
       if (typeof DecompressionStream !== "undefined") {
+        try {
+          const rtpUrl = new URL("taipei/taipei_city.rtp", assetsBase).href;
+          statsEl.textContent = "Fetching taipei_city.rtp...";
+          const rtpResp = await fetch(rtpUrl);
+          if (rtpResp.ok) {
+            const buf = await rtpResp.arrayBuffer();
+            const budget = state.isFallbackBackend ? 420000 : 1050000;
+            state.triBudget = budget;
+            statsEl.textContent = "Building adaptive Taipei City LOD...";
+            const builtRtp = await parseRtpArrayBuffer(buf, "Taipei City (Full OSM)", 1024, budget);
+            realTaipeiSceneObj = builtRtp;
+            let opt = sceneSel.querySelector('option[value="__real_taipei"]');
+            if (!opt) {
+              opt = document.createElement("option");
+              opt.value = "__real_taipei";
+              sceneSel.appendChild(opt);
+            }
+            opt.textContent = "Taipei City (Full OSM)";
+            sceneSel.value = "__real_taipei";
+            loadScene("__real_taipei");
+            return;
+          }
+        } catch (rtpErr) {
+          console.warn("RTP1 fast path skipped, falling back to RTB1:", rtpErr);
+        }
+        // Fallback: compact prebuilt-BVH RTB1 showcase binary
         try {
           const rtbUrl = new URL("taipei/taipei_city.rtb", assetsBase).href;
           statsEl.textContent = "Fetching taipei_city.rtb...";

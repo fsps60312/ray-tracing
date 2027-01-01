@@ -7,6 +7,23 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.26.1] - 2027-01-01
+
+### Added
+- **Touchscreen Move Speed controls (`web/src/markup.html`, `web/src/styles.css`, `web/src/app.js`, `web/src/controls.js`):**
+  - Added compact on-canvas top-right speed pill (`−` / preset readout cycling `Walk 0.25×` → `Street 1.50×` → `Cruise 5.00×` → `Skyline 18.00×` / `+`) with transient toast feedback, scoped strictly under `.rt-app` for Blogspot safety.
+  - Added 3-finger vertical drag (`3F↕`) to scale `moveSpeed` smoothly (`0.02×..50×`) without shifting the camera, and updated pinch-forward dolly and street-level 2-finger pan to scale directly with `moveSpeed`.
+
+### Fixed
+- **Full 125,952-building Taipei City (`RTP1`) in Web preview (`web/src/rtp_loader.js`, `assets/taipei/taipei_city.rtp`, `src/scene/scene.cpp`, `web/src/obj_loader.js`, `web/src/app.js`, `web/src/controls.js`, `web/src/boot.js`, `web/src/markup.html`, `tools/build_web.py`):**
+  - Root cause: Web preview loaded the statically baked `--profile showcase` `assets/taipei/taipei_city.rtb` (`~27k` buildings) instead of the full `125,952`-building parametric `taipei_city.rtp` blueprint (`13.43 MB`, `13,775` sweeps, `18,702` piers, `61` open-air MRT stations, `230,576` street props) used by C++.
+  - Published `assets/taipei/taipei_city.rtp` (and added it to C++ `kRtpCandidates`), implemented zero-dependency flat typed-array `RTP1` decoding, C++-parity procedural multi-LOD generators (`terrain_dem`, `building` ear-clipping/OBB/crowns, `sweep` Catmull-Rom LOD 0/1/2, quantized `pillar`/`station` BLAS caches, angular-size prop culling, binary-search `tri_budget` solver), and an iterative zero-GC 8-bin SAH BVH/BLAS/TLAS builder (`web/src/rtp_loader.js`).
+  - Added idle `stepBlueprintLod` refresh on camera movement/rotation (`1.86 s` street-level rebuild in V8) and `.rtp` file drag-and-drop/picker support; falls back cleanly to `taipei_city.rtb` if `.rtp` is unavailable.
+  - Verified on Intel Iris Xe Chrome WebGPU (`1280×720`, 6 bounces, `0` GPU errors): initial load `4.73 s`, **Taipei Overview** `16.68 ms` (`60.0 FPS` settled) / `16.18 ms` (`61.8 FPS` moving, `1,034,489` tris), **Taipei Street** (`zhongshan_nanjing`, `1,053,756` tris, `1,718` insts, `T0..2 2048px`) `17.46 ms` (`57.3 FPS` settled) / `17.53 ms` (`57.1 FPS` moving).
+- **Infinite forward dolly on touchscreen pinch & scroll wheel (`web/src/controls.js`, `src/scene/scene.cpp`):**
+  - Root cause: both Web 2-finger pinch / `zoomCamera()` and C++ `OrbitCamera::zoom()` hard-clamped `distance = max(0.2, ...)` without dollying `target` forward, and 2-finger pinch did not update `state.lastMoveAt`.
+  - Replaced hard clamp with seamless forward dolly along `forward()` past `MIN_DIST = 0.2` (Web `dollyZoomByRatio` + C++ `OrbitCamera::zoom`), guarded `setPointerCapture()` against synthetic/unsupported pointer errors, and verified both 2-finger pinch (`advanceForward = 1.63 u`) and wheel zoom (`advanceForward = 1.352 u`) advance continuously past `distance = 0.2`.
+
 ## [0.26.0] - 2027-01-01
 
 ### Added

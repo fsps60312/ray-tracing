@@ -26,10 +26,12 @@
     const res = parseInt(groundResSel.value, 10) || 2048;
     const active = (state.sceneId === "__real_taipei" && realTaipeiSceneObj) ? realTaipeiSceneObj
       : (state.sceneId === "__custom" && customSceneObj) ? customSceneObj : null;
-    if (!active || !active.rtbBuf) return;
+    if (!active || (!active.rtbBuf && !active.rtpBuf)) return;
     statsEl.textContent = `Synthesizing ${res}px ground...`;
     try {
-      const rebuilt = await parseRtbArrayBuffer(active.rtbBuf, active.name, res);
+      const rebuilt = active.rtpBuf
+        ? await parseRtpArrayBuffer(active.rtpBuf, active.name, res, state.triBudget)
+        : await parseRtbArrayBuffer(active.rtbBuf, active.name, res);
       if (state.sceneId === "__real_taipei") realTaipeiSceneObj = rebuilt;
       else customSceneObj = rebuilt;
       loadScene(state.sceneId);
@@ -56,17 +58,55 @@
       if (resetAccum) { state.frame = 0; state.sceneResetSeq++; }
     });
   };
+  const SPEED_PRESETS = [
+    { v: 0.25, label: "Walk" },
+    { v: 1.5, label: "Street" },
+    { v: 5.0, label: "Cruise" },
+    { v: 18.0, label: "Skyline" }
+  ];
+  let toastTimer = 0;
+  function showToast(msg) {
+    if (!toastEl) return;
+    toastEl.textContent = msg;
+    toastEl.classList.add("rt-toast-show");
+    if (toastTimer) clearTimeout(toastTimer);
+    toastTimer = setTimeout(() => { toastEl.classList.remove("rt-toast-show"); }, 900);
+  }
+  function setMoveSpeed(val, announce = false, labelPrefix = "") {
+    state.moveSpeed = Math.max(0.02, Math.min(50.0, val));
+    const el = root.querySelector('input[data-role="move-speed"]');
+    const vl = root.querySelector('[data-val="move-speed"]');
+    if (el) el.value = String(Math.min(25.0, Math.max(0.05, state.moveSpeed)));
+    if (vl) vl.textContent = state.moveSpeed.toFixed(2);
+    if (speedPresetBtn) speedPresetBtn.textContent = `${state.moveSpeed.toFixed(2)}\u00d7`;
+    if (announce) {
+      showToast(labelPrefix ? `Speed: ${labelPrefix} (${state.moveSpeed.toFixed(2)}\u00d7)` : `Speed: ${state.moveSpeed.toFixed(2)}\u00d7`);
+    }
+  }
+  if (speedHud) {
+    for (const ev of ["pointerdown", "pointermove", "pointerup", "pointercancel", "dblclick"]) {
+      speedHud.addEventListener(ev, e => e.stopPropagation());
+    }
+  }
+  if (speedDownBtn) speedDownBtn.addEventListener("click", () => setMoveSpeed(state.moveSpeed / 1.5, true));
+  if (speedUpBtn) speedUpBtn.addEventListener("click", () => setMoveSpeed(state.moveSpeed * 1.5, true));
+  if (speedPresetBtn) speedPresetBtn.addEventListener("click", () => {
+    const next = SPEED_PRESETS.find(p => p.v > state.moveSpeed * 1.08) || SPEED_PRESETS[0];
+    setMoveSpeed(next.v, true, next.label);
+  });
+
   bindRange("bounces", v => state.bounces = v | 0, v => String(v | 0), true);
   bindRange("exposure", v => state.exposure = v, v => v.toFixed(2), false);
   bindRange("fov", v => state.fov = v, v => String(Math.round(v)), true);
-  bindRange("move-speed", v => state.moveSpeed = v, v => v.toFixed(2), false);
+  bindRange("move-speed", v => setMoveSpeed(v, false), v => v.toFixed(2), false);
   bindRange("roughness", v => { state.roughness = v; packRoughness(); }, v => v.toFixed(2), true);
   bindRange("sky", v => state.sky = v, v => v.toFixed(2), true);
 
   function panCamera(dx, dy) {
     stopTourIfPlaying();
     const cam = computeCamera(canvas.width / canvas.height);
-    const scale = state.distance * 0.0022;
+    const effDist = state.distance <= 0.25 ? Math.max(0.02, state.moveSpeed * 0.16) : state.distance;
+    const scale = effDist * 0.0022;
     for (let i = 0; i < 3; i++) state.target[i] += cam.right[i] * (-dx * scale) + cam.up[i] * (dy * scale);
     state.frame = 0;
     state.lastMoveAt = performance.now();
@@ -90,11 +130,26 @@
     state.frame = 0;
     state.lastMoveAt = performance.now();
   }
-  function zoomCamera(delta) {
+  function dollyZoomByRatio(ratio) {
+    if (!Number.isFinite(ratio) || ratio <= 0) return;
     stopTourIfPlaying();
-    state.distance = Math.max(0.2, Math.min(500.0, state.distance * Math.exp(-delta * 0.12)));
+    const MIN_DIST = 0.2, MAX_DIST = 500.0;
+    const nextDist = state.distance * ratio;
+    if (ratio < 1.0 && nextDist < MIN_DIST) {
+      const remRatio = state.distance > MIN_DIST ? (nextDist / MIN_DIST) : ratio;
+      state.distance = MIN_DIST;
+      const cam = computeCamera(canvas.width / canvas.height);
+      const baseStep = Math.max(0.015, state.moveSpeed * 0.14);
+      const step = baseStep * Math.max(0.0, -Math.log(Math.max(remRatio, 0.05)));
+      for (let i = 0; i < 3; i++) state.target[i] += cam.forward_aspect[i] * step;
+    } else {
+      state.distance = Math.max(MIN_DIST, Math.min(MAX_DIST, nextDist));
+    }
     state.frame = 0;
     state.lastMoveAt = performance.now();
+  }
+  function zoomCamera(delta) {
+    dollyZoomByRatio(Math.exp(-delta * 0.12));
   }
   function cycleScene() {
     const ids = Array.from(sceneSel.options).map(o => o.value);
@@ -105,7 +160,7 @@
 
   const pointers = new Map();
   let pointerButtonPan = false, lastTapTime = 0, lastTapX = 0, lastTapY = 0;
-  let downX = 0, downY = 0, downMoved = false, prevPinchDist = 0, prevMidX = 0, prevMidY = 0;
+  let downX = 0, downY = 0, downMoved = false, prevPinchDist = 0, prevMidX = 0, prevMidY = 0, prev3MidY = 0;
   const updateTwoFingerAnchor = () => {
     const arr = Array.from(pointers.values());
     if (arr.length === 2) {
@@ -113,16 +168,27 @@
       prevPinchDist = Math.hypot(arr[1].x - arr[0].x, arr[1].y - arr[0].y);
     }
   };
+  const updateThreeFingerAnchor = () => {
+    const arr = Array.from(pointers.values());
+    if (arr.length >= 3) {
+      let sy = 0;
+      for (let i = 0; i < arr.length; i++) sy += arr[i].y;
+      prev3MidY = sy / arr.length;
+    }
+  };
   canvas.addEventListener("contextmenu", e => e.preventDefault());
   canvas.addEventListener("dblclick", () => loadScene(state.sceneId));
   canvas.addEventListener("pointerdown", e => {
-    canvas.focus({ preventScroll: true }); canvas.setPointerCapture(e.pointerId);
+    canvas.focus({ preventScroll: true });
+    try { canvas.setPointerCapture(e.pointerId); } catch {}
     pointers.set(e.pointerId, { x: e.clientX, y: e.clientY });
     if (pointers.size === 1) {
       pointerButtonPan = (e.button === 1 || e.button === 2 || e.shiftKey);
       downX = e.clientX; downY = e.clientY; downMoved = false;
     } else if (pointers.size === 2) {
       pointerButtonPan = false; downMoved = true; updateTwoFingerAnchor();
+    } else if (pointers.size >= 3) {
+      pointerButtonPan = false; downMoved = true; updateThreeFingerAnchor();
     }
   });
   canvas.addEventListener("pointermove", e => {
@@ -130,14 +196,21 @@
     const dx = e.clientX - prev.x, dy = e.clientY - prev.y;
     prev.x = e.clientX; prev.y = e.clientY;
     if (Math.hypot(e.clientX - downX, e.clientY - downY) > 6) downMoved = true;
-    if (pointers.size >= 2) {
+    if (pointers.size >= 3) {
+      const arr = Array.from(pointers.values());
+      let sy = 0;
+      for (let i = 0; i < arr.length; i++) sy += arr[i].y;
+      const midY = sy / arr.length;
+      const dy3 = midY - prev3MidY;
+      prev3MidY = midY;
+      if (Math.abs(dy3) > 0.2) setMoveSpeed(state.moveSpeed * Math.exp(-dy3 * 0.014), true);
+    } else if (pointers.size >= 2) {
       const arr = Array.from(pointers.values());
       const midX = (arr[0].x + arr[1].x) * 0.5, midY = (arr[0].y + arr[1].y) * 0.5;
       const dist = Math.hypot(arr[1].x - arr[0].x, arr[1].y - arr[0].y);
       panCamera(midX - prevMidX, midY - prevMidY);
       if (prevPinchDist > 8 && dist > 8) {
-        state.distance = Math.max(0.2, Math.min(500.0, state.distance * (prevPinchDist / dist)));
-        state.frame = 0;
+        dollyZoomByRatio(prevPinchDist / dist);
       }
       prevMidX = midX; prevMidY = midY; prevPinchDist = dist;
     } else if (pointers.size === 1 && (dx !== 0 || dy !== 0)) {
@@ -157,6 +230,7 @@
     }
     pointers.delete(e.pointerId);
     if (pointers.size === 2) updateTwoFingerAnchor();
+    else if (pointers.size >= 3) updateThreeFingerAnchor();
     if (pointers.size === 0) pointerButtonPan = false;
   };
   canvas.addEventListener("pointerup", endPointer);
@@ -183,11 +257,7 @@
     if (k.startsWith("arrow") || k === "+" || k === "=" || k === "-" || k === "[" || k === "]") e.preventDefault();
     if (k === "p") { toggleTour(); return; }
     if (k === "[" || k === "]") {
-      state.moveSpeed = Math.max(0.02, Math.min(50.0, k === "[" ? state.moveSpeed / 1.5 : state.moveSpeed * 1.5));
-      const el = root.querySelector('input[data-role="move-speed"]');
-      const vl = root.querySelector('[data-val="move-speed"]');
-      if (el) el.value = String(Math.min(25.0, Math.max(0.05, state.moveSpeed)));
-      if (vl) vl.textContent = state.moveSpeed.toFixed(2);
+      setMoveSpeed(k === "[" ? state.moveSpeed / 1.5 : state.moveSpeed * 1.5, true);
       return;
     }
     if (k === "r") { loadScene(state.sceneId); return; }

@@ -11,6 +11,8 @@
       return;
     }
     backendEl.textContent = backend.label;
+    state.isFallbackBackend = !!backend.isFallback;
+    state.triBudget = state.isFallbackBackend ? 420000 : 1050000;
     if (backend.isFallback) backendEl.classList.add("rt-fallback");
     if (adaptiveWrap && backend.supportsAdaptive) adaptiveWrap.style.display = "";
 
@@ -42,6 +44,7 @@
       if (wasNav && !nav && !(backend.supportsAdaptive && state.adaptive60)) state.frame = 0;
       wasNav = nav;
       const idleMs = state.lastMoveAt > 0 ? (now - state.lastMoveAt) : 1000;
+      stepBlueprintLod(state, nav, idleMs);
       stepGroundDetail(state, nav, idleMs);
       if (!backend.canRender || backend.canRender()) {
         backend.render(backend.supportsAdaptive && state.adaptive60 ? false : nav);

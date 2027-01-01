@@ -77,7 +77,18 @@ void OrbitCamera::pan(float dx, float dy) noexcept {
 }
 
 void OrbitCamera::zoom(float delta) noexcept {
-    distance = clampf(distance * std::exp(-delta * 0.12f), 0.2f, 500.0f);
+    constexpr float kMinDist = 0.2f;
+    constexpr float kMaxDist = 500.0f;
+    const float next_dist = distance * std::exp(-delta * 0.12f);
+    if (delta > 0.0f && next_dist < kMinDist) {
+        const float excess = (distance > kMinDist)
+            ? std::max(0.0f, -std::log(std::max(next_dist / kMinDist, 0.05f)))
+            : (delta * 0.12f);
+        distance = kMinDist;
+        target += forward() * (kMinDist * excess);
+    } else {
+        distance = clampf(next_dist, kMinDist, kMaxDist);
+    }
 }
 
 void OrbitCamera::move_target(float forward_amt, float right_amt, float up_amt) noexcept {
@@ -607,8 +618,10 @@ Scene create_taipei_city_scene() {
     std::error_code ec;
     static constexpr const char* kRtpCandidates[] = {
         "build/taipei/taipei_city.rtp",
+        "assets/taipei/taipei_city.rtp",
         "taipei/taipei_city.rtp",
         "../build/taipei/taipei_city.rtp",
+        "../assets/taipei/taipei_city.rtp",
     };
     for (const char* cand : kRtpCandidates) {
         if (std::filesystem::exists(cand, ec)) {

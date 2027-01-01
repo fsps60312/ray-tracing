@@ -52,6 +52,7 @@ JS_ORDER = [
     "math_bvh.js",
     "scenes.js",
     "ground_detail.js",
+    "rtp_loader.js",
     "app.js",
     "obj_loader.js",
     "camera_script.js",
