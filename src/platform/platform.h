@@ -21,6 +21,8 @@ enum class Key : size_t {
     P,
     C,
     O,
+    V,
+    Tab,
     Up,
     Down,
     Left,

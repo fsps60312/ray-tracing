@@ -10,7 +10,7 @@ struct U {
   cam_o: vec4<f32>, cam_f: vec4<f32>, cam_r: vec4<f32>, cam_u: vec4<f32>,
   dims: vec4<u32>, counts: vec4<u32>, misc: vec4<f32>, sun_haze: vec4<f32>,
   detail_rect0: vec4<f32>, detail_rect1: vec4<f32>, detail_rect2: vec4<f32>,
-  grid: vec4<u32>
+  grid: vec4<u32>, dyn: vec4<u32>
 };
 @group(0) @binding(0) var<uniform> u : U;
 @group(0) @binding(1) var<storage, read> spheres : array<Sphere>;
@@ -111,7 +111,8 @@ fn is_occluded(ro: vec3<f32>, rd: vec3<f32>) -> bool {
   let tlas_root = i32(u.counts.z) - 1;
   let has_static = (u.counts.x > 0u && tlas_root != 0);
   let has_tlas = (tlas_root >= 0 && u32(tlas_root) < u.counts.x);
-  if (!has_static && !has_tlas) { return false; }
+  let has_dyn = (u.dyn.x > 0u && u.dyn.x < u.counts.x);
+  if (!has_static && !has_tlas && !has_dyn) { return false; }
   let inv_rd = vec3<f32>(
     select(select(-1e30, 1e30, rd.x >= 0.0), 1.0 / rd.x, abs(rd.x) > 1e-8),
     select(select(-1e30, 1e30, rd.y >= 0.0), 1.0 / rd.y, abs(rd.y) > 1e-8),
@@ -227,6 +228,43 @@ fn is_occluded(ro: vec3<f32>, rd: vec3<f32>) -> bool {
       }
     }
   }
+  if (has_dyn) {
+    let dr = i32(u.dyn.x);
+    var sp = 0;
+    if (hit_aabb_t(bvh[dr].bmin_l.xyz, bvh[dr].bmax_c.xyz, ro, inv_rd, 1e30) < 1e29) {
+      st[sp] = dr; sp++;
+    }
+    var iters = 0;
+    while (sp > 0 && iters < 512) {
+      iters++; sp--; let nd = bvh[st[sp]];
+      let cnt = i32(nd.bmax_c.w + 0.5); let off = i32(nd.bmin_l.w + 0.5);
+      if (cnt > 0) {
+        for (var k = 0; k < cnt; k++) {
+          let tr = tri_geom[off + k];
+          let pv = cross(rd, tr.e2.xyz); let det = dot(tr.e1.xyz, pv);
+          if (abs(det) < 1e-7) { continue; }
+          let inv_d = 1.0 / det; let tv = ro - tr.v0.xyz;
+          let bu = dot(tv, pv) * inv_d; if (bu < 0.0 || bu > 1.0) { continue; }
+          let qv = cross(tv, tr.e1.xyz); let bv = dot(rd, qv) * inv_d;
+          if (bv < 0.0 || bu + bv > 1.0) { continue; }
+          if (dot(tr.e2.xyz, qv) * inv_d >= 0.0001) { return true; }
+        }
+      } else {
+        let tl = hit_aabb_t(bvh[off].bmin_l.xyz, bvh[off].bmax_c.xyz, ro, inv_rd, 1e30);
+        let tr_d = hit_aabb_t(bvh[off + 1].bmin_l.xyz, bvh[off + 1].bmax_c.xyz, ro, inv_rd, 1e30);
+        if (tl < 1e29 && tr_d < 1e29) {
+          if (sp + 2 <= 40) {
+            if (tl < tr_d) { st[sp] = off + 1; sp++; st[sp] = off; sp++; }
+            else { st[sp] = off; sp++; st[sp] = off + 1; sp++; }
+          }
+        } else if (tl < 1e29) {
+          if (sp + 1 <= 40) { st[sp] = off; sp++; }
+        } else if (tr_d < 1e29) {
+          if (sp + 1 <= 40) { st[sp] = off + 1; sp++; }
+        }
+      }
+    }
+  }
   return false;
 }
 @compute @workgroup_size(8, 8)
@@ -286,7 +324,8 @@ fn main(@builtin(global_invocation_id) gid: vec3<u32>) {
     let tlas_r = i32(u.counts.z) - 1;
     let has_static = (u.counts.x > 0u && tlas_r != 0);
     let has_tlas = (tlas_r >= 0 && u32(tlas_r) < u.counts.x);
-    if (has_static || has_tlas) {
+    let has_dyn = (u.dyn.x > 0u && u.dyn.x < u.counts.x);
+    if (has_static || has_tlas || has_dyn) {
       let inv_rd = vec3<f32>(
         select(select(-1e30, 1e30, rd.x >= 0.0), 1.0 / rd.x, abs(rd.x) > 1e-8),
         select(select(-1e30, 1e30, rd.y >= 0.0), 1.0 / rd.y, abs(rd.y) > 1e-8),
@@ -396,6 +435,48 @@ fn main(@builtin(global_invocation_id) gid: vec3<u32>) {
                     if (sp + 1 <= 48) { st[sp] = bo + 1; sp++; }
                   }
                 }
+              }
+            }
+          } else {
+            let tl = hit_aabb_t(bvh[off].bmin_l.xyz, bvh[off].bmax_c.xyz, ro, inv_rd, best_t);
+            let tr_d = hit_aabb_t(bvh[off + 1].bmin_l.xyz, bvh[off + 1].bmax_c.xyz, ro, inv_rd, best_t);
+            if (tl < best_t && tr_d < best_t) {
+              if (sp + 2 <= 48) {
+                if (tl < tr_d) { st[sp] = off + 1; sp++; st[sp] = off; sp++; }
+                else { st[sp] = off; sp++; st[sp] = off + 1; sp++; }
+              }
+            } else if (tl < best_t) {
+              if (sp + 1 <= 48) { st[sp] = off; sp++; }
+            } else if (tr_d < best_t) {
+              if (sp + 1 <= 48) { st[sp] = off + 1; sp++; }
+            }
+          }
+        }
+      }
+      if (u.dyn.x > 0u && u.dyn.x < u.counts.x) {
+        let dr = i32(u.dyn.x);
+        var sp = 0;
+        if (hit_aabb_t(bvh[dr].bmin_l.xyz, bvh[dr].bmax_c.xyz, ro, inv_rd, best_t) < best_t) {
+          st[sp] = dr; sp++;
+        }
+        var iters = 0;
+        while (sp > 0 && iters < 512) {
+          iters++; sp--; let nd = bvh[st[sp]];
+          let cnt = i32(nd.bmax_c.w + 0.5); let off = i32(nd.bmin_l.w + 0.5);
+          if (cnt > 0) {
+            for (var k = 0; k < cnt; k++) {
+              let ti = off + k;
+              let tr = tri_geom[ti];
+              let pv = cross(rd, tr.e2.xyz); let det = dot(tr.e1.xyz, pv);
+              if (abs(det) < 1e-7) { continue; }
+              let inv_d = 1.0 / det; let tv = ro - tr.v0.xyz;
+              let bu = dot(tv, pv) * inv_d; if (bu < 0.0 || bu > 1.0) { continue; }
+              let qv = cross(tv, tr.e1.xyz); let bv = dot(rd, qv) * inv_d;
+              if (bv < 0.0 || bu + bv > 1.0) { continue; }
+              let t = dot(tr.e2.xyz, qv) * inv_d;
+              if (t >= 0.0001 && t < best_t) {
+                best_t = t; best_ti = ti; best_u = bu; best_v = bv;
+                best_is_inst = false; best_mat_ov = -1; is_tri = true;
               }
             }
           } else {
@@ -981,7 +1062,7 @@ struct DU {
 
     const w = canvas.width, h = canvas.height;
     const totalPx = w * h;
-    const uBuf = device.createBuffer({ size: 192, usage: GPUBufferUsage.UNIFORM | GPUBufferUsage.COPY_DST });
+    const uBuf = device.createBuffer({ size: 208, usage: GPUBufferUsage.UNIFORM | GPUBufferUsage.COPY_DST });
     const clearUBuf = device.createBuffer({ size: 16, usage: GPUBufferUsage.UNIFORM | GPUBufferUsage.COPY_DST });
     const reprojUBuf = device.createBuffer({ size: 144, usage: GPUBufferUsage.UNIFORM | GPUBufferUsage.COPY_DST });
     const dBuf = device.createBuffer({ size: 144, usage: GPUBufferUsage.UNIFORM | GPUBufferUsage.COPY_DST });
@@ -1159,6 +1240,8 @@ struct DU {
     };
 
     let sphBuf = null, triGeomBuf = null, triShadeBuf = null, bvhBuf = null, matBuf = null, instBuf = null, atlasTex = null;
+    let dynTriBase = 0, dynBvhBase = 0, dynMatBase = 0, totalBvhCap = 0, totalMatCap = 0, hasDyn = false;
+    const MAX_DYN_TRIS = 1024, MAX_DYN_BVH = 1024, MAX_DYN_MATS = 16;
     let compBG = [null, null];
     const detailTex = [null, null, null];
     const detailW = [0, 0, 0], detailH = [0, 0, 0];
@@ -1240,29 +1323,40 @@ struct DU {
     const rebuildGeo = () => {
       if (sphBuf) sphBuf.destroy(); if (triGeomBuf) triGeomBuf.destroy(); if (triShadeBuf) triShadeBuf.destroy();
       if (bvhBuf) bvhBuf.destroy(); if (matBuf) matBuf.destroy(); if (instBuf) instBuf.destroy(); if (atlasTex) atlasTex.destroy();
-      const mk = (arr) => {
-        const b = device.createBuffer({ size: Math.max(16, arr.byteLength), usage: GPUBufferUsage.STORAGE | GPUBufferUsage.COPY_DST });
-        device.queue.writeBuffer(b, 0, arr);
+      const mk = (arr, extraBytes = 0) => {
+        const b = device.createBuffer({ size: Math.max(16, arr.byteLength + extraBytes), usage: GPUBufferUsage.STORAGE | GPUBufferUsage.COPY_DST });
+        if (arr.byteLength > 0) device.queue.writeBuffer(b, 0, arr);
         return b;
       };
       // Hot/cold triangle split: use zero-JS C++ SIMD split from Wasm when available
+      const nTriBase = Math.max(1, state.triCount);
+      dynTriBase = nTriBase;
+      dynBvhBase = Math.max(1, state.bvhCount);
+      dynMatBase = Math.max(1, state.matCount);
+      totalBvhCap = dynBvhBase + MAX_DYN_BVH;
+      totalMatCap = dynMatBase + MAX_DYN_MATS;
+      hasDyn = false;
       if (state.triGeom && state.triShade) {
-        triGeomBuf = mk(state.triGeom);
-        triShadeBuf = mk(state.triShade);
+        const padG = Math.max(0, dynTriBase * 48 - state.triGeom.byteLength) + MAX_DYN_TRIS * 48;
+        const padS = Math.max(0, dynTriBase * 64 - state.triShade.byteLength) + MAX_DYN_TRIS * 64;
+        triGeomBuf = mk(state.triGeom, padG);
+        triShadeBuf = mk(state.triShade, padS);
       } else {
-        const nTri = Math.max(1, state.triCount);
-        const triGeom = new Float32Array(nTri * 12);
-        const triShade = new Float32Array(nTri * 16);
+        const triGeom = new Float32Array(nTriBase * 12);
+        const triShade = new Float32Array(nTriBase * 16);
         for (let i = 0; i < state.triCount; i++) {
           const o = i * 28, g = i * 12, s = i * 16;
           for (let k = 0; k < 12; k++) triGeom[g + k] = state.tris[o + k];
           for (let k = 0; k < 16; k++) triShade[s + k] = state.tris[o + 12 + k];
         }
-        triGeomBuf = mk(triGeom);
-        triShadeBuf = mk(triShade);
+        triGeomBuf = mk(triGeom, MAX_DYN_TRIS * 48);
+        triShadeBuf = mk(triShade, MAX_DYN_TRIS * 64);
       }
       sphBuf = mk(state.spheres);
-      bvhBuf = mk(state.bvh); matBuf = mk(state.mats); instBuf = mk(state.instances);
+      const bvhSrc = state.bvhCount > 0 ? state.bvh : new Float32Array([1e30, 1e30, 1e30, 0, -1e30, -1e30, -1e30, 0]);
+      const bvhPad = Math.max(0, dynBvhBase * 32 - bvhSrc.byteLength) + MAX_DYN_BVH * 32;
+      const matPad = Math.max(0, dynMatBase * 64 - state.mats.byteLength) + MAX_DYN_MATS * 64;
+      bvhBuf = mk(bvhSrc, bvhPad); matBuf = mk(state.mats, matPad); instBuf = mk(state.instances);
       atlasTex = device.createTexture({ size: [state.atlas.w, state.atlas.h], format: "rgba8unorm", usage: GPUTextureUsage.TEXTURE_BINDING | GPUTextureUsage.COPY_DST });
       uploadRgbaTex(atlasTex, state.atlas.w, state.atlas.h, state.atlas.data);
       syncDetailRings(true);
@@ -1270,7 +1364,7 @@ struct DU {
       state.geoDirty = false;
     };
 
-    const uF = new Float32Array(48), uU = new Uint32Array(uF.buffer);
+    const uF = new Float32Array(52), uU = new Uint32Array(uF.buffer);
     const reprojF = new Float32Array(36), reprojU = new Uint32Array(reprojF.buffer);
     const dA = new ArrayBuffer(144), dU = new Uint32Array(dA), dF = new Float32Array(dA);
 
@@ -1319,6 +1413,34 @@ struct DU {
       label: "WebGPU Compute",
       supportsAdaptive: true,
       canRender: () => inFlight < 2,
+      updateDynamicMesh(geom, shade, bvh, mats, triCount, bvhCount, matCount) {
+        if (!triGeomBuf || !triShadeBuf || !bvhBuf || !matBuf || !triCount || !bvhCount) {
+          hasDyn = false;
+          return;
+        }
+        const nT = Math.min(triCount, MAX_DYN_TRIS);
+        const nB = Math.min(bvhCount, MAX_DYN_BVH);
+        const nM = Math.min(matCount || 0, MAX_DYN_MATS);
+        device.queue.writeBuffer(triGeomBuf, dynTriBase * 48, geom.subarray(0, nT * 12));
+        const sCopy = new Float32Array(nT * 16);
+        sCopy.set(shade.subarray(0, nT * 16));
+        for (let i = 0; i < nT; i++) sCopy[i * 16 + 12] += dynMatBase;
+        device.queue.writeBuffer(triShadeBuf, dynTriBase * 64, sCopy);
+        const bCopy = new Float32Array(nB * 8);
+        bCopy.set(bvh.subarray(0, nB * 8));
+        for (let i = 0; i < nB; i++) {
+          const isLeaf = bCopy[i * 8 + 7] > 0.5;
+          bCopy[i * 8 + 3] += isLeaf ? dynTriBase : dynBvhBase;
+        }
+        device.queue.writeBuffer(bvhBuf, dynBvhBase * 32, bCopy);
+        if (nM > 0 && mats) {
+          device.queue.writeBuffer(matBuf, dynMatBase * 64, mats.subarray(0, nM * 16));
+        }
+        hasDyn = true;
+      },
+      clearDynamicMesh() {
+        hasDyn = false;
+      },
       getStats: () => ({
         raysPerFrame: lastRaysPerFrame,
         avgSpp: accumRays / totalPx,
@@ -1376,13 +1498,14 @@ struct DU {
 
         uF.set(cam.origin_fov, 0); uF.set(cam.forward_aspect, 4); uF.set(cam.right, 8); uF.set(cam.up, 12);
         uU[16]=w; uU[17]=h; uU[18]=state.sphereCount; uU[19]=frameIdx;
-        uU[20]=state.bvhCount; uU[21]=state.matCount; uU[22]=Math.max(0, state.tlasRoot + 1); uU[23]=Math.max(0, state.detailMatIndex + 1);
+        uU[20]=hasDyn ? totalBvhCap : state.bvhCount; uU[21]=hasDyn ? totalMatCap : state.matCount; uU[22]=Math.max(0, state.tlasRoot + 1); uU[23]=Math.max(0, state.detailMatIndex + 1);
         uF[24]=state.bounces; uF[25]=state.sky; uF[26]=state.sunDirect; uF[27]=0;
         uF[28]=state.sunDir[0]; uF[29]=state.sunDir[1]; uF[30]=state.sunDir[2]; uF[31]=state.haze;
         uF.set(state.detailRings[0].uvRect, 32);
         uF.set(state.detailRings[1].uvRect, 36);
         uF.set(state.detailRings[2].uvRect, 40);
         uU[44]=gw; uU[45]=gh; uU[46]=useSparse ? 1 : 0; uU[47]=sparseSeed;
+        uU[48]=hasDyn ? dynBvhBase : 0; uU[49]=0; uU[50]=0; uU[51]=0;
         device.queue.writeBuffer(uBuf, 0, uF);
 
         if (doReproject && prevCam) {

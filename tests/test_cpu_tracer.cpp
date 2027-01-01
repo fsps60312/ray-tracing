@@ -5,6 +5,10 @@
 #include "io/rtp_loader.h"
 #include "io/scene_loader.h"
 #include "math/math.h"
+#include "physics/rigid_body_3d.h"
+#include "physics/scene_collider.h"
+#include "physics/vehicle_3d.h"
+#include "physics/vehicle_mesh.h"
 #include "platform/platform.h"
 #include "scene/async_updater.h"
 #include "scene/camera_script.h"
@@ -1046,6 +1050,132 @@ int main() {
         require(hs_unocc.hit && hs_unocc.mat_idx == 0 && hs_occ.hit && hs_occ.mat_idx == 1,
                 "split tri_geom_cache/tri_shade_cache raycast matches interleaved");
         std::printf("[test] Road occlusion pick OK (interleaved + split BVH verified)\n");
+    }
+
+    // Test 23: Double-precision 6-DOF 3D car physics, suspension, Pacejka tires, wall collision & dynamic mini-BVH
+    {
+        // 23a. RigidBody3D free-fall accuracy + gyroscopic integration stability
+        rt::RigidBody3D rb;
+        rb.SetMassAndInertia(10.0, {2.0, 5.0, 4.0});
+        rb.position = {0.0, 10.0, 0.0};
+        rb.angular_velocity = {2.0, 5.0, -1.5};
+        constexpr double g = 9.80665;
+        constexpr double dt = 1.0 / 240.0;
+        for (int i = 0; i < 120; ++i) {
+            rb.ResetForces();
+            rb.IntegrateVelocity(dt, {0.0, -g, 0.0}, 0.0, 0.0);
+            rb.IntegratePosition(dt);
+        }
+        const double expected_y = 10.0 - 0.5 * g * 0.5 * 0.5;
+        require(std::fabs(rb.position.y - expected_y) < 0.02, "RigidBody3D free-fall matches analytic parabola");
+        require(std::isfinite(rb.orientation.w) && std::isfinite(rb.angular_velocity.y), "RigidBody3D gyro finite");
+
+        // 23b. Build flat asphalt ground plane + vertical front wall in Scene
+        auto make_p_tri = [](rt::Vec3 a, rt::Vec3 b, rt::Vec3 c, int mat) {
+            const rt::Vec3 e1 = b - a;
+            const rt::Vec3 e2 = c - a;
+            const rt::Vec3 n = rt::normalize(rt::cross(e1, e2));
+            return rt::GpuTriangle{
+                {a.x, a.y, a.z, 0.0f}, {e1.x, e1.y, e1.z, 0.0f}, {e2.x, e2.y, e2.z, 0.0f},
+                {n.x, n.y, n.z, 0.0f}, {n.x, n.y, n.z, 0.0f}, {n.x, n.y, n.z, 0.0f},
+                {static_cast<float>(mat), 0.0f, 0.0f, 0.0f},
+            };
+        };
+        rt::Scene phys_sc;
+        rt::GpuMaterial gmat{};
+        gmat.albedo_type = {0.35f, 0.37f, 0.40f, 0.0f};
+        phys_sc.materials.push_back(gmat);
+        phys_sc.triangles.push_back(make_p_tri({-350.0f, 0.0f, 350.0f}, {350.0f, 0.0f, 350.0f}, {350.0f, 0.0f, -350.0f}, 0));
+        phys_sc.triangles.push_back(make_p_tri({-350.0f, 0.0f, 350.0f}, {350.0f, 0.0f, -350.0f}, {-350.0f, 0.0f, -350.0f}, 0));
+        // Wall at z = -260 m (far enough for 0-100 & 100-0 benchmarks before wall test)
+        phys_sc.triangles.push_back(make_p_tri({-30.0f, 0.0f, -260.0f}, {30.0f, 0.0f, -260.0f}, {30.0f, 10.0f, -260.0f}, 0));
+        phys_sc.triangles.push_back(make_p_tri({-30.0f, 0.0f, -260.0f}, {30.0f, 10.0f, -260.0f}, {-30.0f, 10.0f, -260.0f}, 0));
+        phys_sc.rebuild_acceleration(true);
+
+        const rt::SceneCollider3D collider(&phys_sc, 1.0, nullptr);
+        rt::Vehicle3D car;
+        car.spawn_on_ground(collider, 0.0, 0.0, 0.0);
+        require(car.grounded_count() == 4, "all 4 wheels grounded at rest");
+        double sum_fz = 0.0;
+        double front_fz = 0.0;
+        for (size_t wi = 0u; wi < 4u; ++wi) {
+            sum_fz += car.wheels()[wi].normal_load;
+            if (wi < 2u) front_fz += car.wheels()[wi].normal_load;
+        }
+        const double mg = car.spec().mass * g;
+        const double front_pct = (sum_fz > 0.0) ? (100.0 * front_fz / sum_fz) : 0.0;
+        require(std::fabs(sum_fz - mg) / mg < 0.03, "static equilibrium sum(Fz) ~= m*g");
+        require(front_pct >= 50.0 && front_pct <= 54.0, "static weight bias ~52% front / 48% rear");
+        require(std::fabs(car.pitch_deg()) < 0.6 && std::fabs(car.roll_deg()) < 0.6, "settled car is level");
+        require(std::fabs(car.body().velocity.y) < 0.05, "settled car vertical velocity near zero");
+
+        // 23c. Real-life sport sedan 0-100 km/h acceleration + 100-0 km/h ABS braking distance
+        rt::VehicleInput gas{1.0, 0.0, 0.0, false};
+        double t_0_100 = -1.0;
+        for (int i = 1; i <= 600; ++i) {
+            car.step(1.0 / 60.0, gas, collider);
+            if (t_0_100 < 0.0 && car.speed_ms() * 3.6 >= 100.0) {
+                t_0_100 = static_cast<double>(i) / 60.0;
+                break;
+            }
+        }
+        require(t_0_100 >= 4.8 && t_0_100 <= 7.5, "0-100 km/h realistic for 255hp AWD sport sedan (4.8-7.5s)");
+        require(car.gear() >= 2, "6-speed auto shifts up >= gear 2");
+
+        const double brk_z0 = car.body().position.z;
+        rt::VehicleInput brk{0.0, 1.0, 0.0, false};
+        double min_pitch = 0.0;
+        for (int i = 0; i < 360; ++i) {
+            car.step(1.0 / 60.0, brk, collider);
+            min_pitch = std::min(min_pitch, car.pitch_deg());
+            if (std::fabs(car.speed_ms()) * 3.6 < 2.0) break;
+        }
+        const double dist_100_0 = std::fabs(car.body().position.z - brk_z0);
+        require(std::fabs(car.speed_ms()) * 3.6 < 2.0, "hard ABS brake brings car to near stop");
+        require(dist_100_0 >= 28.0 && dist_100_0 <= 46.0, "100-0 km/h ABS stopping distance realistic (28-46m)");
+        require(min_pitch < -0.3, "hard braking induces nose dive");
+
+        // 23d. Ackermann steering yaw + realistic body roll (~50 km/h cornering)
+        car.spawn_on_ground(collider, 0.0, 0.0, 0.0);
+        for (int i = 0; i < 120; ++i) car.step(1.0 / 60.0, gas, collider); // build speed (~50 km/h)
+        const double yaw0 = car.yaw_rad();
+        double max_roll = 0.0;
+        rt::VehicleInput turn{0.30, 0.0, 0.85, false};
+        for (int i = 0; i < 90; ++i) {
+            car.step(1.0 / 60.0, turn, collider);
+            max_roll = std::max(max_roll, std::fabs(car.roll_deg()));
+        }
+        require(std::fabs(car.yaw_rad() - yaw0) > 0.25, "steering rotates car heading cleanly");
+        require(max_roll > 0.4 && max_roll < 8.0, "cornering induces realistic sport-sedan body roll");
+
+        // 23e. 3D wall collision prevents tunneling through z = -260 m
+        car.spawn_on_ground(collider, 0.0, -248.0, 0.0);
+        for (int i = 0; i < 180; ++i) car.step(1.0 / 60.0, gas, collider);
+        require(std::isfinite(car.body().position.z) && car.body().position.z > -260.5,
+                "car stops/bounces at vertical wall without tunneling");
+
+        // 23f. Dynamic vehicle mesh + mini-BVH + CpuTracer rendering hit check
+        car.spawn_on_ground(collider, 0.0, 0.0, 0.0);
+        rt::build_dynamic_vehicle_mesh(car, 1.0,
+                                       phys_sc.dyn_tri_geom, phys_sc.dyn_tri_shade,
+                                       phys_sc.dyn_bvh_nodes, phys_sc.dyn_materials);
+        require(phys_sc.dyn_tri_geom.size() > 300u && phys_sc.dyn_bvh_nodes.size() > 100u &&
+                    phys_sc.dyn_materials.size() == 8u,
+                "procedural sports sedan mesh + mini-BVH valid");
+        phys_sc.camera.target = {0.0f, 0.8f, 0.0f};
+        phys_sc.camera.yaw = 0.6f;
+        phys_sc.camera.pitch = 0.25f;
+        phys_sc.camera.distance = 6.0f;
+        phys_sc.camera.fov_deg = 48.0f;
+        rt::CpuTracer phys_tracer;
+        phys_tracer.resize(64, 36);
+        phys_tracer.trace_step(phys_sc, 2, 16);
+        const auto car_insp = phys_tracer.inspect_pixel(phys_sc, 32, 18, 2, true);
+        require(car_insp.has_value() && car_insp->hit && car_insp->is_triangle,
+                "CpuTracer hits dynamic car mesh");
+        std::printf("[test] Vehicle 3D physics OK (front=%.1f%% 0-100=%.2fs 100-0=%.1fm dive=%.2fdeg roll=%.2fdeg tris=%zu bvh=%zu)\n",
+                    front_pct, t_0_100, dist_100_0, min_pitch, max_roll,
+                    phys_sc.dyn_tri_geom.size(), phys_sc.dyn_bvh_nodes.size());
     }
 
     std::printf("ALL TESTS PASSED\n");

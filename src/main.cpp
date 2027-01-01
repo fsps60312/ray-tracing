@@ -1,5 +1,8 @@
 #include "gfx/gfx.h"
 #include "io/scene_loader.h"
+#include "physics/scene_collider.h"
+#include "physics/vehicle_3d.h"
+#include "physics/vehicle_mesh.h"
 #include "platform/log.h"
 #include "platform/platform.h"
 #include "scene/async_updater.h"
@@ -411,6 +414,57 @@ int main(int argc, char** argv) {
     StreetSignCache sign_cache;
     bool sign_assigned_for_scene = false;
 
+    // 6-DOF 3D Car Driving Gameplay state
+    bool drive_mode = false;
+    Vehicle3D vehicle;
+    VehicleCameraMode drive_cam_mode = VehicleCameraMode::Chase;
+    VehicleTelemetry drive_tel{};
+    double drive_world_scale = 0.01;
+    const auto compute_drive_spawn = [&](double& out_scale, double& out_x, double& out_z, double& out_yaw) {
+        const bool is_tp = (custom_scene_path.empty() && presets[preset_idx].id == "taipei_city") ||
+                           (scene.ground_mat_index >= 0);
+        if (is_tp) {
+            out_scale = 0.01;
+            out_x = 44.20; // Ren'ai Rd Sec. 4 Eastbound lane facing Taipei City Hall & Taipei 101
+            out_z = 11.20;
+            out_yaw = -1.5707963;
+        } else {
+            out_scale = 1.0;
+            out_x = 0.0;
+            out_z = 2.5;
+            out_yaw = 0.0;
+        }
+    };
+    const auto start_or_reset_drive = [&]() {
+        double sc = 0.01, sx = 0.0, sz = 0.0, syaw = 0.0;
+        compute_drive_spawn(sc, sx, sz, syaw);
+        drive_world_scale = sc;
+        const SceneCollider3D col(&scene, drive_world_scale, nullptr);
+        vehicle.spawn_on_ground(col, sx / drive_world_scale, sz / drive_world_scale, syaw);
+        build_dynamic_vehicle_mesh(vehicle, drive_world_scale,
+                                   scene.dyn_tri_geom, scene.dyn_tri_shade,
+                                   scene.dyn_bvh_nodes, scene.dyn_materials);
+        scene.dyn_dirty = true;
+        const VehicleCameraPose cp = vehicle.compute_camera(drive_cam_mode, col, drive_world_scale, 1.0 / 60.0);
+        drive_tel = vehicle.telemetry(drive_world_scale, cp, drive_cam_mode);
+        scene.camera.target = {static_cast<float>(cp.target_world.x), static_cast<float>(cp.target_world.y), static_cast<float>(cp.target_world.z)};
+        const Vec3 eye_w{static_cast<float>(cp.eye_world.x), static_cast<float>(cp.eye_world.y), static_cast<float>(cp.eye_world.z)};
+        const Vec3 d = eye_w - scene.camera.target;
+        const float dist = std::max(0.05f, length(d));
+        scene.camera.distance = dist;
+        scene.camera.yaw = std::atan2(d.x, d.z);
+        scene.camera.pitch = std::asin(clampf(d.y / dist, -0.98f, 0.98f));
+        scene.camera.fov_deg = cp.fov_deg;
+    };
+    const auto exit_drive = [&]() {
+        drive_mode = false;
+        scene.dyn_tri_geom.clear();
+        scene.dyn_tri_shade.clear();
+        scene.dyn_bvh_nodes.clear();
+        scene.dyn_materials.clear();
+        scene.dyn_dirty = true;
+    };
+
     const auto inspect_screen_pixel = [&](float sx, float sy) {
         const int gl_x = static_cast<int>(sx * static_cast<float>(cpu_tracer.width()) /
                                           static_cast<float>(input.fb_width));
@@ -557,12 +611,14 @@ int main(int argc, char** argv) {
 
         const float speed_mul = input.key_down(Key::Shift) ? 2.0f : 1.0f;
         const float step_dist = move_speed * dt * speed_mul;
-        const float fwd = (input.key_down(Key::W) ? 1.0f : 0.0f) - (input.key_down(Key::S) ? 1.0f : 0.0f);
-        const float rgt = (input.key_down(Key::D) ? 1.0f : 0.0f) - (input.key_down(Key::A) ? 1.0f : 0.0f);
-        const float up  = (input.key_down(Key::E) ? 1.0f : 0.0f) - (input.key_down(Key::Q) ? 1.0f : 0.0f);
-        if (fwd != 0.0f || rgt != 0.0f || up != 0.0f) {
-            scene.camera.move_target(fwd * step_dist, rgt * step_dist, up * step_dist);
-            cam_changed = true;
+        if (!drive_mode) {
+            const float fwd = (input.key_down(Key::W) ? 1.0f : 0.0f) - (input.key_down(Key::S) ? 1.0f : 0.0f);
+            const float rgt = (input.key_down(Key::D) ? 1.0f : 0.0f) - (input.key_down(Key::A) ? 1.0f : 0.0f);
+            const float up  = (input.key_down(Key::E) ? 1.0f : 0.0f) - (input.key_down(Key::Q) ? 1.0f : 0.0f);
+            if (fwd != 0.0f || rgt != 0.0f || up != 0.0f) {
+                scene.camera.move_target(fwd * step_dist, rgt * step_dist, up * step_dist);
+                cam_changed = true;
+            }
         }
 
         const float look_px = 220.0f * dt * speed_mul;
@@ -580,6 +636,7 @@ int main(int argc, char** argv) {
         }
 
         if (input.key_pressed(Key::N)) {
+            if (drive_mode) exit_drive();
             async_updater.invalidate();
             custom_scene_path.clear();
             preset_idx = (preset_idx + 1u) % presets.size();
@@ -597,6 +654,47 @@ int main(int argc, char** argv) {
 
         if (input.key_pressed(Key::O)) {
             show_nav_overlay = !show_nav_overlay;
+        }
+
+        if (input.key_pressed(Key::V)) {
+            if (!drive_mode) {
+                script_playing = false;
+                drive_mode = true;
+                start_or_reset_drive();
+            } else {
+                exit_drive();
+            }
+            cam_changed = true;
+        }
+
+        if (drive_mode) {
+            if (input.key_pressed(Key::Tab)) {
+                drive_cam_mode = static_cast<VehicleCameraMode>(
+                    (static_cast<int>(drive_cam_mode) + 1) % static_cast<int>(VehicleCameraMode::Count));
+            }
+            VehicleInput vi{};
+            vi.throttle = (input.key_down(Key::W) || input.key_down(Key::Up)) ? 1.0 : 0.0;
+            vi.brake = (input.key_down(Key::S) || input.key_down(Key::Down)) ? 1.0 : 0.0;
+            vi.steer = ((input.key_down(Key::D) || input.key_down(Key::Right)) ? 1.0 : 0.0)
+                     - ((input.key_down(Key::A) || input.key_down(Key::Left)) ? 1.0 : 0.0);
+            vi.handbrake = input.key_down(Key::Space);
+            const SceneCollider3D col(&scene, drive_world_scale, nullptr);
+            vehicle.step(static_cast<double>(dt), vi, col);
+            build_dynamic_vehicle_mesh(vehicle, drive_world_scale,
+                                       scene.dyn_tri_geom, scene.dyn_tri_shade,
+                                       scene.dyn_bvh_nodes, scene.dyn_materials);
+            scene.dyn_dirty = true;
+            const VehicleCameraPose cp = vehicle.compute_camera(drive_cam_mode, col, drive_world_scale, static_cast<double>(dt));
+            drive_tel = vehicle.telemetry(drive_world_scale, cp, drive_cam_mode);
+            scene.camera.target = {static_cast<float>(cp.target_world.x), static_cast<float>(cp.target_world.y), static_cast<float>(cp.target_world.z)};
+            const Vec3 eye_w{static_cast<float>(cp.eye_world.x), static_cast<float>(cp.eye_world.y), static_cast<float>(cp.eye_world.z)};
+            const Vec3 d = eye_w - scene.camera.target;
+            const float dist = std::max(0.05f, length(d));
+            scene.camera.distance = dist;
+            scene.camera.yaw = std::atan2(d.x, d.z);
+            scene.camera.pitch = std::asin(clampf(d.y / dist, -0.98f, 0.98f));
+            scene.camera.fov_deg = cp.fov_deg;
+            cam_changed = true;
         }
 
         if (input.key_pressed(Key::P) && camera_script) {
@@ -640,17 +738,22 @@ int main(int argc, char** argv) {
         }
 
         if (input.key_pressed(Key::R)) {
-            async_updater.invalidate();
-            if (!custom_scene_path.empty()) {
-                if (auto reloaded = load_scene_from_file(custom_scene_path)) {
-                    scene = std::move(*reloaded);
-                }
+            if (drive_mode) {
+                start_or_reset_drive();
+                cam_changed = true;
             } else {
-                scene = presets[preset_idx].build();
+                async_updater.invalidate();
+                if (!custom_scene_path.empty()) {
+                    if (auto reloaded = load_scene_from_file(custom_scene_path)) {
+                        scene = std::move(*reloaded);
+                    }
+                } else {
+                    scene = presets[preset_idx].build();
+                }
+                pending_budget_rebuild = false;
+                last_cam_move_time = -1.0;
+                cam_changed = true;
             }
-            pending_budget_rebuild = false;
-            last_cam_move_time = -1.0;
-            cam_changed = true;
         }
 
         if (cam_changed) {
@@ -855,6 +958,7 @@ int main(int argc, char** argv) {
 
         ui_spacer(ui, 6.0f);
         if (ui_button(ui, "Next Scene")) {
+            if (drive_mode) exit_drive();
             async_updater.invalidate();
             custom_scene_path.clear();
             preset_idx = (preset_idx + 1u) % presets.size();
@@ -944,6 +1048,16 @@ int main(int argc, char** argv) {
         if (ui_button(ui, "Export Cam JSON (C)")) {
             export_camera_json();
         }
+        if (ui_button(ui, drive_mode ? "Exit Drive Mode (V)" : "Drive Car (V)")) {
+            if (!drive_mode) {
+                script_playing = false;
+                drive_mode = true;
+                start_or_reset_drive();
+            } else {
+                exit_drive();
+            }
+            reset_all_accum();
+        }
         if (show_export_msg) {
             ui_label(ui, last_export_msg.c_str(), 0.55f, 0.92f, 0.72f);
         }
@@ -979,6 +1093,58 @@ int main(int argc, char** argv) {
         }
 
         ui_end_panel(ui);
+        if (drive_mode) {
+            const float hw = 380.0f;
+            const float hh = 96.0f;
+            const float hx = (static_cast<float>(input.fb_width) - hw) * 0.5f;
+            const float hy = static_cast<float>(input.fb_height) - hh - 16.0f;
+            ui_draw_rect(ui, hx, hy, hw, hh, 0.06f, 0.09f, 0.14f, 0.86f);
+            ui_draw_rect(ui, hx, hy, hw, 2.0f, 0.45f, 0.72f, 1.0f, 0.90f);
+
+            char spd_buf[32];
+            std::snprintf(spd_buf, sizeof(spd_buf), "%3d km/h", static_cast<int>(std::round(std::fabs(drive_tel.speed_kmh))));
+            ui_draw_text(ui, spd_buf, hx + 16.0f, hy + 14.0f, 2.4f, 0.95f, 0.97f, 1.0f);
+
+            const char* g_str = (drive_tel.gear == -1) ? "R" : (drive_tel.gear == 0 ? "N" : nullptr);
+            char gear_buf[8];
+            if (g_str) std::snprintf(gear_buf, sizeof(gear_buf), "%s", g_str);
+            else std::snprintf(gear_buf, sizeof(gear_buf), "%d", drive_tel.gear);
+            ui_draw_rect(ui, hx + 178.0f, hy + 12.0f, 34.0f, 30.0f, 0.16f, 0.25f, 0.38f, 0.95f);
+            ui_draw_text(ui, gear_buf, hx + 188.0f, hy + 17.0f, 2.1f, 0.55f, 0.82f, 1.0f);
+
+            const float rpm_frac = clampf(static_cast<float>((drive_tel.rpm - 800.0) / 6400.0), 0.0f, 1.0f);
+            ui_draw_rect(ui, hx + 16.0f, hy + 48.0f, 196.0f, 10.0f, 0.16f, 0.20f, 0.28f, 0.95f);
+            const float rr = (rpm_frac > 0.82f) ? 0.98f : (rpm_frac > 0.62f ? 0.98f : 0.36f);
+            const float rg = (rpm_frac > 0.82f) ? 0.25f : (rpm_frac > 0.62f ? 0.78f : 0.88f);
+            const float rb = (rpm_frac > 0.82f) ? 0.25f : (rpm_frac > 0.62f ? 0.20f : 0.62f);
+            ui_draw_rect(ui, hx + 16.0f, hy + 48.0f, 196.0f * rpm_frac, 10.0f, rr, rg, rb, 0.98f);
+
+            // Throttle / Brake / Handbrake bars
+            ui_draw_rect(ui, hx + 226.0f, hy + 14.0f, 10.0f, 44.0f, 0.16f, 0.20f, 0.28f, 0.9f);
+            ui_draw_rect(ui, hx + 226.0f, hy + 58.0f - 44.0f * static_cast<float>(drive_tel.throttle),
+                         10.0f, 44.0f * static_cast<float>(drive_tel.throttle), 0.25f, 0.90f, 0.55f, 0.98f);
+            ui_draw_rect(ui, hx + 242.0f, hy + 14.0f, 10.0f, 44.0f, 0.16f, 0.20f, 0.28f, 0.9f);
+            ui_draw_rect(ui, hx + 242.0f, hy + 58.0f - 44.0f * static_cast<float>(drive_tel.brake),
+                         10.0f, 44.0f * static_cast<float>(drive_tel.brake), 0.96f, 0.28f, 0.28f, 0.98f);
+
+            // 4-wheel suspension compression + slip mini-diagram
+            const std::array<std::pair<float, float>, 4> wpos = {{{hx + 270.0f, hy + 16.0f}, {hx + 294.0f, hy + 16.0f},
+                                                                  {hx + 270.0f, hy + 40.0f}, {hx + 294.0f, hy + 40.0f}}};
+            for (size_t wi = 0u; wi < 4u; ++wi) {
+                const float comp = clampf(static_cast<float>(drive_tel.wheel_comp[wi]), 0.0f, 1.0f);
+                const float slip = clampf(static_cast<float>(drive_tel.wheel_slip[wi]), 0.0f, 1.0f);
+                ui_draw_rect(ui, wpos[wi].first, wpos[wi].second, 14.0f, 18.0f, 0.14f, 0.18f, 0.26f, 0.95f);
+                ui_draw_rect(ui, wpos[wi].first, wpos[wi].second + 18.0f * (1.0f - comp), 14.0f, 18.0f * comp,
+                             0.35f + 0.62f * slip, 0.85f - 0.58f * slip, 0.55f - 0.35f * slip, 0.95f);
+            }
+            char g_buf[40];
+            std::snprintf(g_buf, sizeof(g_buf), "G %.1f/%.1f", drive_tel.g_lat, drive_tel.g_lon);
+            ui_draw_text(ui, g_buf, hx + 318.0f, hy + 16.0f, 1.15f, 0.82f, 0.88f, 0.96f);
+            const char* cm_names[4] = {"CHASE", "HOOD", "FPV", "ORBIT"};
+            ui_draw_text(ui, cm_names[clampi(drive_tel.cam_mode, 0, 3)], hx + 318.0f, hy + 38.0f, 1.2f, 0.55f, 0.82f, 1.0f);
+            ui_draw_text(ui, "WASD/Arrows Drive  Space Drift  Tab Cam  R Reset  V Exit",
+                         hx + 16.0f, hy + 72.0f, 1.08f, 0.72f, 0.80f, 0.90f);
+        }
         {
             const bool is_taipei = (custom_scene_path.empty() && presets[preset_idx].id == "taipei_city") ||
                                    (scene.ground_mat_index >= 0);

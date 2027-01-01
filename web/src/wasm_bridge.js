@@ -277,6 +277,49 @@
           self.postMessage({ id, ok: true, result: res });
           return;
         }
+        const packDriveResult = () => {
+          const triCount = ex.rt_drive_dyn_tri_count() >>> 0;
+          const bvhCount = ex.rt_drive_dyn_bvh_count() >>> 0;
+          const matCount = ex.rt_drive_dyn_mat_count() >>> 0;
+          const telPtr = ex.rt_drive_telemetry_ptr() >>> 0;
+          const geomPtr = ex.rt_drive_dyn_geom_ptr() >>> 0;
+          const shadePtr = ex.rt_drive_dyn_shade_ptr() >>> 0;
+          const bvhPtr = ex.rt_drive_dyn_bvh_ptr() >>> 0;
+          const matsPtr = ex.rt_drive_dyn_mats_ptr() >>> 0;
+          const telemetry = new Float32Array(ex.memory.buffer.slice(telPtr, telPtr + 32 * 4));
+          const geom = new Float32Array(ex.memory.buffer.slice(geomPtr, geomPtr + triCount * 48));
+          const shade = new Float32Array(ex.memory.buffer.slice(shadePtr, shadePtr + triCount * 64));
+          const bvh = new Float32Array(ex.memory.buffer.slice(bvhPtr, bvhPtr + bvhCount * 32));
+          const mats = new Float32Array(ex.memory.buffer.slice(matsPtr, matsPtr + matCount * 64));
+          return {
+            result: { triCount, bvhCount, matCount, telemetry, geom, shade, bvh, mats },
+            xfer: [telemetry.buffer, geom.buffer, shade.buffer, bvh.buffer, mats.buffer]
+          };
+        };
+        if (cmd === "driveInit") {
+          const ok = ex.rt_drive_init(msg.handle | 0, msg.worldScale, msg.x, msg.z, msg.yaw);
+          if (!ok) { self.postMessage({ id, ok: true, result: null }); return; }
+          const pk = packDriveResult();
+          self.postMessage({ id, ok: true, result: pk.result }, pk.xfer);
+          return;
+        }
+        if (cmd === "driveReset") {
+          const ok = ex.rt_drive_reset(msg.handle | 0, msg.x, msg.z, msg.yaw);
+          if (!ok) { self.postMessage({ id, ok: true, result: null }); return; }
+          const pk = packDriveResult();
+          self.postMessage({ id, ok: true, result: pk.result }, pk.xfer);
+          return;
+        }
+        if (cmd === "driveStep") {
+          const ok = ex.rt_drive_step(
+            msg.handle | 0, msg.dt, msg.throttle, msg.brake, msg.steer,
+            msg.handbrake ? 1 : 0, msg.camMode | 0, msg.orbitYaw || 0, msg.orbitPitch || 0.24
+          );
+          if (!ok) { self.postMessage({ id, ok: true, result: null }); return; }
+          const pk = packDriveResult();
+          self.postMessage({ id, ok: true, result: pk.result }, pk.xfer);
+          return;
+        }
         if (cmd === "setRoughness") {
           ex.rt_scene_set_roughness(msg.handle | 0, msg.roughness);
           self.postMessage({ id, ok: true });
@@ -703,4 +746,29 @@
   function wasmDestroyScene(handle) {
     if (!handle) return;
     wasmDispatchScene("destroy", { handle }).catch(() => {});
+  }
+
+  function wasmDriveInit(st, worldScale, x, z, yaw) {
+    if (!st.wasmHandle) return Promise.resolve(null);
+    return wasmDispatchScene("driveInit", { handle: st.wasmHandle, worldScale, x, z, yaw });
+  }
+
+  function wasmDriveReset(st, x, z, yaw) {
+    if (!st.wasmHandle) return Promise.resolve(null);
+    return wasmDispatchScene("driveReset", { handle: st.wasmHandle, x, z, yaw });
+  }
+
+  function wasmDriveStep(st, dt, inp, camMode, orbitYaw, orbitPitch) {
+    if (!st.wasmHandle) return Promise.resolve(null);
+    return wasmDispatchScene("driveStep", {
+      handle: st.wasmHandle,
+      dt,
+      throttle: inp.throttle,
+      brake: inp.brake,
+      steer: inp.steer,
+      handbrake: !!inp.handbrake,
+      camMode: camMode | 0,
+      orbitYaw: orbitYaw || 0,
+      orbitPitch: orbitPitch || 0.24
+    });
   }

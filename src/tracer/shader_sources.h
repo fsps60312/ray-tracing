@@ -51,6 +51,7 @@ uniform int u_sphere_count;
 uniform int u_bvh_node_count;
 uniform int u_material_count;
 uniform int u_tlas_root;
+uniform int u_dyn_bvh_root;
 uniform int u_max_bounces;
 uniform float u_sky_intensity;
 uniform vec4 u_sun_dir_haze;
@@ -258,7 +259,8 @@ bool is_occluded(vec3 ro, vec3 rd) {
     }
     bool has_static = (u_bvh_node_count > 0 && u_tlas_root != 0);
     bool has_tlas = (u_tlas_root >= 0 && u_tlas_root < u_bvh_node_count);
-    if (!has_static && !has_tlas) return false;
+    bool has_dyn = (u_dyn_bvh_root > 0 && u_dyn_bvh_root < u_bvh_node_count);
+    if (!has_static && !has_tlas && !has_dyn) return false;
     vec3 inv_rd = vec3(
         abs(rd.x) > 1e-8 ? 1.0 / rd.x : (rd.x >= 0.0 ? 1e30 : -1e30),
         abs(rd.y) > 1e-8 ? 1.0 / rd.y : (rd.y >= 0.0 ? 1e30 : -1e30),
@@ -410,6 +412,56 @@ bool is_occluded(vec3 ro, vec3 rd) {
             }
         }
     }
+    if (u_dyn_bvh_root > 0 && u_dyn_bvh_root < u_bvh_node_count) {
+        int sp = 0;
+        if (hit_aabb_t(rt_bvh_min_l(u_dyn_bvh_root).xyz, rt_bvh_max_c(u_dyn_bvh_root).xyz, ro, inv_rd, 1e30) < 1e29) {
+            stack[sp++] = u_dyn_bvh_root;
+        }
+        for (int iter = 0; iter < 512; ++iter) {
+            if (sp <= 0) break;
+            int nidx = stack[--sp];
+            vec4 bmin_l = rt_bvh_min_l(nidx);
+            vec4 bmax_c = rt_bvh_max_c(nidx);
+            int count = int(bmax_c.w + 0.5);
+            int offset = int(bmin_l.w + 0.5);
+            if (count > 0) {
+                for (int k = 0; k < 16; ++k) {
+                    if (k >= count) break;
+                    int ti = offset + k;
+                    vec4 v0_u0 = rt_tri_w(ti, 0);
+                    vec4 e1_v0 = rt_tri_w(ti, 1);
+                    vec4 e2_u1 = rt_tri_w(ti, 2);
+                    vec3 pvec = cross(rd, e2_u1.xyz);
+                    float det = dot(e1_v0.xyz, pvec);
+                    if (abs(det) < 1e-7) continue;
+                    float inv_det = 1.0 / det;
+                    vec3 tvec = ro - v0_u0.xyz;
+                    float u = dot(tvec, pvec) * inv_det;
+                    if (u < 0.0 || u > 1.0) continue;
+                    vec3 qvec = cross(tvec, e1_v0.xyz);
+                    float v = dot(rd, qvec) * inv_det;
+                    if (v < 0.0 || u + v > 1.0) continue;
+                    float t = dot(e2_u1.xyz, qvec) * inv_det;
+                    if (t >= 0.0001) return true;
+                }
+            } else {
+                int li = offset;
+                int ri = offset + 1;
+                float tl = hit_aabb_t(rt_bvh_min_l(li).xyz, rt_bvh_max_c(li).xyz, ro, inv_rd, 1e30);
+                float tr = hit_aabb_t(rt_bvh_min_l(ri).xyz, rt_bvh_max_c(ri).xyz, ro, inv_rd, 1e30);
+                if (tl < 1e29 && tr < 1e29) {
+                    if (sp + 2 <= 40) {
+                        if (tl < tr) { stack[sp++] = ri; stack[sp++] = li; }
+                        else { stack[sp++] = li; stack[sp++] = ri; }
+                    }
+                } else if (tl < 1e29) {
+                    if (sp < 40) stack[sp++] = li;
+                } else if (tr < 1e29) {
+                    if (sp < 40) stack[sp++] = ri;
+                }
+            }
+        }
+    }
     return false;
 }
 float g_first_hit_t = 1e20;
@@ -470,7 +522,8 @@ vec3 trace_ray(vec3 ro, vec3 rd, inout uint rng) {
 
         bool has_static = (u_bvh_node_count > 0 && u_tlas_root != 0);
         bool has_tlas = (u_tlas_root >= 0 && u_tlas_root < u_bvh_node_count);
-        if (has_static || has_tlas) {
+        bool has_dyn = (u_dyn_bvh_root > 0 && u_dyn_bvh_root < u_bvh_node_count);
+        if (has_static || has_tlas || has_dyn) {
             vec3 inv_rd = vec3(
                 abs(rd.x) > 1e-8 ? 1.0 / rd.x : (rd.x >= 0.0 ? 1e30 : -1e30),
                 abs(rd.y) > 1e-8 ? 1.0 / rd.y : (rd.y >= 0.0 ? 1e30 : -1e30),
@@ -644,6 +697,64 @@ vec3 trace_ray(vec3 ro, vec3 rd, inout uint rng) {
                     }
                 }
             }
+        if (u_dyn_bvh_root > 0 && u_dyn_bvh_root < u_bvh_node_count) {
+            int sp = 0;
+            if (hit_aabb_t(rt_bvh_min_l(u_dyn_bvh_root).xyz, rt_bvh_max_c(u_dyn_bvh_root).xyz, ro, inv_rd, best_t) < best_t) {
+                stack[sp++] = u_dyn_bvh_root;
+            }
+            for (int iter = 0; iter < 512; ++iter) {
+                if (sp <= 0) break;
+                int nidx = stack[--sp];
+                vec4 bmin_l = rt_bvh_min_l(nidx);
+                vec4 bmax_c = rt_bvh_max_c(nidx);
+                int count = int(bmax_c.w + 0.5);
+                int offset = int(bmin_l.w + 0.5);
+                if (count > 0) {
+                    for (int k = 0; k < 16; ++k) {
+                        if (k >= count) break;
+                        int ti = offset + k;
+                        vec4 v0_u0 = rt_tri_w(ti, 0);
+                        vec4 e1_v0 = rt_tri_w(ti, 1);
+                        vec4 e2_u1 = rt_tri_w(ti, 2);
+                        vec3 pvec = cross(rd, e2_u1.xyz);
+                        float det = dot(e1_v0.xyz, pvec);
+                        if (abs(det) < 1e-7) continue;
+                        float inv_det = 1.0 / det;
+                        vec3 tvec = ro - v0_u0.xyz;
+                        float u = dot(tvec, pvec) * inv_det;
+                        if (u < 0.0 || u > 1.0) continue;
+                        vec3 qvec = cross(tvec, e1_v0.xyz);
+                        float v = dot(rd, qvec) * inv_det;
+                        if (v < 0.0 || u + v > 1.0) continue;
+                        float t = dot(e2_u1.xyz, qvec) * inv_det;
+                        if (t >= 0.0001 && t < best_t) {
+                            best_t = t;
+                            best_ti = ti;
+                            best_u = u;
+                            best_v = v;
+                            best_is_inst = false;
+                            best_mat_ov = -1;
+                            is_tri = true;
+                        }
+                    }
+                } else {
+                    int li = offset;
+                    int ri = offset + 1;
+                    float tl = hit_aabb_t(rt_bvh_min_l(li).xyz, rt_bvh_max_c(li).xyz, ro, inv_rd, best_t);
+                    float tr = hit_aabb_t(rt_bvh_min_l(ri).xyz, rt_bvh_max_c(ri).xyz, ro, inv_rd, best_t);
+                    if (tl < best_t && tr < best_t) {
+                        if (sp + 2 <= 48) {
+                            if (tl < tr) { stack[sp++] = ri; stack[sp++] = li; }
+                            else { stack[sp++] = li; stack[sp++] = ri; }
+                        }
+                    } else if (tl < best_t) {
+                        if (sp + 1 <= 48) stack[sp++] = li;
+                    } else if (tr < best_t) {
+                        if (sp + 1 <= 48) stack[sp++] = ri;
+                    }
+                }
+            }
+        }
         }
 
         if (best_ti >= 0) {

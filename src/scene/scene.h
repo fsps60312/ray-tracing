@@ -161,6 +161,7 @@ struct SceneRayHit {
     bool is_tri = false;
     float t = 1e30f;
     Vec3 pos{};
+    Vec3 normal{0.0f, 1.0f, 0.0f};
     int mat_idx = -1;
 };
 
@@ -260,11 +261,23 @@ struct Scene {
     bool atlas_dirty = true;
     bool materials_dirty = false;
 
+    // Reserved dynamic mini-BVH tail slice (e.g. player-driven 3D vehicle) with zero extra GPU bindings
+    static constexpr size_t kMaxDynTris = 1024u;
+    static constexpr size_t kMaxDynBvh = 1024u;
+    static constexpr size_t kMaxDynMats = 16u;
+    std::vector<GpuTriGeom> dyn_tri_geom;
+    std::vector<GpuTriShade> dyn_tri_shade;
+    std::vector<GpuBvhNode> dyn_bvh_nodes;
+    std::vector<GpuMaterial> dyn_materials;
+    bool dyn_dirty = false;
+
     void sync_material_params() noexcept;
     void pack_texture_atlas();
     void rebuild_acceleration(bool consume_staging = true);
     void detect_sign_blases() noexcept;
-    [[nodiscard]] SceneRayHit raycast_primary(const Vec3& ro, const Vec3& rd) const noexcept;
+    [[nodiscard]] SceneRayHit raycast_primary(const Vec3& ro, const Vec3& rd,
+                                              float max_t = 1e30f,
+                                              float min_t = 0.001f) const noexcept;
     void finalize();
     bool rebuild_adaptive_lod(int budget = 0);
     bool update_adaptive_lod(float move_threshold = 1.2f);

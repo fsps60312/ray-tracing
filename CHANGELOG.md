@@ -7,6 +7,17 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.32.0] - 2027-01-01
+
+### Added
+- **Double-precision 6-DOF 3D car physics engine & starter Taipei driving gameplay (`src/physics/`, `src/wasm/wasm_api.cpp`, `src/main.cpp`, `web/src/`):**
+  - Created zero-dependency `src/physics/` (`rigid_body_3d`, `collision_world_3d`, `scene_collider`, `vehicle_3d`, `vehicle_mesh`) modeled after `Digging-Game-4`'s 4-phase adaptive double-precision rigid-body loop (`ResetForces -> ComputeForces -> GetMaxSafeDt -> UpdateVelocity -> UpdatePosition -> ResolveHullCollisions`) with body-frame Euler gyroscopic coupling and unit-quaternion orientation.
+  - Calibrated to real 2024 2.0L Turbo AWD sport-sedan specs (BMW 330i xDrive / Genesis G70 class): `1540 kg`, inertia `{2450, 2680, 560}` kg·m², `52.2% / 47.8%` weight distribution, `380 N·m / 256 hp` turbo torque plateau, 6-speed auto (`35/65` AWD), `225/45R18` UHP Pacejka combined-slip tires with friction ellipse & low-speed regularization, `1.45/1.55 Hz` flat-ride suspension with `1:2.1` bump/rebound damping & anti-roll bars, Ackermann speed-sensitive steering, `Cd·A = 0.60`, `65/35` brakes with **4-channel ABS**, and 12-probe 3D hull collision solver.
+  - **Measured Test 23 benchmarks:** `front = 52.2%`, **`0–100 km/h = 6.27 s`**, **`100–0 km/h ABS = 39.1 m`**, braking dive `-3.16°`, cornering roll `2.16°`, `454` tris / `293` BVH nodes.
+  - Added **zero-extra-binding dynamic mini-BVH rendering** across CPU (`cpu_tracer.cpp`), OpenGL 4.3 (`gfx_gl.cpp`, `shader_sources.h`, `gpu_tracer.cpp`), and WebGPU (`backend_webgpu.js`) using a reserved tail slice of existing `tri_geom`/`tri_shade`/`bvh`/`mats` buffers (strictly `8` storage buffers, `< 0.05 ms` partial upload, zero city re-upload).
+  - Exposed `rt_drive_*` Wasm SSOT exports (`initMem=2MB`, strictly `3` WASI imports, `exports=91`), desktop Drive Mode (`V` toggle, `WASD/Arrows`, `Space` drift, `Tab` `Chase/Hood/FPV/Orbit` cameras, `R` reset, bottom-center telemetry HUD), and WebGPU Drive Mode (`DRV` button, `.rt-drive-hud`, mobile touch pedals, smart `250 m` LOD deferral keeping `59.9 FPS` smooth physics in Taipei City).
+  - Added Test 23 (`tests/test_cpu_tracer.cpp`), Wasm Test 5 (`tools/test_wasm.mjs`: `19 km/h`, gear 2, 4 wheels grounded), and Chrome WebGPU Drive Mode E2E test (`tools/bench_web.mjs`: `34.1 km/h`, `59.9 FPS`, `CLEANUP_REMAINING=0`).
+
 ## [0.31.0] - 2027-01-01
 
 ### Added

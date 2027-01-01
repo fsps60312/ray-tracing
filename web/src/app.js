@@ -27,6 +27,19 @@
   const speedUpBtn = root.querySelector('[data-role="speed-up"]');
   const speedPresetBtn = root.querySelector('[data-role="speed-preset"]');
   const overlayBtn = root.querySelector('[data-role="overlay-btn"]');
+  const driveBtn = root.querySelector('[data-role="drive-btn"]');
+  const toggleDriveBtn = root.querySelector('[data-role="toggle-drive"]');
+  const driveHudEl = root.querySelector('[data-role="drive-hud"]');
+  const driveTouchEl = root.querySelector('[data-role="drive-touch"]');
+  const drvSpdEl = root.querySelector('[data-role="drv-spd"]');
+  const drvGearEl = root.querySelector('[data-role="drv-gear"]');
+  const drvRpmEl = root.querySelector('[data-role="drv-rpm"]');
+  const drvGEl = root.querySelector('[data-role="drv-g"]');
+  const drvCamBtn = root.querySelector('[data-role="drv-cam"]');
+  const drvResetBtn = root.querySelector('[data-role="drv-reset"]');
+  const drvGasEl = root.querySelector('[data-role="drv-gas"]');
+  const drvBrkEl = root.querySelector('[data-role="drv-brk"]');
+  const drvWheelEls = [0, 1, 2, 3].map((i) => root.querySelector(`[data-role="drv-w${i}"]`));
   const overlayChk = root.querySelector('[data-role="overlay-toggle"]');
   const fullscreenBtn = root.querySelector('[data-role="fullscreen-btn"]');
   const navOverlayEl = root.querySelector('[data-role="nav-overlay"]');
@@ -82,8 +95,148 @@
     cameraScript: null,
     pendingReplayScript: null,
     scriptPlaying: false,
-    scriptTime: 0
+    scriptTime: 0,
+    driveMode: false,
+    driveCamMode: 0,
+    driveWorldScale: 0.01,
+    driveInFlight: false,
+    driveTouchInput: { left: false, right: false, gas: false, brake: false, hb: false },
+    driveTelemetry: null,
+    driveTriCount: 0,
+    driveBvhCount: 0
   };
+  const DRV_CAM_NAMES = ["Chase", "Hood", "FPV", "Orbit"];
+  let rtActiveBackend = null;
+
+  function applyDriveResult(res) {
+    if (!res || !res.telemetry) return;
+    const t = res.telemetry;
+    state.driveTelemetry = t;
+    state.driveTriCount = res.triCount || 0;
+    state.driveBvhCount = res.bvhCount || 0;
+    if (rtActiveBackend && rtActiveBackend.updateDynamicMesh) {
+      rtActiveBackend.updateDynamicMesh(res.geom, res.shade, res.bvh, res.mats, res.triCount, res.bvhCount, res.matCount);
+    }
+    // Apply camera directly from telemetry (eye=25..27, target=28..30, fov=31)
+    const tx = t[28], ty = t[29], tz = t[30];
+    const ex = t[25], ey = t[26], ez = t[27];
+    const dx = ex - tx, dy = ey - ty, dz = ez - tz;
+    const dist = Math.max(0.05, Math.hypot(dx, dy, dz));
+    state.target[0] = tx; state.target[1] = ty; state.target[2] = tz;
+    state.distance = dist;
+    state.yaw = Math.atan2(dx, dz);
+    state.pitch = Math.asin(Math.max(-0.98, Math.min(0.98, dy / dist)));
+    state.fov = t[31] || 56.0;
+    state.lastMoveAt = performance.now();
+
+    if (drvSpdEl) drvSpdEl.textContent = String(Math.round(Math.abs(t[0])));
+    if (drvGearEl) {
+      const g = Math.round(t[3]);
+      drvGearEl.textContent = g === -1 ? "R" : (g === 0 ? "N" : String(g));
+    }
+    if (drvRpmEl) {
+      const pct = Math.max(0, Math.min(100, ((t[2] - 800) / 6400) * 100));
+      drvRpmEl.style.width = `${pct.toFixed(1)}%`;
+    }
+    if (drvGEl) drvGEl.textContent = `G ${t[8].toFixed(1)}/${t[9].toFixed(1)}`;
+    if (drvGasEl) drvGasEl.style.height = `${Math.round(Math.max(0, Math.min(1, t[5])) * 100)}%`;
+    if (drvBrkEl) drvBrkEl.textContent = "";
+    if (drvBrkEl) drvBrkEl.style.height = `${Math.round(Math.max(0, Math.min(1, t[6])) * 100)}%`;
+    for (let i = 0; i < 4; i++) {
+      const el = drvWheelEls[i];
+      if (!el) continue;
+      const comp = Math.max(0.06, Math.min(1, t[13 + i]));
+      const slip = Math.max(0, Math.min(1, t[17 + i]));
+      el.style.height = `${Math.round(comp * 100)}%`;
+      el.style.background = `rgb(${Math.round(52 + 196 * slip)},${Math.round(211 - 125 * slip)},${Math.round(153 - 90 * slip)})`;
+    }
+    if (drvCamBtn) drvCamBtn.textContent = DRV_CAM_NAMES[state.driveCamMode] || "Chase";
+    if (typeof window !== "undefined") {
+      window.__rtDriveStats = {
+        active: state.driveMode,
+        speedKmh: Number(t[0].toFixed(2)),
+        gear: Math.round(t[3]),
+        rpm: Math.round(t[2]),
+        grounded: Math.round(t[12]),
+        triCount: res.triCount,
+        bvhCount: res.bvhCount,
+        pos: [Number(t[21].toFixed(3)), Number(t[22].toFixed(3)), Number(t[23].toFixed(3))]
+      };
+    }
+  }
+
+  function getDriveSpawn() {
+    if (state.sceneId === "__real_taipei" || state.groundMatIndex >= 0) {
+      return { worldScale: 0.01, x: 44.20, z: 11.20, yaw: -1.5707963 };
+    }
+    return { worldScale: 1.0, x: 0.0, z: 2.5, yaw: 0.0 };
+  }
+
+  function syncDriveUi() {
+    if (driveHudEl) driveHudEl.style.display = state.driveMode ? "flex" : "none";
+    const isTouch = (typeof window !== "undefined") && ("ontouchstart" in window || navigator.maxTouchPoints > 0);
+    if (driveTouchEl) driveTouchEl.style.display = (state.driveMode && isTouch) ? "flex" : "none";
+    if (driveBtn) driveBtn.setAttribute("aria-pressed", state.driveMode ? "true" : "false");
+    if (toggleDriveBtn) toggleDriveBtn.textContent = state.driveMode ? "Exit Drive (V)" : "Drive Car (V)";
+  }
+
+  async function enterDriveMode() {
+    if (!state.wasmHandle) {
+      showToast("Wait for Wasm scene load");
+      return false;
+    }
+    stopTourIfPlaying();
+    const sp = getDriveSpawn();
+    state.driveWorldScale = sp.worldScale;
+    state.driveMode = true;
+    state.driveCamMode = 0;
+    state._drvLodPos = [sp.x, sp.z];
+    syncDriveUi();
+    state.driveInFlight = true;
+    try {
+      const res = await wasmDriveInit(state, sp.worldScale, sp.x, sp.z, sp.yaw);
+      if (state.driveMode && res) applyDriveResult(res);
+    } catch (err) {
+      console.error("driveInit failed:", err);
+      state.driveMode = false;
+      syncDriveUi();
+    } finally {
+      state.driveInFlight = false;
+    }
+    state.frame = 0;
+    state.sceneResetSeq++;
+    return state.driveMode;
+  }
+
+  function exitDriveMode() {
+    state.driveMode = false;
+    state.driveTriCount = 0;
+    state.driveBvhCount = 0;
+    if (rtActiveBackend && rtActiveBackend.clearDynamicMesh) rtActiveBackend.clearDynamicMesh();
+    if (typeof window !== "undefined") window.__rtDriveStats = { active: false };
+    syncDriveUi();
+    state.frame = 0;
+    state.sceneResetSeq++;
+  }
+
+  function toggleDriveMode() {
+    if (state.driveMode) { exitDriveMode(); return false; }
+    enterDriveMode();
+    return true;
+  }
+
+  function resetDriveCar() {
+    if (!state.driveMode || !state.wasmHandle) return;
+    const sp = getDriveSpawn();
+    wasmDriveReset(state, sp.x, sp.z, sp.yaw).then((res) => {
+      if (state.driveMode && res) applyDriveResult(res);
+    }).catch(() => {});
+  }
+
+  function cycleDriveCam() {
+    state.driveCamMode = (state.driveCamMode + 1) % DRV_CAM_NAMES.length;
+    if (drvCamBtn) drvCamBtn.textContent = DRV_CAM_NAMES[state.driveCamMode];
+  }
 
   function updateTourButton() {
     if (!btnTour) return;
@@ -125,6 +278,7 @@
   }
 
   function loadScene(id) {
+    if (state.driveMode && id !== state.sceneId) exitDriveMode();
     const sc = (id === "__custom" && customSceneObj) ? customSceneObj
       : (id === "__real_taipei" && realTaipeiSceneObj) ? realTaipeiSceneObj
       : SCENES[id]();

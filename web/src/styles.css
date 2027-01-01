@@ -77,6 +77,163 @@
   .rt-app[data-rt-mode="embed"] .rt-nav-link {
     display: none;
   }
+  .rt-app .rt-drive-hud {
+    position: absolute;
+    left: 50%;
+    bottom: 24px;
+    transform: translateX(-50%);
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    padding: 8px 12px;
+    border-radius: 10px;
+    background: rgba(11, 16, 26, 0.86);
+    border: 1px solid rgba(100, 148, 210, 0.42);
+    backdrop-filter: blur(6px);
+    z-index: 25;
+    pointer-events: auto;
+    color: #e6edf5;
+    font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  }
+  .rt-app .rt-drive-card {
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+    min-width: 178px;
+  }
+  .rt-app .rt-drive-main {
+    display: flex;
+    align-items: baseline;
+    justify-content: space-between;
+    gap: 10px;
+  }
+  .rt-app .rt-drive-spd {
+    font-size: 24px;
+    font-weight: 700;
+    line-height: 1;
+    color: #f8fafc;
+  }
+  .rt-app .rt-drive-spd small {
+    font-size: 11px;
+    font-weight: 500;
+    color: #94a3b8;
+    margin-left: 4px;
+  }
+  .rt-app .rt-drive-gear {
+    min-width: 28px;
+    padding: 2px 7px;
+    border-radius: 6px;
+    text-align: center;
+    font-size: 15px;
+    font-weight: 700;
+    background: #1e334d;
+    border: 1px solid #3c6596;
+    color: #7cc4ff;
+  }
+  .rt-app .rt-drive-rpm-track {
+    width: 100%;
+    height: 7px;
+    border-radius: 4px;
+    background: #1b2434;
+    overflow: hidden;
+  }
+  .rt-app .rt-drive-rpm-fill {
+    width: 10%;
+    height: 100%;
+    background: linear-gradient(90deg, #34d399, #fbbf24 72%, #f87171);
+    transition: width 0.05s linear;
+  }
+  .rt-app .rt-drive-meta {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 6px;
+    font-size: 10.5px;
+    color: #a8b9d0;
+  }
+  .rt-app .rt-drive-chip {
+    padding: 2px 6px;
+    border-radius: 5px;
+    border: 1px solid #334663;
+    background: #1a2638;
+    color: #cfe0f5;
+    font-size: 10.5px;
+    cursor: pointer;
+  }
+  .rt-app .rt-drive-chip:hover { background: #263854; }
+  .rt-app .rt-drive-wheels {
+    display: grid;
+    grid-template-columns: 11px 11px;
+    gap: 4px;
+  }
+  .rt-app .rt-wheel-bar {
+    position: relative;
+    width: 11px;
+    height: 20px;
+    border-radius: 3px;
+    background: #1b2434;
+    overflow: hidden;
+  }
+  .rt-app .rt-wheel-bar > div {
+    position: absolute;
+    left: 0;
+    right: 0;
+    bottom: 0;
+    height: 30%;
+    background: #34d399;
+  }
+  .rt-app .rt-drive-pedals {
+    display: flex;
+    gap: 4px;
+  }
+  .rt-app .rt-pedal-bar {
+    position: relative;
+    width: 8px;
+    height: 44px;
+    border-radius: 3px;
+    background: #1b2434;
+    overflow: hidden;
+  }
+  .rt-app .rt-pedal-bar > div {
+    position: absolute;
+    left: 0;
+    right: 0;
+    bottom: 0;
+    height: 0%;
+  }
+  .rt-app .rt-pedal-gas > div { background: #34d399; }
+  .rt-app .rt-pedal-brk > div { background: #f87171; }
+  .rt-app .rt-drive-touch {
+    position: absolute;
+    left: 12px;
+    right: 12px;
+    bottom: 84px;
+    display: flex;
+    justify-content: space-between;
+    pointer-events: none;
+    z-index: 24;
+  }
+  .rt-app .rt-drive-touch-grp {
+    display: flex;
+    gap: 8px;
+    pointer-events: auto;
+  }
+  .rt-app .rt-dt-btn {
+    width: 48px;
+    height: 48px;
+    border-radius: 50%;
+    border: 1px solid rgba(148, 179, 219, 0.5);
+    background: rgba(16, 24, 38, 0.78);
+    color: #f1f5f9;
+    font-weight: 700;
+    font-size: 14px;
+    touch-action: none;
+    user-select: none;
+    -webkit-user-select: none;
+  }
+  .rt-app .rt-dt-gas { border-color: rgba(52, 211, 153, 0.7); }
+  .rt-app .rt-dt-brk { border-color: rgba(248, 113, 113, 0.7); }
+  .rt-app .rt-dt-hb { border-color: rgba(251, 191, 36, 0.7); }
   .rt-stats {
     font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
     font-size: 12px;

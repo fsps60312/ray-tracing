@@ -415,13 +415,16 @@ void Scene::detect_sign_blases() noexcept {
     }
 }
 
-SceneRayHit Scene::raycast_primary(const Vec3& ro, const Vec3& rd) const noexcept {
+SceneRayHit Scene::raycast_primary(const Vec3& ro, const Vec3& rd,
+                                   float max_t, float min_t) const noexcept {
     SceneRayHit res{};
-    float best_t = 1e30f;
+    float best_t = max_t;
     int best_sphere = -1;
     int best_tri = -1;
     bool best_is_inst = false;
     int best_mat_ov = -1;
+    float best_cy = 1.0f;
+    float best_sy = 0.0f;
 
     for (size_t i = 0u; i < spheres.size(); ++i) {
         const Vec3 center = spheres[i].center_radius.xyz();
@@ -433,8 +436,8 @@ SceneRayHit Scene::raycast_primary(const Vec3& ro, const Vec3& rd) const noexcep
         if (disc > 0.0f) {
             const float sqrt_d = std::sqrt(disc);
             float t = -b - sqrt_d;
-            if (t < 0.001f) t = -b + sqrt_d;
-            if (t >= 0.001f && t < best_t) {
+            if (t < min_t) t = -b + sqrt_d;
+            if (t >= min_t && t < best_t) {
                 best_t = t;
                 best_sphere = static_cast<int>(i);
                 best_tri = -1;
@@ -520,7 +523,7 @@ SceneRayHit Scene::raycast_primary(const Vec3& ro, const Vec3& rd) const noexcep
                         const float v = dot(rd, qvec) * inv_det;
                         if (v < 0.0f || u + v > 1.0f) continue;
                         const float t = dot(e2, qvec) * inv_det;
-                        if (t >= 0.001f && t < best_t) {
+                        if (t >= min_t && t < best_t) {
                             best_t = t;
                             best_tri = ti;
                             best_is_inst = false;
@@ -602,11 +605,13 @@ SceneRayHit Scene::raycast_primary(const Vec3& ro, const Vec3& rd) const noexcep
                                     const float v = dot(lrd, qvec) * inv_det;
                                     if (v < 0.0f || u + v > 1.0f) continue;
                                     const float t = dot(e2, qvec) * inv_det * sc;
-                                    if (t >= 0.001f && t < best_t) {
+                                    if (t >= min_t && t < best_t) {
                                         best_t = t;
                                         best_tri = ti;
                                         best_is_inst = true;
                                         best_mat_ov = mat_ov;
+                                        best_cy = cy;
+                                        best_sy = sy;
                                         best_sphere = -1;
                                     }
                                 }
@@ -652,18 +657,44 @@ SceneRayHit Scene::raycast_primary(const Vec3& ro, const Vec3& rd) const noexcep
     }
 
     if (best_tri >= 0) {
-        const Vec4 mat_p = use_split ? tri_shade_cache[static_cast<size_t>(best_tri)].mat_pad
-                                     : triangles[static_cast<size_t>(best_tri)].mat_pad;
+        Vec3 v0{}, e1{}, e2{};
+        const bool use_split_n = triangles.empty() && !tri_geom_cache.empty() &&
+                                 tri_shade_cache.size() == tri_geom_cache.size();
+        if (use_split_n) {
+            const GpuTriGeom& g = tri_geom_cache[static_cast<size_t>(best_tri)];
+            v0 = g.v0_u0.xyz();
+            e1 = g.e1_v0.xyz();
+            e2 = g.e2_u1.xyz();
+        } else {
+            const GpuTriangle& t = triangles[static_cast<size_t>(best_tri)];
+            v0 = t.v0_u0.xyz();
+            e1 = t.e1_v0.xyz();
+            e2 = t.e2_u1.xyz();
+        }
+        (void)v0;
+        Vec3 n = normalize(cross(e1, e2));
+        if (best_is_inst) {
+            n = normalize(Vec3{n.x * best_cy + n.z * best_sy, n.y, -n.x * best_sy + n.z * best_cy});
+        }
+        if (length_sq(n) < 1e-6f) n = Vec3{0.0f, 1.0f, 0.0f};
+        if (dot(n, rd) > 0.0f) n = -n;
+        const Vec4 mat_p = use_split_n ? tri_shade_cache[static_cast<size_t>(best_tri)].mat_pad
+                                       : triangles[static_cast<size_t>(best_tri)].mat_pad;
         res.hit = true;
         res.is_tri = true;
         res.t = best_t;
         res.pos = ro + rd * best_t;
+        res.normal = n;
         res.mat_idx = (best_is_inst && best_mat_ov >= 0) ? best_mat_ov : static_cast<int>(mat_p.x + 0.5f);
     } else if (best_sphere >= 0) {
+        const Vec3 hit_p = ro + rd * best_t;
+        Vec3 n = normalize(hit_p - spheres[static_cast<size_t>(best_sphere)].center_radius.xyz());
+        if (dot(n, rd) > 0.0f) n = -n;
         res.hit = true;
         res.is_tri = false;
         res.t = best_t;
-        res.pos = ro + rd * best_t;
+        res.pos = hit_p;
+        res.normal = n;
         res.mat_idx = best_sphere;
     }
     return res;

@@ -8,6 +8,7 @@ A minimal, zero-dependency C++23 path tracer engineered around **1:1 GPU/CPU/Web
 | :--- | :--- |
 | `src/version.h` | Compile-time SemVer 2.0.0 constants synced from `VERSION` via `tools/bump_version.py`. |
 | `src/math/math.h`, `color.h` | `constexpr` `Vec2`/`Vec3`/`Vec4`, `std::numbers::pi_v`, `reflect`/`refract`, PCG hash/RNG, ACES Filmic tonemap + sRGB byte conversion. |
+| `src/physics/` | Zero-dep double-precision 6-DOF rigid-body & vehicle dynamics SSOT (`RigidBody3D` w/ Euler gyroscopic coupling, `IWorldCollider3D`/`SceneCollider3D`, 4-phase adaptive `Vehicle3D` with Pacejka combined-slip tires, 4-ch ABS, Ackermann steering & 12-probe hull solver, plus procedural sedan `vehicle_mesh` + mini-BVH). |
 | `src/io/` | Zero-dep RFC 1950/1951 DEFLATE (`deflate`), `.png` (`png_loader`), `.obj`/`.mtl` (`obj_loader` with `ObjAssetCache` mesh/material/texture/BLAS/path-key deduplication), `.rtg` on-the-fly vector ground synthesizer (`ground_gen`), `.rtb` prebuilt-SAH-BVH binary (`rtb_loader`, v1–v3), and `.scene` parser (`scene_loader` with recursive `include` and `instance`). |
 | `src/scene/bvh.h/.cpp` | 8-bin SAH 2-level BVH builder: static BVH (`max_depth 48`) + per-mesh BLAS + `build_tlas_bvh()` (`max_depth 36`, lockstep reorder, leaf `<= 4`, near-child-first `stack[64]` traversal). |
 | `assets/` | Curated portable showcase assets (`crystal_shrine.scene`, `taipei_city.scene`, reusable `props/*.obj`, `.obj`/`.mtl`, `.png`). |

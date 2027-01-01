@@ -47,7 +47,43 @@
       <button type="button" class="rt-speed-btn" data-role="speed-up" title="Faster (])">+</button>
       <span class="rt-hud-sep" aria-hidden="true"></span>
       <button type="button" class="rt-speed-btn rt-hud-toggle" data-role="overlay-btn" aria-pressed="false" title="Toggle Road / Position / Direction Overlay (O)">HUD</button>
+      <button type="button" class="rt-speed-btn rt-hud-toggle" data-role="drive-btn" aria-pressed="false" title="Drive 3D Car (V)">DRV</button>
       <button type="button" class="rt-speed-btn" data-role="fullscreen-btn" aria-pressed="false" title="Toggle Fullscreen (F)">&#x26F6;</button>
+    </div>
+    <div class="rt-drive-hud" data-role="drive-hud" style="display:none" aria-label="Car Driving Telemetry">
+      <div class="rt-drive-card">
+        <div class="rt-drive-main">
+          <div class="rt-drive-spd"><span data-role="drv-spd">0</span><small>km/h</small></div>
+          <div class="rt-drive-gear" data-role="drv-gear">1</div>
+        </div>
+        <div class="rt-drive-rpm-track"><div class="rt-drive-rpm-fill" data-role="drv-rpm"></div></div>
+        <div class="rt-drive-meta">
+          <span data-role="drv-g">G 0.0 / 0.0</span>
+          <button type="button" class="rt-drive-chip" data-role="drv-cam" title="Cycle Camera (Tab)">Chase</button>
+          <button type="button" class="rt-drive-chip" data-role="drv-reset" title="Reset Car (R)">Reset</button>
+        </div>
+      </div>
+      <div class="rt-drive-wheels" aria-hidden="true">
+        <div class="rt-wheel-bar"><div data-role="drv-w0"></div></div>
+        <div class="rt-wheel-bar"><div data-role="drv-w1"></div></div>
+        <div class="rt-wheel-bar"><div data-role="drv-w2"></div></div>
+        <div class="rt-wheel-bar"><div data-role="drv-w3"></div></div>
+      </div>
+      <div class="rt-drive-pedals" aria-hidden="true">
+        <div class="rt-pedal-bar rt-pedal-gas"><div data-role="drv-gas"></div></div>
+        <div class="rt-pedal-bar rt-pedal-brk"><div data-role="drv-brk"></div></div>
+      </div>
+    </div>
+    <div class="rt-drive-touch" data-role="drive-touch" style="display:none" aria-label="Touch Driving Controls">
+      <div class="rt-drive-touch-grp">
+        <button type="button" class="rt-dt-btn" data-drv-hold="left">&#x25C0;</button>
+        <button type="button" class="rt-dt-btn" data-drv-hold="right">&#x25B6;</button>
+      </div>
+      <div class="rt-drive-touch-grp">
+        <button type="button" class="rt-dt-btn rt-dt-hb" data-drv-hold="hb">HB</button>
+        <button type="button" class="rt-dt-btn rt-dt-brk" data-drv-hold="brake">B</button>
+        <button type="button" class="rt-dt-btn rt-dt-gas" data-drv-hold="gas">G</button>
+      </div>
     </div>
     <div class="rt-toast" data-role="toast"></div>
     <div class="rt-hint">Mouse/Touch (1F Look, 2F Pan+Pinch, 3F&varr; Speed)/Keys (Arrows/WASD/QE/[]/+-/O/F/R/N/1-4) &middot; Open data: &copy; OpenStreetMap contributors (ODbL) &middot; Terrain: Mapzen/SRTM</div>
@@ -111,6 +147,7 @@
         <option value="4096">Ground 4K</option>
       </select>
       <button type="button" class="rt-btn" data-role="toggle-tour">Play Tour</button>
+      <button type="button" class="rt-btn" data-role="toggle-drive" title="Drive 3D Car (V)">Drive Car (V)</button>
       <label class="rt-toggle" data-role="adaptive-60-wrap" style="display:none" title="Adaptive 60 FPS Sparse Pull-Push path tracing with temporal reprojection">
         <input type="checkbox" data-role="adaptive-60" checked> 60 FPS
       </label>

@@ -37,9 +37,17 @@ struct GpuTracer::Impl {
         GpuBuffer bvh_ssbo;
         GpuBuffer mat_ssbo;
         GpuBuffer inst_ssbo;
+        int dyn_tri_base = 0;
+        int dyn_bvh_base = 0;
+        int dyn_mat_base = 0;
+        int total_bvh_cap = 0;
+        int total_mat_cap = 0;
+        bool has_dyn = false;
     };
     SceneBuffers scene_bufs[2];
     int active_buf = 0;
+    std::vector<GpuTriShade> dyn_shade_tmp;
+    std::vector<GpuBvhNode> dyn_bvh_tmp;
 
     GpuBuffer sparse_ssbo[2];
     GpuTexture depth_tex[2];
@@ -129,7 +137,10 @@ struct GpuTracer::Impl {
         static const GpuSphere kDummySphere{};
         static const GpuTriGeom kDummyTriGeom{};
         static const GpuTriShade kDummyTriShade{};
-        static const GpuBvhNode kDummyNode{};
+        static const GpuBvhNode kDummyNode{
+            {1e30f, 1e30f, 1e30f, 0.0f},
+            {-1e30f, -1e30f, -1e30f, 0.0f},
+        };
         static const GpuMaterial kDummyMat{};
         static const GpuInstance kDummyInst{};
 
@@ -139,10 +150,25 @@ struct GpuTracer::Impl {
             auto& dst = scene_bufs[next];
             upload_or_create(dst.sphere_ssbo, std::span<const GpuSphere>{scene.spheres}, kDummySphere);
             const size_t nt = scene.triangles.size();
+            const size_t tri_base = std::max<size_t>(1u, nt);
+            const size_t bvh_base = std::max<size_t>(1u, scene.bvh_nodes.size());
+            const size_t mat_base = std::max<size_t>(1u, scene.materials.size());
+            dst.dyn_tri_base = static_cast<int>(tri_base);
+            dst.dyn_bvh_base = static_cast<int>(bvh_base);
+            dst.dyn_mat_base = static_cast<int>(mat_base);
+            dst.total_bvh_cap = static_cast<int>(bvh_base + Scene::kMaxDynBvh);
+            dst.total_mat_cap = static_cast<int>(mat_base + Scene::kMaxDynMats);
+            dst.has_dyn = false;
+
+            const size_t tri_geom_bytes = (tri_base + Scene::kMaxDynTris) * sizeof(GpuTriGeom);
+            const size_t tri_shade_bytes = (tri_base + Scene::kMaxDynTris) * sizeof(GpuTriShade);
+            const size_t bvh_bytes = (bvh_base + Scene::kMaxDynBvh) * sizeof(GpuBvhNode);
+            const size_t mat_bytes = (mat_base + Scene::kMaxDynMats) * sizeof(GpuMaterial);
+
             if (scene.tri_geom_cache.size() == nt && scene.tri_shade_cache.size() == nt && nt > 0u) {
-                upload_or_create(dst.tri_ssbo, std::span<const GpuTriGeom>{scene.tri_geom_cache}, kDummyTriGeom);
-                upload_or_create(dst.tri_shade_ssbo, std::span<const GpuTriShade>{scene.tri_shade_cache}, kDummyTriShade);
-            } else {
+                dst.tri_ssbo = gfx_create_ssbo_sized(tri_geom_bytes, std::as_bytes(std::span<const GpuTriGeom>{scene.tri_geom_cache}));
+                dst.tri_shade_ssbo = gfx_create_ssbo_sized(tri_shade_bytes, std::as_bytes(std::span<const GpuTriShade>{scene.tri_shade_cache}));
+            } else if (nt > 0u) {
                 std::vector<GpuTriGeom> t_geom(nt);
                 std::vector<GpuTriShade> t_shade(nt);
                 for (size_t i = 0u; i < nt; ++i) {
@@ -150,24 +176,85 @@ struct GpuTracer::Impl {
                     t_geom[i] = GpuTriGeom{t.v0_u0, t.e1_v0, t.e2_u1};
                     t_shade[i] = GpuTriShade{t.n0_v1, t.n1_u2, t.n2_v2, t.mat_pad};
                 }
-                upload_or_create(dst.tri_ssbo, std::span<const GpuTriGeom>{t_geom}, kDummyTriGeom);
-                upload_or_create(dst.tri_shade_ssbo, std::span<const GpuTriShade>{t_shade}, kDummyTriShade);
+                dst.tri_ssbo = gfx_create_ssbo_sized(tri_geom_bytes, std::as_bytes(std::span<const GpuTriGeom>{t_geom}));
+                dst.tri_shade_ssbo = gfx_create_ssbo_sized(tri_shade_bytes, std::as_bytes(std::span<const GpuTriShade>{t_shade}));
+            } else {
+                dst.tri_ssbo = gfx_create_ssbo_sized(tri_geom_bytes, std::as_bytes(std::span<const GpuTriGeom>{&kDummyTriGeom, 1u}));
+                dst.tri_shade_ssbo = gfx_create_ssbo_sized(tri_shade_bytes, std::as_bytes(std::span<const GpuTriShade>{&kDummyTriShade, 1u}));
             }
-            upload_or_create(dst.bvh_ssbo, std::span<const GpuBvhNode>{scene.bvh_nodes}, kDummyNode);
-            upload_or_create(dst.mat_ssbo, std::span<const GpuMaterial>{scene.materials}, kDummyMat);
+            if (!scene.bvh_nodes.empty()) {
+                dst.bvh_ssbo = gfx_create_ssbo_sized(bvh_bytes, std::as_bytes(std::span<const GpuBvhNode>{scene.bvh_nodes}));
+            } else {
+                dst.bvh_ssbo = gfx_create_ssbo_sized(bvh_bytes, std::as_bytes(std::span<const GpuBvhNode>{&kDummyNode, 1u}));
+            }
+            if (!scene.materials.empty()) {
+                dst.mat_ssbo = gfx_create_ssbo_sized(mat_bytes, std::as_bytes(std::span<const GpuMaterial>{scene.materials}));
+            } else {
+                dst.mat_ssbo = gfx_create_ssbo_sized(mat_bytes, std::as_bytes(std::span<const GpuMaterial>{&kDummyMat, 1u}));
+            }
             upload_or_create(dst.inst_ssbo, std::span<const GpuInstance>{scene.instances}, kDummyInst);
             active_buf = next;
             scene.dirty = false;
             scene.materials_dirty = false;
+            scene.dyn_dirty = !scene.dyn_bvh_nodes.empty();
             frame_index = 0;
             hard_clear_needed = true;
             has_prev_cam = false;
         } else if (scene.materials_dirty) {
-            upload_or_create(scene_bufs[active_buf].mat_ssbo, std::span<const GpuMaterial>{scene.materials}, kDummyMat);
+            auto& dst = scene_bufs[active_buf];
+            if (!scene.materials.empty()) {
+                gfx_update_ssbo_subdata(dst.mat_ssbo, 0u, std::as_bytes(std::span<const GpuMaterial>{scene.materials}));
+            }
             scene.materials_dirty = false;
             frame_index = 0;
             hard_clear_needed = true;
             has_prev_cam = false;
+        }
+
+        // Fast partial tail-slice upload for dynamic 3D vehicle mini-BVH (~55 KB, < 0.05 ms, NO city re-upload).
+        if (scene.dyn_dirty && scene_bufs[active_buf].tri_ssbo) {
+            auto& dst = scene_bufs[active_buf];
+            const size_t dn = std::min(scene.dyn_tri_geom.size(), Scene::kMaxDynTris);
+            const size_t db = std::min(scene.dyn_bvh_nodes.size(), Scene::kMaxDynBvh);
+            const size_t dm = std::min(scene.dyn_materials.size(), Scene::kMaxDynMats);
+            if (dn > 0u && db > 0u && scene.dyn_tri_shade.size() >= dn) {
+                gfx_update_ssbo_subdata(
+                    dst.tri_ssbo,
+                    static_cast<size_t>(dst.dyn_tri_base) * sizeof(GpuTriGeom),
+                    std::as_bytes(std::span<const GpuTriGeom>{scene.dyn_tri_geom.data(), dn}));
+                dyn_shade_tmp.resize(dn);
+                const float mat_off = static_cast<float>(dst.dyn_mat_base);
+                for (size_t i = 0u; i < dn; ++i) {
+                    dyn_shade_tmp[i] = scene.dyn_tri_shade[i];
+                    dyn_shade_tmp[i].mat_pad.x += mat_off;
+                }
+                gfx_update_ssbo_subdata(
+                    dst.tri_shade_ssbo,
+                    static_cast<size_t>(dst.dyn_tri_base) * sizeof(GpuTriShade),
+                    std::as_bytes(std::span<const GpuTriShade>{dyn_shade_tmp.data(), dn}));
+                dyn_bvh_tmp.resize(db);
+                const float bvh_off = static_cast<float>(dst.dyn_bvh_base);
+                const float tri_off = static_cast<float>(dst.dyn_tri_base);
+                for (size_t i = 0u; i < db; ++i) {
+                    dyn_bvh_tmp[i] = scene.dyn_bvh_nodes[i];
+                    const bool is_leaf = dyn_bvh_tmp[i].bmax_count.w > 0.5f;
+                    dyn_bvh_tmp[i].bmin_left.w += is_leaf ? tri_off : bvh_off;
+                }
+                gfx_update_ssbo_subdata(
+                    dst.bvh_ssbo,
+                    static_cast<size_t>(dst.dyn_bvh_base) * sizeof(GpuBvhNode),
+                    std::as_bytes(std::span<const GpuBvhNode>{dyn_bvh_tmp.data(), db}));
+                if (dm > 0u) {
+                    gfx_update_ssbo_subdata(
+                        dst.mat_ssbo,
+                        static_cast<size_t>(dst.dyn_mat_base) * sizeof(GpuMaterial),
+                        std::as_bytes(std::span<const GpuMaterial>{scene.dyn_materials.data(), dm}));
+                }
+                dst.has_dyn = true;
+            } else {
+                dst.has_dyn = false;
+            }
+            scene.dyn_dirty = false;
         }
 
         if (!tex_atlas || scene.atlas_dirty) {
@@ -360,9 +447,9 @@ void GpuTracer::render_frame(Scene& scene, int max_bounces, bool interactive_nav
         sb.tri_ssbo,
         sb.tri_shade_ssbo,
         sb.bvh_ssbo,
-        static_cast<int>(scene.bvh_nodes.size()),
+        sb.has_dyn ? sb.total_bvh_cap : static_cast<int>(scene.bvh_nodes.size()),
         sb.mat_ssbo,
-        static_cast<int>(scene.materials.size()),
+        sb.has_dyn ? sb.total_mat_cap : static_cast<int>(scene.materials.size()),
         sb.inst_ssbo,
         scene.tlas_root,
         impl_->tex_atlas,
@@ -376,7 +463,8 @@ void GpuTracer::render_frame(Scene& scene, int max_bounces, bool interactive_nav
         dispatch_bounces,
         scene.sky_intensity,
         Vec4(scene.sun_dir, scene.haze_density),
-        scene.sun_direct);
+        scene.sun_direct,
+        sb.has_dyn ? sb.dyn_bvh_base : 0);
 
     impl_->last_was_nav = interactive_nav;
     impl_->last_was_sparse = false;
@@ -450,9 +538,9 @@ void GpuTracer::render_frame_sparse(Scene& scene,
         sb.tri_ssbo,
         sb.tri_shade_ssbo,
         sb.bvh_ssbo,
-        static_cast<int>(scene.bvh_nodes.size()),
+        sb.has_dyn ? sb.total_bvh_cap : static_cast<int>(scene.bvh_nodes.size()),
         sb.mat_ssbo,
-        static_cast<int>(scene.materials.size()),
+        sb.has_dyn ? sb.total_mat_cap : static_cast<int>(scene.materials.size()),
         sb.inst_ssbo,
         scene.tlas_root,
         impl_->tex_atlas,
@@ -468,7 +556,8 @@ void GpuTracer::render_frame_sparse(Scene& scene,
         max_bounces,
         scene.sky_intensity,
         Vec4(scene.sun_dir, scene.haze_density),
-        scene.sun_direct);
+        scene.sun_direct,
+        sb.has_dyn ? sb.dyn_bvh_base : 0);
 
     // #1: Skip Pull-Push pyramid entirely once >= 4x pixel density has accumulated stationary.
     const bool bypass = !did_clear && (impl_->stationary_rays >= static_cast<uint64_t>(px_count) * 4u);
@@ -570,9 +659,9 @@ void GpuTracer::render_frame_sparse_profiled(Scene& scene,
         sb.tri_ssbo,
         sb.tri_shade_ssbo,
         sb.bvh_ssbo,
-        static_cast<int>(scene.bvh_nodes.size()),
+        sb.has_dyn ? sb.total_bvh_cap : static_cast<int>(scene.bvh_nodes.size()),
         sb.mat_ssbo,
-        static_cast<int>(scene.materials.size()),
+        sb.has_dyn ? sb.total_mat_cap : static_cast<int>(scene.materials.size()),
         sb.inst_ssbo,
         scene.tlas_root,
         impl_->tex_atlas,
@@ -588,7 +677,8 @@ void GpuTracer::render_frame_sparse_profiled(Scene& scene,
         max_bounces,
         scene.sky_intensity,
         Vec4(scene.sun_dir, scene.haze_density),
-        scene.sun_direct);
+        scene.sun_direct,
+        sb.has_dyn ? sb.dyn_bvh_base : 0);
     gfx_finish();
     out_t.scatter_ms = ms_since(t0);
 

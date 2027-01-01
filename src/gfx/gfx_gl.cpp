@@ -260,6 +260,25 @@ GpuBuffer gfx_create_ssbo(std::span<const std::byte> bytes) {
     return GpuBuffer(buf);
 }
 
+GpuBuffer gfx_create_ssbo_sized(size_t total_bytes, std::span<const std::byte> init_bytes) {
+    GLuint buf = 0;
+    rt_gl::glGenBuffers(1, &buf);
+    rt_gl::glBindBuffer(GL_SHADER_STORAGE_BUFFER, buf);
+    const size_t alloc = std::max(total_bytes, init_bytes.size());
+    rt_gl::glBufferData(GL_SHADER_STORAGE_BUFFER,
+                        static_cast<GLsizeiptr>(alloc),
+                        nullptr,
+                        GL_DYNAMIC_DRAW);
+    if (!init_bytes.empty()) {
+        rt_gl::glBufferSubData(GL_SHADER_STORAGE_BUFFER,
+                               0,
+                               static_cast<GLsizeiptr>(init_bytes.size()),
+                               init_bytes.data());
+    }
+    rt_gl::glBindBuffer(GL_SHADER_STORAGE_BUFFER, 0);
+    return GpuBuffer(buf);
+}
+
 void gfx_update_ssbo(const GpuBuffer& buf, std::span<const std::byte> bytes) {
     if (!buf) return;
     rt_gl::glBindBuffer(GL_SHADER_STORAGE_BUFFER, buf.id());
@@ -267,6 +286,16 @@ void gfx_update_ssbo(const GpuBuffer& buf, std::span<const std::byte> bytes) {
                         static_cast<GLsizeiptr>(bytes.size()),
                         bytes.empty() ? nullptr : bytes.data(),
                         GL_DYNAMIC_DRAW);
+    rt_gl::glBindBuffer(GL_SHADER_STORAGE_BUFFER, 0);
+}
+
+void gfx_update_ssbo_subdata(const GpuBuffer& buf, size_t byte_offset, std::span<const std::byte> bytes) {
+    if (!buf || bytes.empty()) return;
+    rt_gl::glBindBuffer(GL_SHADER_STORAGE_BUFFER, buf.id());
+    rt_gl::glBufferSubData(GL_SHADER_STORAGE_BUFFER,
+                           static_cast<GLintptr>(byte_offset),
+                           static_cast<GLsizeiptr>(bytes.size()),
+                           bytes.data());
     rt_gl::glBindBuffer(GL_SHADER_STORAGE_BUFFER, 0);
 }
 
@@ -454,7 +483,8 @@ void gfx_dispatch_compute(const GpuProgram& prog,
                           int max_bounces,
                           float sky_intensity,
                           const Vec4& sun_dir_haze,
-                          float sun_direct) {
+                          float sun_direct,
+                          int dyn_bvh_root) {
     if (!prog || !accum_tex || !sphere_ssbo || !tri_ssbo || !tri_shade_ssbo || !bvh_ssbo || !mat_ssbo || !inst_ssbo || !tex_atlas ||
         width <= 0 || height <= 0) {
         return;
@@ -494,6 +524,7 @@ void gfx_dispatch_compute(const GpuProgram& prog,
     rt_gl::glUniform1i(rt_gl::glGetUniformLocation(pid, "u_bvh_node_count"), bvh_node_count);
     rt_gl::glUniform1i(rt_gl::glGetUniformLocation(pid, "u_material_count"), material_count);
     rt_gl::glUniform1i(rt_gl::glGetUniformLocation(pid, "u_tlas_root"), tlas_root);
+    rt_gl::glUniform1i(rt_gl::glGetUniformLocation(pid, "u_dyn_bvh_root"), dyn_bvh_root);
     rt_gl::glUniform1i(rt_gl::glGetUniformLocation(pid, "u_frame_index"), frame_index);
     rt_gl::glUniform1i(rt_gl::glGetUniformLocation(pid, "u_max_bounces"), max_bounces);
     rt_gl::glUniform1f(rt_gl::glGetUniformLocation(pid, "u_sky_intensity"), sky_intensity);
@@ -613,7 +644,8 @@ void gfx_dispatch_sparse_scatter(const GpuProgram& prog,
                                  int max_bounces,
                                  float sky_intensity,
                                  const Vec4& sun_dir_haze,
-                                 float sun_direct) {
+                                 float sun_direct,
+                                 int dyn_bvh_root) {
     if (!prog || !sparse_ssbo || !depth_tex || !sphere_ssbo || !tri_ssbo || !tri_shade_ssbo || !bvh_ssbo || !mat_ssbo || !inst_ssbo || !tex_atlas ||
         width <= 0 || height <= 0 || grid_w <= 0 || grid_h <= 0) {
         return;
@@ -653,6 +685,7 @@ void gfx_dispatch_sparse_scatter(const GpuProgram& prog,
     rt_gl::glUniform1i(rt_gl::glGetUniformLocation(pid, "u_bvh_node_count"), bvh_node_count);
     rt_gl::glUniform1i(rt_gl::glGetUniformLocation(pid, "u_material_count"), material_count);
     rt_gl::glUniform1i(rt_gl::glGetUniformLocation(pid, "u_tlas_root"), tlas_root);
+    rt_gl::glUniform1i(rt_gl::glGetUniformLocation(pid, "u_dyn_bvh_root"), dyn_bvh_root);
     rt_gl::glUniform1i(rt_gl::glGetUniformLocation(pid, "u_grid_w"), grid_w);
     rt_gl::glUniform1i(rt_gl::glGetUniformLocation(pid, "u_grid_h"), grid_h);
     rt_gl::glUniform1i(rt_gl::glGetUniformLocation(pid, "u_width"), width);

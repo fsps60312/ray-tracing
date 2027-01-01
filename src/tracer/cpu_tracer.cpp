@@ -159,6 +159,7 @@ static constexpr std::array<float, 256> kSrgbToLinear = {
     int best_tri = -1;
     float best_u = 0.0f;
     float best_v = 0.0f;
+    bool best_is_dyn = false;
     bool best_is_inst = false;
     float best_cy = 1.0f;
     float best_sy = 0.0f;
@@ -396,7 +397,88 @@ static constexpr std::array<float, 256> kSrgbToLinear = {
         }
     }
 
+    // Optional dynamic mini-BVH (e.g. player-driven 3D vehicle).
+    if (!scene.dyn_bvh_nodes.empty() && !scene.dyn_tri_geom.empty() &&
+        scene.dyn_tri_shade.size() == scene.dyn_tri_geom.size()) {
+        const Vec3 inv_rd = make_inv_dir(rd);
+        const auto* dnodes = scene.dyn_bvh_nodes.data();
+        const auto* dgeom = scene.dyn_tri_geom.data();
+        std::array<BvhStackEntry, 64> dstack{};
+        int dsp = 0;
+        const float rt = hit_aabb_cpu_t(dnodes[0].bmin_left.xyz(), dnodes[0].bmax_count.xyz(), ro, inv_rd, best_t);
+        if (rt < best_t) dstack[static_cast<size_t>(dsp++)] = {0, rt};
+        while (dsp > 0) {
+            const BvhStackEntry cur = dstack[static_cast<size_t>(--dsp)];
+            if (cur.t_min >= best_t) continue;
+            const GpuBvhNode& node = dnodes[static_cast<size_t>(cur.node)];
+            const int count = static_cast<int>(node.bmax_count.w + 0.5f);
+            const int offset = static_cast<int>(node.bmin_left.w + 0.5f);
+            if (count > 0) {
+                for (int k = 0; k < count; ++k) {
+                    const int ti = offset + k;
+                    if (ti < 0 || static_cast<size_t>(ti) >= scene.dyn_tri_geom.size()) continue;
+                    const GpuTriGeom& g = dgeom[static_cast<size_t>(ti)];
+                    const Vec3 pvec = cross(rd, g.e2_u1.xyz());
+                    const float det = dot(g.e1_v0.xyz(), pvec);
+                    if (std::fabs(det) < 1e-7f) continue;
+                    const float inv_det = 1.0f / det;
+                    const Vec3 tvec = ro - g.v0_u0.xyz();
+                    const float u = dot(tvec, pvec) * inv_det;
+                    if (u < 0.0f || u > 1.0f) continue;
+                    const Vec3 qvec = cross(tvec, g.e1_v0.xyz());
+                    const float v = dot(rd, qvec) * inv_det;
+                    if (v < 0.0f || u + v > 1.0f) continue;
+                    const float t = dot(g.e2_u1.xyz(), qvec) * inv_det;
+                    if (t >= 0.0001f && t < best_t) {
+                        best_t = t;
+                        best_tri = ti;
+                        best_u = u;
+                        best_v = v;
+                        best_is_dyn = true;
+                        best_is_inst = false;
+                        best_mat_ov = -1;
+                        best_sphere = -1;
+                    }
+                }
+            } else {
+                const int li = offset;
+                const int ri = offset + 1;
+                const float tl = hit_aabb_cpu_t(dnodes[static_cast<size_t>(li)].bmin_left.xyz(),
+                                                dnodes[static_cast<size_t>(li)].bmax_count.xyz(),
+                                                ro, inv_rd, best_t);
+                const float tr = hit_aabb_cpu_t(dnodes[static_cast<size_t>(ri)].bmin_left.xyz(),
+                                                dnodes[static_cast<size_t>(ri)].bmax_count.xyz(),
+                                                ro, inv_rd, best_t);
+                if (tl < best_t && tr < best_t) {
+                    if (dsp + 2 <= 64) {
+                        if (tl < tr) { dstack[static_cast<size_t>(dsp++)] = {ri, tr}; dstack[static_cast<size_t>(dsp++)] = {li, tl}; }
+                        else         { dstack[static_cast<size_t>(dsp++)] = {li, tl}; dstack[static_cast<size_t>(dsp++)] = {ri, tr}; }
+                    }
+                } else if (tl < best_t && dsp + 1 <= 64) {
+                    dstack[static_cast<size_t>(dsp++)] = {li, tl};
+                } else if (tr < best_t && dsp + 1 <= 64) {
+                    dstack[static_cast<size_t>(dsp++)] = {ri, tr};
+                }
+            }
+        }
+    }
+
     if (best_tri >= 0) {
+        if (best_is_dyn) {
+            const GpuTriShade& ts = scene.dyn_tri_shade[static_cast<size_t>(best_tri)];
+            const float w = 1.0f - best_u - best_v;
+            const Vec3 out_n = normalize(ts.n0_v1.xyz() * w + ts.n1_u2.xyz() * best_u + ts.n2_v2.xyz() * best_v);
+            const bool front = dot(rd, out_n) < 0.0f;
+            return CpuHitInfo{
+                .is_tri = true,
+                .t = best_t,
+                .pos = ro + rd * best_t,
+                .normal = front ? out_n : -out_n,
+                .uv = {},
+                .front_face = front,
+                .idx = static_cast<int>(scene.materials.size()) + static_cast<int>(ts.mat_pad.x + 0.5f),
+            };
+        }
         const GpuTriangle& tri = scene.triangles[static_cast<size_t>(best_tri)];
         const float w = 1.0f - best_u - best_v;
         Vec3 out_n = tri.n0_v1.xyz() * w + tri.n1_u2.xyz() * best_u + tri.n2_v2.xyz() * best_v;
@@ -464,7 +546,8 @@ static constexpr std::array<float, 256> kSrgbToLinear = {
     const bool has_tlas = scene.tlas_root >= 0 &&
                           static_cast<size_t>(scene.tlas_root) < scene.bvh_nodes.size() &&
                           !scene.instances.empty();
-    if (!has_static && !has_tlas) return false;
+    const bool has_dyn = !scene.dyn_bvh_nodes.empty() && !scene.dyn_tri_geom.empty();
+    if (!has_static && !has_tlas && !has_dyn) return false;
 
     const Vec3 inv_rd = make_inv_dir(rd);
     const auto* nodes = scene.bvh_nodes.data();
@@ -602,6 +685,47 @@ static constexpr std::array<float, 256> kSrgbToLinear = {
             }
         }
     }
+    if (has_dyn) {
+        const Vec3 dyn_inv_rd = make_inv_dir(rd);
+        const auto* dnodes = scene.dyn_bvh_nodes.data();
+        const auto* dgeom = scene.dyn_tri_geom.data();
+        std::array<int, 64> dstack{};
+        int dsp = 0;
+        if (hit_aabb_cpu_t(dnodes[0].bmin_left.xyz(), dnodes[0].bmax_count.xyz(), ro, dyn_inv_rd, 1e30f) < 1e29f) {
+            dstack[static_cast<size_t>(dsp++)] = 0;
+        }
+        while (dsp > 0) {
+            const GpuBvhNode& node = dnodes[static_cast<size_t>(dstack[static_cast<size_t>(--dsp)])];
+            const int count = static_cast<int>(node.bmax_count.w + 0.5f);
+            const int offset = static_cast<int>(node.bmin_left.w + 0.5f);
+            if (count > 0) {
+                for (int k = 0; k < count; ++k) {
+                    const GpuTriGeom& g = dgeom[static_cast<size_t>(offset + k)];
+                    const Vec3 pvec = cross(rd, g.e2_u1.xyz());
+                    const float det = dot(g.e1_v0.xyz(), pvec);
+                    if (std::fabs(det) < 1e-7f) continue;
+                    const float inv_det = 1.0f / det;
+                    const Vec3 tvec = ro - g.v0_u0.xyz();
+                    const float u = dot(tvec, pvec) * inv_det;
+                    if (u < 0.0f || u > 1.0f) continue;
+                    const Vec3 qvec = cross(tvec, g.e1_v0.xyz());
+                    const float v = dot(rd, qvec) * inv_det;
+                    if (v < 0.0f || u + v > 1.0f) continue;
+                    if (dot(g.e2_u1.xyz(), qvec) * inv_det >= 0.0001f) return true;
+                }
+            } else {
+                const int li = offset, ri = offset + 1;
+                if (hit_aabb_cpu_t(dnodes[static_cast<size_t>(li)].bmin_left.xyz(),
+                                   dnodes[static_cast<size_t>(li)].bmax_count.xyz(), ro, dyn_inv_rd, 1e30f) < 1e29f && dsp < 64) {
+                    dstack[static_cast<size_t>(dsp++)] = li;
+                }
+                if (hit_aabb_cpu_t(dnodes[static_cast<size_t>(ri)].bmin_left.xyz(),
+                                   dnodes[static_cast<size_t>(ri)].bmax_count.xyz(), ro, dyn_inv_rd, 1e30f) < 1e29f && dsp < 64) {
+                    dstack[static_cast<size_t>(dsp++)] = ri;
+                }
+            }
+        }
+    }
     return false;
 }
 
@@ -686,8 +810,10 @@ static constexpr std::array<float, 256> kSrgbToLinear = {
             roughness = s.params.x;
             ior = s.params.y;
             emission = s.params.z;
-        } else if (hit->idx >= 0 && static_cast<size_t>(hit->idx) < scene.materials.size()) {
-            const GpuMaterial& m = scene.materials[static_cast<size_t>(hit->idx)];
+        } else if (hit->idx >= 0 && static_cast<size_t>(hit->idx) < scene.materials.size() + scene.dyn_materials.size()) {
+            const GpuMaterial& m = (static_cast<size_t>(hit->idx) < scene.materials.size())
+                ? scene.materials[static_cast<size_t>(hit->idx)]
+                : scene.dyn_materials[static_cast<size_t>(hit->idx) - scene.materials.size()];
             albedo = m.albedo_type.xyz();
             mat_type = static_cast<MaterialType>(static_cast<uint32_t>(m.albedo_type.w + 0.5f));
             roughness = m.params.x;

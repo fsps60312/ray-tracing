@@ -247,6 +247,34 @@ async function main() {
     };
   }
 
+  // 5) 3D Vehicle physics SSOT test on loaded Taipei RTP1 scene
+  if (report.rtp && typeof ex.rt_drive_init === "function") {
+    // Re-load RTP1 cleanly for physics test (previous scene was destroyed)
+    const rtpBuf = fs.readFileSync(rtpPath);
+    const pRtp = ex.rt_alloc(rtpBuf.length);
+    new Uint8Array(ex.memory.buffer, pRtp, rtpBuf.length).set(rtpBuf);
+    const dh = ex.rt_load_rtp(pRtp, rtpBuf.length, 1024, 1050000, 0, 0, 0, 0, 0, 0);
+    ex.rt_free(pRtp);
+    assert(dh > 0, "Expected valid scene handle for drive test");
+    const okInit = ex.rt_drive_init(dh, 0.01, 44.20, 11.20, -1.5707963);
+    assert(okInit === 1, "rt_drive_init failed");
+    for (let i = 0; i < 60; i++) {
+      const okStep = ex.rt_drive_step(dh, 1 / 60, 1.0, 0.0, 0.15, 0, 0, 0.0, 0.24);
+      assert(okStep === 1, `rt_drive_step failed at step ${i}`);
+    }
+    const telPtr = ex.rt_drive_telemetry_ptr() >>> 0;
+    const tel = new Float32Array(ex.memory.buffer, telPtr, 32);
+    for (let i = 0; i < 32; i++) assert(Number.isFinite(tel[i]), `Non-finite drive telemetry at ${i}`);
+    const triC = ex.rt_drive_dyn_tri_count() >>> 0;
+    const bvhC = ex.rt_drive_dyn_bvh_count() >>> 0;
+    const matC = ex.rt_drive_dyn_mat_count() >>> 0;
+    assert(tel[0] > 15.0, `Expected speed > 15 km/h after 1s throttle, got ${tel[0]}`);
+    assert(tel[12] >= 3, `Expected >= 3 grounded wheels, got ${tel[12]}`);
+    assert(triC > 300 && bvhC > 100 && matC === 8, `Unexpected drive mesh counts: ${triC}/${bvhC}/${matC}`);
+    report.drive = { speedKmh: Number(tel[0].toFixed(1)), gear: Math.round(tel[3]), grounded: Math.round(tel[12]), triC, bvhC };
+    ex.rt_scene_destroy(dh);
+  }
+
   report.ok = true;
   if (flagJson) {
     console.log(JSON.stringify(report));
@@ -259,6 +287,10 @@ async function main() {
     if (report.rtp) {
       const r = report.rtp;
       console.log(`[test_wasm] RTP load=${r.loadMs}ms (${r.overviewTris} tri) | lod=${r.lodMs}ms (${r.streetTris} tri, dMem=${r.rebuildDeltaMB}MB) | gnd3=${r.ground3RingMs}ms (T${r.detailTier} ${r.detailRes}px) | peakMem=${r.finalMemMB}MB`);
+    }
+    if (report.drive) {
+      const d = report.drive;
+      console.log(`[test_wasm] DRIVE speed=${d.speedKmh}km/h gear=${d.gear} grounded=${d.grounded} tris=${d.triC} bvh=${d.bvhC}`);
     }
   }
 }

@@ -6,6 +6,7 @@
       initWebGPU().catch((err) => { console.warn("WebGPU init skipped:", err); return null; })
     ]);
     backend = gpuRes;
+    rtActiveBackend = backend;
     if (!backend) {
       backendEl.textContent = "WebGPU Required"; backendEl.classList.add("rt-fallback");
       errorEl.style.display = "flex";
@@ -20,6 +21,17 @@
     const tick = (now) => {
       const dt = Math.min(0.1, Math.max(0.0, (now - lastFrameTime) * 0.001));
       lastFrameTime = now;
+      if (state.driveMode && state.wasmHandle && !state.driveInFlight) {
+        state.driveInFlight = true;
+        const inp = getDriveInput();
+        wasmDriveStep(state, Math.min(dt, 0.05), inp, state.driveCamMode, 0, 0.24).then((res) => {
+          if (state.driveMode && res) applyDriveResult(res);
+        }).catch((err) => {
+          console.warn("[drive] step failed:", err);
+        }).finally(() => {
+          state.driveInFlight = false;
+        });
+      }
       applyKeyboardCamera(dt);
       if (state.scriptPlaying && state.cameraScript) {
         const dur = state.cameraScript.duration;
@@ -44,8 +56,18 @@
       if (wasNav && !nav && !(backend.supportsAdaptive && state.adaptive60)) state.frame = 0;
       wasNav = nav;
       const idleMs = state.lastMoveAt > 0 ? (now - state.lastMoveAt) : 1000;
-      wasmStepLod(state, nav, idleMs, false);
-      wasmStepGroundDetail(state, nav, idleMs, false);
+      if (!state.driveMode) {
+        wasmStepLod(state, nav, idleMs, false);
+        wasmStepGroundDetail(state, nav, idleMs, false);
+      } else if (!state.driveInFlight && state.driveTelemetry) {
+        const cx = state.driveTelemetry[21], cz = state.driveTelemetry[23];
+        if (!state._drvLodPos) state._drvLodPos = [cx, cz];
+        if (Math.hypot(cx - state._drvLodPos[0], cz - state._drvLodPos[1]) > 2.5) {
+          state._drvLodPos[0] = cx; state._drvLodPos[1] = cz;
+          wasmStepLod(state, true, 1000, false);
+          wasmStepGroundDetail(state, true, 1000, false);
+        }
+      }
       if (state.overlayEnabled) updateNavOverlay(false);
       if (!backend.canRender || backend.canRender()) {
         backend.render(backend.supportsAdaptive && state.adaptive60 ? false : nav);

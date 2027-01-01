@@ -77,7 +77,9 @@ struct UiVertex {
 void gfx_shutdown(GfxContext* ctx) noexcept;
 
 [[nodiscard]] GpuBuffer gfx_create_ssbo(std::span<const std::byte> bytes);
+[[nodiscard]] GpuBuffer gfx_create_ssbo_sized(size_t total_bytes, std::span<const std::byte> init_bytes);
 void gfx_update_ssbo(const GpuBuffer& buf, std::span<const std::byte> bytes);
+void gfx_update_ssbo_subdata(const GpuBuffer& buf, size_t byte_offset, std::span<const std::byte> bytes);
 
 template <typename T>
 [[nodiscard]] inline GpuBuffer gfx_create_ssbo(std::span<const T> items) {
@@ -132,7 +134,8 @@ void gfx_dispatch_compute(const GpuProgram& prog,
                           int max_bounces,
                           float sky_intensity,
                           const Vec4& sun_dir_haze,
-                          float sun_direct);
+                          float sun_direct,
+                          int dyn_bvh_root = 0);
 
 void gfx_dispatch_sparse_clear(const GpuProgram& prog,
                                const GpuBuffer& sparse_ssbo,
@@ -177,7 +180,8 @@ void gfx_dispatch_sparse_scatter(const GpuProgram& prog,
                                  int max_bounces,
                                  float sky_intensity,
                                  const Vec4& sun_dir_haze,
-                                 float sun_direct);
+                                 float sun_direct,
+                                 int dyn_bvh_root = 0);
 
 void gfx_dispatch_pull_ssbo(const GpuProgram& prog,
                             const GpuBuffer& sparse_ssbo,

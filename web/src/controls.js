@@ -44,6 +44,23 @@
     updateTourButton();
   }
   if (btnTour) btnTour.addEventListener("click", toggleTour);
+  if (driveBtn) driveBtn.addEventListener("click", toggleDriveMode);
+  if (toggleDriveBtn) toggleDriveBtn.addEventListener("click", toggleDriveMode);
+  if (drvCamBtn) drvCamBtn.addEventListener("click", cycleDriveCam);
+  if (drvResetBtn) drvResetBtn.addEventListener("click", resetDriveCar);
+  if (driveHudEl) {
+    for (const ev of ["pointerdown", "pointermove", "pointerup", "pointercancel", "dblclick"]) {
+      driveHudEl.addEventListener(ev, e => e.stopPropagation());
+    }
+  }
+  root.querySelectorAll("[data-drv-hold]").forEach((btn) => {
+    const key = btn.getAttribute("data-drv-hold");
+    const setH = (v, e) => { e.stopPropagation(); e.preventDefault(); state.driveTouchInput[key] = v; };
+    btn.addEventListener("pointerdown", e => setH(true, e));
+    btn.addEventListener("pointerup", e => setH(false, e));
+    btn.addEventListener("pointercancel", e => setH(false, e));
+    btn.addEventListener("pointerleave", e => setH(false, e));
+  });
   if (btnRealTaipei) btnRealTaipei.addEventListener("click", () => loadRealTaipeiCity());
   if (groundResSel) groundResSel.addEventListener("change", async () => {
     const res = parseInt(groundResSel.value, 10) || 2048;
@@ -366,9 +383,11 @@
       syncFullscreenUi();
       return;
     }
-    const ok = ["arrowup","arrowdown","arrowleft","arrowright","w","a","s","d","q","e","+","=","-","_","[","]","r","n","p","c","o","f","1","2","3","4","0"].includes(k);
+    const ok = ["arrowup","arrowdown","arrowleft","arrowright","w","a","s","d","q","e","v","tab"," ","+","=","-","_","[","]","r","n","p","c","o","f","1","2","3","4","0"].includes(k);
     if (!ok) return;
-    if (k.startsWith("arrow") || k === "+" || k === "=" || k === "-" || k === "[" || k === "]") e.preventDefault();
+    if (k.startsWith("arrow") || k === "+" || k === "=" || k === "-" || k === "[" || k === "]" || (state.driveMode && (k === " " || k === "tab"))) e.preventDefault();
+    if (k === "v") { toggleDriveMode(); return; }
+    if (k === "tab" && state.driveMode) { cycleDriveCam(); return; }
     if (k === "o") { toggleOverlay(); return; }
     if (k === "f") { toggleFullscreen(); return; }
     if (k === "p") { toggleTour(); return; }
@@ -377,7 +396,11 @@
       setMoveSpeed(k === "[" ? state.moveSpeed / 1.5 : state.moveSpeed * 1.5, true);
       return;
     }
-    if (k === "r") { loadScene(state.sceneId); return; }
+    if (k === "r") {
+      if (state.driveMode) resetDriveCar();
+      else loadScene(state.sceneId);
+      return;
+    }
     if (k === "n") { cycleScene(); return; }
     if (k === "1") { sceneSel.value = "showcase"; loadScene("showcase"); return; }
     if (k === "2") { sceneSel.value = "cornell_orbs"; loadScene("cornell_orbs"); return; }
@@ -389,8 +412,19 @@
   root.addEventListener("keyup", e => { shiftHeld = e.shiftKey; heldKeys.delete(e.key.toLowerCase()); });
   window.addEventListener("blur", () => { shiftHeld = false; heldKeys.clear(); });
 
+  function getDriveInput() {
+    const ti = state.driveTouchInput;
+    return {
+      throttle: (heldKeys.has("w") || heldKeys.has("arrowup") || ti.gas) ? 1.0 : 0.0,
+      brake: (heldKeys.has("s") || heldKeys.has("arrowdown") || ti.brake) ? 1.0 : 0.0,
+      steer: ((heldKeys.has("d") || heldKeys.has("arrowright") || ti.right) ? 1.0 : 0.0)
+           - ((heldKeys.has("a") || heldKeys.has("arrowleft") || ti.left) ? 1.0 : 0.0),
+      handbrake: heldKeys.has(" ") || !!ti.hb
+    };
+  }
+
   function applyKeyboardCamera(dt) {
-    if (heldKeys.size === 0) return;
+    if (state.driveMode || heldKeys.size === 0) return;
     const mul = shiftHeld ? 2.0 : 1.0;
     const ox = (heldKeys.has("arrowright")?1:0) - (heldKeys.has("arrowleft")?1:0);
     const oy = (heldKeys.has("arrowdown")?1:0) - (heldKeys.has("arrowup")?1:0);

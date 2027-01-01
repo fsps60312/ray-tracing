@@ -1,6 +1,9 @@
 #include "io/ground_gen.h"
 #include "io/rtb_loader.h"
 #include "io/rtp_loader.h"
+#include "physics/scene_collider.h"
+#include "physics/vehicle_3d.h"
+#include "physics/vehicle_mesh.h"
 #include "scene/camera_script.h"
 #include "scene/scene.h"
 #include "ui/nav_overlay.h"
@@ -42,6 +45,47 @@ static rt::StreetSignCache g_nav_sign_cache;
 static std::vector<rt::SignSlotJob> g_nav_sign_jobs_tmp;
 static std::vector<int32_t> g_nav_sign_jobs_buf;
 static std::string g_nav_abbrev_buf;
+
+// 3D vehicle physics SSOT state (lives inside the Wasm worker alongside the loaded Scene).
+static rt::Vehicle3D g_vehicle;
+static double g_vehicle_world_scale = 0.01;
+static bool g_vehicle_active = false;
+static float g_drive_telemetry[32]{};
+static std::vector<rt::GpuTriGeom> g_drive_geom;
+static std::vector<rt::GpuTriShade> g_drive_shade;
+static std::vector<rt::GpuBvhNode> g_drive_bvh;
+static std::vector<rt::GpuMaterial> g_drive_mats;
+
+void fill_drive_telemetry(const rt::VehicleTelemetry& t) {
+    g_drive_telemetry[0] = static_cast<float>(t.speed_kmh);
+    g_drive_telemetry[1] = static_cast<float>(t.speed_ms);
+    g_drive_telemetry[2] = static_cast<float>(t.rpm);
+    g_drive_telemetry[3] = static_cast<float>(t.gear);
+    g_drive_telemetry[4] = static_cast<float>(t.steer_deg);
+    g_drive_telemetry[5] = static_cast<float>(t.throttle);
+    g_drive_telemetry[6] = static_cast<float>(t.brake);
+    g_drive_telemetry[7] = t.handbrake ? 1.0f : 0.0f;
+    g_drive_telemetry[8] = static_cast<float>(t.g_lat);
+    g_drive_telemetry[9] = static_cast<float>(t.g_lon);
+    g_drive_telemetry[10] = static_cast<float>(t.pitch_deg);
+    g_drive_telemetry[11] = static_cast<float>(t.roll_deg);
+    g_drive_telemetry[12] = static_cast<float>(t.grounded_count);
+    for (int i = 0; i < 4; ++i) {
+        g_drive_telemetry[13 + i] = static_cast<float>(t.wheel_comp[static_cast<size_t>(i)]);
+        g_drive_telemetry[17 + i] = static_cast<float>(t.wheel_slip[static_cast<size_t>(i)]);
+    }
+    g_drive_telemetry[21] = static_cast<float>(t.car_pos_world[0]);
+    g_drive_telemetry[22] = static_cast<float>(t.car_pos_world[1]);
+    g_drive_telemetry[23] = static_cast<float>(t.car_pos_world[2]);
+    g_drive_telemetry[24] = static_cast<float>(t.car_yaw_rad);
+    g_drive_telemetry[25] = static_cast<float>(t.cam_eye[0]);
+    g_drive_telemetry[26] = static_cast<float>(t.cam_eye[1]);
+    g_drive_telemetry[27] = static_cast<float>(t.cam_eye[2]);
+    g_drive_telemetry[28] = static_cast<float>(t.cam_target[0]);
+    g_drive_telemetry[29] = static_cast<float>(t.cam_target[1]);
+    g_drive_telemetry[30] = static_cast<float>(t.cam_target[2]);
+    g_drive_telemetry[31] = t.cam_fov;
+}
 
 void set_error(std::string msg) {
     g_last_error = std::move(msg);
@@ -961,3 +1005,87 @@ uint32_t rt_nav_abbrev_en(const uint8_t* ptr, uint32_t len, uint8_t* out_ptr, ui
     }
     return static_cast<uint32_t>(g_nav_abbrev_buf.size());
 }
+
+// ============================================================================
+// Double-Precision 6-DOF Vehicle Physics SSOT API
+// ============================================================================
+
+RT_EXPORT(rt_drive_init)
+int32_t rt_drive_init(int32_t scene_handle, float world_scale,
+                      float spawn_x, float spawn_z, float yaw_rad) {
+    WasmSceneSlot* slot = get_scene_slot(scene_handle);
+    if (!slot || world_scale <= 1e-6f) return 0;
+    g_vehicle_world_scale = static_cast<double>(world_scale);
+    const rt::SceneCollider3D collider(&slot->scene, g_vehicle_world_scale,
+                                       g_nav_dem.heights_m.empty() ? nullptr : &g_nav_dem);
+    g_vehicle.spawn_on_ground(collider,
+                              static_cast<double>(spawn_x) / g_vehicle_world_scale,
+                              static_cast<double>(spawn_z) / g_vehicle_world_scale,
+                              static_cast<double>(yaw_rad));
+    g_vehicle_active = true;
+    const rt::VehicleCameraPose cam = g_vehicle.compute_camera(
+        rt::VehicleCameraMode::Chase, collider, g_vehicle_world_scale, 1.0 / 60.0);
+    rt::build_dynamic_vehicle_mesh(g_vehicle, g_vehicle_world_scale,
+                                   g_drive_geom, g_drive_shade, g_drive_bvh, g_drive_mats);
+    fill_drive_telemetry(g_vehicle.telemetry(g_vehicle_world_scale, cam, rt::VehicleCameraMode::Chase));
+    return 1;
+}
+
+RT_EXPORT(rt_drive_reset)
+int32_t rt_drive_reset(int32_t scene_handle, float spawn_x, float spawn_z, float yaw_rad) {
+    return rt_drive_init(scene_handle, static_cast<float>(g_vehicle_world_scale), spawn_x, spawn_z, yaw_rad);
+}
+
+RT_EXPORT(rt_drive_step)
+int32_t rt_drive_step(int32_t scene_handle, float dt,
+                      float throttle, float brake, float steer,
+                      int32_t handbrake, int32_t cam_mode,
+                      float orbit_yaw_offset, float orbit_pitch) {
+    if (!g_vehicle_active) return 0;
+    WasmSceneSlot* slot = get_scene_slot(scene_handle);
+    if (!slot) return 0;
+    const rt::SceneCollider3D collider(&slot->scene, g_vehicle_world_scale,
+                                       g_nav_dem.heights_m.empty() ? nullptr : &g_nav_dem);
+    rt::VehicleInput inp{};
+    inp.throttle = static_cast<double>(throttle);
+    inp.brake = static_cast<double>(brake);
+    inp.steer = static_cast<double>(steer);
+    inp.handbrake = (handbrake != 0);
+    g_vehicle.step(static_cast<double>(dt), inp, collider);
+
+    const int cm = std::clamp(cam_mode, 0, static_cast<int>(rt::VehicleCameraMode::Count) - 1);
+    const auto mode = static_cast<rt::VehicleCameraMode>(cm);
+    const rt::VehicleCameraPose cam = g_vehicle.compute_camera(
+        mode, collider, g_vehicle_world_scale, static_cast<double>(dt),
+        static_cast<double>(orbit_yaw_offset), static_cast<double>(orbit_pitch));
+    rt::build_dynamic_vehicle_mesh(g_vehicle, g_vehicle_world_scale,
+                                   g_drive_geom, g_drive_shade, g_drive_bvh, g_drive_mats);
+    fill_drive_telemetry(g_vehicle.telemetry(g_vehicle_world_scale, cam, mode));
+    return 1;
+}
+
+RT_EXPORT(rt_drive_telemetry_ptr)
+const float* rt_drive_telemetry_ptr() { return g_drive_telemetry; }
+
+RT_EXPORT(rt_drive_dyn_geom_ptr)
+const float* rt_drive_dyn_geom_ptr() {
+    return g_drive_geom.empty() ? nullptr : reinterpret_cast<const float*>(g_drive_geom.data());
+}
+RT_EXPORT(rt_drive_dyn_shade_ptr)
+const float* rt_drive_dyn_shade_ptr() {
+    return g_drive_shade.empty() ? nullptr : reinterpret_cast<const float*>(g_drive_shade.data());
+}
+RT_EXPORT(rt_drive_dyn_bvh_ptr)
+const float* rt_drive_dyn_bvh_ptr() {
+    return g_drive_bvh.empty() ? nullptr : reinterpret_cast<const float*>(g_drive_bvh.data());
+}
+RT_EXPORT(rt_drive_dyn_mats_ptr)
+const float* rt_drive_dyn_mats_ptr() {
+    return g_drive_mats.empty() ? nullptr : reinterpret_cast<const float*>(g_drive_mats.data());
+}
+RT_EXPORT(rt_drive_dyn_tri_count)
+uint32_t rt_drive_dyn_tri_count() { return static_cast<uint32_t>(g_drive_geom.size()); }
+RT_EXPORT(rt_drive_dyn_bvh_count)
+uint32_t rt_drive_dyn_bvh_count() { return static_cast<uint32_t>(g_drive_bvh.size()); }
+RT_EXPORT(rt_drive_dyn_mat_count)
+uint32_t rt_drive_dyn_mat_count() { return static_cast<uint32_t>(g_drive_mats.size()); }

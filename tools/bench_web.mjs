@@ -507,6 +507,41 @@ function buildBodyHarness(mode, cfg) {
       out.exportTarget = tgt;
       out.exportTargetErr = Number(Math.hypot(tgt[0] - 26.9, tgt[1] - 0.08, tgt[2] - 11.2).toFixed(6));
       await log("Export round-trip: preset=" + out.exportPreset + " target=[" + tgt.map((v) => v.toFixed(2)) + "] err=" + out.exportTargetErr);
+
+      // Drive Mode 3D Physics E2E check on Taipei City (Ren'ai Rd Sec. 4)
+      const driveBtn = document.querySelector('[data-role="drive-btn"]');
+      const driveHud = document.querySelector('[data-role="drive-hud"]');
+      const appRoot = document.querySelector(".rt-app");
+      if (!driveBtn || !driveHud || !appRoot) throw new Error("Missing drive UI elements");
+      driveBtn.click();
+      const drvDl = Date.now() + 8000;
+      while (Date.now() < drvDl) {
+        if (window.__rtDriveStats && window.__rtDriveStats.active && window.__rtDriveStats.triCount > 300) break;
+        await sleep(100);
+      }
+      if (!(window.__rtDriveStats && window.__rtDriveStats.active && window.__rtDriveStats.triCount > 300)) {
+        throw new Error("Drive Mode failed to initialize: " + JSON.stringify(window.__rtDriveStats));
+      }
+      if (getComputedStyle(driveHud).display === "none") {
+        throw new Error("Drive HUD did not become visible");
+      }
+      // Hold throttle ("w") + light steer ("d") to drive down Ren'ai Blvd
+      appRoot.dispatchEvent(new KeyboardEvent("keydown", { key: "w", bubbles: true }));
+      await sleep(1200);
+      appRoot.dispatchEvent(new KeyboardEvent("keydown", { key: "d", bubbles: true }));
+      await sleep(500);
+      appRoot.dispatchEvent(new KeyboardEvent("keyup", { key: "d", bubbles: true }));
+      await sleep(300);
+      appRoot.dispatchEvent(new KeyboardEvent("keyup", { key: "w", bubbles: true }));
+      await sleep(250);
+      out.drive = Object.assign({}, window.__rtDriveStats, { stats: statsEl.textContent || "" });
+      await captureShot("drive_taipei_webgpu.png");
+      await log("Drive Mode OK: " + JSON.stringify(out.drive));
+      if (!(out.drive.speedKmh > 5.0 && out.drive.grounded >= 3)) {
+        throw new Error("Drive Mode physics check failed: " + JSON.stringify(out.drive));
+      }
+      driveBtn.click();
+      await sleep(200);
     }
   } catch (err) {
     out.fatalError = (err && err.message) ? err.message : String(err);

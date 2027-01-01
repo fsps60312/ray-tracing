@@ -4,6 +4,7 @@ Zero-dependency C++23 source tree for the native desktop path tracer (Windows Wi
 
 ## Subdirectories
 - [`math/`](math/README.md) — `constexpr` vectors, reflection/refraction, PCG RNG.
+- [`physics/`](physics/README.md) — zero-dep double-precision 6-DOF `RigidBody3D`, 4-phase adaptive `Vehicle3D` physics (BMW 330i xDrive / Genesis G70 class), `SceneCollider3D`, and articulated sedan mesh/mini-BVH generator.
 - [`io/`](io/README.md) — zero-dep `.png`, `.obj`/`.mtl`, and `.scene` loaders.
 - [`scene/`](scene/README.md) — 16-byte aligned GPU/CPU structs, BVH builder, texture atlas, `OrbitCamera`, `ScenePreset` registry.
 - [`platform/`](platform/README.md) — OS windowing, input, timing, RAII `WindowPtr`.

@@ -28,9 +28,16 @@ OBJ_WIN := build/obj/win
 OBJ_WIN_CLI := build/obj/win_cli
 OBJ_WASM := build/obj/wasm
 
+PHYSICS_SRCS := \
+	src/physics/rigid_body_3d.cpp \
+	src/physics/scene_collider.cpp \
+	src/physics/vehicle_3d.cpp \
+	src/physics/vehicle_mesh.cpp
+
 WASM_SRCS := \
 	src/wasm/wasm_api.cpp \
 	src/ui/nav_overlay.cpp \
+	$(PHYSICS_SRCS) \
 	src/scene/scene.cpp \
 	src/scene/bvh.cpp \
 	src/scene/camera_script.cpp \
@@ -60,13 +67,14 @@ CORE_SRCS := \
 	src/gfx/gfx_gl.cpp \
 	src/ui/ui.cpp \
 	src/ui/nav_overlay.cpp \
+	$(PHYSICS_SRCS) \
 	$(SCENE_IO_SRCS) \
 	src/tracer/gpu_tracer.cpp \
 	src/tracer/cpu_tracer.cpp
 
 WIN_SRCS := $(CORE_SRCS) src/platform/platform_win32.cpp
 LINUX_SRCS := $(CORE_SRCS) src/platform/platform_linux.cpp
-TEST_SRCS := tests/test_cpu_tracer.cpp $(SCENE_IO_SRCS) src/tracer/cpu_tracer.cpp
+TEST_SRCS := tests/test_cpu_tracer.cpp $(PHYSICS_SRCS) $(SCENE_IO_SRCS) src/tracer/cpu_tracer.cpp
 RENDER_CLI_SRCS := tools/render_cli.cpp tools/render_egl.cpp $(SCENE_IO_SRCS) src/tracer/cpu_tracer.cpp
 PACK_RTB_SRCS := tools/pack_rtb.cpp $(SCENE_IO_SRCS)
 
@@ -79,7 +87,7 @@ PACK_RTB_OBJS := $(patsubst %.cpp,$(OBJ_LINUX)/%.o,$(PACK_RTB_SRCS))
 WIN_OBJS := $(patsubst %.cpp,$(OBJ_WIN)/%.o,$(WIN_SRCS))
 WASM_OBJS := $(patsubst %.cpp,$(OBJ_WASM)/%.o,$(WASM_SRCS))
 
-ALL_DEPS := $(sort $(LINUX_OBJS:.o=.d) $(TEST_OBJS:.o=.d) $(SAN_OBJS:.o=.d) $(RENDER_CLI_OBJS:.o=.d) $(WIN_CLI_OBJS:.o=.d) $(PACK_RTB_OBJS:.o=.d) $(WIN_OBJS:.o=.d) $(WASM_OBJS:.o=.d))
+ALL_DEPS := $(sort $(LINUX_OBJS:.o=.d) $(TEST_OBJS:.o=.d) $(SAN_OBJS:.o=.d) $(RENDER_CLI_OBJS:.o=.d) $(WIN_CLI_OBJS:.o=.d) $(PACK_RTB_OBJS:.o=.d) $(WIN_OBJS:.o=.d) $(WASM_OBJS:.o=.d) build/obj/linux/tests/nav_overlay_noui.d build/obj/san/tests/nav_overlay_noui.d build/obj/win_cli/tests/nav_overlay_noui.d)
 
 WIN_LIBS := -lopengl32 -lgdi32 -luser32
 LINUX_LIBS := -lX11 -lGL -lm -pthread
