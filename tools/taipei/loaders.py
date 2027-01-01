@@ -43,6 +43,7 @@ class BuildingFootprint:
     kind: str  # "tower" | "commercial" | "residential"
     source: str
     center_xz: tuple[float, float]
+    civic_role: str = ""
 
 
 _NUM_RE = re.compile(r"([+-]?\d+(?:\.\d+)?)")
@@ -97,6 +98,31 @@ def classify_building(tags: dict, height_m: float) -> str:
     if height_m >= 36.0:
         return "commercial"
     return "residential"
+
+
+def classify_civic_role(tags: dict) -> str:
+    """Map OSM amenity/building/healthcare/social_facility tags to statutory civic roles."""
+    am = str(tags.get("amenity", "")).lower()
+    bval = str(tags.get("building", "")).lower()
+    hc = str(tags.get("healthcare", "")).lower()
+    sf = str(tags.get("social_facility", "")).lower()
+    if am == "police" or bval == "police":
+        return "police"
+    if am == "fire_station" or bval == "fire_station":
+        return "fire_station"
+    if am in ("hospital", "clinic") or bval in ("hospital", "clinic") or hc in ("hospital", "clinic"):
+        return "hospital"
+    if am in ("school", "kindergarten", "university", "college") or bval in ("school", "kindergarten", "university", "college"):
+        return "school"
+    if (
+        am in ("social_facility", "community_centre")
+        or sf in ("nursing_home", "assisted_living", "group_home", "outreach", "day_care")
+        or hc == "nursing_home"
+    ):
+        return "elder_care"
+    if am in ("post_office", "library", "marketplace") or bval in ("library", "marketplace", "civic", "public"):
+        return "post_library"
+    return ""
 
 
 def _poly_center(pts: list[tuple[float, float]]) -> tuple[float, float]:
@@ -260,6 +286,7 @@ def load_osm_buildings(path: pathlib.Path, default_height_m: float) -> list[Buil
                 kind=classify_building(tags, h),
                 source="osm",
                 center_xz=_poly_center(pts),
+                civic_role=classify_civic_role(tags),
             )
         )
     return out

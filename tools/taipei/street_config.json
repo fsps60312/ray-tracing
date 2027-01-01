@@ -1,5 +1,5 @@
 {
-  "version": 4,
+  "version": 5,
   "description": "100% city-wide generic Taiwanese road & intersection population rules (ZERO focus_intersections / ZERO hardcoded prop coordinates).",
   "rules": {
     "curb_h_m": 0.20,
@@ -21,7 +21,11 @@
     },
     "lamp_spacing_m": {
       "showcase": 52.0,
-      "full": 36.0
+      "full": 32.0
+    },
+    "hydrant_spacing_m": {
+      "showcase": 140.0,
+      "full": 90.0
     },
     "tree_spacing_m": {
       "showcase": 40.0,
@@ -48,6 +52,25 @@
       "showcase": 650,
       "full": 2400
     },
+    "civic_lower_bounds": {
+      "police":       {"service_radius_m": 1200.0, "min_cell_buildings": 18, "dedup_m": 180.0, "prop": "civic_police_totem.obj"},
+      "fire_station": {"service_radius_m": 2400.0, "min_cell_buildings": 25, "dedup_m": 240.0, "prop": "civic_fire_bay.obj"},
+      "hospital":     {"service_radius_m":  900.0, "min_cell_buildings": 16, "dedup_m": 160.0, "prop": "civic_hospital_sign.obj"},
+      "school":       {"service_radius_m":  600.0, "min_cell_buildings": 20, "dedup_m": 140.0, "prop": "civic_school_gate.obj"},
+      "elder_care":   {"service_radius_m": 1500.0, "min_cell_buildings": 15, "dedup_m": 180.0, "prop": "civic_elder_care_canopy.obj"},
+      "post_library": {"service_radius_m": 1500.0, "min_cell_buildings": 18, "dedup_m": 180.0, "prop": "postbox_taipei.obj"}
+    },
+    "commercial_zoning": {
+      "eatery":      {"share": 0.36, "min_spacing_m":  18.0, "min_road_w":  6.0, "max_road_w": 24.0, "min_h":  6.0, "max_h":  45.0, "min_area_m2":  40.0, "prefer": ["transit", "school", "cbd"], "avoid": ["edge"], "sign_rgb": [0.95, 0.24, 0.14], "emission": 1.65, "storefront_prop": "storefront_sign_horiz.obj"},
+      "cafe":        {"share": 0.15, "min_spacing_m":  30.0, "min_road_w":  6.0, "max_road_w": 24.0, "min_h":  6.0, "max_h":  60.0, "min_area_m2":  35.0, "prefer": ["cbd", "transit", "park", "school"], "avoid": ["scooter_svc"], "sign_rgb": [0.92, 0.78, 0.58], "emission": 1.35, "storefront_prop": "storefront_sign_horiz.obj"},
+      "convenience": {"share": 0.11, "min_spacing_m":  85.0, "min_road_w":  6.0, "max_road_w": 30.0, "min_h":  6.0, "max_h":  55.0, "min_area_m2":  55.0, "prefer": ["corner", "transit", "cbd"], "avoid": [], "sign_rgb": [0.94, 0.48, 0.10], "emission": 1.75, "storefront_prop": "storefront_convenience.obj"},
+      "pharmacy":    {"share": 0.09, "min_spacing_m":  90.0, "min_road_w":  8.0, "max_road_w": 28.0, "min_h":  6.0, "max_h":  45.0, "min_area_m2":  45.0, "prefer": ["hospital", "elder_care"], "avoid": ["scooter_svc"], "sign_rgb": [0.10, 0.78, 0.36], "emission": 1.60, "storefront_prop": "storefront_pharmacy.obj"},
+      "education":   {"share": 0.07, "min_spacing_m":  75.0, "min_road_w":  6.0, "max_road_w": 24.0, "min_h":  9.0, "max_h":  50.0, "min_area_m2":  60.0, "prefer": ["school", "transit"], "avoid": ["scooter_svc"], "sign_rgb": [0.18, 0.52, 0.96], "emission": 1.55, "storefront_prop": "storefront_sign_horiz.obj"},
+      "bank":        {"share": 0.06, "min_spacing_m": 140.0, "min_road_w": 12.0, "max_road_w": 36.0, "min_h": 18.0, "max_h": 120.0, "min_area_m2": 140.0, "prefer": ["cbd", "corner", "tall"], "avoid": ["narrow"], "sign_rgb": [0.18, 0.36, 0.76], "emission": 1.45, "storefront_prop": "storefront_bank_fascia.obj"},
+      "retail":      {"share": 0.06, "min_spacing_m":  28.0, "min_road_w":  8.0, "max_road_w": 30.0, "min_h":  6.0, "max_h":  55.0, "min_area_m2":  50.0, "prefer": ["cbd", "transit"], "avoid": ["edge"], "sign_rgb": [0.96, 0.18, 0.36], "emission": 1.65, "storefront_prop": "storefront_sign_horiz.obj"},
+      "supermarket": {"share": 0.05, "min_spacing_m": 220.0, "min_road_w": 10.0, "max_road_w": 32.0, "min_h":  9.0, "max_h":  60.0, "min_area_m2": 200.0, "prefer": ["residential_hub", "transit"], "avoid": ["narrow"], "sign_rgb": [0.16, 0.74, 0.32], "emission": 1.60, "storefront_prop": "storefront_sign_horiz.obj"},
+      "scooter_svc": {"share": 0.05, "min_spacing_m": 110.0, "min_road_w":  8.0, "max_road_w": 24.0, "min_h":  6.0, "max_h":  28.0, "min_area_m2":  45.0, "prefer": ["mid_ring", "edge"], "avoid": ["school_100m", "cbd"], "sign_rgb": [0.98, 0.70, 0.08], "emission": 1.60, "storefront_prop": "storefront_sign_horiz.obj"}
+    },
     "sign_palette": [
       {"albedo": [0.95, 0.16, 0.12], "emission": 1.65},
       {"albedo": [0.14, 0.48, 0.96], "emission": 1.55},
@@ -61,6 +84,9 @@
     {"id": "xinyi_keelung", "lat": 25.0332, "lon": 121.5594},
     {"id": "taipei_main_station", "lat": 25.0468, "lon": 121.5153},
     {"id": "zhongshan_nanjing", "lat": 25.0521, "lon": 121.5330}
+  ],
+  "drive_spawn_clearances": [
+    {"id": "renai_drive_spawn", "x": 44.20, "z": 11.20, "dir": [1.0, 0.0], "back_m": 8.0, "length_m": 65.0, "half_width_m": 8.0}
   ],
   "riverside_promenades": [
     {

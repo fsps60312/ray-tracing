@@ -146,7 +146,7 @@ endif
 WASM_FLAGS := -std=c++23 -O3 -fno-math-errno -fno-exceptions -fno-rtti -msimd128 -mbulk-memory -mnontrapping-fptoint -msign-ext -flto -ffunction-sections -fdata-sections -Wall -Wextra -Wshadow -Wconversion -Wsign-conversion -Wnull-dereference -Werror=return-type $(DEPFLAGS) -Isrc
 WASM_LDFLAGS := -mexec-model=reactor -flto -Wl,-z,stack-size=1048576 -Wl,--gc-sections -Wl,--strip-all -Wl,--initial-memory=2097152 -Wl,--max-memory=2147483648
 
-.PHONY: all win linux test test-san test-wasm test-web render-cli render-cli-win pack-rtb render-examples render-video taipei-fetch taipei-showcase taipei-full taipei-road-labels wasm web dashboard check-version check-docs check-all check clean
+.PHONY: all win linux test test-san test-wasm test-web render-cli render-cli-win pack-rtb render-examples render-video taipei-fetch taipei-showcase taipei-full taipei-road-labels sample-taipei-view wasm web dashboard check-version check-docs check-all check clean
 
 all: win
 
@@ -293,6 +293,12 @@ taipei-full: pack-rtb
 
 taipei-road-labels:
 	$(PYTHON) tools/taipei/build_road_labels.py
+
+SAMPLE_COUNT ?= 3
+SAMPLE_SPP ?= 64
+SAMPLE_MODE ?= auto
+sample-taipei-view: render-cli
+	$(PYTHON) tools/sample_taipei_view.py --count $(SAMPLE_COUNT) --spp $(SAMPLE_SPP) --mode $(SAMPLE_MODE) --render
 
 preview-taipei-views: render-cli
 	$(PYTHON) tools/render_views.py --config assets/scenes/taipei_views.json --profile preview --all

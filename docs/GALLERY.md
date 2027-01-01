@@ -4,6 +4,32 @@ Example renders generated headlessly from the exact same `ScenePreset` definitio
 
 ---
 
+## v0.35.0 — 2027-01-02
+
+***Official Taiwan/Taipei urban, traffic, infrastructure, civic lower-bound, commercial zoning & street-photo rules:** expanded `assets/props/` from 56 to **81 reusable OBJ units** (`15,378` unique tris, `348,835` city-wide instances across `125,952` buildings, `6,852` road signs), added **complete MOTC road markings** (Art. 159/159-1/163/165/167/168/169/170/171/172/173/174-2/177/178/185/188/190/191), **11 statutory MOTC road signs** (Warning/Regulatory/Guide/Auxiliary), **5 causal street-photo props** (convex mirrors, signal controller boxes, orange delineators, speed cameras, doorstep potted plants), **Taipei pedestrian refuge islands (`行人庇護島`)**, **`4.0 m` riverside bikeways**, **Art. 38 rooftop parapets & Art. 243 high-rise mid-tower bands**, **MRT half-height glass PSDs & `1.15 m` pier anti-collision collars**, **2-pass statutory civic lower-bound backfill**, **O(1) 9-archetype commercial zoning scorer** (`n=17,782`), **Art. 111 `5 m` hydrant / `10 m` bus-stop no-parking clearances**, and **`tools/sample_taipei_view.py` random city viewpoint sampler**. Full spec, open-data availability matrix, real-world violation gaps, lostland facilities & causal catalog live in [`TAIPEI_URBAN_RULES.md`](TAIPEI_URBAN_RULES.md).*
+
+### Zhongxiao E Rd Sec. 4 — Refuge Island, Hazard Chevrons & Commercial Corridor (`taipei_zhongxiao_east`, Afternoon Sun, 128 SPP)
+![Taipei Zhongxiao East v0.35.0](renders/taipei_zhongxiao_east.png)
+* **Version:** `v0.35.0` | **Settings:** `800x450`, 128 SPP, 8 bounces, `afternoon_sun`, `--ground-res 4096` (`render=51.78 s`).
+* **Showcases:** Foreground Taipei pedestrian refuge island (`行人庇護島`) topped with `sign_chevron_hazard_tw.obj` & amber reflector dividing emerald zebra crosswalk, street sign blade, balcony/AC bay, city bus clear of crosswalks, and zoned commercial vertical signs.
+
+### Minsheng Community / Fujin St (`taipei_minsheng_fujin`, Afternoon Sun, 128 SPP)
+![Taipei Minsheng Fujin v0.35.0](renders/taipei_minsheng_fujin.png)
+* **Version:** `v0.35.0` | **Settings:** `800x450`, 128 SPP, 8 bounces, `afternoon_sun`, `--ground-res 4096`, `tri=1,126,730/1,850,000` (`render=36.01 s`).
+* **Showcases:** Continuous green marked pedestrian walkway (`標線型人行道`) with `10 cm` white border & red curb, `>= 3.07 m` clear vertical sign above `qilou` arcade, neighborhood park gazebo (`涼亭`), dual-globe lamp, and faceted botanical trees.
+
+### Elevated MRT Viaduct & Streetfront (`taipei_mrt_viaduct`, 128 SPP)
+![Taipei MRT Viaduct v0.35.0](renders/taipei_mrt_viaduct.png)
+* **Version:** `v0.35.0` | **Settings:** `800x450`, 128 SPP, 8 bounces, `--ground-res 4096` (`render=40.80 s`).
+* **Showcases:** `UGuideway` acoustic trough walls, `1.15 m` visible dark anti-collision pier collars, crisp red curb line, and commercial fascia mounted proud (`0.0370`) on `shopfront_arcade_unit.obj` with zero z-fighting.
+
+### Keelung River & Dazhi Bridge (`taipei_dazhi_bridge`, Midday Sun, 128 SPP)
+![Taipei Dazhi Bridge v0.35.0](renders/taipei_dazhi_bridge.png)
+* **Version:** `v0.35.0` | **Settings:** `800x450`, 128 SPP, 8 bounces, `midday_crisp`, `--ground-res 4096`, `tri=1,418,162/1,850,000` (`render=24.63 s`).
+* **Showcases:** `4.0 m` riverside bikeway widening across Keelung River park, Grand Hotel & red-cable Dazhi Bridge arch, and open floodway corridor (see `TAIPEI_URBAN_RULES.md` §9 for future lostland facilities).
+
+---
+
 ## v0.34.0 — 2027-01-02
 
 ***4 new iconic Taipei viewpoints + 12 new reusable Taipei 3D props + 2 iterations of generic city-wide visual realism & performance fixes:** expanded `assets/props/` from 44 to **56 reusable OBJ units** (`12,610` unique tris, `326,889` city-wide instances across `125,952` buildings), added **anti-aliased `0.60 m` granite sidewalks**, **crosswalk-masked red curbs**, **Taipei scooter waiting boxes (`機車停等區`)**, **green marked residential walkways (`標線型人行道`)**, **sky-reflecting daytime architectural glass**, **flat-faceted botanical tree crowns (`_add_foliage_clump`)**, **raked-windshield sedans/taxis/SUVs (`_add_trapezoid_x`)**, **curb-aligned lean 4-scooter rows**, **metric `solid_grid` prop clearance**, **flush wall-mounted shophouse awnings**, and **tightened angular/distance TLAS culling** (`street_detail`: `42.51 s → 35.40 s`; `taipei_dome`: `62.05 s → 37.98 s`). `build/taipei/taipei_city.rtp` (**`14.76 MB`**, `43.78 MB` raw, **`326,889` instances**); `assets/taipei/taipei_city.rtb` (**`19.24 MB`**, `67.32 MB` raw, **`577,968` tris**, **`9,115` inst**); **29 official Taipei views** at **128 SPP** (`final` preserves 512 SPP).*

@@ -7,6 +7,37 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.35.0] - 2027-01-02
+
+### Added
+- **Comprehensive Taipei urban rules, civic coverage & commercial zoning specification (`docs/TAIPEI_URBAN_RULES.md`):**
+  - Consolidated official Taiwan/Taipei traffic marking & 4-category sign specs (§1–§1.2), building/infrastructure standards (§2–§3), statutory civic lower-bounds (§4), empirical commercial zoning (§5), and realized stats (§6).
+  - Added §7 recommending 12 OGDL v1.0 / public-regulation sources + §7.2 micro-infrastructure open-data matrix (trees, manholes, parking, playgrounds, floodgates, trash bins, M&E, antennas, vents), §8 documenting 10 known real-world Taipei violations / rule-vs-reality gaps, §9 surveying 6 "lostland" zones, and §10 cataloging forensic street-photo causal rules.
+- **25 new zero-trademark reusable Taipei 3D props (`tools/taipei/prop_library.py`, `assets/props/` — now 81 units, `15,378` unique tris):**
+  - Civic (6): `civic_police_totem.obj`, `civic_fire_bay.obj`, `civic_hospital_sign.obj`, `civic_school_gate.obj`, `civic_elder_care_canopy.obj`, `civic_ambulance_taipei.obj`.
+  - Commercial (3): `storefront_convenience.obj`, `storefront_pharmacy.obj`, `storefront_bank_fascia.obj`.
+  - MOTC road signs (11, all 4 statutory categories): `sign_stop_tw.obj`, `sign_yield_tw.obj`, `sign_speed_50_tw.obj`, `sign_no_entry_tw.obj`, `sign_oneway_tw.obj`, `sign_no_parking_tw.obj`, `sign_hook_turn_tw.obj`, `sign_warn_ped_tw.obj`, `sign_warn_signal_tw.obj`, `sign_guide_crossing_tw.obj`, `sign_chevron_hazard_tw.obj`.
+  - Forensic street-photo causal props (5): `convex_mirror_tw.obj`, `signal_controller_box.obj`, `delineator_post_tw.obj`, `speed_camera_tw.obj`, `potted_plants_tw.obj`.
+- **Complete MOTC road-marking suite (`src/io/ground_gen.cpp`, SSOT across C++ & Wasm/WebGPU):**
+  - Added crosswalk setback, Art. 185 `40 cm` zebra stripes, Art. 170 `40 cm` stop lines, Art. 174-2 scooter waiting boxes, Art. 191 two-stage hook-turn boxes, Art. 167 no-lane-change lines, Taipei pedestrian refuge islands w/ chevrons, Art. 173 yellow crisscross boxes, Art. 168/169 & Art. 111 `10 m` corner red vs. mid-block yellow curbs, `15 cm` edge lines, `4 m / 6 m / 10 cm` lane dividers, continuous green marked walkways, and `4.0 m` riverside bikeway widening.
+  - Added Art. 165 dashed yellow centerlines, Art. 177 `15 m × 3.0 m` bus-stop bays, Art. 190 parallel car & scooter parking bays, Art. 171 yellow V-nose channelizing chevrons, Art. 159 `6 × 10 cm` transverse speed-reduction bars, Art. 159-1 paired `45°` visual speed-reduction bars (`視覺化減速標線`), Art. 172 yield triangles, Art. 188 lane arrows (`指向線`), Art. 163 white `慢` stencils, and Art. 178 yellow `禁行機車` stencils.
+- **Random Taipei viewpoint sampler (`tools/sample_taipei_view.py` + `make sample-taipei-view`):**
+  - Zero-dep `RTG1` + `districts/*.scene` sampler with building LOS culling, stratified `street`/`alley`/`intersection`/`riverside`/`park`/`aerial` modes, deterministic `--seed`, optional `--free-angle`, `samples.json` export, and headless `render_cli` PNG rendering.
+- **2-pass statutory civic lower-bound backfill, O(1) commercial zoning & building/infrastructure codes (`src/io/proc_mesh.cpp`, `tools/taipei/loaders.py`, `tools/taipei/street_config.json`, `tools/taipei/street_detail.py`):**
+  - Art. 38 rooftop parapet + `26 cm` coping cap, Art. 7 `4.05 m` `騎樓` belt cornice, Art. 243 high-rise (`>= 16F`) mid-tower refuge band, `BoxDeck` crash parapets & acoustic coping, `UGuideway` acoustic trough & evacuation walkway, `Skybridge` kickplates/headroom/balustrades, `Wall` median curbs & floodwall coping, `Sidewalk` `1.5%` cross-slope, viaduct pier `1.15 m` visible anti-collision collars + elastomeric bearings, and MRT station `5.1 m` clearance & `1.45 m` half-height glass PSDs.
+  - Added `civic_role` classification (`classify_civic_role(tags)`) and `street_config.json` v5 (`lamp_spacing_m.full=32.0`, `hydrant_spacing_m=90.0/140.0`, `civic_lower_bounds`, 9-archetype `commercial_zoning`).
+  - Added Art. 111 `no_park_zones` (`5 m` hydrant / `10 m` bus stop), dedicated `hydrant_step` arterial loop, hoisted `corridor_grid`, 2-pass civic placement/backfill (`2f`), O(1) commercial zoning scorer (`2e`, proud `0.0370` fascia offset, `sy >= by0 + 0.044`), and systematic placement of all 11 road signs (`road_signs=6,852` full / `2,470` showcase) & 5 causal street-photo props.
+
+### Changed
+- **Rebuilt Taipei scenes with updated rules & stats:**
+  - `assets/taipei/taipei_city.rtb` (`showcase`): `592,824` tris, `59,499` instances, **`19.63 MB`** (`street_detail=8.64 s`, `total=39.62 s`).
+  - `build/taipei/taipei_city.rtp` (`full`, synced to `assets/taipei/taipei_city.rtp`): `125,952` buildings, `13,775` sweeps, `18,702` pillars, `61` stations, **`348,835`** prop instances, **`15.06 MB`** (`street_detail=38.93 s`, `total=119.41 s`).
+  - Realized `full` civic: `police(84+85→122 props)`, `fire_station(62+23→51)`, `hospital(310+141→196)`, `school(4,016+88→522)`, `elder_care(77+51→88)`, `post_library(427+37→154)`.
+  - Realized `full` commercial (`n=17,782`): `eatery 54.1% (9,627)`, `cafe 22.3% (3,961)`, `convenience 8.5% (1,516)`, `education 4.5% (796)`, `pharmacy 4.1% (736)`, `retail 2.2% (397)`, `scooter_svc 1.6% (276)`, `bank 1.5% (262)`, `supermarket 1.2% (211)`.
+
+### Fixed
+- **Drive Mode launch corridor clearance & synced WebGPU RTP asset (`tools/taipei/street_config.json`, `tools/taipei/street_detail.py`, `assets/taipei/taipei_city.rtp`):** Added declarative `drive_spawn_clearances` keeping static lane vehicles, scooters, and parked ambulances clear of the Ren'ai Blvd Drive Mode launch corridor (`x=44.20, z=11.20`), and synced `assets/taipei/taipei_city.rtp` from `build/taipei/taipei_city.rtp`.
+
 ## [0.34.0] - 2027-01-02
 
 ### Added

@@ -486,12 +486,17 @@ void generate_proc_sweep(Scene& scene, const ProcSweepDesc& desc) {
         emit_chamfered_girder(tris, desc.mat_side, pts, miter, s_cum, hw, std::max(0.008f, desc.depth), 0.16f);
 
         const float pw = std::min(0.0038f, desc.width * 0.08f);
-        const float ph = std::max(0.006f, desc.wall_h);
+        // Highway Bridge Code & Urban Road Code: min 70 cm crash parapet (85–100 cm urban expressway)
+        const float ph = std::max(0.0085f, desc.wall_h);
         emit_dual_wall_panels(tris, desc.mat_parapet, pts, miter, s_cum, hw + pw * 0.25f, pw, -0.002f, ph);
 
         if (desc.barrier_h > 0.001f) {
-            emit_double_panel(tris, desc.mat_glass, pts, miter, s_cum, -(hw + pw * 0.25f), ph, ph + desc.barrier_h, 22.0f);
-            emit_double_panel(tris, desc.mat_glass, pts, miter, s_cum, hw + pw * 0.25f, ph, ph + desc.barrier_h, 22.0f);
+            const float cb = hw + pw * 0.25f;
+            emit_double_panel(tris, desc.mat_glass, pts, miter, s_cum, -cb, ph, ph + desc.barrier_h, 22.0f);
+            emit_double_panel(tris, desc.mat_glass, pts, miter, s_cum,  cb, ph, ph + desc.barrier_h, 22.0f);
+            // Galvanized steel top coping rails framing acoustic sound barriers
+            emit_flat_strip(tris, desc.mat_rail, pts, miter, s_cum, -cb - 0.0014f, -cb + 0.0014f, ph + desc.barrier_h, 8.0f);
+            emit_flat_strip(tris, desc.mat_rail, pts, miter, s_cum,  cb - 0.0014f,  cb + 0.0014f, ph + desc.barrier_h, 8.0f);
         }
     } else if (desc.profile == ProcSweepDesc::Profile::UGuideway) {
         std::vector<Vec3> lp(n), rp(n);
@@ -503,10 +508,12 @@ void generate_proc_sweep(Scene& scene, const ProcSweepDesc& desc) {
         emit_ribbon(tris, desc.mat_top, lp, rp, s_cum, 0.0f, 1.0f, 4.0f, false);
         emit_chamfered_girder(tris, desc.mat_side, pts, miter, s_cum, hw, std::max(0.012f, desc.depth), 0.18f);
 
-        // Acoustic concrete U-trough sidewalls
+        // Taipei Metro viaduct criteria: min 1.20 m acoustic U-trough sidewalls + metallic top coping strips
         const float ww = std::min(0.0046f, desc.width * 0.10f);
-        const float wh = std::max(0.010f, desc.wall_h);
+        const float wh = std::max(0.012f, desc.wall_h);
         emit_dual_wall_panels(tris, desc.mat_parapet, pts, miter, s_cum, hw, ww, -0.003f, wh);
+        emit_flat_strip(tris, desc.mat_rail, pts, miter, s_cum, -hw - ww * 0.5f, -hw + ww * 0.5f, wh + 0.0004f, 6.0f);
+        emit_flat_strip(tris, desc.mat_rail, pts, miter, s_cum,  hw - ww * 0.5f,  hw + ww * 0.5f, wh + 0.0004f, 6.0f);
 
         // Dual tracks (for >= 6.8 m viaducts) or single track steel running/guide rail ribbons
         const float rail_w = 0.0028f;
@@ -519,8 +526,9 @@ void generate_proc_sweep(Scene& scene, const ProcSweepDesc& desc) {
                 emit_flat_strip(tris, desc.mat_rail, pts, miter, s_cum, tc - gauge - rail_w * 0.5f, tc - gauge + rail_w * 0.5f, rail_y, 6.0f);
                 emit_flat_strip(tris, desc.mat_rail, pts, miter, s_cum, tc + gauge - rail_w * 0.5f, tc + gauge + rail_w * 0.5f, rail_y, 6.0f);
             }
-            // Central cable/walkway divider parapet
-            emit_curb_strip(tris, desc.mat_parapet, pts, miter, s_cum, -0.0024f, 0.0024f, 0.0f, wh * 0.45f, 4.0f, false);
+            // Central 0.90 m elevated emergency evacuation & maintenance walkway + safety rail strip
+            emit_curb_strip(tris, desc.mat_parapet, pts, miter, s_cum, -0.0045f, 0.0045f, 0.0f, wh * 0.42f, 4.0f, false);
+            emit_flat_strip(tris, desc.mat_rail, pts, miter, s_cum, -0.0010f, 0.0010f, wh * 0.42f + 0.0004f, 6.0f);
         } else {
             const float gauge = std::min(0.010f, hw * 0.35f);
             emit_flat_strip(tris, desc.mat_rail, pts, miter, s_cum, -gauge - rail_w * 0.5f, -gauge + rail_w * 0.5f, rail_y, 6.0f);
@@ -534,19 +542,23 @@ void generate_proc_sweep(Scene& scene, const ProcSweepDesc& desc) {
         }
         emit_ribbon(tris, desc.mat_top, lp, rp, s_cum, 0.0f, std::max(1.0f, desc.width * 35.0f), 14.0f, false);
         emit_chamfered_girder(tris, desc.mat_side, pts, miter, s_cum, hw, std::max(0.0045f, desc.depth), 0.08f);
+        // Urban Road Code: 12 cm deck-edge kickplate curbs (防護緣, >= 5 cm min)
+        emit_curb_strip(tris, desc.mat_rail, pts, miter, s_cum, -hw, -hw + 0.0015f, 0.0f, 0.0012f, 6.0f, false);
+        emit_curb_strip(tris, desc.mat_rail, pts, miter, s_cum,  hw - 0.0015f, hw, 0.0f, 0.0012f, 6.0f, false);
 
         if (desc.roof_h > 0.005f) {
-            // Covered glass skywalk (e.g., Xinyi Skyway System)
-            emit_double_panel(tris, desc.mat_glass, pts, miter, s_cum, -hw, 0.0f, desc.roof_h, 8.0f);
-            emit_double_panel(tris, desc.mat_glass, pts, miter, s_cum, hw, 0.0f, desc.roof_h, 8.0f);
+            // Covered glass skywalk (e.g., Xinyi Skyway System): >= 2.40 m clear headroom (code min 2.1 m)
+            const float rh = std::max(0.024f, desc.roof_h);
+            emit_double_panel(tris, desc.mat_glass, pts, miter, s_cum, -hw, 0.0f, rh, 8.0f);
+            emit_double_panel(tris, desc.mat_glass, pts, miter, s_cum, hw, 0.0f, rh, 8.0f);
             // Overhanging roof canopy slab
             const float rhw = hw + 0.004f;
             std::vector<Vec3> rlt(n), rrt(n), rlb(n), rrb(n);
             for (size_t i = 0u; i < n; ++i) {
-                rlt[i] = {pts[i].x - miter[i].x * rhw, pts[i].y + desc.roof_h + 0.0025f, pts[i].z - miter[i].y * rhw};
-                rrt[i] = {pts[i].x + miter[i].x * rhw, pts[i].y + desc.roof_h + 0.0025f, pts[i].z + miter[i].y * rhw};
-                rlb[i] = {pts[i].x - miter[i].x * rhw, pts[i].y + desc.roof_h, pts[i].z - miter[i].y * rhw};
-                rrb[i] = {pts[i].x + miter[i].x * rhw, pts[i].y + desc.roof_h, pts[i].z + miter[i].y * rhw};
+                rlt[i] = {pts[i].x - miter[i].x * rhw, pts[i].y + rh + 0.0025f, pts[i].z - miter[i].y * rhw};
+                rrt[i] = {pts[i].x + miter[i].x * rhw, pts[i].y + rh + 0.0025f, pts[i].z + miter[i].y * rhw};
+                rlb[i] = {pts[i].x - miter[i].x * rhw, pts[i].y + rh, pts[i].z - miter[i].y * rhw};
+                rrb[i] = {pts[i].x + miter[i].x * rhw, pts[i].y + rh, pts[i].z + miter[i].y * rhw};
             }
             emit_ribbon(tris, desc.mat_roof, rlt, rrt, s_cum, 0.0f, 1.0f, 6.0f, false);
             emit_ribbon(tris, desc.mat_side, rlb, rrb, s_cum, 0.0f, 1.0f, 6.0f, true);
@@ -557,25 +569,29 @@ void generate_proc_sweep(Scene& scene, const ProcSweepDesc& desc) {
             const size_t e = n - 1u;
             emit_quad(tris, desc.mat_rail, rlb[e], rrb[e], rrt[e], rlt[e], {0, 0}, {1, 0}, {1, 1}, {0, 1});
             // Steel portal frame ribs every ~6.5 m
-            emit_portal_ribs(tris, desc.mat_rail, pts, miter, s_cum, hw, desc.roof_h, 0.065f);
+            emit_portal_ribs(tris, desc.mat_rail, pts, miter, s_cum, hw, rh, 0.065f);
         } else {
-            // Open pedestrian overpass: glass/metal balustrades + handrail top caps
-            const float rh = std::max(0.010f, desc.wall_h);
+            // Open pedestrian overpass: Urban Road Code 115 cm safety balustrades (110–140 cm rule) + handrails
+            const float rh = std::max(0.0115f, desc.wall_h);
             emit_double_panel(tris, desc.mat_glass, pts, miter, s_cum, -hw, 0.0f, rh, 8.0f);
             emit_double_panel(tris, desc.mat_glass, pts, miter, s_cum, hw, 0.0f, rh, 8.0f);
             emit_flat_strip(tris, desc.mat_rail, pts, miter, s_cum, -hw - 0.0012f, -hw + 0.0012f, rh + 0.0005f, 6.0f);
             emit_flat_strip(tris, desc.mat_rail, pts, miter, s_cum, hw - 0.0012f, hw + 0.0012f, rh + 0.0005f, 6.0f);
         }
     } else if (desc.profile == ProcSweepDesc::Profile::Wall) {
-        const float tw = (desc.top_width > 1e-4f) ? desc.top_width : (desc.width * 0.45f);
+        const bool is_low_median = (desc.wall_h <= 0.006f);
+        const float wh = is_low_median ? std::max(0.0020f, desc.wall_h) : desc.wall_h;
+        const float tw = (desc.top_width > 1e-4f)
+                             ? desc.top_width
+                             : (is_low_median ? (desc.width * 0.88f) : (desc.width * 0.45f));
         const float hwb = desc.width * 0.5f;
         const float hwt = tw * 0.5f;
         std::vector<Vec3> lb(n), rb(n), lt(n), rt(n);
         for (size_t i = 0u; i < n; ++i) {
             lb[i] = {pts[i].x - miter[i].x * hwb, pts[i].y - desc.depth, pts[i].z - miter[i].y * hwb};
             rb[i] = {pts[i].x + miter[i].x * hwb, pts[i].y - desc.depth, pts[i].z + miter[i].y * hwb};
-            lt[i] = {pts[i].x - miter[i].x * hwt, pts[i].y + desc.wall_h, pts[i].z - miter[i].y * hwt};
-            rt[i] = {pts[i].x + miter[i].x * hwt, pts[i].y + desc.wall_h, pts[i].z + miter[i].y * hwt};
+            lt[i] = {pts[i].x - miter[i].x * hwt, pts[i].y + wh, pts[i].z - miter[i].y * hwt};
+            rt[i] = {pts[i].x + miter[i].x * hwt, pts[i].y + wh, pts[i].z + miter[i].y * hwt};
         }
         emit_ribbon(tris, desc.mat_side, lb, lt, s_cum, 0.0f, 1.0f, 4.0f, false);
         emit_ribbon(tris, desc.mat_side, rt, rb, s_cum, 0.0f, 1.0f, 4.0f, false);
@@ -583,10 +599,14 @@ void generate_proc_sweep(Scene& scene, const ProcSweepDesc& desc) {
         emit_quad(tris, desc.mat_side, rb[0], lb[0], lt[0], rt[0], {0, 0}, {1, 0}, {1, 1}, {0, 1});
         const size_t e = n - 1u;
         emit_quad(tris, desc.mat_side, lb[e], rb[e], rt[e], lt[e], {0, 0}, {1, 0}, {1, 1}, {0, 1});
+        // WRA river floodwall overhanging +8 cm concrete crown coping cap (堤頂壓頂)
+        if (wh >= 0.015f) {
+            emit_curb_strip(tris, desc.mat_top, pts, miter, s_cum, -(hwt + 0.0008f), hwt + 0.0008f, wh - 0.0012f, wh + 0.0008f, 4.0f, false);
+        }
     } else if (desc.profile == ProcSweepDesc::Profile::Sidewalk) {
         // Raised 15 cm sidewalk slab: left edge (-hw) faces the road with a granite curb riser,
         // right edge (+hw) sits against buildings with a below-terrain embed skirt.
-        // Smooth barrier-free tapered end ramps (15 cm -> 0 cm) at both ends for crosswalks.
+        // Smooth barrier-free tapered end ramps (15 cm -> 0 cm, 1:12 = 8.33%) + 1.5% legal drainage cross-slope.
         const float sw_h = (desc.wall_h > 1e-4f) ? desc.wall_h : 0.0015f;
         const float embed = std::max(0.0020f, desc.depth);
         const float tot_len = s_cum.back();
@@ -600,9 +620,10 @@ void generate_proc_sweep(Scene& scene, const ProcSweepDesc& desc) {
                 f = std::min(f, std::clamp((tot_len - s) / ramp_l, 0.0f, 1.0f));
             }
             const float yt = pts[i].y + sw_h * f;
+            const float slope_rise = desc.width * 0.015f * f; // Taipei legal 0.5–2.0% cross-slope toward road gutter
             const float yb = pts[i].y - embed;
             lt[i] = {pts[i].x - miter[i].x * hw, yt, pts[i].z - miter[i].y * hw};
-            rt[i] = {pts[i].x + miter[i].x * hw, yt, pts[i].z + miter[i].y * hw};
+            rt[i] = {pts[i].x + miter[i].x * hw, yt + slope_rise, pts[i].z + miter[i].y * hw};
             lb[i] = {pts[i].x - miter[i].x * hw, yb, pts[i].z - miter[i].y * hw};
             rb[i] = {pts[i].x + miter[i].x * hw, yb, pts[i].z + miter[i].y * hw};
         }
@@ -638,26 +659,42 @@ void generate_proc_pillar(Scene& scene, const ProcPillarDesc& desc, ProcBlasCach
         if (desc.style == ProcPillarDesc::Style::Hammerhead) {
             const float r_shaft = std::clamp(w_q * 0.14f, 0.0085f, 0.0135f);
             emit_box_local(out, desc.mat_main, -half_w, half_w, -0.009f, 0.0f, -0.0105f, 0.0105f);
+            // Highway Bridge Code: twin dark seismic elastomeric bearing blocks (支承墊)
+            for (float bs : {-1.0f, 1.0f}) {
+                const float bx = bs * half_w * 0.55f;
+                emit_box_local(out, desc.mat_trim, bx - 0.0055f, bx + 0.0055f, -0.0022f, 0.0002f, -0.0065f, 0.0065f);
+            }
             emit_prism_local(out, desc.mat_main, 0.0f, 0.0f, -0.016f, -0.009f, r_shaft * 1.12f, std::min(half_w * 0.85f, r_shaft * 2.0f), 8, false, false);
             emit_prism_local(out, desc.mat_trim, 0.0f, 0.0f, -0.020f, -0.016f, r_shaft * 1.05f, r_shaft * 1.12f, 8, false, false);
             const float shaft_bot = -h_q;
             if (shaft_bot < -0.020f) {
                 emit_prism_local(out, desc.mat_main, 0.0f, 0.0f, shaft_bot, -0.020f, r_shaft, r_shaft, 8, false, true);
             }
-            const float plinth_y1 = std::min(-0.020f, shaft_bot + 0.008f);
-            if (plinth_y1 > shaft_bot + 0.001f) {
-                emit_box_local(out, desc.mat_trim, -r_shaft * 1.25f, r_shaft * 1.25f, shaft_bot, plinth_y1, -r_shaft * 1.25f, r_shaft * 1.25f);
+            // Anti-collision concrete collar (橋墩防撞礅): 2.5 m embed + 1.15 m tapered protection above ground
+            const float collar_y1 = std::min(-0.020f, shaft_bot + 0.0365f);
+            if (collar_y1 > shaft_bot + 0.001f) {
+                emit_prism_local(out, desc.mat_trim, 0.0f, 0.0f, shaft_bot, collar_y1, r_shaft * 1.48f, r_shaft * 1.18f, 8, true, false);
             }
         } else if (desc.style == ProcPillarDesc::Style::Portal) {
             const float beam_hw = w_q * 0.52f;
             const float col_x = w_q * 0.40f;
             const float r_col = std::clamp(w_q * 0.068f, 0.0075f, 0.0125f);
             emit_box_local(out, desc.mat_main, -beam_hw, beam_hw, -0.011f, 0.0f, -0.0095f, 0.0095f);
+            // Highway Bridge Code: twin dark seismic elastomeric bearing blocks (支承墊)
+            for (float bs : {-1.0f, 1.0f}) {
+                const float bx = bs * beam_hw * 0.55f;
+                emit_box_local(out, desc.mat_trim, bx - 0.0060f, bx + 0.0060f, -0.0022f, 0.0002f, -0.0065f, 0.0065f);
+            }
+            const float shaft_bot = -h_q;
+            const float collar_y1 = std::min(-0.015f, shaft_bot + 0.0365f);
             for (float side : {-1.0f, 1.0f}) {
                 const float cx = side * col_x;
                 emit_prism_local(out, desc.mat_trim, cx, 0.0f, -0.015f, -0.011f, r_col * 1.08f, r_col * 1.18f, 8, false, false);
-                if (-h_q < -0.015f) {
-                    emit_prism_local(out, desc.mat_main, cx, 0.0f, -h_q, -0.015f, r_col, r_col, 8, false, true);
+                if (shaft_bot < -0.015f) {
+                    emit_prism_local(out, desc.mat_main, cx, 0.0f, shaft_bot, -0.015f, r_col, r_col, 8, false, true);
+                }
+                if (collar_y1 > shaft_bot + 0.001f) {
+                    emit_prism_local(out, desc.mat_trim, cx, 0.0f, shaft_bot, collar_y1, r_col * 1.48f, r_col * 1.18f, 8, true, false);
                 }
             }
         } else {
@@ -726,19 +763,20 @@ void generate_proc_station(Scene& scene, const ProcStationDesc& desc, ProcBlasCa
         auto& out = bm.triangles;
         const float hl = len_q * 0.5f;
         const float hw = wid_q * 0.5f;
-        const float conc_y = std::max(0.040f, dh_q - 0.042f);
+        // Taipei Metro viaduct criteria: min 5.1 m vertical clearance under station concourse soffit
+        const float conc_y = std::max(0.051f, dh_q - 0.042f);
         const float plat_y = dh_q;
         const float roof_y = plat_y + 0.056f;
         const float conc_hw = hw * 0.86f;
 
-        // Heavy portal support piers descending cleanly -2.5 m into terrain
+        // Heavy portal support piers descending -2.5 m into terrain with 1.15 m tapered anti-collision collars
         for (float zf : {-0.34f, 0.0f, 0.34f}) {
             const float pz = len_q * zf;
             emit_box_local(out, desc.mat_side, -hw * 0.72f, hw * 0.72f, conc_y - 0.012f, conc_y, pz - 0.010f, pz + 0.010f);
             for (float sx : {-1.0f, 1.0f}) {
                 const float cx = sx * hw * 0.44f;
                 emit_prism_local(out, desc.mat_side, cx, pz, -0.025f, conc_y - 0.012f, 0.011f, 0.011f, 8, false, true);
-                emit_prism_local(out, desc.mat_trim, cx, pz, -0.025f, -0.012f, 0.013f, 0.013f, 8, true, false);
+                emit_prism_local(out, desc.mat_trim, cx, pz, -0.025f, 0.0115f, 0.015f, 0.012f, 8, true, false);
             }
         }
 
@@ -746,7 +784,7 @@ void generate_proc_station(Scene& scene, const ProcStationDesc& desc, ProcBlasCa
         emit_box_local(out, desc.mat_side, -conc_hw, conc_hw, conc_y, conc_y + 0.009f, -hl * 0.90f, hl * 0.90f);
         emit_box_local(out, desc.mat_side, -hw, hw, plat_y - 0.009f, plat_y - 0.001f, -hl, hl);
 
-        // Flanking side passenger platforms leaving a 10.56 m central trackway for the dual U-guideway
+        // Flanking side passenger platforms + 1.45 m Taipei Metro half-height glass platform screen doors (半高式月台門)
         const float track_hw = hw * 0.48f;
         for (float sx : {-1.0f, 1.0f}) {
             const float px0 = (sx < 0.0f) ? -hw : track_hw;
@@ -757,6 +795,10 @@ void generate_proc_station(Scene& scene, const ProcStationDesc& desc, ProcBlasCa
             const float ex0 = (sx < 0.0f) ? (ex - 0.003f) : ex;
             const float ex1 = (sx < 0.0f) ? ex : (ex + 0.003f);
             emit_box_local(out, desc.mat_accent, ex0, ex1, plat_y + 0.011f, plat_y + 0.012f, -hl * 0.96f, hl * 0.96f);
+            // Half-height glass platform screen door barrier + top safety rail
+            const float psd_x = sx * (track_hw + 0.0018f);
+            emit_box_local(out, desc.mat_glass, psd_x - 0.0008f, psd_x + 0.0008f, plat_y + 0.011f, plat_y + 0.0255f, -hl * 0.94f, hl * 0.94f);
+            emit_box_local(out, desc.mat_rail,  psd_x - 0.0012f, psd_x + 0.0012f, plat_y + 0.0255f, plat_y + 0.0270f, -hl * 0.94f, hl * 0.94f);
         }
 
         // Lower concourse glass enclosure + open-air sunlit upper platform parapet & handrail
@@ -1030,10 +1072,10 @@ void emit_obb_prism(std::vector<GpuTriangle>& out, const ProcBuildingDesc& b) {
                             : raw_segs;
     if (lod == 0) {
         switch (s.profile) {
-            case ProcSweepDesc::Profile::BoxDeck:   return segs * (s.barrier_h > 0.001f ? 28u : 20u);
-            case ProcSweepDesc::Profile::UGuideway: return segs * 34u;
-            case ProcSweepDesc::Profile::Skybridge: return segs * (s.roof_h > 0.005f ? 30u : 20u);
-            case ProcSweepDesc::Profile::Wall:      return segs * 6u + 4u;
+            case ProcSweepDesc::Profile::BoxDeck:   return segs * (s.barrier_h > 0.001f ? 32u : 20u);
+            case ProcSweepDesc::Profile::UGuideway: return segs * 40u;
+            case ProcSweepDesc::Profile::Skybridge: return segs * (s.roof_h > 0.005f ? 36u : 26u);
+            case ProcSweepDesc::Profile::Wall:      return segs * (s.wall_h >= 0.015f ? 12u : 6u) + 4u;
             case ProcSweepDesc::Profile::Sidewalk:  return segs * 6u;
         }
     }
@@ -1175,28 +1217,39 @@ void generate_proc_building(std::vector<GpuTriangle>& out, const ProcBuildingDes
         }
     }
 
-    // Architectural concrete rooftop parapet coping rim (0.95 m) using pure facade spandrel band (zero green roof paint!)
+    // Building Technical Code Art. 38: height-tiered rooftop parapet (1.15 m <10F, 1.35 m >=10F) + 26 cm concrete coping cap
     if (lod == 0 && b.roof_shape == 0u && h >= 0.08f && n >= 3u) {
-        const float par_h = 0.0095f;
+        const float par_h = (h >= 0.30f) ? 0.0135f : 0.0115f;
         const float y_par = b.y_top + par_h;
+        constexpr float kCapW = 0.0026f;
         for (size_t i = 0u; i < n; ++i) {
             const Vec2& a = pts[i];
             const Vec2& c = pts[(i + 1u) % n];
-            const float elen = std::hypot(c.x - a.x, c.y - a.y);
+            const float ex = c.x - a.x;
+            const float ez = c.y - a.y;
+            const float elen = std::hypot(ex, ez);
             if (elen < 1e-4f) continue;
             const float pu = std::max(0.25f, elen / uvs);
+            // Inward normal for CCW floor-edge winding in +Y-up XZ
+            const float in_x = ez / elen;
+            const float in_z = -ex / elen;
+            const Vec3 p_out0{a.x, y_par, a.y};
+            const Vec3 p_out1{c.x, y_par, c.y};
+            const Vec3 p_in1{c.x + in_x * kCapW, y_par, c.y + in_z * kCapW};
+            const Vec3 p_in0{a.x + in_x * kCapW, y_par, a.y + in_z * kCapW};
             emit_quad(out, b.wall_mat,
-                      {a.x, b.y_top, a.y}, {c.x, b.y_top, c.y},
-                      {c.x, y_par, c.y}, {a.x, y_par, a.y},
+                      {a.x, b.y_top, a.y}, {c.x, b.y_top, c.y}, p_out1, p_out0,
+                      {0.0f, 0.005f}, {pu, 0.005f}, {pu, 0.035f}, {0.0f, 0.035f});
+            emit_quad(out, b.wall_mat, p_out0, p_out1, p_in1, p_in0,
                       {0.0f, 0.005f}, {pu, 0.005f}, {pu, 0.035f}, {0.0f, 0.035f});
         }
     }
 
-    // 2F architectural separation belt cornice (3.6 m above base, 24 cm tall, 18 cm projection)
+    // Taipei Building Mgmt Autonomy Ordinance Art. 7: 4.05 m ground-floor / arcade (騎樓) belt cornice (clears 3.85 m arcade)
     if (lod == 0 && h >= 0.075f && n >= 3u) {
-        const float cy0 = b.y_base + 0.036f;
-        const float cy1 = cy0 + 0.0024f;
-        constexpr float kProj = 0.0018f;
+        const float cy0 = b.y_base + 0.0405f;
+        const float cy1 = cy0 + 0.0026f;
+        constexpr float kProj = 0.0020f;
         for (size_t i = 0u; i < n; ++i) {
             const Vec2& a = pts[i];
             const Vec2& c = pts[(i + 1u) % n];
@@ -1213,6 +1266,30 @@ void generate_proc_building(std::vector<GpuTriangle>& out, const ProcBuildingDes
             const Vec3 p3{a.x + nx * kProj, cy1, a.y + nz * kProj};
             const float pu = std::max(0.25f, elen / uvs);
             emit_quad(out, b.wall_mat, p0, p1, p2, p3,
+                      {0.0f, 0.005f}, {pu, 0.005f}, {pu, 0.035f}, {0.0f, 0.035f});
+        }
+    }
+
+    // Building Technical Code Art. 243: high-rise (>= 16F / 48 m) mid-tower refuge / mechanical floor spandrel band
+    if (lod == 0 && h >= 0.48f && n >= 3u) {
+        const float my0 = b.y_base + h * 0.55f;
+        const float my1 = my0 + 0.0075f;
+        constexpr float kMProj = 0.0014f;
+        for (size_t i = 0u; i < n; ++i) {
+            const Vec2& a = pts[i];
+            const Vec2& c = pts[(i + 1u) % n];
+            const float ex = c.x - a.x;
+            const float ez = c.y - a.y;
+            const float elen = std::hypot(ex, ez);
+            if (elen < 1e-4f) continue;
+            const float nx = -ez / elen;
+            const float nz = ex / elen;
+            const float pu = std::max(0.25f, elen / uvs);
+            emit_quad(out, b.wall_mat,
+                      {a.x + nx * kMProj, my0, a.y + nz * kMProj},
+                      {c.x + nx * kMProj, my0, c.y + nz * kMProj},
+                      {c.x + nx * kMProj, my1, c.y + nz * kMProj},
+                      {a.x + nx * kMProj, my1, a.y + nz * kMProj},
                       {0.0f, 0.005f}, {pu, 0.005f}, {pu, 0.035f}, {0.0f, 0.035f});
         }
     }
@@ -1364,7 +1441,7 @@ void generate_proc_station_lod(Scene& scene, const ProcStationDesc& desc, ProcBl
         Scene::BlasMesh bm{};
         const float hl = len_q * 0.5f;
         const float hw = wid_q * 0.5f;
-        const float conc_y = std::max(0.040f, dh_q - 0.042f);
+        const float conc_y = std::max(0.051f, dh_q - 0.042f);
         const float roof_y = dh_q + 0.056f;
         for (float zf : {-0.32f, 0.32f}) {
             emit_box_local(bm.triangles, desc.mat_side, -hw * 0.45f, hw * 0.45f, -0.025f, conc_y, len_q * zf - 0.015f, len_q * zf + 0.015f);
@@ -1553,8 +1630,9 @@ void rebuild_scene_from_blueprint(Scene& scene, int tri_budget) {
         }
         const size_t n = std::max<size_t>(3u, b.poly_xz.size());
         size_t t = n * 2u + (n - 2u);
-        if (lod == 0 && b.roof_shape == 0u && (b.y_top - b.y_base) >= 0.08f) t += n * 2u;
+        if (lod == 0 && b.roof_shape == 0u && (b.y_top - b.y_base) >= 0.08f) t += n * 4u;
         if (lod == 0 && (b.y_top - b.y_base) >= 0.075f) t += n * 2u;
+        if (lod == 0 && (b.y_top - b.y_base) >= 0.48f) t += n * 2u;
         if (lod == 0 && (b.flags & 1u) != 0u && (b.y_top - b.y_base) >= 0.26f) t += 10u;
         if ((b.flags & 2u) != 0u) t += (n - 2u);
         return t;

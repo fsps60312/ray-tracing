@@ -272,3 +272,64 @@ Pm 0.0
 Pr 0.18
 Ni 1.50
 illum 2
+
+newmtl prop_police_blue
+Kd 0.06 0.20 0.56
+Ks 0.72 0.78 0.88
+Pm 0.15
+Pr 0.26
+illum 2
+
+newmtl prop_brick_school
+Kd 0.62 0.29 0.21
+illum 2
+
+newmtl prop_elder_sage
+Kd 0.38 0.56 0.44
+Ks 0.45 0.52 0.48
+Pm 0.10
+Pr 0.34
+illum 2
+
+newmtl prop_beacon_blue
+Kd 0.10 0.42 1.0
+Ke 4.2 8.0 16.0
+illum 2
+
+newmtl prop_conv_orange
+Kd 0.90 0.42 0.08
+Ke 1.25 0.52 0.08
+illum 2
+
+newmtl prop_conv_green
+Kd 0.06 0.56 0.28
+Ke 0.10 0.92 0.42
+illum 2
+
+newmtl prop_bank_navy
+Kd 0.07 0.14 0.30
+Ks 0.72 0.76 0.84
+Pm 0.25
+Pr 0.24
+illum 2
+
+newmtl prop_bank_gold
+Kd 0.78 0.62 0.24
+Ks 0.92 0.86 0.62
+Pm 0.88
+Pr 0.22
+illum 3
+
+newmtl prop_sign_red
+Kd 0.84 0.10 0.10
+Ks 0.55 0.55 0.55
+Pm 0.0
+Pr 0.30
+illum 2
+
+newmtl prop_sign_yellow
+Kd 0.96 0.78 0.08
+Ks 0.55 0.55 0.50
+Pm 0.0
+Pr 0.28
+illum 2
