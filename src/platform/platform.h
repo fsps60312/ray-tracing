@@ -19,6 +19,7 @@ enum class Key : size_t {
     N,
     M,
     P,
+    C,
     Up,
     Down,
     Left,

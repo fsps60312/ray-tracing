@@ -623,6 +623,38 @@ int main() {
         std::printf("[test] CameraScript JSON + spline/yaw/cut/lighting OK (showcase=%.1fs, taipei=%.1fs, elevated=%.1fs)\n",
                     static_cast<double>(sh->duration()), static_cast<double>(tp->duration()),
                     static_cast<double>(el->duration()));
+
+        // Round-trip camera snapshot serialization -> parse -> evaluate
+        Scene snap_sc;
+        snap_sc.camera.target = {-25.125f, 0.25f, -4.4f};
+        snap_sc.camera.yaw = -0.35f;
+        snap_sc.camera.pitch = -0.02f;
+        snap_sc.camera.distance = 0.25f;
+        snap_sc.camera.fov_deg = 56.0f;
+        snap_sc.sun_dir = normalize(Vec3{-0.82f, 0.38f, -0.43f});
+        snap_sc.sky_intensity = 0.72f;
+        snap_sc.sun_direct = 3.4f;
+        snap_sc.haze_density = 0.0014f;
+        const std::string snap_json = serialize_camera_snapshot_json(
+            snap_sc, 1.25f, 8, "Unit \"Snap\"\\Test", "taipei_city",
+            "assets/taipei/taipei_city.rtp", "assets/taipei/taipei_city.rtb");
+        std::string snap_err;
+        auto snap_parsed = parse_camera_script_json(snap_json, &snap_err);
+        require(snap_parsed.has_value(), "parse serialized camera snapshot JSON");
+        require(snap_parsed->preset == "taipei_city", "snapshot preserves preset");
+        require(snap_parsed->bounces == 8, "snapshot preserves bounces");
+        require(snap_parsed->duration() <= 1e-5f, "snapshot duration is zero");
+        const CameraSample snap_eval = snap_parsed->evaluate(0.0f);
+        require(length(snap_eval.camera.target - snap_sc.camera.target) < 1e-4f, "snapshot round-trip target");
+        require(std::fabs(snap_eval.camera.yaw - snap_sc.camera.yaw) < 1e-4f, "snapshot round-trip yaw");
+        require(std::fabs(snap_eval.camera.pitch - snap_sc.camera.pitch) < 1e-4f, "snapshot round-trip pitch");
+        require(std::fabs(snap_eval.camera.distance - snap_sc.camera.distance) < 1e-4f, "snapshot round-trip distance");
+        require(std::fabs(snap_eval.camera.fov_deg - snap_sc.camera.fov_deg) < 1e-3f, "snapshot round-trip fov");
+        require(length(snap_eval.sun - snap_sc.sun_dir) < 1e-4f, "snapshot round-trip sun");
+        require(std::fabs(snap_eval.sky - snap_sc.sky_intensity) < 1e-3f, "snapshot round-trip sky");
+        require(std::fabs(snap_eval.sun_direct - snap_sc.sun_direct) < 1e-3f, "snapshot round-trip sun_direct");
+        require(std::fabs(snap_eval.haze - snap_sc.haze_density) < 1e-5f, "snapshot round-trip haze");
+        require(std::fabs(snap_eval.exposure - 1.25f) < 1e-3f, "snapshot round-trip exposure");
     }
 
     // 17. Adaptive centripetal Catmull-Rom smoothing on procedural sweeps

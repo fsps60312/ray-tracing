@@ -1,5 +1,28 @@
   // Controls binding + multi-device navigation (mouse / keyboard / touch / touchpad)
   sceneSel.addEventListener("change", () => loadScene(sceneSel.value));
+  function exportCameraJson() {
+    const json = buildCameraSnapshotJson();
+    const now = new Date();
+    const pad = (n) => String(n).padStart(2, "0");
+    const ts = `${now.getFullYear()}${pad(now.getMonth() + 1)}${pad(now.getDate())}_${pad(now.getHours())}${pad(now.getMinutes())}${pad(now.getSeconds())}`;
+    const tag = state.sceneId === "__real_taipei" ? "taipei_city" : (state.sceneId === "__custom" ? "custom" : state.sceneId);
+    const fname = `camera_${tag}_${ts}.json`;
+    const blob = new Blob([json], { type: "application/json" });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement("a");
+    a.href = url;
+    a.download = fname;
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
+    setTimeout(() => URL.revokeObjectURL(url), 1000);
+    if (navigator.clipboard && navigator.clipboard.writeText) {
+      navigator.clipboard.writeText(json).catch(() => {});
+    }
+    showToast(`Exported ${fname}`);
+    statsEl.textContent = `Exported ${fname}`;
+  }
+  if (btnExportCam) btnExportCam.addEventListener("click", exportCameraJson);
   btnResetCam.addEventListener("click", () => loadScene(state.sceneId));
   btnResetAccum.addEventListener("click", () => { state.frame = 0; state.sceneResetSeq++; });
   if (adaptiveChk) {
@@ -252,10 +275,11 @@
   root.addEventListener("keydown", e => {
     shiftHeld = e.shiftKey; if (isTyping(e.target)) return;
     const k = e.key.toLowerCase();
-    const ok = ["arrowup","arrowdown","arrowleft","arrowright","w","a","s","d","q","e","+","=","-","_","[","]","r","n","p","1","2","3","4","0"].includes(k);
+    const ok = ["arrowup","arrowdown","arrowleft","arrowright","w","a","s","d","q","e","+","=","-","_","[","]","r","n","p","c","1","2","3","4","0"].includes(k);
     if (!ok) return;
     if (k.startsWith("arrow") || k === "+" || k === "=" || k === "-" || k === "[" || k === "]") e.preventDefault();
     if (k === "p") { toggleTour(); return; }
+    if (k === "c") { exportCameraJson(); return; }
     if (k === "[" || k === "]") {
       setMoveSpeed(k === "[" ? state.moveSpeed / 1.5 : state.moveSpeed * 1.5, true);
       return;

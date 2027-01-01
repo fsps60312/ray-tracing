@@ -145,5 +145,21 @@ struct CameraScript {
                                                                    std::string* out_error = nullptr);
 [[nodiscard]] std::optional<CameraScript> load_camera_script_file(const std::string& path,
                                                                   std::string* out_error = nullptr);
+[[nodiscard]] std::string serialize_camera_snapshot_json(const Scene& scene,
+                                                         float exposure,
+                                                         int max_bounces,
+                                                         std::string_view name = "Camera Snapshot",
+                                                         std::string_view preset = "",
+                                                         std::string_view scene_file = "",
+                                                         std::string_view fallback_scene_file = "");
+[[nodiscard]] bool write_camera_snapshot_json(const std::string& path,
+                                              const Scene& scene,
+                                              float exposure,
+                                              int max_bounces,
+                                              std::string_view name = "Camera Snapshot",
+                                              std::string_view preset = "",
+                                              std::string_view scene_file = "",
+                                              std::string_view fallback_scene_file = "",
+                                              std::string* out_error = nullptr);
 
 } // namespace rt

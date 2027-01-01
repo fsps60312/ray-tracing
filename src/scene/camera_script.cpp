@@ -1301,4 +1301,136 @@ std::optional<CameraScript> load_camera_script_file(const std::string& path,
     return parse_camera_script_json(text, out_error);
 }
 
+namespace {
+
+std::string json_escape(std::string_view s) {
+    std::string out;
+    out.reserve(s.size() + 4u);
+    for (char ch : s) {
+        switch (ch) {
+            case '"': out += "\\\""; break;
+            case '\\': out += "\\\\"; break;
+            case '\b': out += "\\b"; break;
+            case '\f': out += "\\f"; break;
+            case '\n': out += "\\n"; break;
+            case '\r': out += "\\r"; break;
+            case '\t': out += "\\t"; break;
+            default:
+                if (static_cast<unsigned char>(ch) < 0x20u) {
+                    char buf[8];
+                    std::snprintf(buf, sizeof(buf), "\\u%04x", static_cast<unsigned int>(static_cast<unsigned char>(ch)));
+                    out += buf;
+                } else {
+                    out += ch;
+                }
+                break;
+        }
+    }
+    return out;
+}
+
+} // namespace
+
+std::string serialize_camera_snapshot_json(const Scene& scene,
+                                           float exposure,
+                                           int max_bounces,
+                                           std::string_view name,
+                                           std::string_view preset,
+                                           std::string_view scene_file,
+                                           std::string_view fallback_scene_file) {
+    const Vec3 sun = (length_sq(scene.sun_dir) > 1e-8f)
+                         ? normalize(scene.sun_dir)
+                         : Vec3{-0.460179f, 0.664703f, 0.562441f};
+    const int ground_res = std::max(256, scene.ground_tex_res);
+    const int tri_budget = std::max(2000, scene.tri_budget);
+    const int bounces = std::clamp(max_bounces, 1, 12);
+    const std::string esc_name = json_escape(name);
+
+    std::string out;
+    out.reserve(768u);
+    out += "{\n";
+    out += "  \"version\": 1,\n";
+    out += "  \"name\": \"" + esc_name + "\",\n";
+    if (!preset.empty()) {
+        out += "  \"preset\": \"" + json_escape(preset) + "\",\n";
+    }
+    if (!scene_file.empty()) {
+        out += "  \"scene_file\": \"" + json_escape(scene_file) + "\",\n";
+    }
+    if (!fallback_scene_file.empty()) {
+        out += "  \"fallback_scene_file\": \"" + json_escape(fallback_scene_file) + "\",\n";
+    }
+
+    char buf[1024];
+    std::snprintf(buf, sizeof(buf),
+                  "  \"fps\": 24,\n"
+                  "  \"width\": 1280,\n"
+                  "  \"height\": 720,\n"
+                  "  \"spp\": 64,\n"
+                  "  \"bounces\": %d,\n"
+                  "  \"ground_res\": %d,\n"
+                  "  \"tri_budget\": %d,\n"
+                  "  \"loop\": false,\n"
+                  "  \"interpolation\": \"catmull_rom\",\n"
+                  "  \"keyframes\": [\n"
+                  "    {\n"
+                  "      \"t\": 0.0,\n"
+                  "      \"hold\": 0.0,\n"
+                  "      \"sun\": [%.6f, %.6f, %.6f],\n"
+                  "      \"sky\": %.4f,\n"
+                  "      \"sun_direct\": %.4f,\n"
+                  "      \"haze\": %.6f,\n"
+                  "      \"exposure\": %.4f,\n"
+                  "      \"camera\": {\n"
+                  "        \"mode\": \"orbit\",\n"
+                  "        \"target\": [%.6f, %.6f, %.6f],\n"
+                  "        \"yaw\": %.6f,\n"
+                  "        \"pitch\": %.6f,\n"
+                  "        \"distance\": %.6f,\n"
+                  "        \"fov\": %.3f\n"
+                  "      }\n"
+                  "    }\n"
+                  "  ]\n"
+                  "}\n",
+                  bounces, ground_res, tri_budget,
+                  static_cast<double>(sun.x), static_cast<double>(sun.y), static_cast<double>(sun.z),
+                  static_cast<double>(scene.sky_intensity),
+                  static_cast<double>(scene.sun_direct),
+                  static_cast<double>(scene.haze_density),
+                  static_cast<double>(exposure),
+                  static_cast<double>(scene.camera.target.x),
+                  static_cast<double>(scene.camera.target.y),
+                  static_cast<double>(scene.camera.target.z),
+                  static_cast<double>(scene.camera.yaw),
+                  static_cast<double>(scene.camera.pitch),
+                  static_cast<double>(scene.camera.distance),
+                  static_cast<double>(scene.camera.fov_deg));
+    out += buf;
+    return out;
+}
+
+bool write_camera_snapshot_json(const std::string& path,
+                                const Scene& scene,
+                                float exposure,
+                                int max_bounces,
+                                std::string_view name,
+                                std::string_view preset,
+                                std::string_view scene_file,
+                                std::string_view fallback_scene_file,
+                                std::string* out_error) {
+    const std::string json = serialize_camera_snapshot_json(
+        scene, exposure, max_bounces, name, preset, scene_file, fallback_scene_file);
+    std::ofstream ofs(path, std::ios::binary | std::ios::trunc);
+    if (!ofs) {
+        if (out_error) *out_error = "Failed to open output file: " + path;
+        return false;
+    }
+    ofs.write(json.data(), static_cast<std::streamsize>(json.size()));
+    if (!ofs) {
+        if (out_error) *out_error = "Failed to write output file: " + path;
+        return false;
+    }
+    return true;
+}
+
 } // namespace rt

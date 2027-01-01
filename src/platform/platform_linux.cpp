@@ -80,6 +80,8 @@ void platform_show_error(std::string_view title, std::string_view message) {
         case XK_M: return Key::M;
         case XK_p:
         case XK_P: return Key::P;
+        case XK_c:
+        case XK_C: return Key::C;
         case XK_Up: return Key::Up;
         case XK_Down: return Key::Down;
         case XK_Left: return Key::Left;

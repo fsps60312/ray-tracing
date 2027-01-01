@@ -7,6 +7,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.26.2] - 2027-01-01
+
+### Added
+- **Export & replay camera position JSON in Web and C++ (`src/scene/camera_script.{h,cpp}`, `src/platform/platform{,_linux,_win32}.{h,cpp}`, `src/main.cpp`, `tests/test_cpu_tracer.cpp`, `web/src/camera_script.js`, `web/src/controls.js`, `web/src/obj_loader.js`, `web/src/app.js`, `web/src/markup.html`):**
+  - Added `serialize_camera_snapshot_json()` / `write_camera_snapshot_json()` in C++ and `buildCameraSnapshotJson()` in Web emitting standard `version: 1` CameraScript JSON (single keyframe with `preset`, optional `scene_file` / `fallback_scene_file`, `bounces`, `ground_res`, `tri_budget`, normalized `sun`, `sky`, `sun_direct`, `haze`, `exposure`, and `camera` orbit pose/FOV).
+  - Added **Export Cam** button + `C` hotkey in both C++ desktop (`camera_<preset>_<timestamp>.json` + panel status message) and Web preview (instant file download + clipboard copy + toast feedback).
+  - Upgraded Web `.json` replay (`applyLoadedCameraScript`) to switch scenes automatically (including deferring replay until async `taipei_city.rtp` finishes loading), restore `bounces` & lighting, stay paused on single-keyframe bookmarks (`duration === 0`), and refresh adaptive LOD & 3-ring ground detail immediately.
+  - Added C++ round-trip assertion in Test 16 (`tests/test_cpu_tracer.cpp`) and verified Web export → replay round-trip in headless Chrome (`ok: true`, `scriptPlaying: false`, `CLEANUP_REMAINING=0`).
+
 ## [0.26.1] - 2027-01-01
 
 ### Added

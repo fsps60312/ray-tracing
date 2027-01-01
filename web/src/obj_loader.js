@@ -331,20 +331,48 @@
     };
   }
 
+  function applyLoadedCameraScript(parsed) {
+    const known = ["showcase", "cornell_orbs", "crystal_shrine", "taipei_city"];
+    if (parsed.preset && known.includes(parsed.preset)) {
+      const sameTaipei = parsed.preset === "taipei_city" && (state.sceneId === "taipei_city" || state.sceneId === "__real_taipei");
+      if (state.sceneId !== parsed.preset && !sameTaipei) {
+        if (parsed.preset === "taipei_city" && canFetchAssets && !realTaipeiSceneObj) {
+          state.pendingReplayScript = parsed;
+          sceneSel.value = "taipei_city";
+          loadScene("taipei_city");
+          statsEl.textContent = `Loading Taipei City for ${parsed.name}...`;
+          return;
+        }
+        sceneSel.value = parsed.preset;
+        loadScene(parsed.preset);
+      }
+    }
+    state.cameraScript = parsed;
+    state.scriptTime = 0;
+    if (parsed.bounces > 0) state.bounces = parsed.bounces;
+    applyCameraScriptToState(parsed, 0);
+    const isBookmark = parsed.duration <= 1e-5;
+    state.scriptPlaying = !isBookmark;
+    if (isBookmark) {
+      if (typeof stepBlueprintLod === "function") stepBlueprintLod(state, false, 1000);
+      if (typeof updateGroundDetailAll === "function" && state.groundRtgDecoded && state.groundMatIndex >= 0) {
+        updateGroundDetailAll(state, false, 2048);
+      }
+    }
+    state.frame = 0;
+    state.sceneResetSeq++;
+    syncSliders();
+    updateTourButton();
+    statsEl.textContent = isBookmark ? `Loaded camera: ${parsed.name}` : `Loaded script: ${parsed.name}`;
+  }
+
   async function loadUserFiles(fileList) {
     const files = Array.from(fileList);
     const jsonFile = files.find(f => f.name.toLowerCase().endsWith(".json"));
     if (jsonFile && files.length === 1) {
       try {
         const parsed = parseCameraScript(JSON.parse(await jsonFile.text()));
-        state.cameraScript = parsed;
-        state.scriptTime = 0;
-        state.scriptPlaying = true;
-        applyCameraScriptToState(parsed, 0);
-        state.frame = 0;
-        syncSliders();
-        updateTourButton();
-        statsEl.textContent = `Loaded script: ${parsed.name}`;
+        applyLoadedCameraScript(parsed);
       } catch (err) {
         console.error("Camera script load failed:", err);
         statsEl.textContent = `Script error: ${err.message || err}`;
@@ -496,6 +524,11 @@
             opt.textContent = "Taipei City (Full OSM)";
             sceneSel.value = "__real_taipei";
             loadScene("__real_taipei");
+            if (state.pendingReplayScript) {
+              const p = state.pendingReplayScript;
+              state.pendingReplayScript = null;
+              applyLoadedCameraScript(p);
+            }
             return;
           }
         } catch (rtpErr) {
@@ -521,6 +554,11 @@
             opt.textContent = "Taipei City (Real OSM)";
             sceneSel.value = "__real_taipei";
             loadScene("__real_taipei");
+            if (state.pendingReplayScript) {
+              const p = state.pendingReplayScript;
+              state.pendingReplayScript = null;
+              applyLoadedCameraScript(p);
+            }
             return;
           }
         } catch (rtbErr) {

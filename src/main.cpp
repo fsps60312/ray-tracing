@@ -15,6 +15,7 @@
 #include <cmath>
 #include <cstdio>
 #include <cstdlib>
+#include <ctime>
 #include <filesystem>
 #include <optional>
 #include <string>
@@ -421,6 +422,48 @@ int main(int argc, char** argv) {
         sparse_reset = true;
     };
 
+    std::string last_export_msg;
+    double last_export_time = -10.0;
+    const auto export_camera_json = [&]() {
+        const std::time_t tt = std::time(nullptr);
+        std::tm tm_buf{};
+#ifdef _WIN32
+        localtime_s(&tm_buf, &tt);
+#else
+        localtime_r(&tt, &tm_buf);
+#endif
+        char ts[32];
+        std::snprintf(ts, sizeof(ts), "%04d%02d%02d_%02d%02d%02d",
+                      tm_buf.tm_year + 1900, tm_buf.tm_mon + 1, tm_buf.tm_mday,
+                      tm_buf.tm_hour, tm_buf.tm_min, tm_buf.tm_sec);
+        const std::string_view tag = !custom_scene_path.empty()
+                                         ? std::string_view("custom")
+                                         : presets[preset_idx].id;
+        const std::string fname = "camera_" + std::string(tag) + "_" + ts + ".json";
+        const std::string_view preset_id = custom_scene_path.empty() ? presets[preset_idx].id : std::string_view("");
+        std::string_view sf;
+        std::string_view fb;
+        if (!custom_scene_path.empty()) {
+            sf = custom_scene_path;
+        } else if (preset_id == "taipei_city") {
+            sf = "assets/taipei/taipei_city.rtp";
+            fb = "assets/taipei/taipei_city.rtb";
+        }
+        const std::string sname = custom_scene_path.empty()
+                                      ? (std::string(presets[preset_idx].name) + " Snapshot")
+                                      : "Custom Camera Snapshot";
+        std::string err;
+        if (write_camera_snapshot_json(fname, scene, settings.exposure, settings.max_bounces,
+                                       sname, preset_id, sf, fb, &err)) {
+            last_export_msg = "Saved: " + fname;
+            rt::log_fmt(rt::LogLevel::Info, "camera", "Exported camera JSON to '%s'", fname.c_str());
+        } else {
+            last_export_msg = "Export failed!";
+            rt::log_fmt(rt::LogLevel::Error, "camera", "Camera JSON export failed: %s", err.c_str());
+        }
+        last_export_time = platform_get_time();
+    };
+
     while (platform_poll_events(*win, input)) {
         const double now = platform_get_time();
         const float raw_dt_ms = static_cast<float>((now - last_time) * 1000.0);
@@ -580,6 +623,10 @@ int main(int argc, char** argv) {
                                  static_cast<float>(input.fb_height) * 0.5f);
         }
 
+        if (input.key_pressed(Key::C)) {
+            export_camera_json();
+        }
+
         if (input.key_pressed(Key::R)) {
             async_updater.invalidate();
             if (!custom_scene_path.empty()) {
@@ -726,7 +773,8 @@ int main(int argc, char** argv) {
         std::snprintf(panel_title.data(), panel_title.size(),
                       "Ray Tracer v%.*s",
                       static_cast<int>(kVersionString.size()), kVersionString.data());
-        const float panel_h = camera_script.has_value() ? 952.0f : 808.0f;
+        const bool show_export_msg = !last_export_msg.empty() && (now - last_export_time) < 4.0;
+        const float panel_h = (camera_script.has_value() ? 984.0f : 840.0f) + (show_export_msg ? 20.0f : 0.0f);
         ui_begin_panel(ui, panel_title.data(), 16.0f, 16.0f, 320.0f, panel_h);
 
         if (has_gpu_ms) {
@@ -867,6 +915,12 @@ int main(int argc, char** argv) {
             pending_budget_rebuild = false;
             last_cam_move_time = -1.0;
             reset_all_accum();
+        }
+        if (ui_button(ui, "Export Cam JSON (C)")) {
+            export_camera_json();
+        }
+        if (show_export_msg) {
+            ui_label(ui, last_export_msg.c_str(), 0.55f, 0.92f, 0.72f);
         }
         if (ui_button(ui, "Reset Accumulation")) {
             reset_all_accum();

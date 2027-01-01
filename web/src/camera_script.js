@@ -301,6 +301,8 @@
       const duration = runs.length ? (runs[runs.length - 1].tEnd + cps[runs[runs.length - 1].cpEnd].hold) : cps[0].hold;
       return {
         name: typeof obj.name === "string" ? obj.name : "Continuous Camera Tour",
+        preset: typeof obj.preset === "string" ? obj.preset : "",
+        bounces: typeof obj.bounces === "number" ? Math.max(1, Math.min(12, Math.round(obj.bounces))) : 0,
         loop,
         interpolation: interp,
         isCheckpointPath: true,
@@ -398,6 +400,8 @@
 
     return {
       name: typeof obj.name === "string" ? obj.name : "Camera Tour",
+      preset: typeof obj.preset === "string" ? obj.preset : "",
+      bounces: typeof obj.bounces === "number" ? Math.max(1, Math.min(12, Math.round(obj.bounces))) : 0,
       loop,
       interpolation: obj.interpolation === "linear" ? "linear" : (obj.interpolation === "centripetal_catmull_rom" ? "centripetal_catmull_rom" : "catmull_rom"),
       duration: kfs[kfs.length - 1].tDepart,
@@ -570,6 +574,58 @@
       state.haze = s.haze;
       state.exposure = s.exposure;
     }
+  }
+
+  function buildCameraSnapshotJson() {
+    const r = (v, d = 6) => Number(Number(v).toFixed(d));
+    const presetMap = {
+      showcase: "showcase",
+      cornell_orbs: "cornell_orbs",
+      crystal_shrine: "crystal_shrine",
+      taipei_city: "taipei_city",
+      __real_taipei: "taipei_city"
+    };
+    const presetId = presetMap[state.sceneId] || "";
+    const sunLen = Math.hypot(state.sunDir[0], state.sunDir[1], state.sunDir[2]) || 1;
+    const sun = [r(state.sunDir[0] / sunLen), r(state.sunDir[1] / sunLen), r(state.sunDir[2] / sunLen)];
+    const out = {
+      version: 1,
+      name: (presetId ? presetId : "custom") + " Snapshot"
+    };
+    if (presetId) out.preset = presetId;
+    if (presetId === "taipei_city") {
+      out.scene_file = "assets/taipei/taipei_city.rtp";
+      out.fallback_scene_file = "assets/taipei/taipei_city.rtb";
+    }
+    out.fps = 24;
+    out.width = canvas.width;
+    out.height = canvas.height;
+    out.spp = 64;
+    out.bounces = Math.max(1, Math.min(12, state.bounces | 0));
+    out.ground_res = 2048;
+    out.tri_budget = Math.max(2000, (state.triBudget || 1850000) | 0);
+    out.loop = false;
+    out.interpolation = "catmull_rom";
+    out.keyframes = [
+      {
+        t: 0.0,
+        hold: 0.0,
+        sun,
+        sky: r(state.sky, 4),
+        sun_direct: r(state.sunDirect, 4),
+        haze: r(state.haze, 6),
+        exposure: r(state.exposure, 4),
+        camera: {
+          mode: "orbit",
+          target: [r(state.target[0]), r(state.target[1]), r(state.target[2])],
+          yaw: r(state.yaw),
+          pitch: r(state.pitch),
+          distance: r(state.distance),
+          fov: r(state.fov, 3)
+        }
+      }
+    ];
+    return JSON.stringify(out, null, 2) + "\n";
   }
 
   function buildBuiltinTourForScene(sceneId) {
