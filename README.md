@@ -1,4 +1,4 @@
-# DIY C++23 Ray Tracer (`v0.13.0`)
+# DIY C++23 Ray Tracer (`v0.14.0`)
 
 A zero-external-dependency **C++23** GPU/CPU path tracer supporting open/portable **`.obj` / `.mtl` / `.png` / `.scene`** assets with BVH acceleration, an OpenGL 4.3 compute backend, a matching pure-C++ CPU debug tracer (`Shift + LMB` / `Space` pixel inspector), a DIY immediate-mode UI, a multi-scene render gallery, and a self-contained **WebGPU / WebGL 2** browser preview.
 
@@ -42,9 +42,9 @@ See [docs/GALLERY.md](docs/GALLERY.md) for render specs, [docs/DATA_LICENSES.md]
 | `make test` | Run CPU tracer unit & `constexpr` layout tests |
 | `make test-san` | Run CPU tracer tests under ASan + UBSan |
 | `make render-examples` | Headlessly render all registered scenes (GPU-accelerated 512 SPP) to `docs/renders/*.png` |
-| `make taipei-fetch` / `make taipei-showcase` / `make taipei-full` | Fetch open-data Taipei OSM & Mapzen/SRTM DEM in parallel (`data/taipei/`, gitignored, incl. elevated rail, skybridges, floodwalls & transit) and build showcase (`assets/taipei/taipei_city.rtb`, 25,040 bldgs, **51,038** instances, **17.00 MB** RTB v3) or full city (`build/taipei/taipei_city.rtb`, **159,303** real OSM bldgs, **5,703** 3D `15 cm` raised sidewalks, **61** elevated MRT stations, **149,148** instances, **49.53 MB** RTB v3) reusing **41** `assets/props/` units |
-| `make preview-taipei-views` / `make render-taipei-views` | Replay JSON-configured Taipei views (`assets/scenes/taipei_views.json`, **9 views** incl. `taipei_mrt_station` & `taipei_mrt_viaduct`) at 64 SPP preview or 512 SPP official quality (`--cli build/render_cli.exe` for native WGL GL 4.3 Compute) |
-| `./build/raytracer path/to/model.{obj,scene,rtb}` | Open any standalone `.obj`, `.scene`, or prebuilt-BVH `.rtb` file directly (also supports `render_cli --file <path>`) |
+| `make taipei-fetch` / `make taipei-showcase` / `make taipei-full` | Fetch open-data Taipei OSM & Mapzen/SRTM DEM in parallel (`data/taipei/`, gitignored) and build showcase (`assets/taipei/taipei_city.rtb`, 25,040 bldgs, **452,101** tris, **23,078** inst, **12.22 MB** RTB v3) or full parametric blueprint (`build/taipei/taipei_city.rtp`, **159,303** bldgs, **8,906** sweeps, **18,167** piers, **61** MRT stations, **130,920** prop inst, **12.81 MB** RTP1 — 3.87× smaller than v0.13.0!) reusing **41** `assets/props/` units |
+| `make preview-taipei-views` / `make render-taipei-views` | Replay JSON-configured Taipei views (`assets/scenes/taipei_views.json`, **9 views**, defaults to `build/taipei/taipei_city.rtp`) at 64 SPP preview or 512 SPP official quality (`--cli build/render_cli.exe` for native WGL GL 4.3 Compute) |
+| `./build/raytracer path/to/model.{obj,scene,rtb,rtp}` | Open any standalone `.obj`, `.scene`, prebuilt-BVH `.rtb`, or parametric multi-LOD `.rtp` file directly (also supports `render_cli --file <path> --tri-budget N`) |
 | `make web` | Extract and validate `web/blogspot-embed.html` from `web/index.html` |
 | `make dashboard` | Launch local dev progress dashboard at `http://127.0.0.1:8765` (live halfway render preview + `/live` pop-out, CPU/RAM/GPU telemetry, task progress % & ETA, logs, renders + side-by-side compare, local `/web/` preview) |
 | `make clean` | Remove `build/` |

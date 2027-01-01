@@ -3,6 +3,7 @@
 #include "math/math.h"
 #include "scene/scene.h"
 
+#include <cstdint>
 #include <string>
 #include <unordered_map>
 #include <vector>
@@ -10,14 +11,15 @@
 namespace rt {
 
 // Generic on-the-fly 3D swept structure descriptor for variable-length/width/height/shape
-// linear infrastructure (elevated expressways, MRT U-guideways, skybridges, floodwalls/medians).
+// linear infrastructure (elevated expressways, MRT U-guideways, skybridges, floodwalls/medians,
+// and raised 15 cm sidewalks).
 struct ProcSweepDesc {
-    enum class Profile {
-        BoxDeck,    // Chamfered box-girder road deck + Jersey parapets + optional acoustic barriers
-        UGuideway,  // Elevated rail/MRT concrete U-trough + dual running/guide rails
-        Skybridge,  // Pedestrian overpass / covered glass skywalk with optional canopy & portal ribs
-        Wall,       // Tapered retaining wall, river floodwall/levee, or raised boulevard median
-        Sidewalk,   // Raised 15 cm sidewalk slab + chiseled granite curb + barrier-free end ramps
+    enum class Profile : uint8_t {
+        BoxDeck = 0,    // Chamfered box-girder road deck + Jersey parapets + optional acoustic barriers
+        UGuideway = 1,  // Elevated rail/MRT concrete U-trough + dual running/guide rails
+        Skybridge = 2,  // Pedestrian overpass / covered glass skywalk with optional canopy & portal ribs
+        Wall = 3,       // Tapered retaining wall, river floodwall/levee, or raised boulevard median
+        Sidewalk = 4,   // Raised 15 cm sidewalk slab + chiseled granite curb + barrier-free end ramps
     };
 
     Profile profile = Profile::BoxDeck;
@@ -36,15 +38,17 @@ struct ProcSweepDesc {
     int mat_glass = 0;        // Glazing / balustrade / translucent acoustic panel material index
     int mat_roof = 0;         // Overhead canopy slab material index
 
+    Vec2 center_xz{0.0f, 0.0f};
+    float bound_r = 0.0f;
     std::vector<Vec3> pts;    // World-space centerline points (1 unit = 100 m)
 };
 
 // Generic variable-height support pier / column descriptor (quantized to shared BLAS meshes).
 struct ProcPillarDesc {
-    enum class Style {
-        Hammerhead, // Single octagonal shaft + flared haunch + T-cap beam + base plinth
-        Portal,     // Twin octagonal shafts + heavy crosshead beam (wide decks / crossings)
-        Column,     // Slim cylindrical column + top saddle bracket (skybridges / footbridges)
+    enum class Style : uint8_t {
+        Hammerhead = 0, // Single octagonal shaft + flared haunch + T-cap beam + base plinth
+        Portal = 1,     // Twin octagonal shafts + heavy crosshead beam (wide decks / crossings)
+        Column = 2,     // Slim cylindrical column + top saddle bracket (skybridges / footbridges)
     };
 
     Style style = Style::Hammerhead;
@@ -70,20 +74,69 @@ struct ProcStationDesc {
     int mat_accent = 0;       // Metro accent fascia band
 };
 
+// Generic parametric extruded building footprint supporting 4-tier distance LODs.
+struct ProcBuildingDesc {
+    std::vector<Vec2> poly_xz;
+    Vec2 obb_xz[4]{};
+    Vec2 center_xz{0.0f, 0.0f};
+    float y_base = 0.0f;
+    float y_top = 0.1f;
+    float uv_u = 0.45f;
+    float uv_v = 0.48f;
+    uint8_t roof_shape = 0;   // 0=flat, 1=pyramidal, 2=hipped, 3=dome
+    uint8_t flags = 0;        // bit0=rooftop crown, bit1=bottom soffit cap
+    int wall_mat = 0;
+    int roof_mat = 0;
+};
+
+// Generic camera-adaptive DEM terrain mesh descriptor driven by Scene::ground_rtg_bytes.
+struct ProcTerrainDemDesc {
+    bool enabled = false;
+    int nx = 112;
+    int nz = 140;
+    int ground_mat = -1;
+};
+
+// Complete parametric blueprint held on Scene for on-the-fly multi-LOD camera-adaptive rebuilds.
+struct SceneBlueprint {
+    std::vector<GpuTriangle> base_triangles;
+    std::vector<Scene::BlasMesh> base_blas_meshes;
+    std::vector<Scene::PendingInstance> prop_instances;
+    ProcTerrainDemDesc terrain_dem;
+    std::vector<ProcBuildingDesc> buildings;
+    std::vector<ProcSweepDesc> sweeps;
+    std::vector<ProcPillarDesc> pillars;
+    std::vector<ProcStationDesc> stations;
+};
+
 struct ProcBlasCache {
     std::unordered_map<std::string, int> pillar_blas;
     std::unordered_map<std::string, int> station_blas;
 };
 
+void compute_building_obb_and_center(ProcBuildingDesc& b);
+void compute_sweep_bounds(ProcSweepDesc& s);
+
 // Appends mitered swept geometry with true geometric outward normals into `scene.triangles`.
 void generate_proc_sweep(Scene& scene, const ProcSweepDesc& desc);
+void generate_proc_sweep_lod(Scene& scene, const ProcSweepDesc& desc, int lod);
 
-// Reuses (or builds once) a quantized local-space BLAS mesh for the pillar style/height/width
-// and appends a PendingInstance seated flush at `desc.top_pos`.
+// Reuses (or builds once) a quantized local-space BLAS mesh for the pillar style/height/width.
 void generate_proc_pillar(Scene& scene, const ProcPillarDesc& desc, ProcBlasCache& cache);
+void generate_proc_pillar_lod(Scene& scene, const ProcPillarDesc& desc, ProcBlasCache& cache, int lod);
 
-// Reuses (or builds once) a quantized local-space BLAS mesh for an elevated steel-and-glass
-// transit station hall and appends a PendingInstance seated at `desc.ground_pos`.
+// Reuses (or builds once) a quantized local-space BLAS mesh for an elevated transit station hall.
 void generate_proc_station(Scene& scene, const ProcStationDesc& desc, ProcBlasCache& cache);
+void generate_proc_station_lod(Scene& scene, const ProcStationDesc& desc, ProcBlasCache& cache, int lod);
+
+// Extrudes a building footprint at LOD 0 (exact + roof/crown), LOD 1 (exact tall / OBB short), or LOD 2/3 (OBB prism).
+void generate_proc_building(std::vector<GpuTriangle>& out, const ProcBuildingDesc& b, int lod);
+
+// Synthesizes a watertight camera-adaptive warped terrain grid directly from RTG1 DEM bytes.
+void generate_proc_terrain_dem(Scene& scene, const ProcTerrainDemDesc& desc, Vec2 cam_xz);
+
+// Solves adaptive quality scale via binary search to maximize detail within `tri_budget`,
+// skips distant low/flush sweeps to eliminate z-fighting, culls sub-pixel props, and rebuilds BVH/TLAS.
+void rebuild_scene_from_blueprint(Scene& scene, int tri_budget);
 
 } // namespace rt

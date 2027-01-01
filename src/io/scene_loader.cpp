@@ -2,6 +2,7 @@
 #include "io/obj_loader.h"
 #include "io/proc_mesh.h"
 #include "io/rtb_loader.h"
+#include "io/rtp_loader.h"
 
 #include <algorithm>
 #include <cmath>
@@ -113,7 +114,8 @@ void auto_frame_scene(Scene& scene) noexcept {
                                       const std::filesystem::path& base_dir,
                                       Scene& scene,
                                       ObjAssetCache& cache,
-                                      ProcBlasCache& proc_cache,
+                                      SceneBlueprint& bp,
+                                      bool& has_proc,
                                       PathCache& resolved_cache,
                                       bool& has_camera,
                                       int depth,
@@ -222,7 +224,7 @@ void auto_frame_scene(Scene& scene) noexcept {
             }
             std::ostringstream inc_ss;
             inc_ss << inc_in.rdbuf();
-            if (!parse_scene_stream(inc_ss.str(), inc_path.parent_path(), scene, cache, proc_cache, resolved_cache, has_camera, depth + 1, out_error)) {
+            if (!parse_scene_stream(inc_ss.str(), inc_path.parent_path(), scene, cache, bp, has_proc, resolved_cache, has_camera, depth + 1, out_error)) {
                 return false;
             }
         } else if (cmd == "mtllib") {
@@ -231,6 +233,62 @@ void auto_frame_scene(Scene& scene) noexcept {
             const std::filesystem::path mtl_path = resolve_asset_path(rel, base_dir, &resolved_cache);
             if (!load_mtl_into_scene(scene, mtl_path, cache, out_error)) {
                 return false;
+            }
+        } else if (cmd == "terrain_dem") {
+            bp.terrain_dem.enabled = true;
+            std::string tok;
+            while (iss >> tok) {
+                if (tok == "nx") iss >> bp.terrain_dem.nx;
+                else if (tok == "nz") iss >> bp.terrain_dem.nz;
+                else if (tok == "mat") {
+                    std::string n;
+                    if (iss >> n) bp.terrain_dem.ground_mat = resolve_named_mat(scene, cache, n);
+                }
+            }
+            has_proc = true;
+        } else if (cmd == "building") {
+            ProcBuildingDesc b{};
+            std::string tok;
+            while (iss >> tok) {
+                if (tok == "y0") iss >> b.y_base;
+                else if (tok == "y1") iss >> b.y_top;
+                else if (tok == "uv_u") iss >> b.uv_u;
+                else if (tok == "uv_v") iss >> b.uv_v;
+                else if (tok == "wall") { std::string n; if (iss >> n) b.wall_mat = resolve_named_mat(scene, cache, n); }
+                else if (tok == "roof_mat") { std::string n; if (iss >> n) b.roof_mat = resolve_named_mat(scene, cache, n); }
+                else if (tok == "roof") {
+                    std::string rn;
+                    if (iss >> rn) {
+                        if (rn == "pyramidal") b.roof_shape = 1u;
+                        else if (rn == "hipped") b.roof_shape = 2u;
+                        else if (rn == "dome") b.roof_shape = 3u;
+                        else b.roof_shape = 0u;
+                    }
+                } else if (tok == "crown") {
+                    b.flags |= 1u;
+                } else if (tok == "cap_bot") {
+                    b.flags |= 2u;
+                } else if (tok == "pts") {
+                    std::string pstr;
+                    if (iss >> pstr) {
+                        size_t s = 0u;
+                        while (s < pstr.size()) {
+                            size_t semi = pstr.find(';', s);
+                            if (semi == std::string::npos) semi = pstr.size();
+                            const std::string item = pstr.substr(s, semi - s);
+                            Vec2 p{};
+                            if (std::sscanf(item.c_str(), "%f,%f", &p.x, &p.y) == 2) {
+                                b.poly_xz.push_back(p);
+                            }
+                            s = semi + 1u;
+                        }
+                    }
+                }
+            }
+            if (b.poly_xz.size() >= 3u && b.y_top > b.y_base + 0.005f) {
+                compute_building_obb_and_center(b);
+                bp.buildings.push_back(std::move(b));
+                has_proc = true;
             }
         } else if (cmd == "sweep") {
             ProcSweepDesc d{};
@@ -285,7 +343,9 @@ void auto_frame_scene(Scene& scene) noexcept {
                     }
                 }
             }
-            generate_proc_sweep(scene, d);
+            compute_sweep_bounds(d);
+            bp.sweeps.push_back(std::move(d));
+            has_proc = true;
         } else if (cmd == "pillar") {
             ProcPillarDesc p{};
             if (scene.materials.empty()) {
@@ -314,7 +374,8 @@ void auto_frame_scene(Scene& scene) noexcept {
                 else if (tok == "mat") { std::string n; if (iss >> n) p.mat_main = resolve_named_mat(scene, cache, n); }
                 else if (tok == "mat_trim") { std::string n; if (iss >> n) p.mat_trim = resolve_named_mat(scene, cache, n); }
             }
-            generate_proc_pillar(scene, p, proc_cache);
+            bp.pillars.push_back(p);
+            has_proc = true;
         } else if (cmd == "station") {
             ProcStationDesc st{};
             if (scene.materials.empty()) {
@@ -341,7 +402,8 @@ void auto_frame_scene(Scene& scene) noexcept {
                 else if (tok == "mat_rail") { std::string n; if (iss >> n) st.mat_rail = resolve_named_mat(scene, cache, n); }
                 else if (tok == "mat_accent") { std::string n; if (iss >> n) st.mat_accent = resolve_named_mat(scene, cache, n); }
             }
-            generate_proc_station(scene, st, proc_cache);
+            bp.stations.push_back(st);
+            has_proc = true;
         } else if (cmd == "mesh" || cmd == "instance") {
             const bool is_inst = (cmd == "instance");
             std::string rel;
@@ -417,19 +479,34 @@ std::optional<Scene> load_scene_from_text(std::string_view text,
     scene.dirty = true;
     scene.ground_tex_res = std::clamp(ground_res, 256, 4096);
     bool has_camera = false;
+    bool has_proc = false;
     ObjAssetCache cache;
-    ProcBlasCache proc_cache;
+    auto bp = std::make_shared<SceneBlueprint>();
     PathCache resolved_cache;
 
-    if (!parse_scene_stream(text, base_dir, scene, cache, proc_cache, resolved_cache, has_camera, 0, out_error)) {
+    if (!parse_scene_stream(text, base_dir, scene, cache, *bp, has_proc, resolved_cache, has_camera, 0, out_error)) {
         return std::nullopt;
     }
-    if (scene.spheres.empty() && scene.triangles.empty() && scene.pending_instances.empty()) {
+    if (scene.spheres.empty() && scene.triangles.empty() && scene.pending_instances.empty() && !has_proc) {
         if (out_error) *out_error = "Scene manifest contains no geometry";
         return std::nullopt;
     }
+    if (has_proc) {
+        bp->base_triangles = std::move(scene.triangles);
+        bp->base_blas_meshes = std::move(scene.blas_meshes);
+        bp->prop_instances = std::move(scene.pending_instances);
+        scene.triangles.clear();
+        scene.blas_meshes.clear();
+        scene.pending_instances.clear();
+        scene.blueprint = std::move(bp);
+    }
     if (!has_camera) {
-        auto_frame_scene(scene);
+        if (scene.blueprint) {
+            scene.camera.target = {0.0f, 0.0f, 0.0f};
+            scene.camera.distance = 8.0f;
+        } else {
+            auto_frame_scene(scene);
+        }
     }
     scene.finalize();
     return scene;
@@ -461,8 +538,11 @@ std::optional<Scene> load_scene_from_file(const std::filesystem::path& path,
     if (ext == ".rtb") {
         return load_rtb_file(resolved, out_error, ground_res);
     }
+    if (ext == ".rtp") {
+        return load_rtp_file(resolved, out_error, ground_res);
+    }
     if (out_error) {
-        *out_error = "Unsupported scene format '" + ext + "' (expected .obj, .scene, or .rtb)";
+        *out_error = "Unsupported scene format '" + ext + "' (expected .obj, .scene, .rtb, or .rtp)";
     }
     return std::nullopt;
 }

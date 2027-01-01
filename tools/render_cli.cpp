@@ -243,6 +243,7 @@ int main(int argc, char** argv) {
     int spp = 512;
     int max_bounces = 8;
     int ground_res = 2048;
+    int tri_budget = 1500000;
     float exposure = 1.0f;
     std::string sun_arg;
     std::optional<float> sky_override;
@@ -284,6 +285,7 @@ int main(int argc, char** argv) {
         else if (arg == "--spp") spp = std::atoi(next_val());
         else if (arg == "--bounces") max_bounces = std::atoi(next_val());
         else if (arg == "--ground-res") ground_res = std::atoi(next_val());
+        else if (arg == "--tri-budget") tri_budget = std::max(2000, std::atoi(next_val()));
         else if (arg == "--exposure") exposure = static_cast<float>(std::atof(next_val()));
         else if (arg == "--sun") sun_arg = next_val();
         else if (arg == "--sky") sky_override = static_cast<float>(std::atof(next_val()));
@@ -297,7 +299,7 @@ int main(int argc, char** argv) {
             std::fprintf(stderr,
                          "Usage: render_cli [--scene <id|all> | --file <path.obj|path.scene>] "
                          "[--backend <auto|gpu|cpu>] [--width W] [--height H] [--spp N] "
-                         "[--bounces B] [--ground-res N] [--exposure E] [--cam tx,ty,tz,yaw,pitch,dist,fov] "
+                         "[--bounces B] [--ground-res N] [--tri-budget N] [--exposure E] [--cam tx,ty,tz,yaw,pitch,dist,fov] "
                          "[--sun x,y,z] [--sky S] [--haze H] [--sun-direct D] "
                          "[--live-ppm PATH] [--live-interval SEC] [--out-name NAME] [--out-dir DIR] [--gpu-info]\n");
             return 2;
@@ -438,6 +440,15 @@ int main(int argc, char** argv) {
             return 1;
         }
         if (!apply_scene_overrides(*scene)) return 2;
+        if (scene->blueprint) {
+            scene->rebuild_adaptive_lod(tri_budget);
+            const auto& ls = scene->lod_stats;
+            std::printf("[render_cli] Adaptive LOD: q=%.3f, tri=%zu/%d (bld L0=%zu L1=%zu L2=%zu L3=%zu cull=%zu | swp L0=%zu L1=%zu L2=%zu tex=%zu | inst=%zu/%zu)\n",
+                        static_cast<double>(ls.quality_scale), ls.total_tris, ls.tri_budget,
+                        ls.bld_lod0, ls.bld_lod1, ls.bld_lod2, ls.bld_lod3, ls.bld_culled,
+                        ls.sweep_lod0, ls.sweep_lod1, ls.sweep_lod2, ls.sweep_tex_only,
+                        ls.inst_active, ls.inst_active + ls.inst_culled);
+        }
         scene->update_ground_detail(std::min(ground_res, 4096));
         const std::string stem = out_name_arg.empty()
                                      ? std::filesystem::path(file_arg).stem().string()

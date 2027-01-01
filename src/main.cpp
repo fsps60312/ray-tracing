@@ -234,6 +234,9 @@ int main(int argc, char** argv) {
         }
 
         if (cam_changed) {
+            if (scene.update_adaptive_lod()) {
+                scene.dirty = true;
+            }
             reset_all_accum();
         }
 
@@ -278,6 +281,16 @@ int main(int argc, char** argv) {
                       static_cast<int>(presets[preset_idx].name.size()), presets[preset_idx].name.data());
         }
         ui_labelf(ui, "Geo: %zu sph | %zu tri", scene.spheres.size(), scene.triangles.size());
+        if (scene.blueprint) {
+            if (ui_slider_int(ui, "Tri Budget", scene.tri_budget, 200000, 2300000)) {
+                scene.rebuild_adaptive_lod(scene.tri_budget);
+                reset_all_accum();
+            }
+            ui_labelf(ui, "LOD q=%.2f inst=%zu/%zu",
+                      static_cast<double>(scene.lod_stats.quality_scale),
+                      scene.lod_stats.inst_active,
+                      scene.lod_stats.inst_active + scene.lod_stats.inst_culled);
+        }
 
         ui_spacer(ui, 6.0f);
         if (ui_button(ui, "Next Scene")) {

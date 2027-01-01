@@ -1,5 +1,7 @@
 #include "io/png_loader.h"
+#include "io/proc_mesh.h"
 #include "io/rtb_loader.h"
+#include "io/rtp_loader.h"
 #include "io/scene_loader.h"
 #include "math/math.h"
 #include "platform/platform.h"
@@ -390,6 +392,50 @@ int main() {
         require(pmean > 0.02, "procedural render mean luminance > 0.02");
         std::printf("[test] proc_mesh (%zu inst, %zu tri, %zu bvh): mean=%.4f\n",
                     psc->instances.size(), psc->triangles.size(), psc->bvh_nodes.size(), pmean);
+    }
+
+    // 14. On-the-fly multi-LOD SceneBlueprint + z-fight texture fallback + adaptive budget + RTP1 round-trip
+    {
+        std::string bp_text =
+            "sky 1.0\n"
+            "camera target 0 0.05 0 yaw 0.0 pitch 0.25 distance 1.6 fov 50\n"
+            "mtllib assets/taipei/taipei_city.mtl\n"
+            "sweep profile sidewalk width 0.032 depth 0.0025 wall_h 0.0015 mat_top taipei_sidewalk mat_parapet taipei_curb mat_side taipei_curb pts -0.4,0.0,0.0;0.4,0.0,0.0\n"
+            "sweep profile sidewalk width 0.032 depth 0.0025 wall_h 0.0015 mat_top taipei_sidewalk mat_parapet taipei_curb mat_side taipei_curb pts -0.4,0.0,12.0;0.4,0.0,12.0\n"
+            "pillar style hammerhead pos 0.0 0.09 0.0 height 0.10 cap_w 0.08 rot 0 mat taipei_bridge_deck mat_trim taipei_curb\n"
+            "pillar style hammerhead pos 0.0 0.09 18.0 height 0.10 cap_w 0.08 rot 0 mat taipei_bridge_deck mat_trim taipei_curb\n"
+            "station pos 0.0 0.0 2.0 deck_h 0.10 length 0.72 width 0.22 rot 0 mat_side taipei_bridge_deck mat_trim taipei_curb mat_glass taipei_glass_blue mat_roof taipei_modern_white mat_rail taipei_pole_metal mat_accent taipei_landmark_roof_blue\n"
+            "instance assets/props/bollard_post.obj pos 0.0 0.0 0.0\n"
+            "instance assets/props/bollard_post.obj pos 0.0 0.0 25.0\n";
+        for (int i = 0; i < 40; ++i) {
+            const float z = static_cast<float>(i) * 1.2f - 2.0f;
+            bp_text += "building y0 0.0 y1 0.35 roof flat wall taipei_commercial roof_mat taipei_roof_concrete crown pts "
+                       "-0.2," + std::to_string(z) + ";0.2," + std::to_string(z) + ";0.2," + std::to_string(z + 0.3) + ";0.0," + std::to_string(z + 0.4) + ";-0.2," + std::to_string(z + 0.3) + "\n";
+        }
+        std::string rerr;
+        auto bsc = load_scene_from_text(bp_text, ".", &rerr);
+        require(bsc.has_value() && bsc->blueprint != nullptr, "load procedural blueprint .scene");
+        require(bsc->lod_stats.sweep_lod0 >= 1u && bsc->lod_stats.sweep_tex_only >= 1u,
+                "z-fight rule renders near sidewalk in 3D and far sidewalk via texture only");
+        require(bsc->lod_stats.inst_culled >= 1u, "angular-size culling drops distant tiny bollard");
+
+        bsc->rebuild_adaptive_lod(2000);
+        const size_t tris_tight = bsc->triangles.size();
+        bsc->rebuild_adaptive_lod(60000);
+        const size_t tris_rich = bsc->triangles.size();
+        require(tris_tight <= tris_rich, "adaptive budget reduces tris under tight budget");
+
+        const std::filesystem::path tmp_rtp = "build/test_bp_v1.rtp";
+        require(write_rtp_raw(tmp_rtp, *bsc, &rerr), "write RTP1 raw");
+        auto reloaded = load_rtp_file(tmp_rtp, &rerr, 1024, 60000);
+        std::filesystem::remove(tmp_rtp);
+        require(reloaded.has_value() && reloaded->blueprint != nullptr, "reload RTP1");
+        require(reloaded->blueprint->buildings.size() == 40u, "RTP1 preserves buildings");
+        require(reloaded->blueprint->sweeps.size() == 2u, "RTP1 preserves sweeps");
+        require(reloaded->blueprint->stations.size() == 1u, "RTP1 preserves stations");
+        std::printf("[test] blueprint RTP1+LOD (tight=%zu rich=%zu q=%.2f swp_tex=%zu inst_cull=%zu)\n",
+                    tris_tight, tris_rich, bsc->lod_stats.quality_scale,
+                    bsc->lod_stats.sweep_tex_only, bsc->lod_stats.inst_culled);
     }
 
     std::printf("ALL TESTS PASSED\n");

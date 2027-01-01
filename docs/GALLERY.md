@@ -4,6 +4,36 @@ Example renders generated headlessly from the exact same `ScenePreset` definitio
 
 ---
 
+## v0.14.0 — 2027-01-01
+
+***Generic `SceneBlueprint` + `"RTP1"` parametric binary + multi-LOD adaptive triangle budget:** all **159,303** buildings, **8,906** sweeps, **18,167** piers, **61** elevated MRT stations, and the camera-adaptive warped DEM terrain are generated on the fly in C++23 with distance-based LODs, z-fighting 3D-vs-texture cutoff (`d <= 340 m` for low sidewalks/walls), angular-size prop culling, and binary-search `tri_budget = 1,500,000`. **`build/taipei/taipei_city.rtp` shrank `49.53 MB → 12.81 MB` (`3.87×` smaller!)**; showcase **`assets/taipei/taipei_city.rtb` is `12.22 MB` (`452,101` tris, `23,078` inst)**.*
+
+### Taipei City — Basin Panorama (`taipei_city`, Golden Hour)
+![Taipei City](renders/taipei_city.png)
+* **Version:** `v0.14.0` | **Settings:** `800x450`, 512 SPP, 8 bounces, `golden_hour`, `--ground-res 4096`, `build/taipei/taipei_city.rtp` (`12.81 MB`, `q=0.740`, `tri=1,494,946/1,500,000`, `inst=6,097/149,148`) in **`32.50 s`** on native Windows Intel Iris Xe GL 4.3 Compute.
+
+### Taipei City — Nanjing Fuxing Elevated MRT Station (`taipei_mrt_station`, Afternoon Sun)
+![Taipei MRT Station](renders/taipei_mrt_station.png)
+* **Version:** `v0.14.0` | **Settings:** `800x450`, 512 SPP, 8 bounces, `afternoon_sun`, `--ground-res 4096`, `q=0.495`, `tri=1,494,088/1,500,000`, `inst=7,263/149,148` in **`81.42 s`** on native Windows Intel Iris Xe GL 4.3 Compute.
+
+### Taipei City — Fuxing N Rd / Wenhu Line Elevated MRT Viaduct (`taipei_mrt_viaduct`, Afternoon Sun)
+![Taipei MRT Viaduct](renders/taipei_mrt_viaduct.png)
+* **Version:** `v0.14.0` | **Settings:** `800x450`, 512 SPP, 8 bounces, `afternoon_sun`, `--ground-res 4096`, `q=0.495`, `tri=1,493,615/1,500,000`, `inst=7,534/149,148` in **`124.16 s`** on native Windows Intel Iris Xe GL 4.3 Compute.
+
+### Taipei City — Xinyi & Keelung (`taipei_street_view`, Afternoon Sun)
+![Taipei Street View](renders/taipei_street_view.png)
+* **Version:** `v0.14.0` | **Settings:** `800x450`, 512 SPP, 8 bounces, `afternoon_sun`, `--ground-res 4096`, `q=0.573`, `tri=1,490,722/1,500,000`, `inst=8,391/149,148` in **`60.12 s`** on native Windows Intel Iris Xe GL 4.3 Compute.
+
+### Taipei City — Keelung River & Dazhi Bridge (`taipei_dazhi_bridge`, Midday Sun)
+![Taipei Dazhi Bridge](renders/taipei_dazhi_bridge.png)
+* **Version:** `v0.14.0` | **Settings:** `800x450`, 512 SPP, 8 bounces, `midday_crisp`, `--ground-res 4096`, `q=0.517`, `tri=1,482,822/1,500,000`, `inst=4,927/149,148` in **`20.62 s`** on native Windows Intel Iris Xe GL 4.3 Compute.
+
+### Taipei City — Xiangshan (Elephant Mountain) Dusk (`taipei_xiangshan_twilight`, Dusk Skyline)
+![Taipei Xiangshan Dusk](renders/taipei_xiangshan_twilight.png)
+* **Version:** `v0.14.0` | **Settings:** `800x450`, 512 SPP, 8 bounces, `xiangshan_dusk` (`exposure 1.48`), `--ground-res 4096`, `q=0.651`, `tri=1,485,822/1,500,000`, `inst=4,503/149,148` in **`25.73 s`** on native Windows Intel Iris Xe GL 4.3 Compute.
+
+---
+
 ## v0.13.0 — 2027-01-01
 
 ***True 3D procedural `15 cm` raised sidewalks (granite curbs + barrier-free crosswalk ramps) + real OSM Taipei transit infrastructure:** **5,703** raised 3D arterial sidewalks, **61** elevated steel-and-glass MRT station halls (with royal-blue Metro fascia), **294** underground glass MRT entrances, **42** dedicated bus-lane median island stations, **4,012** smart E-paper solar bus stop poles, and curbside shelters (`full`: **2,345,785** packed tris, **149,148** TLAS/BLAS instances, **49.53 MB** RTB v3; `showcase`: **607,773** packed tris, **51,038** instances, **17.00 MB** RTB v3). Added **9th official 512 SPP view `taipei_mrt_station`** (Nanjing Fuxing elevated MRT station).*

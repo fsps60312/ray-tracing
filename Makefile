@@ -33,6 +33,7 @@ SCENE_IO_SRCS := \
 	src/io/obj_loader.cpp \
 	src/io/proc_mesh.cpp \
 	src/io/rtb_loader.cpp \
+	src/io/rtp_loader.cpp \
 	src/io/scene_loader.cpp
 
 CORE_SRCS := \
@@ -202,13 +203,13 @@ taipei-fetch:
 
 taipei-showcase: pack-rtb
 	$(PYTHON) tools/taipei/build_city.py --profile showcase --out-dir assets/taipei --scene-out assets/scenes/taipei_city.scene
-	./build/pack_rtb assets/scenes/taipei_city.scene assets/taipei/taipei_city.rtb
+	./build/pack_rtb assets/scenes/taipei_city.scene assets/taipei/taipei_city.rtb --tri-budget 550000
 	$(PYTHON) tools/compress_rtb.py assets/taipei/taipei_city.rtb
 
 taipei-full: pack-rtb
 	$(PYTHON) tools/taipei/build_city.py --profile full --out-dir build/taipei --scene-out build/taipei/taipei_city.scene
-	./build/pack_rtb build/taipei/taipei_city.scene build/taipei/taipei_city.rtb
-	$(PYTHON) tools/compress_rtb.py build/taipei/taipei_city.rtb
+	./build/pack_rtb --rtp build/taipei/taipei_city.scene build/taipei/taipei_city.rtp
+	$(PYTHON) tools/compress_rtb.py build/taipei/taipei_city.rtp
 
 preview-taipei-views: render-cli
 	$(PYTHON) tools/render_views.py --config assets/scenes/taipei_views.json --profile preview --all

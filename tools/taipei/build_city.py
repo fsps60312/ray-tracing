@@ -466,31 +466,38 @@ def _build_district_worker(args: tuple[str, str, str]) -> tuple[str, int, int]:
         # Full city: LOD2 exact polygons >= 26m, compact LOD1 OBB < 26m + infill for unmapped gaps
         tier_items = [(b, b.height_m < 26.0) for b in filtered] + [(b, True) for b in infill]
 
-    ob = ObjBuilder("../taipei_city.mtl")
+    lines: list[str] = [
+        f"# Taipei City — {d.en_name} District ({d.zh_name}) | {len(tier_items)} parametric buildings | © OpenStreetMap contributors",
+    ]
+    roof_map = {"pyramidal": "pyramidal", "hipped": "hipped", "dome": "dome"}
+    b_tris_est = 0
     for b, use_obb in tier_items:
         ground_y = terrain.sample_y(b.center_xz[0], b.center_xz[1])
         is_elev_bldg = b.min_height_m > 0.5
         y_base = ground_y + (meters_to_world(b.min_height_m) if is_elev_bldg else -0.16)
         y_top = ground_y + meters_to_world(b.height_m)
-        ob.add_extruded_polygon(
-            b.poly_xz,
-            y_base=y_base,
-            y_top=y_top,
-            wall_mat=_pick_facade_mat(b),
-            roof_mat=_pick_roof_mat(b),
-            roof_shape=b.roof_shape,
-            uv_scale_u=0.42 if b.kind == "tower" else 0.45,
-            uv_scale_v=0.46 if b.kind == "tower" else 0.48,
-            add_crown=(not use_obb and b.height_m >= 26.0),
-            simplify_obb=use_obb,
-            cap_bottom=is_elev_bldg,
+        if y_top <= y_base + 0.005:
+            continue
+        poly_use = b.poly_xz if not use_obb else b.poly_xz
+        # Compact parametric building directive consumed on the fly by C++ proc_mesh.cpp (4-tier LODs!)
+        pts_s = ";".join(f"{px:.3f},{pz:.3f}" for px, pz in poly_use)
+        rs = roof_map.get(b.roof_shape.lower(), "flat")
+        uv_u = 0.42 if b.kind == "tower" else 0.45
+        uv_v = 0.46 if b.kind == "tower" else 0.48
+        flags_s = ""
+        if not use_obb and b.height_m >= 26.0:
+            flags_s += " crown"
+        if is_elev_bldg:
+            flags_s += " cap_bot"
+        lines.append(
+            f"building y0 {y_base:.4f} y1 {y_top:.4f} roof {rs} wall {_pick_facade_mat(b)} "
+            f"roof_mat {_pick_roof_mat(b)} uv_u {uv_u:.2f} uv_v {uv_v:.2f}{flags_s} pts {pts_s}"
         )
+        b_tris_est += max(10, len(poly_use) * 3)
 
-    tris = ob.write(
-        out_dir / "districts" / f"{slug}.obj",
-        f"Taipei City — {d.en_name} District ({d.zh_name}) | {len(tier_items)} buildings | © OpenStreetMap contributors",
-    )
-    return slug, len(tier_items), tris
+    out_sc = out_dir / "districts" / f"{slug}.scene"
+    out_sc.write_text("\n".join(lines) + "\n", encoding="utf-8")
+    return slug, len(tier_items), b_tris_est
 
 
 def _write_scene_manifest(scene_out: pathlib.Path, out_dir: pathlib.Path, profile: str) -> None:
@@ -506,7 +513,8 @@ def _write_scene_manifest(scene_out: pathlib.Path, out_dir: pathlib.Path, profil
         "haze 0.0014",
         "sun_direct 3.2",
         "",
-        f"mesh {rel}/terrain.obj",
+        f"mtllib {rel}/taipei_city.mtl",
+        f"terrain_dem nx {112 if profile == 'showcase' else 144} nz {140 if profile == 'showcase' else 180} mat taipei_ground",
         f"mesh {rel}/rivers.obj",
         f"mesh {rel}/bridges.obj",
         f"mesh {rel}/landmarks.obj",
@@ -515,7 +523,7 @@ def _write_scene_manifest(scene_out: pathlib.Path, out_dir: pathlib.Path, profil
         f"include {rel}/street_instances.scene",
     ]
     for d in DISTRICTS:
-        lines.append(f"mesh {rel}/districts/{d.slug}.obj")
+        lines.append(f"include {rel}/districts/{d.slug}.scene")
     scene_out.parent.mkdir(parents=True, exist_ok=True)
     scene_out.write_text("\n".join(lines) + "\n", encoding="utf-8")
 
@@ -557,7 +565,8 @@ def main(argv: list[str] | None = None) -> int:
 
     t_nx = 96 if args.profile == "showcase" else 160
     t_nz = 120 if args.profile == "showcase" else 200
-    t_tris = _build_terrain(out_dir, terrain, nx=t_nx, nz=t_nz)
+    # Terrain mesh is now generated on the fly in C++ via `terrain_dem` from taipei_ground.rtg!
+    t_tris = t_nx * t_nz * 2
     r_tris = _build_rivers(out_dir, terrain, args.profile)
     b_tris = build_bridges_obj(out_dir, terrain)
     l_tris = build_landmarks_obj(out_dir, terrain)

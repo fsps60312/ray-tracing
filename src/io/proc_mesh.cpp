@@ -1,8 +1,13 @@
 #include "io/proc_mesh.h"
+#include "io/deflate.h"
+#include "io/ground_gen.h"
 
 #include <algorithm>
+#include <atomic>
 #include <cmath>
 #include <cstdio>
+#include <cstring>
+#include <thread>
 
 namespace rt {
 namespace {
@@ -708,6 +713,782 @@ void generate_proc_station(Scene& scene, const ProcStationDesc& desc, ProcBlasCa
         .mat_override = -1,
     });
     scene.dirty = true;
+}
+
+namespace {
+
+[[nodiscard]] float signed_area_xz(const std::vector<Vec2>& pts) noexcept {
+    const size_t n = pts.size();
+    if (n < 3u) return 0.0f;
+    float s = 0.0f;
+    for (size_t i = 0u; i < n; ++i) {
+        const Vec2& a = pts[i];
+        const Vec2& b = pts[(i + 1u) % n];
+        s += a.x * b.y - b.x * a.y;
+    }
+    return 0.5f * s;
+}
+
+[[nodiscard]] std::vector<Vec2> clean_poly_xz(const std::vector<Vec2>& raw, float min_edge = 0.004f) {
+    if (raw.size() < 3u) return {};
+    std::vector<Vec2> out;
+    out.reserve(raw.size());
+    for (const Vec2& p : raw) {
+        if (out.empty() || std::hypot(p.x - out.back().x, p.y - out.back().y) >= min_edge) {
+            out.push_back(p);
+        }
+    }
+    if (out.size() >= 2u && std::hypot(out.front().x - out.back().x, out.front().y - out.back().y) < min_edge) {
+        out.pop_back();
+    }
+    if (out.size() < 3u) return {};
+    if (signed_area_xz(out) > 0.0f) {
+        std::reverse(out.begin(), out.end());
+    }
+    return out;
+}
+
+[[nodiscard]] bool pt_in_tri_xz(const Vec2& p, const Vec2& a, const Vec2& b, const Vec2& c) noexcept {
+    auto sgn = [](const Vec2& u, const Vec2& v, const Vec2& w) noexcept {
+        return (u.x - w.x) * (v.y - w.y) - (v.x - w.x) * (u.y - w.y);
+    };
+    const float d1 = sgn(p, a, b);
+    const float d2 = sgn(p, b, c);
+    const float d3 = sgn(p, c, a);
+    const bool has_neg = (d1 < -1e-9f) || (d2 < -1e-9f) || (d3 < -1e-9f);
+    const bool has_pos = (d1 > 1e-9f) || (d2 > 1e-9f) || (d3 > 1e-9f);
+    return !(has_neg && has_pos);
+}
+
+void triangulate_ccw_xz(const std::vector<Vec2>& pts, std::vector<int>& out_tris) {
+    out_tris.clear();
+    const int n = static_cast<int>(pts.size());
+    if (n < 3) return;
+    if (n == 3) {
+        out_tris = {0, 1, 2};
+        return;
+    }
+    if (n == 4) {
+        out_tris = {0, 1, 2, 0, 2, 3};
+        return;
+    }
+    std::vector<int> idx(static_cast<size_t>(n));
+    for (int i = 0; i < n; ++i) idx[static_cast<size_t>(i)] = i;
+    int guard = n * n + 8;
+    while (idx.size() > 3u && guard-- > 0) {
+        const size_t m = idx.size();
+        bool clipped = false;
+        for (size_t i = 0u; i < m; ++i) {
+            const int ia = idx[(i + m - 1u) % m];
+            const int ib = idx[i];
+            const int ic = idx[(i + 1u) % m];
+            const Vec2& a = pts[static_cast<size_t>(ia)];
+            const Vec2& b = pts[static_cast<size_t>(ib)];
+            const Vec2& c = pts[static_cast<size_t>(ic)];
+            // CCW in +Y-up XZ (signed_area < 0) means ear cross (b-a)x(c-a) < 0
+            const float cross_z = (b.x - a.x) * (c.y - a.y) - (b.y - a.y) * (c.x - a.x);
+            if (cross_z >= -1e-9f) continue;
+            bool inside = false;
+            for (size_t j = 0u; j < m; ++j) {
+                const int id = idx[j];
+                if (id == ia || id == ib || id == ic) continue;
+                if (pt_in_tri_xz(pts[static_cast<size_t>(id)], a, b, c)) {
+                    inside = true;
+                    break;
+                }
+            }
+            if (!inside) {
+                out_tris.push_back(ia);
+                out_tris.push_back(ib);
+                out_tris.push_back(ic);
+                idx.erase(idx.begin() + static_cast<ptrdiff_t>(i));
+                clipped = true;
+                break;
+            }
+        }
+        if (!clipped) break;
+    }
+    if (idx.size() == 3u) {
+        out_tris.push_back(idx[0]);
+        out_tris.push_back(idx[1]);
+        out_tris.push_back(idx[2]);
+    } else if (out_tris.empty()) {
+        for (int i = 1; i + 1 < n; ++i) {
+            out_tris.push_back(0);
+            out_tris.push_back(i);
+            out_tris.push_back(i + 1);
+        }
+    }
+}
+
+void compute_bbox_local(Scene::BlasMesh& bm) noexcept {
+    bm.bmin = {1e30f, 1e30f, 1e30f};
+    bm.bmax = {-1e30f, -1e30f, -1e30f};
+    for (const GpuTriangle& tri : bm.triangles) {
+        const Vec3 p0 = tri.v0_u0.xyz();
+        const Vec3 p1 = p0 + tri.e1_v0.xyz();
+        const Vec3 p2 = p0 + tri.e2_u1.xyz();
+        for (const Vec3& p : {p0, p1, p2}) {
+            bm.bmin.x = std::min(bm.bmin.x, p.x);
+            bm.bmin.y = std::min(bm.bmin.y, p.y);
+            bm.bmin.z = std::min(bm.bmin.z, p.z);
+            bm.bmax.x = std::max(bm.bmax.x, p.x);
+            bm.bmax.y = std::max(bm.bmax.y, p.y);
+            bm.bmax.z = std::max(bm.bmax.z, p.z);
+        }
+    }
+}
+
+std::vector<Vec3> simplify_stride(const std::vector<Vec3>& pts, size_t stride) {
+    if (stride <= 1u || pts.size() <= 2u) return pts;
+    std::vector<Vec3> out;
+    out.reserve((pts.size() / stride) + 2u);
+    for (size_t i = 0u; i < pts.size(); i += stride) {
+        out.push_back(pts[i]);
+    }
+    if (out.back().x != pts.back().x || out.back().z != pts.back().z) {
+        out.push_back(pts.back());
+    }
+    return out;
+}
+
+void emit_obb_prism(std::vector<GpuTriangle>& out, const ProcBuildingDesc& b) {
+    const float h = b.y_top - b.y_base;
+    if (h <= 0.005f) return;
+    const float sv = std::max(0.35f, h / std::max(0.05f, b.uv_v));
+    const float uvs = std::max(0.05f, b.uv_u);
+    for (int i = 0; i < 4; ++i) {
+        const Vec2& a = b.obb_xz[i];
+        const Vec2& c = b.obb_xz[(i + 1) & 3];
+        const float elen = std::hypot(c.x - a.x, c.y - a.y);
+        if (elen < 1e-4f) continue;
+        const float su = std::max(0.25f, elen / uvs);
+        emit_quad(out, b.wall_mat,
+                  {a.x, b.y_base, a.y}, {c.x, b.y_base, c.y},
+                  {c.x, b.y_top, c.y}, {a.x, b.y_top, a.y},
+                  {0.0f, 0.0f}, {su, 0.0f}, {su, sv}, {0.0f, sv});
+    }
+    emit_quad(out, b.roof_mat,
+              {b.obb_xz[0].x, b.y_top, b.obb_xz[0].y},
+              {b.obb_xz[1].x, b.y_top, b.obb_xz[1].y},
+              {b.obb_xz[2].x, b.y_top, b.obb_xz[2].y},
+              {b.obb_xz[3].x, b.y_top, b.obb_xz[3].y},
+              {0.0f, 0.0f}, {1.0f, 0.0f}, {1.0f, 1.0f}, {0.0f, 1.0f});
+    if ((b.flags & 2u) != 0u) {
+        emit_quad(out, b.roof_mat,
+                  {b.obb_xz[3].x, b.y_base, b.obb_xz[3].y},
+                  {b.obb_xz[2].x, b.y_base, b.obb_xz[2].y},
+                  {b.obb_xz[1].x, b.y_base, b.obb_xz[1].y},
+                  {b.obb_xz[0].x, b.y_base, b.obb_xz[0].y},
+                  {0.0f, 0.0f}, {1.0f, 0.0f}, {1.0f, 1.0f}, {0.0f, 1.0f});
+    }
+}
+
+[[nodiscard]] float warp_axis_monotonic(float t, float cam_t, float strength) noexcept {
+    // Strictly increasing monotonic mapping in [0, 1] concentrating vertices near `cam_t`.
+    const float c = clampf(cam_t, 0.0f, 1.0f);
+    const float d = t - c;
+    float warped = c;
+    if (d >= 0.0f) {
+        const float span = std::max(1e-5f, 1.0f - c);
+        const float u = clampf(d / span, 0.0f, 1.0f);
+        warped = c + span * std::pow(u, 1.65f);
+    } else {
+        const float span = std::max(1e-5f, c);
+        const float u = clampf(-d / span, 0.0f, 1.0f);
+        warped = c - span * std::pow(u, 1.65f);
+    }
+    return clampf(t + (warped - t) * strength, 0.0f, 1.0f);
+}
+
+[[nodiscard]] float dist_to_sweep_xz(const ProcSweepDesc& s, Vec2 cam_xz) noexcept {
+    return std::max(0.0f, std::hypot(s.center_xz.x - cam_xz.x, s.center_xz.y - cam_xz.y) - s.bound_r);
+}
+
+[[nodiscard]] size_t est_sweep_tris(const ProcSweepDesc& s, int lod) noexcept {
+    const size_t segs = (s.pts.size() >= 2u) ? (s.pts.size() - 1u) : 0u;
+    if (segs == 0u) return 0u;
+    if (lod == 0) {
+        switch (s.profile) {
+            case ProcSweepDesc::Profile::BoxDeck:   return segs * (s.barrier_h > 0.001f ? 28u : 20u);
+            case ProcSweepDesc::Profile::UGuideway: return segs * 34u;
+            case ProcSweepDesc::Profile::Skybridge: return segs * (s.roof_h > 0.005f ? 30u : 20u);
+            case ProcSweepDesc::Profile::Wall:      return segs * 6u + 4u;
+            case ProcSweepDesc::Profile::Sidewalk:  return segs * 6u;
+        }
+    }
+    if (lod == 1) return ((segs + 1u) / 2u) * 8u;
+    return ((segs + 3u) / 4u) * 6u;
+}
+
+} // namespace
+
+void compute_building_obb_and_center(ProcBuildingDesc& b) {
+    b.poly_xz = clean_poly_xz(b.poly_xz);
+    const size_t n = b.poly_xz.size();
+    if (n < 3u) {
+        b.center_xz = {0.0f, 0.0f};
+        return;
+    }
+    float sx = 0.0f, sz = 0.0f;
+    for (const Vec2& p : b.poly_xz) {
+        sx += p.x;
+        sz += p.y;
+    }
+    b.center_xz = {sx / static_cast<float>(n), sz / static_cast<float>(n)};
+
+    float best_area = 1e30f;
+    const size_t step = std::max<size_t>(1u, n / 12u);
+    for (size_t i = 0u; i < n; i += step) {
+        const Vec2& a = b.poly_xz[i];
+        const Vec2& c = b.poly_xz[(i + 1u) % n];
+        const float ex = c.x - a.x;
+        const float ez = c.y - a.y;
+        const float elen = std::hypot(ex, ez);
+        if (elen < 1e-5f) continue;
+        const float ux = ex / elen, uz = ez / elen;
+        const float vx = -uz, vz = ux;
+        float mn_u = 1e30f, mx_u = -1e30f, mn_v = 1e30f, mx_v = -1e30f;
+        for (const Vec2& p : b.poly_xz) {
+            const float du = p.x * ux + p.y * uz;
+            const float dv = p.x * vx + p.y * vz;
+            mn_u = std::min(mn_u, du); mx_u = std::max(mx_u, du);
+            mn_v = std::min(mn_v, dv); mx_v = std::max(mx_v, dv);
+        }
+        const float area = (mx_u - mn_u) * (mx_v - mn_v);
+        if (area < best_area) {
+            best_area = area;
+            b.obb_xz[0] = {mn_u * ux + mn_v * vx, mn_u * uz + mn_v * vz};
+            b.obb_xz[1] = {mx_u * ux + mn_v * vx, mx_u * uz + mn_v * vz};
+            b.obb_xz[2] = {mx_u * ux + mx_v * vx, mx_u * uz + mx_v * vz};
+            b.obb_xz[3] = {mn_u * ux + mx_v * vx, mn_u * uz + mx_v * vz};
+        }
+    }
+    if (best_area >= 1e29f) {
+        float mnx = 1e30f, mxx = -1e30f, mnz = 1e30f, mxz = -1e30f;
+        for (const Vec2& p : b.poly_xz) {
+            mnx = std::min(mnx, p.x); mxx = std::max(mxx, p.x);
+            mnz = std::min(mnz, p.y); mxz = std::max(mxz, p.y);
+        }
+        b.obb_xz[0] = {mnx, mnz};
+        b.obb_xz[1] = {mxx, mnz};
+        b.obb_xz[2] = {mxx, mxz};
+        b.obb_xz[3] = {mnx, mxz};
+    }
+    float obb_area = 0.0f;
+    for (int i = 0; i < 4; ++i) {
+        const Vec2& a = b.obb_xz[i];
+        const Vec2& c = b.obb_xz[(i + 1) & 3];
+        obb_area += a.x * c.y - c.x * a.y;
+    }
+    if (obb_area > 0.0f) {
+        std::swap(b.obb_xz[1], b.obb_xz[3]);
+    }
+}
+
+void compute_sweep_bounds(ProcSweepDesc& s) {
+    if (s.pts.empty()) {
+        s.center_xz = {0.0f, 0.0f};
+        s.bound_r = 0.0f;
+        return;
+    }
+    float mnx = 1e30f, mxx = -1e30f, mnz = 1e30f, mxz = -1e30f;
+    for (const Vec3& p : s.pts) {
+        mnx = std::min(mnx, p.x); mxx = std::max(mxx, p.x);
+        mnz = std::min(mnz, p.z); mxz = std::max(mxz, p.z);
+    }
+    s.center_xz = {0.5f * (mnx + mxx), 0.5f * (mnz + mxz)};
+    s.bound_r = 0.5f * std::hypot(mxx - mnx, mxz - mnz) + s.width * 0.5f;
+}
+
+void generate_proc_building(std::vector<GpuTriangle>& out, const ProcBuildingDesc& b, int lod) {
+    const float h = b.y_top - b.y_base;
+    if (h <= 0.005f) return;
+    if (lod >= 2 || (lod == 1 && h < 0.24f) || b.poly_xz.size() < 3u) {
+        emit_obb_prism(out, b);
+        return;
+    }
+    const auto& pts = b.poly_xz;
+    const size_t n = pts.size();
+    const float sv = std::max(0.35f, h / std::max(0.05f, b.uv_v));
+    const float uvs = std::max(0.05f, b.uv_u);
+    for (size_t i = 0u; i < n; ++i) {
+        const Vec2& a = pts[i];
+        const Vec2& c = pts[(i + 1u) % n];
+        const float elen = std::hypot(c.x - a.x, c.y - a.y);
+        if (elen < 1e-4f) continue;
+        const float su = std::max(0.25f, elen / uvs);
+        emit_quad(out, b.wall_mat,
+                  {a.x, b.y_base, a.y}, {c.x, b.y_base, c.y},
+                  {c.x, b.y_top, c.y}, {a.x, b.y_top, a.y},
+                  {0.0f, 0.0f}, {su, 0.0f}, {su, sv}, {0.0f, sv});
+    }
+
+    if (lod == 0 && b.roof_shape != 0u && n >= 3u) {
+        const float peak_h = (b.roof_shape == 3u) ? std::min(h * 0.35f, 0.22f) : std::min(h * 0.25f, 0.14f);
+        const Vec3 apex{b.center_xz.x, b.y_top + peak_h, b.center_xz.y};
+        for (size_t i = 0u; i < n; ++i) {
+            const Vec2& a = pts[i];
+            const Vec2& c = pts[(i + 1u) % n];
+            emit_tri(out, b.roof_mat, {a.x, b.y_top, a.y}, {c.x, b.y_top, c.y}, apex, {0, 0}, {1, 0}, {0.5f, 1.0f});
+        }
+    } else {
+        std::vector<int> tris;
+        triangulate_ccw_xz(pts, tris);
+        for (size_t i = 0u; i + 2u < tris.size(); i += 3u) {
+            const Vec2& a = pts[static_cast<size_t>(tris[i])];
+            const Vec2& c = pts[static_cast<size_t>(tris[i + 1u])];
+            const Vec2& d = pts[static_cast<size_t>(tris[i + 2u])];
+            emit_tri(out, b.roof_mat,
+                     {a.x, b.y_top, a.y}, {c.x, b.y_top, c.y}, {d.x, b.y_top, d.y},
+                     {a.x * 0.25f, a.y * 0.25f}, {c.x * 0.25f, c.y * 0.25f}, {d.x * 0.25f, d.y * 0.25f});
+        }
+        if ((b.flags & 2u) != 0u) {
+            for (size_t i = 0u; i + 2u < tris.size(); i += 3u) {
+                const Vec2& a = pts[static_cast<size_t>(tris[i])];
+                const Vec2& c = pts[static_cast<size_t>(tris[i + 1u])];
+                const Vec2& d = pts[static_cast<size_t>(tris[i + 2u])];
+                emit_tri(out, b.roof_mat,
+                         {a.x, b.y_base, a.y}, {d.x, b.y_base, d.y}, {c.x, b.y_base, c.y},
+                         {a.x * 0.25f, a.y * 0.25f}, {d.x * 0.25f, d.y * 0.25f}, {c.x * 0.25f, c.y * 0.25f});
+            }
+        }
+    }
+
+    if (lod == 0 && (b.flags & 1u) != 0u && h >= 0.26f && n >= 4u) {
+        float mnx = 1e30f, mxx = -1e30f, mnz = 1e30f, mxz = -1e30f;
+        for (const Vec2& p : pts) {
+            mnx = std::min(mnx, p.x); mxx = std::max(mxx, p.x);
+            mnz = std::min(mnz, p.y); mxz = std::max(mxz, p.y);
+        }
+        const float sx = mxx - mnx, sz = mxz - mnz;
+        if (sx >= 0.14f && sz >= 0.14f) {
+            const float hx = std::min(0.28f, sx * 0.24f);
+            const float hz = std::min(0.28f, sz * 0.24f);
+            const float ch = std::min(0.08f, h * 0.12f);
+            emit_box_local(out, b.roof_mat,
+                           b.center_xz.x - hx, b.center_xz.x + hx,
+                           b.y_top, b.y_top + ch,
+                           b.center_xz.y - hz, b.center_xz.y + hz);
+        }
+    }
+}
+
+void generate_proc_sweep_lod(Scene& scene, const ProcSweepDesc& desc, int lod) {
+    if (lod <= 0) {
+        generate_proc_sweep(scene, desc);
+        return;
+    }
+    const size_t stride = (lod == 1) ? 2u : 4u;
+    const std::vector<Vec3> pts = simplify_stride(desc.pts, stride);
+    if (pts.size() < 2u || desc.width <= 1e-4f) return;
+    std::vector<Vec2> miter;
+    std::vector<float> s_cum;
+    compute_miter_and_s(pts, miter, s_cum);
+    if (s_cum.back() < 0.005f) return;
+
+    const size_t n = pts.size();
+    const float hw = desc.width * 0.5f;
+    const float d = std::max(0.006f, desc.depth);
+    std::vector<Vec3> lt(n), rt(n), lb(n), rb(n);
+    const float top_off = (desc.profile == ProcSweepDesc::Profile::Wall) ? desc.wall_h : 0.0f;
+    const float bot_off = (desc.profile == ProcSweepDesc::Profile::Wall) ? -d : -d;
+    const int side_mat = (desc.profile == ProcSweepDesc::Profile::Sidewalk) ? desc.mat_parapet : desc.mat_side;
+    for (size_t i = 0u; i < n; ++i) {
+        lt[i] = {pts[i].x - miter[i].x * hw, pts[i].y + top_off, pts[i].z - miter[i].y * hw};
+        rt[i] = {pts[i].x + miter[i].x * hw, pts[i].y + top_off, pts[i].z + miter[i].y * hw};
+        lb[i] = {pts[i].x - miter[i].x * hw, pts[i].y + bot_off, pts[i].z - miter[i].y * hw};
+        rb[i] = {pts[i].x + miter[i].x * hw, pts[i].y + bot_off, pts[i].z + miter[i].y * hw};
+    }
+    auto& tris = scene.triangles;
+    emit_ribbon(tris, desc.mat_top, lt, rt, s_cum, kUvMin, kUvMax, desc.uv_v, false);
+    emit_ribbon(tris, side_mat, lb, lt, s_cum, 0.0f, 1.0f, 4.0f, false);
+    emit_ribbon(tris, side_mat, rt, rb, s_cum, 0.0f, 1.0f, 4.0f, false);
+    if (lod == 1 && desc.profile != ProcSweepDesc::Profile::Wall) {
+        emit_ribbon(tris, side_mat, lb, rb, s_cum, 0.0f, 1.0f, 3.0f, true);
+    }
+    scene.dirty = true;
+}
+
+void generate_proc_pillar_lod(Scene& scene, const ProcPillarDesc& desc, ProcBlasCache& cache, int lod) {
+    if (lod <= 0) {
+        generate_proc_pillar(scene, desc, cache);
+        return;
+    }
+    // Degraded far pier: compact 4-sided box shaft + cap beam (~3.5x fewer BLAS triangles).
+    const float h_q = std::clamp(std::round(desc.height / 0.020f) * 0.020f, 0.020f, 0.28f);
+    const float w_q = std::clamp(std::round(desc.cap_w / 0.030f) * 0.030f, 0.020f, 0.26f);
+    char key_buf[96];
+    std::snprintf(key_buf, sizeof(key_buf), "L1|%d|%d|%d|%d|%d",
+                  static_cast<int>(desc.style),
+                  static_cast<int>(std::round(h_q * 1000.0f)),
+                  static_cast<int>(std::round(w_q * 1000.0f)),
+                  desc.mat_main, desc.mat_trim);
+    const std::string key(key_buf);
+    int blas_idx = -1;
+    if (const auto it = cache.pillar_blas.find(key); it != cache.pillar_blas.end()) {
+        blas_idx = it->second;
+    } else {
+        Scene::BlasMesh bm{};
+        const float hw = w_q * 0.5f;
+        const float sw = std::clamp(w_q * 0.14f, 0.004f, 0.013f);
+        emit_box_local(bm.triangles, desc.mat_main, -hw, hw, -0.010f, 0.0f, -0.010f, 0.010f);
+        if (desc.style == ProcPillarDesc::Style::Portal) {
+            for (float s : {-1.0f, 1.0f}) {
+                const float cx = s * w_q * 0.38f;
+                emit_box_local(bm.triangles, desc.mat_main, cx - sw, cx + sw, -h_q, -0.010f, -sw, sw);
+            }
+        } else {
+            emit_box_local(bm.triangles, desc.mat_main, -sw, sw, -h_q, -0.010f, -sw, sw);
+        }
+        compute_bbox_local(bm);
+        blas_idx = static_cast<int>(scene.blas_meshes.size());
+        scene.blas_meshes.push_back(std::move(bm));
+        cache.pillar_blas[key] = blas_idx;
+    }
+    scene.pending_instances.push_back(Scene::PendingInstance{
+        .blas_index = blas_idx,
+        .pos = desc.top_pos,
+        .scale = 1.0f,
+        .rot_y_deg = desc.rot_y_deg,
+        .mat_override = -1,
+    });
+    scene.dirty = true;
+}
+
+void generate_proc_station_lod(Scene& scene, const ProcStationDesc& desc, ProcBlasCache& cache, int lod) {
+    if (lod <= 0) {
+        generate_proc_station(scene, desc, cache);
+        return;
+    }
+    // Degraded far station: clean glass box + canopy roof + accent fascia + 2 box piers.
+    const float len_q = std::clamp(std::round(desc.length / 0.20f) * 0.20f, 0.60f, 1.20f);
+    const float wid_q = std::clamp(std::round(desc.width / 0.04f) * 0.04f, 0.18f, 0.28f);
+    const float dh_q = std::clamp(std::round(desc.deck_h / 0.02f) * 0.02f, 0.08f, 0.16f);
+    char key_buf[128];
+    std::snprintf(key_buf, sizeof(key_buf), "L1|%d|%d|%d|%d|%d|%d|%d",
+                  static_cast<int>(std::round(len_q * 100.0f)),
+                  static_cast<int>(std::round(wid_q * 100.0f)),
+                  static_cast<int>(std::round(dh_q * 100.0f)),
+                  desc.mat_side, desc.mat_glass, desc.mat_roof, desc.mat_accent);
+    const std::string key(key_buf);
+    int blas_idx = -1;
+    if (const auto it = cache.station_blas.find(key); it != cache.station_blas.end()) {
+        blas_idx = it->second;
+    } else {
+        Scene::BlasMesh bm{};
+        const float hl = len_q * 0.5f;
+        const float hw = wid_q * 0.5f;
+        const float conc_y = std::max(0.040f, dh_q - 0.042f);
+        const float roof_y = dh_q + 0.056f;
+        for (float zf : {-0.32f, 0.32f}) {
+            emit_box_local(bm.triangles, desc.mat_side, -hw * 0.45f, hw * 0.45f, -0.025f, conc_y, len_q * zf - 0.015f, len_q * zf + 0.015f);
+        }
+        emit_box_local(bm.triangles, desc.mat_glass, -hw * 0.94f, hw * 0.94f, conc_y, roof_y, -hl * 0.96f, hl * 0.96f);
+        emit_box_local(bm.triangles, desc.mat_roof, -hw - 0.016f, hw + 0.016f, roof_y, roof_y + 0.006f, -hl - 0.012f, hl + 0.012f);
+        emit_box_local(bm.triangles, desc.mat_accent, -hw - 0.018f, hw + 0.018f, roof_y - 0.002f, roof_y + 0.005f, -hl - 0.013f, hl + 0.013f);
+        compute_bbox_local(bm);
+        blas_idx = static_cast<int>(scene.blas_meshes.size());
+        scene.blas_meshes.push_back(std::move(bm));
+        cache.station_blas[key] = blas_idx;
+    }
+    scene.pending_instances.push_back(Scene::PendingInstance{
+        .blas_index = blas_idx,
+        .pos = desc.ground_pos,
+        .scale = 1.0f,
+        .rot_y_deg = desc.rot_y_deg,
+        .mat_override = -1,
+    });
+    scene.dirty = true;
+}
+
+void generate_proc_terrain_dem(Scene& scene, const ProcTerrainDemDesc& desc, Vec2 cam_xz) {
+    if (!desc.enabled || scene.ground_rtg_bytes.size() < sizeof(RtgHeader)) return;
+    RtgHeader hdr{};
+    std::memcpy(&hdr, scene.ground_rtg_bytes.data(), sizeof(RtgHeader));
+    if (std::memcmp(hdr.magic, "RTG1", 4) != 0 || hdr.dem_nx < 2u || hdr.dem_nz < 2u ||
+        hdr.x1 <= hdr.x0 || hdr.z1 <= hdr.z0) {
+        return;
+    }
+    const size_t dem_bytes_need = static_cast<size_t>(hdr.dem_nx) * static_cast<size_t>(hdr.dem_nz) * 2u;
+    const std::span<const uint8_t> comp_span(scene.ground_rtg_bytes.data() + sizeof(RtgHeader),
+                                             scene.ground_rtg_bytes.size() - sizeof(RtgHeader));
+    std::vector<uint8_t> raw_buf;
+    std::span<const uint8_t> payload;
+    if ((hdr.flags & 1u) != 0u) {
+        if (!inflate_zlib(comp_span, raw_buf, static_cast<size_t>(hdr.payload_raw_size))) return;
+        payload = raw_buf;
+    } else {
+        payload = comp_span;
+    }
+    if (payload.size() < dem_bytes_need) return;
+
+    auto sample_dem = [&](float x, float z) noexcept -> float {
+        const float fx = clampf((x - hdr.x0) / (hdr.x1 - hdr.x0), 0.0f, 1.0f) * static_cast<float>(hdr.dem_nx - 1u);
+        const float fz = clampf((z - hdr.z0) / (hdr.z1 - hdr.z0), 0.0f, 1.0f) * static_cast<float>(hdr.dem_nz - 1u);
+        const uint32_t i0 = std::min(static_cast<uint32_t>(fx), hdr.dem_nx - 2u);
+        const uint32_t j0 = std::min(static_cast<uint32_t>(fz), hdr.dem_nz - 2u);
+        const float tx = fx - static_cast<float>(i0);
+        const float tz = fz - static_cast<float>(j0);
+        auto load_dm = [&](uint32_t ix, uint32_t iz) noexcept -> float {
+            const size_t off = (static_cast<size_t>(iz) * static_cast<size_t>(hdr.dem_nx) + static_cast<size_t>(ix)) * 2u;
+            uint16_t dm = 0u;
+            std::memcpy(&dm, payload.data() + off, 2u);
+            return static_cast<float>(dm) * 0.001f;
+        };
+        const float h00 = load_dm(i0, j0);
+        const float h10 = load_dm(i0 + 1u, j0);
+        const float h01 = load_dm(i0, j0 + 1u);
+        const float h11 = load_dm(i0 + 1u, j0 + 1u);
+        return (h00 * (1.0f - tx) + h10 * tx) * (1.0f - tz) + (h01 * (1.0f - tx) + h11 * tx) * tz;
+    };
+
+    const int nx = std::clamp(desc.nx, 16, 256);
+    const int nz = std::clamp(desc.nz, 16, 256);
+    const int mat_idx = (desc.ground_mat >= 0) ? desc.ground_mat : std::max(0, scene.ground_mat_index);
+    const float cam_tx = (cam_xz.x - hdr.x0) / (hdr.x1 - hdr.x0);
+    const float cam_tz = (cam_xz.y - hdr.z0) / (hdr.z1 - hdr.z0);
+    const float warp_str = 0.55f;
+
+    std::vector<float> xs(static_cast<size_t>(nx + 1)), zs(static_cast<size_t>(nz + 1));
+    std::vector<float> fxs(static_cast<size_t>(nx + 1)), fzs(static_cast<size_t>(nz + 1));
+    for (int ix = 0; ix <= nx; ++ix) {
+        const float t = static_cast<float>(ix) / static_cast<float>(nx);
+        fxs[static_cast<size_t>(ix)] = warp_axis_monotonic(t, cam_tx, warp_str);
+        xs[static_cast<size_t>(ix)] = hdr.x0 + (hdr.x1 - hdr.x0) * fxs[static_cast<size_t>(ix)];
+    }
+    for (int iz = 0; iz <= nz; ++iz) {
+        const float t = static_cast<float>(iz) / static_cast<float>(nz);
+        fzs[static_cast<size_t>(iz)] = warp_axis_monotonic(t, cam_tz, warp_str);
+        zs[static_cast<size_t>(iz)] = hdr.z0 + (hdr.z1 - hdr.z0) * fzs[static_cast<size_t>(iz)];
+    }
+
+    const size_t stride_x = static_cast<size_t>(nx + 1);
+    std::vector<float> hs(static_cast<size_t>(nz + 1) * stride_x);
+    for (int iz = 0; iz <= nz; ++iz) {
+        for (int ix = 0; ix <= nx; ++ix) {
+            hs[static_cast<size_t>(iz) * stride_x + static_cast<size_t>(ix)] =
+                sample_dem(xs[static_cast<size_t>(ix)], zs[static_cast<size_t>(iz)]);
+        }
+    }
+
+    auto& tris = scene.triangles;
+    tris.reserve(tris.size() + static_cast<size_t>(nx) * static_cast<size_t>(nz) * 2u);
+    for (int iz = 0; iz < nz; ++iz) {
+        const float z0 = zs[static_cast<size_t>(iz)];
+        const float z1 = zs[static_cast<size_t>(iz + 1)];
+        const float v0 = 0.999f - 0.998f * fzs[static_cast<size_t>(iz)];
+        const float v1 = 0.999f - 0.998f * fzs[static_cast<size_t>(iz + 1)];
+        for (int ix = 0; ix < nx; ++ix) {
+            const float x0 = xs[static_cast<size_t>(ix)];
+            const float x1 = xs[static_cast<size_t>(ix + 1)];
+            const float u0 = 0.001f + 0.998f * fxs[static_cast<size_t>(ix)];
+            const float u1 = 0.001f + 0.998f * fxs[static_cast<size_t>(ix + 1)];
+            const float h00 = hs[static_cast<size_t>(iz) * stride_x + static_cast<size_t>(ix)];
+            const float h10 = hs[static_cast<size_t>(iz) * stride_x + static_cast<size_t>(ix + 1)];
+            const float h01 = hs[static_cast<size_t>(iz + 1) * stride_x + static_cast<size_t>(ix)];
+            const float h11 = hs[static_cast<size_t>(iz + 1) * stride_x + static_cast<size_t>(ix + 1)];
+            emit_quad(tris, mat_idx,
+                      {x0, h01, z1}, {x1, h11, z1}, {x1, h10, z0}, {x0, h00, z0},
+                      {u0, v1}, {u1, v1}, {u1, v0}, {u0, v0});
+        }
+    }
+}
+
+void rebuild_scene_from_blueprint(Scene& scene, int tri_budget) {
+    if (!scene.blueprint) return;
+    const SceneBlueprint& bp = *scene.blueprint;
+    const Vec3 cam_pos = scene.camera.position();
+    const Vec2 cam_xz{cam_pos.x, cam_pos.z};
+    const int budget = std::max(2000, tri_budget);
+
+    // Precompute building triangle estimates for fast binary-search quality fitting
+    auto bld_lod_for = [&](const ProcBuildingDesc& b, float q) noexcept -> int {
+        const float d = std::hypot(b.center_xz.x - cam_xz.x, b.center_xz.y - cam_xz.y);
+        const float h = b.y_top - b.y_base;
+        if (d <= 4.5f * q) return 0;
+        if (d <= 16.0f * q) return 1;
+        if (d <= 55.0f * q) return (h >= 0.08f) ? 2 : 3;
+        return (h / std::max(d, 0.01f) >= 0.0020f / q) ? 2 : -1;
+    };
+
+    auto est_bld_tris = [&](const ProcBuildingDesc& b, int lod) noexcept -> size_t {
+        if (lod < 0) return 0u;
+        if (lod >= 2 || (lod == 1 && (b.y_top - b.y_base) < 0.24f)) {
+            return ((b.flags & 2u) != 0u) ? 12u : 10u;
+        }
+        const size_t n = std::max<size_t>(3u, b.poly_xz.size());
+        size_t t = n * 2u + (n - 2u);
+        if (lod == 0 && (b.flags & 1u) != 0u && (b.y_top - b.y_base) >= 0.26f) t += 10u;
+        if ((b.flags & 2u) != 0u) t += (n - 2u);
+        return t;
+    };
+
+    auto sweep_lod_for = [&](const ProcSweepDesc& s, float q) noexcept -> int {
+        const float d = dist_to_sweep_xz(s, cam_xz);
+        // Z-fighting rule: thin flush/low elements (sidewalks, low medians) use 3D ONLY near camera!
+        if (s.profile == ProcSweepDesc::Profile::Sidewalk ||
+            (s.profile == ProcSweepDesc::Profile::Wall && s.wall_h <= 0.006f)) {
+            return (d <= 3.4f) ? 0 : -1;
+        }
+        if (s.profile == ProcSweepDesc::Profile::Skybridge && s.width < 0.045f && d > 20.0f * q) {
+            return -1;
+        }
+        if (d <= 6.5f * q) return 0;
+        if (d <= 26.0f * q) return 1;
+        return 2;
+    };
+
+    const size_t base_overhead = bp.base_triangles.size() +
+                                 (bp.terrain_dem.enabled ? static_cast<size_t>(bp.terrain_dem.nx) * static_cast<size_t>(bp.terrain_dem.nz) * 2u : 0u);
+    size_t blas_est = 0u;
+    for (const auto& bm : bp.base_blas_meshes) blas_est += bm.triangles.size();
+
+    auto estimate_total = [&](float q) noexcept -> size_t {
+        size_t tot = base_overhead + blas_est + 6000u; // reserve headroom for procedural pillar/station BLASes
+        for (const auto& b : bp.buildings) {
+            tot += est_bld_tris(b, bld_lod_for(b, q));
+        }
+        for (const auto& s : bp.sweeps) {
+            const int l = sweep_lod_for(s, q);
+            if (l >= 0) tot += est_sweep_tris(s, l);
+        }
+        return tot;
+    };
+
+    // Binary search highest quality multiplier `q` in [0.15, 3.0] fitting inside `tri_budget`
+    float lo = 0.15f, hi = 3.0f;
+    for (int it = 0; it < 8; ++it) {
+        const float mid = 0.5f * (lo + hi);
+        if (estimate_total(mid) <= static_cast<size_t>(budget)) {
+            lo = mid;
+        } else {
+            hi = mid;
+        }
+    }
+    const float q = lo;
+
+    // Reset live geometry while keeping immutable `scene.blueprint` intact
+    scene.triangles = bp.base_triangles;
+    scene.blas_meshes = bp.base_blas_meshes;
+    scene.pending_instances.clear();
+    scene.instances.clear();
+    scene.tlas_root = -1;
+
+    LodStats st{};
+    st.quality_scale = q;
+    st.tri_budget = budget;
+
+    // 1. Adaptive warped DEM terrain
+    if (bp.terrain_dem.enabled) {
+        generate_proc_terrain_dem(scene, bp.terrain_dem, cam_xz);
+    }
+
+    // 2. Multi-threaded building extrusion across all 4 distance LODs
+    const size_t nb = bp.buildings.size();
+    std::vector<int> bld_lods(nb, -1);
+    for (size_t i = 0u; i < nb; ++i) {
+        const int l = bld_lod_for(bp.buildings[i], q);
+        bld_lods[i] = l;
+        if (l == 0) ++st.bld_lod0;
+        else if (l == 1) ++st.bld_lod1;
+        else if (l == 2) ++st.bld_lod2;
+        else if (l == 3) ++st.bld_lod3;
+        else ++st.bld_culled;
+    }
+    if (nb > 0u) {
+        unsigned int nth = std::thread::hardware_concurrency();
+        if (nth == 0u) nth = 4u;
+        const size_t workers = std::min<size_t>(nth, std::max<size_t>(1u, nb / 512u));
+        std::vector<std::vector<GpuTriangle>> buckets(workers);
+        const size_t chunk = (nb + workers - 1u) / workers;
+        auto run_chunk = [&](size_t wi) {
+            const size_t b0 = wi * chunk;
+            const size_t b1 = std::min(nb, b0 + chunk);
+            auto& out = buckets[wi];
+            out.reserve((b1 - b0) * 12u);
+            for (size_t i = b0; i < b1; ++i) {
+                if (bld_lods[i] >= 0) {
+                    generate_proc_building(out, bp.buildings[i], bld_lods[i]);
+                }
+            }
+        };
+        if (workers > 1u) {
+            std::vector<std::thread> ths;
+            ths.reserve(workers - 1u);
+            for (size_t wi = 1u; wi < workers; ++wi) ths.emplace_back(run_chunk, wi);
+            run_chunk(0u);
+            for (auto& th : ths) th.join();
+        } else {
+            run_chunk(0u);
+        }
+        size_t add_tris = 0u;
+        for (const auto& bk : buckets) add_tris += bk.size();
+        scene.triangles.reserve(scene.triangles.size() + add_tris);
+        for (const auto& bk : buckets) {
+            scene.triangles.insert(scene.triangles.end(), bk.begin(), bk.end());
+        }
+    }
+
+    // 3. Sweeps with z-fighting texture fallback & LOD 0/1/2
+    for (const auto& s : bp.sweeps) {
+        const int l = sweep_lod_for(s, q);
+        if (l < 0) {
+            ++st.sweep_tex_only;
+            continue;
+        }
+        if (l == 0) ++st.sweep_lod0;
+        else if (l == 1) ++st.sweep_lod1;
+        else ++st.sweep_lod2;
+        generate_proc_sweep_lod(scene, s, l);
+    }
+
+    // 4. Variable-height piers & elevated station halls (degraded box BLASes at distance)
+    ProcBlasCache proc_cache;
+    for (const auto& p : bp.pillars) {
+        const float d = std::hypot(p.top_pos.x - cam_xz.x, p.top_pos.z - cam_xz.y);
+        if (p.style == ProcPillarDesc::Style::Column && d > 14.0f * q) {
+            ++st.inst_culled;
+            continue;
+        }
+        if (d > 48.0f * q) {
+            ++st.inst_culled;
+            continue;
+        }
+        const int plod = (d <= 6.5f * q) ? 0 : 1;
+        generate_proc_pillar_lod(scene, p, proc_cache, plod);
+        ++st.inst_active;
+    }
+    for (const auto& station : bp.stations) {
+        const float d = std::hypot(station.ground_pos.x - cam_xz.x, station.ground_pos.z - cam_xz.y);
+        const int slod = (d <= 12.0f * q) ? 0 : 1;
+        generate_proc_station_lod(scene, station, proc_cache, slod);
+        ++st.inst_active;
+    }
+
+    // 5. Angular-size culling on reusable OBJ prop instances (small props disappear when < 0.0022 rad)
+    std::vector<float> blas_diag(bp.base_blas_meshes.size(), 0.05f);
+    for (size_t bi = 0u; bi < bp.base_blas_meshes.size(); ++bi) {
+        const auto& bm = bp.base_blas_meshes[bi];
+        blas_diag[bi] = std::max(0.01f, length(bm.bmax - bm.bmin));
+    }
+    const float ang_thresh = 0.0022f / q;
+    for (const auto& pi : bp.prop_instances) {
+        if (pi.blas_index < 0 || static_cast<size_t>(pi.blas_index) >= blas_diag.size()) continue;
+        const float d = std::max(0.01f, length(pi.pos - cam_pos));
+        const float ang = (blas_diag[static_cast<size_t>(pi.blas_index)] * pi.scale) / d;
+        if (ang < ang_thresh) {
+            ++st.inst_culled;
+            continue;
+        }
+        scene.pending_instances.push_back(pi);
+        ++st.inst_active;
+    }
+
+    // Consume staging vectors only; `scene.blueprint` keeps master copies intact!
+    scene.rebuild_acceleration(true);
+    st.total_tris = scene.triangles.size();
+    scene.lod_stats = st;
 }
 
 } // namespace rt

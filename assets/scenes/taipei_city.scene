@@ -8,22 +8,23 @@ sun -0.82 0.38 -0.43
 haze 0.0014
 sun_direct 3.2
 
-mesh ../taipei/terrain.obj
+mtllib ../taipei/taipei_city.mtl
+terrain_dem nx 112 nz 140 mat taipei_ground
 mesh ../taipei/rivers.obj
 mesh ../taipei/bridges.obj
 mesh ../taipei/landmarks.obj
 include ../taipei/elevated_structures.scene
 mesh ../taipei/street_detail.obj
 include ../taipei/street_instances.scene
-mesh ../taipei/districts/zhongzheng.obj
-mesh ../taipei/districts/datong.obj
-mesh ../taipei/districts/zhongshan.obj
-mesh ../taipei/districts/songshan.obj
-mesh ../taipei/districts/daan.obj
-mesh ../taipei/districts/wanhua.obj
-mesh ../taipei/districts/xinyi.obj
-mesh ../taipei/districts/shilin.obj
-mesh ../taipei/districts/beitou.obj
-mesh ../taipei/districts/neihu.obj
-mesh ../taipei/districts/nangang.obj
-mesh ../taipei/districts/wenshan.obj
+include ../taipei/districts/zhongzheng.scene
+include ../taipei/districts/datong.scene
+include ../taipei/districts/zhongshan.scene
+include ../taipei/districts/songshan.scene
+include ../taipei/districts/daan.scene
+include ../taipei/districts/wanhua.scene
+include ../taipei/districts/xinyi.scene
+include ../taipei/districts/shilin.scene
+include ../taipei/districts/beitou.scene
+include ../taipei/districts/neihu.scene
+include ../taipei/districts/nangang.scene
+include ../taipei/districts/wenshan.scene

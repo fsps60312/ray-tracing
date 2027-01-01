@@ -25,13 +25,13 @@ See [docs/DATA_LICENSES.md](../../docs/DATA_LICENSES.md) for ODbL v1.0 / OGDL v1
 | `road_network.py` | Extracts city-wide merged surface OSM road graph (`2,695` intersections across 12 districts) & apron records for prop placement (surface roads baked into `RTG1` terrain texture) |
 | `elevated_structures.py` | Generates compact parametric `elevated_structures.scene` (`sweep`, `pillar`, `station` directives for C++ `proc_mesh.cpp`): elevated expressways + sound barriers, dual-track MRT viaducts + elevated stations, Xinyi skywalks, river floodwalls, medians & 3D `15 cm` raised sidewalks |
 | `street_config.json` | Version-controlled JSON v4 generic city-wide Taiwanese streetscape rules (ZERO `focus_intersections` / ZERO hardcoded prop coordinates) + `camera_hint_seeds` & riverside promenades |
-| `street_detail.py` | 100% generic city-wide TLAS/BLAS `instance` populator using `O(1)` spatial hashes grounded directly on `terrain.obj` across all 12 districts |
+| `street_detail.py` | 100% generic city-wide TLAS/BLAS `instance` populator using `O(1)` spatial hashes grounded directly on the DEM across all 12 districts |
 | `fetch_open_data.py` | Parallel mirror-locked Overpass API (`--elevated-only`, `--roads-only`, `--mode full`) + 8-thread Mapzen Terrarium `z=12` DEM downloader into `data/taipei/` (gitignored) |
-| `build_city.py` | Parallel modular builder (`--profile showcase\|full`) generating `taipei_ground.rtg`, `elevated_structures.scene`, `street_instances.scene`, solid-soffit `min_height` skybridges, smooth-normal rippled rivers & 12 district OBJs |
+| `build_city.py` | Parallel modular builder (`--profile showcase\|full`) generating `taipei_ground.rtg`, `elevated_structures.scene`, `street_instances.scene`, parametric `terrain_dem` directive & 12 compact `districts/*.scene` building blueprints |
 
 ## Usage
 ```bash
 make taipei-fetch     # Download OSM data for all 12 districts -> data/taipei/osm/
-make taipei-showcase  # Build compact showcase -> assets/taipei/ & assets/scenes/taipei_city.scene
-make taipei-full      # Build uncapped full city -> build/taipei/
+make taipei-showcase  # Build compact showcase RTB -> assets/taipei/taipei_city.rtb (--tri-budget 550000)
+make taipei-full      # Build full city RTP1 blueprint -> build/taipei/taipei_city.rtp (12.81 MB)
 ```

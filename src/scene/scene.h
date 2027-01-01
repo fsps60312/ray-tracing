@@ -4,6 +4,7 @@
 #include "math/math.h"
 
 #include <cstdint>
+#include <memory>
 #include <optional>
 #include <span>
 #include <string_view>
@@ -106,6 +107,25 @@ struct OrbitCamera {
     [[nodiscard]] GpuCamera compute_gpu_camera(float aspect) const noexcept;
 };
 
+struct SceneBlueprint;
+
+struct LodStats {
+    float quality_scale = 1.0f;
+    int tri_budget = 1500000;
+    size_t total_tris = 0;
+    size_t bld_lod0 = 0;
+    size_t bld_lod1 = 0;
+    size_t bld_lod2 = 0;
+    size_t bld_lod3 = 0;
+    size_t bld_culled = 0;
+    size_t sweep_lod0 = 0;
+    size_t sweep_lod1 = 0;
+    size_t sweep_lod2 = 0;
+    size_t sweep_tex_only = 0;
+    size_t inst_active = 0;
+    size_t inst_culled = 0;
+};
+
 struct Scene {
     std::vector<GpuSphere> spheres;
     std::vector<GpuMaterial> materials;
@@ -154,6 +174,12 @@ struct Scene {
     Vec2 detail_center_xz{1e9f, 1e9f};
     bool detail_dirty = false;
 
+    // Optional on-the-fly parametric blueprint for camera-adaptive multi-level LOD generation
+    std::shared_ptr<SceneBlueprint> blueprint;
+    LodStats lod_stats{};
+    Vec2 lod_center_xz{1e9f, 1e9f};
+    int tri_budget = 1500000;
+
     OrbitCamera camera;
     float sky_intensity = 1.0f;
     float metal_roughness = 0.08f;
@@ -163,7 +189,11 @@ struct Scene {
     bool dirty = true;
 
     void sync_material_params() noexcept;
+    void pack_texture_atlas();
+    void rebuild_acceleration(bool consume_staging = true);
     void finalize();
+    bool rebuild_adaptive_lod(int budget = 0);
+    bool update_adaptive_lod(float move_threshold = 1.2f);
     bool update_ground_detail(int detail_res = 2048);
 };
 

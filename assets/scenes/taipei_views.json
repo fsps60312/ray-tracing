@@ -2,7 +2,7 @@
   "version": 1,
   "description": "Replayable Taipei City multi-location, multi-angle, and multi-lighting render catalog.",
   "defaults": {
-    "scene_file": "build/taipei/taipei_city.rtb",
+    "scene_file": "build/taipei/taipei_city.rtp",
     "fallback_scene_file": "assets/taipei/taipei_city.rtb",
     "width": 800,
     "height": 450,

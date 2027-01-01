@@ -7,6 +7,27 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.14.0] - 2027-01-01
+
+## [0.14.0] - 2027-01-01
+
+### Added
+- **Generic on-the-fly `SceneBlueprint` + multi-LOD procedural geometry (`src/io/proc_mesh.{h,cpp}`, `src/scene/scene.{h,cpp}`):**
+  - Replaced static pre-extruded terrain and district `.obj` meshes with pure-C++23 parametric descriptors (`ProcTerrainDemDesc`, `ProcBuildingDesc`, `ProcSweepDesc`, `ProcPillarDesc`, `ProcStationDesc`, `SceneBlueprint`).
+  - Added multi-level procedural LOD generators:
+    - **Buildings:** pure-C++23 2D ear-clipping triangulator + minimum-area OBB (`compute_building_obb_and_center`), LOD 0 exact footprint + roof/crown, LOD 1 exact tall / OBB short, LOD 2/3 OBB prism.
+    - **Sweeps (`box_deck`, `u_guideway`, `skybridge`, `wall`, `sidewalk`):** LOD 0 full, LOD 1 stride-2 3-face box, LOD 2 stride-4 ribbon; **z-fighting hard cutoff** (`d <= 3.4` / 340 m) drops distant low-profile `Sidewalk` and low `Wall` sweeps into the `RTG1` terrain texture directly.
+    - **Pillars & MRT stations:** quantized BLAS multi-LOD (`hammerhead`/`portal`/`column` LOD 0 8-sided haunched → LOD 1 4-sided box; `station` LOD 0 full ribbed glass hall → LOD 1 clean glass box + canopy + 2 piers).
+    - **Terrain:** watertight monotonic camera-adaptive warped grid (`generate_proc_terrain_dem`) sampled directly from embedded `RTG1` decimeter DEM.
+  - Added **binary-search adaptive `tri_budget` solver** (`q in [0.15, 3.0]`, default `1,500,000`), multi-threaded building extrusion, angular-size prop culling (`diag / d < 0.0022 / q`), and `Scene::update_adaptive_lod()` on camera moves (`--tri-budget N` in `pack_rtb` & `render_cli`, plus interactive **`Tri Budget`** slider `200k–2.3M` in the native UI).
+  - Added `test #14` (`blueprint RTP1+LOD`) in `tests/test_cpu_tracer.cpp` verifying `RTP1` round-trip, z-fight sweep cutoff, prop culling, and adaptive budget scaling (ASan+UBSan clean).
+- **Compact `"RTP1"` v1 binary blueprint format (`src/io/rtp_loader.{h,cpp}`, `tools/compress_rtb.py`, `tools/pack_rtb.cpp`):**
+  - Stores camera/lighting, materials, PNG atlas, `RTG1` vector ground, base hero meshes, reusable prop BLAS meshes, instances, and parametric descriptors in a **144-byte** little-endian header + parallel chunked zlib payload.
+  - **`build/taipei/taipei_city.rtp` dropped from `49.53 MB` (`v0.13.0` `.rtb`) → `12.81 MB` (`3.87×` smaller!)** while keeping all **159,303** buildings, **8,906** sweeps, **18,167** pillars, **61** MRT stations, and **130,920** prop instances.
+  - Updated `tools/taipei/build_city.py` to emit compact parametric `districts/*.scene` (`347K–809K` each) and `terrain_dem` directives, removing obsolete `assets/taipei/terrain.obj`, `assets/taipei/districts/*.obj`, and stray `assets/taipei/roads_3d.obj`.
+- **Refreshed 6 official 512 SPP views from `build/taipei/taipei_city.rtp` (`assets/scenes/taipei_views.json`, `docs/renders/*.png`):**
+  - `taipei_city` (`32.50 s`, `q=0.740`), `taipei_mrt_station` (`81.42 s`, `q=0.495`), `taipei_mrt_viaduct` (`124.16 s`, `q=0.495`), `taipei_street_view` (`60.12 s`, `q=0.573`), `taipei_dazhi_bridge` (`20.62 s`, `q=0.517`), `taipei_xiangshan_twilight` (`25.73 s`, `q=0.651`).
+
 ## [0.13.0] - 2027-01-01
 
 ### Added

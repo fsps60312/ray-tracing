@@ -1,5 +1,6 @@
 #include "scene/scene.h"
 #include "io/ground_gen.h"
+#include "io/proc_mesh.h"
 #include "io/scene_loader.h"
 #include "scene/bvh.h"
 #include "scene/preset_scenes.h"
@@ -104,7 +105,7 @@ void Scene::sync_material_params() noexcept {
     dirty = true;
 }
 
-void Scene::finalize() {
+void Scene::pack_texture_atlas() {
     // 1. Shelf-pack textures into a single RGBA8 atlas with 0.5-texel UV insets
     if (textures.empty()) {
         atlas_width = 1;
@@ -191,7 +192,9 @@ void Scene::finalize() {
             materials[m].params.w = static_cast<float>(flags);
         }
     }
+}
 
+void Scene::rebuild_acceleration(bool consume_staging) {
     // 2. Build static BVH over world-space triangles
     build_bvh(triangles, bvh_nodes);
 
@@ -281,11 +284,42 @@ void Scene::finalize() {
             }
         }
     }
-    blas_meshes.clear();
-    blas_meshes.shrink_to_fit();
-    pending_instances.clear();
-    pending_instances.shrink_to_fit();
+    if (consume_staging) {
+        blas_meshes.clear();
+        blas_meshes.shrink_to_fit();
+        pending_instances.clear();
+        pending_instances.shrink_to_fit();
+    }
     dirty = true;
+}
+
+void Scene::finalize() {
+    pack_texture_atlas();
+    if (blueprint) {
+        rebuild_adaptive_lod(tri_budget);
+    } else {
+        rebuild_acceleration(true);
+    }
+}
+
+bool Scene::rebuild_adaptive_lod(int budget) {
+    if (!blueprint) return false;
+    if (budget > 0) tri_budget = budget;
+    rebuild_scene_from_blueprint(*this, tri_budget);
+    const Vec3 eye = camera.position();
+    lod_center_xz = {eye.x, eye.z};
+    return true;
+}
+
+bool Scene::update_adaptive_lod(float move_threshold) {
+    if (!blueprint) return false;
+    const Vec3 eye = camera.position();
+    const float dx = eye.x - lod_center_xz.x;
+    const float dz = eye.z - lod_center_xz.y;
+    if (dx * dx + dz * dz < move_threshold * move_threshold) {
+        return false;
+    }
+    return rebuild_adaptive_lod(tri_budget);
 }
 
 bool Scene::update_ground_detail(int detail_res) {

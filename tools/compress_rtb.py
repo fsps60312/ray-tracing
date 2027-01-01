@@ -21,6 +21,10 @@ HEADER_FMT = "<4sIII3f4f2f3f2f5I3I2I"
 HEADER_SIZE = struct.calcsize(HEADER_FMT)
 assert HEADER_SIZE == 112
 
+RTP_HEADER_FMT = "<4sIII3f4f2f3f2f9I8Ii"
+RTP_HEADER_SIZE = struct.calcsize(RTP_HEADER_FMT)
+assert RTP_HEADER_SIZE == 144
+
 
 def _compress_chunk(
     mv: memoryview,
@@ -78,8 +82,61 @@ def compress_zlib_parallel(raw: bytes, level: int = 6, workers: int | None = Non
     return b"".join(parts)
 
 
+def compress_rtp(path: pathlib.Path, data: bytes, level: int = 6, workers: int | None = None) -> None:
+    if len(data) < RTP_HEADER_SIZE:
+        raise ValueError(f"RTP file too small: {path}")
+    fields = list(struct.unpack_from(RTP_HEADER_FMT, data, 0))
+    magic, version, flags, payload_raw_size = fields[0], fields[1], fields[2], fields[3]
+    if magic != b"RTP1" or version != 1:
+        raise ValueError(f"Invalid RTP header in {path} (magic={magic!r}, version={version})")
+    if flags & 1:
+        print(f"[compress_rtb] {path} already compressed ({len(data):,} bytes)")
+        return
+    # Indices: 27=atlas_w, 28=atlas_h, 29=atlas_png_size, 30=ground_rtg_size
+    atlas_w, atlas_h, ground_rtg_size = fields[27], fields[28], fields[30]
+    atlas_raw_size = atlas_w * atlas_h * 4
+    off = RTP_HEADER_SIZE
+    atlas_raw = data[off : off + atlas_raw_size]
+    off += atlas_raw_size
+    ground_rtg = data[off : off + ground_rtg_size]
+    off += ground_rtg_size
+    payload_raw = data[off : off + payload_raw_size]
+    if len(atlas_raw) != atlas_raw_size or len(ground_rtg) != ground_rtg_size or len(payload_raw) != payload_raw_size:
+        raise ValueError(f"Truncated RTP file: {path}")
+
+    n_workers = workers if workers is not None else max(1, os.cpu_count() or 1)
+    with ThreadPoolExecutor(max_workers=2) as pool:
+        png_fut = pool.submit(encode_png_rgba, atlas_w, atlas_h, atlas_raw)
+        z_fut = pool.submit(compress_zlib_parallel, payload_raw, level, max(1, n_workers - 1))
+        atlas_png = png_fut.result()
+        payload_z = z_fut.result()
+
+    fields[2] = flags | 1
+    fields[29] = len(atlas_png)
+    new_hdr = struct.pack(RTP_HEADER_FMT, *fields)
+    out = new_hdr + atlas_png + ground_rtg + payload_z
+    fd, tmp_name = tempfile.mkstemp(prefix=".rtp_tmp_", dir=str(path.parent))
+    try:
+        with os.fdopen(fd, "wb") as f:
+            f.write(out)
+        os.replace(tmp_name, path)
+    except Exception:
+        if os.path.exists(tmp_name):
+            os.unlink(tmp_name)
+        raise
+    ratio = 100.0 * len(out) / len(data)
+    print(
+        f"[compress_rtb] {path}: {len(data)/(1024*1024):.2f} MB -> {len(out)/(1024*1024):.2f} MB "
+        f"({ratio:.1f}% | atlas_png={len(atlas_png)/1024:.0f} KB, rtg={len(ground_rtg)/1024:.0f} KB, "
+        f"payload_z={len(payload_z)/(1024*1024):.2f} MB, workers={n_workers})"
+    )
+
+
 def compress_rtb(path: pathlib.Path, level: int = 6, workers: int | None = None) -> None:
     data = path.read_bytes()
+    if len(data) >= 4 and data[:4] == b"RTP1":
+        compress_rtp(path, data, level=level, workers=workers)
+        return
     if len(data) < HEADER_SIZE:
         raise ValueError(f"RTB file too small: {path}")
     fields = list(struct.unpack_from(HEADER_FMT, data, 0))
