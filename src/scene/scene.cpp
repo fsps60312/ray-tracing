@@ -435,11 +435,11 @@ std::optional<GroundDetailRequest> Scene::plan_ground_detail_update(bool draft_o
     int draft_res = 512;
     int fine_res = 2048;
     float move_thresh = 0.65f;
-    if (alt < 0.65f && camera.distance < 6.0f) {
+    if (alt < 0.80f) {
         tier = 0; half_win = 1.4f; draft_res = 512; fine_res = std::min(max_res, 2048); move_thresh = 0.65f;
-    } else if (alt < 3.5f && camera.distance < 18.0f) {
+    } else if (alt < 3.5f) {
         tier = 1; half_win = 4.5f; draft_res = 512; fine_res = std::min(max_res, 1536); move_thresh = 2.0f;
-    } else if (alt < 12.0f && camera.distance < 32.0f) {
+    } else if (alt < 12.0f) {
         tier = 2; half_win = 14.0f; draft_res = 512; fine_res = std::min(max_res, 1024); move_thresh = 6.0f;
     } else {
         if (detail_mat_index != -1) {

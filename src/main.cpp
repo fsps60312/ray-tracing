@@ -153,6 +153,12 @@ int main(int argc, char** argv) {
     }
 
     if (check_shaders_only) {
+        if (scene.ground_mat_index >= 0 && !scene.ground_rtg_bytes.empty()) {
+            const bool gd_ok = scene.update_ground_detail(2048);
+            rt::log_fmt(rt::LogLevel::Info, "ground",
+                        "check-shaders ground detail: updated=%d tier=%d res=%dpx mat=%d",
+                        gd_ok ? 1 : 0, scene.detail_lod_tier, scene.detail_res_current, scene.detail_mat_index);
+        }
         gpu_tracer.render_frame_sparse(scene, 4, 4096, true, false);
         gfx_finish();
         std::string gl_err;
@@ -390,7 +396,8 @@ int main(int argc, char** argv) {
         }
 
         const double idle_s = (last_cam_move_time > 0.0) ? (now - last_cam_move_time) : 10.0;
-        const bool interactive_nav = settings.fast_nav && (last_cam_move_time > 0.0) && (idle_s < 0.16);
+        const bool cam_moving = (last_cam_move_time > 0.0) && (idle_s < 0.16);
+        const bool interactive_nav = settings.fast_nav && cam_moving;
         if (was_navigating && !interactive_nav) {
             reset_all_accum();
         }
@@ -399,6 +406,13 @@ int main(int argc, char** argv) {
         // Poll completed background multi-LOD ground detail & adaptive blueprint LOD results
         if (auto gd_res = async_updater.poll_ground_detail()) {
             scene.apply_ground_detail(gd_res->req, std::move(gd_res->img));
+            rt::log_fmt(rt::LogLevel::Info, "ground",
+                        "Applied ground detail T%d %dpx (half=%.2f center=(%.2f,%.2f) mat=%d)",
+                        scene.detail_lod_tier, scene.detail_res_current,
+                        static_cast<double>(gd_res->req.half_win),
+                        static_cast<double>(gd_res->req.focus_x),
+                        static_cast<double>(gd_res->req.focus_z),
+                        scene.detail_mat_index);
             reset_all_accum();
         }
         if (auto lod_res = async_updater.poll_adaptive_lod()) {
@@ -414,10 +428,11 @@ int main(int argc, char** argv) {
 
         // Schedule non-blocking multi-LOD ground detail (Draft 512px while moving -> Fine when settled)
         if (auto decoded = scene.ensure_rtg_decoded()) {
-            if (interactive_nav || scene.detail_mat_index < 0) {
+            if (cam_moving || scene.detail_mat_index < 0) {
                 if (auto req = scene.plan_ground_detail_update(true, 2048)) {
                     if (req->tier >= 3) {
                         scene.apply_ground_detail(*req, ImageRgba8{});
+                        rt::log_info("ground", "Switched ground detail to T3 (Global)");
                         reset_all_accum();
                     } else if (!async_updater.ground_detail_busy()) {
                         async_updater.submit_ground_detail(decoded, *req);
@@ -427,6 +442,7 @@ int main(int argc, char** argv) {
                 if (auto req = scene.plan_ground_detail_update(false, 2048)) {
                     if (req->tier >= 3) {
                         scene.apply_ground_detail(*req, ImageRgba8{});
+                        rt::log_info("ground", "Switched ground detail to T3 (Global)");
                         reset_all_accum();
                     } else if (!async_updater.ground_detail_busy()) {
                         async_updater.submit_ground_detail(decoded, *req);

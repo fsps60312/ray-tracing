@@ -502,6 +502,14 @@ int main() {
         require(req_t3.has_value() && req_t3->tier == 3,
                 "global overview camera disables local detail overlay (Tier 3)");
 
+        // Flying down to street level via WASD/QE keeps orbit distance=36.0; Tier 0 must still activate!
+        rt_sc->camera.target = {0.0f, 0.12f, 0.0f};
+        rt_sc->camera.pitch = 0.0f;
+        rt_sc->camera.distance = 36.0f;
+        const auto req_fly_t0 = rt_sc->plan_ground_detail_update(false, 2048);
+        require(req_fly_t0.has_value() && req_fly_t0->tier == 0 && req_fly_t0->resolution == 2048,
+                "street-level eye altitude triggers Tier 0 regardless of orbit distance");
+
         // Background AsyncSceneUpdater round-trip + invalidation check
         AsyncSceneUpdater updater;
         updater.submit_ground_detail(decoded, *req_draft);
