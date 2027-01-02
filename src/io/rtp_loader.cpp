@@ -101,6 +101,17 @@ struct DiskConcHdr {
 };
 static_assert(sizeof(DiskConcHdr) == 16);
 
+// Optional trailing "TCUT" chunk for underground tunnel/underpass DEM portal cutouts.
+// Why: Preserves 144 B RtpHeader ABI while storing watertight 2D portal cutout OBBs (<= 512).
+struct DiskTcutHdr {
+    char tag[4]; // "TCUT"
+    uint32_t cutout_count;
+    uint32_t reserved0;
+    uint32_t reserved1;
+};
+static_assert(sizeof(DiskTcutHdr) == 16);
+static_assert(sizeof(TerrainCutoutDesc) == 32);
+
 struct DiskHoleHdr {
     uint32_t building_index;
     float y_floor_rel;
@@ -255,6 +266,16 @@ bool write_rtp_raw(const std::filesystem::path& path, const Scene& scene, std::s
                 };
                 pw.write_pod(dv);
             }
+        }
+    }
+
+    // Optional backward-compatible "TCUT" trailing chunk for tunnel/underpass DEM portal cutouts.
+    if (!bp.terrain_cutouts.empty()) {
+        const uint32_t n_cut = static_cast<uint32_t>(std::min<size_t>(bp.terrain_cutouts.size(), 512u));
+        const DiskTcutHdr th{{'T', 'C', 'U', 'T'}, n_cut, 0u, 0u};
+        pw.write_pod(th);
+        for (uint32_t i = 0u; i < n_cut; ++i) {
+            pw.write_pod(bp.terrain_cutouts[i]);
         }
     }
 
@@ -498,7 +519,7 @@ std::optional<Scene> load_rtp_bytes(std::span<const uint8_t> bytes,
             return std::nullopt;
         }
         auto& s = bp->sweeps[i];
-        s.profile = static_cast<ProcSweepDesc::Profile>(std::min<uint8_t>(sh.profile, 4u));
+        s.profile = static_cast<ProcSweepDesc::Profile>(std::min<uint8_t>(sh.profile, 6u));
         s.width = sh.width;
         s.top_width = sh.top_width;
         s.depth = sh.depth;
@@ -560,81 +581,106 @@ std::optional<Scene> load_rtp_bytes(std::span<const uint8_t> bytes,
         });
     }
 
-    // Optional backward-compatible "CONC" trailing chunk for concave building modifiers
-    if (sizeof(DiskConcHdr) <= r.src.size() - r.pos && std::memcmp(r.src.data() + r.pos, "CONC", 4) == 0) {
-        DiskConcHdr ch{};
-        if (!r.read_pod(ch)) {
-            if (out_error) *out_error = "Corrupt RTP1 CONC header";
-            return std::nullopt;
-        }
-        for (uint32_t i = 0u; i < ch.hole_count; ++i) {
-            DiskHoleHdr dh{};
-            if (!r.read_pod(dh) || dh.building_index >= bp->buildings.size() || !std::isfinite(dh.y_floor_rel)) {
-                if (out_error) *out_error = "Corrupt RTP1 CONC hole";
+    // Optional backward-compatible trailing tagged chunks ("CONC" concave buildings, "TCUT" tunnel DEM cutouts).
+    while (r.src.size() - r.pos >= 4u) {
+        if (std::memcmp(r.src.data() + r.pos, "CONC", 4) == 0) {
+            DiskConcHdr ch{};
+            if (!r.read_pod(ch)) {
+                if (out_error) *out_error = "Corrupt RTP1 CONC header";
                 return std::nullopt;
             }
-            BuildingHoleDesc hd{};
-            hd.y_floor_rel = dh.y_floor_rel;
-            hd.wall_mat = dh.wall_mat;
-            hd.floor_mat = dh.floor_mat;
-            hd.flags = dh.flags;
-            hd.poly_xz.resize(dh.poly_count);
-            if (dh.poly_count > 0u &&
-                !r.read_raw(hd.poly_xz.data(), static_cast<size_t>(dh.poly_count) * sizeof(Vec2))) {
-                if (out_error) *out_error = "Corrupt RTP1 CONC hole polygon";
-                return std::nullopt;
-            }
-            for (const Vec2& p : hd.poly_xz) {
-                if (!std::isfinite(p.x) || !std::isfinite(p.y)) {
-                    if (out_error) *out_error = "Corrupt RTP1 CONC hole vertex";
+            for (uint32_t i = 0u; i < ch.hole_count; ++i) {
+                DiskHoleHdr dh{};
+                if (!r.read_pod(dh) || dh.building_index >= bp->buildings.size() || !std::isfinite(dh.y_floor_rel)) {
+                    if (out_error) *out_error = "Corrupt RTP1 CONC hole";
                     return std::nullopt;
                 }
+                BuildingHoleDesc hd{};
+                hd.y_floor_rel = dh.y_floor_rel;
+                hd.wall_mat = dh.wall_mat;
+                hd.floor_mat = dh.floor_mat;
+                hd.flags = dh.flags;
+                hd.poly_xz.resize(dh.poly_count);
+                if (dh.poly_count > 0u &&
+                    !r.read_raw(hd.poly_xz.data(), static_cast<size_t>(dh.poly_count) * sizeof(Vec2))) {
+                    if (out_error) *out_error = "Corrupt RTP1 CONC hole polygon";
+                    return std::nullopt;
+                }
+                for (const Vec2& p : hd.poly_xz) {
+                    if (!std::isfinite(p.x) || !std::isfinite(p.y)) {
+                        if (out_error) *out_error = "Corrupt RTP1 CONC hole vertex";
+                        return std::nullopt;
+                    }
+                }
+                bp->buildings[dh.building_index].holes.push_back(std::move(hd));
             }
-            bp->buildings[dh.building_index].holes.push_back(std::move(hd));
-        }
-        for (uint32_t i = 0u; i < ch.recess_count; ++i) {
-            DiskRecess dr{};
-            if (!r.read_pod(dr) || dr.building_index >= bp->buildings.size() ||
-                dr.kind >= static_cast<uint8_t>(RecessKind::Count) ||
-                !std::isfinite(dr.u0_frac) || !std::isfinite(dr.u1_frac) ||
-                !std::isfinite(dr.y0_rel) || !std::isfinite(dr.y1_rel) || !std::isfinite(dr.depth)) {
-                if (out_error) *out_error = "Corrupt RTP1 CONC recess";
+            for (uint32_t i = 0u; i < ch.recess_count; ++i) {
+                DiskRecess dr{};
+                if (!r.read_pod(dr) || dr.building_index >= bp->buildings.size() ||
+                    dr.kind >= static_cast<uint8_t>(RecessKind::Count) ||
+                    !std::isfinite(dr.u0_frac) || !std::isfinite(dr.u1_frac) ||
+                    !std::isfinite(dr.y0_rel) || !std::isfinite(dr.y1_rel) || !std::isfinite(dr.depth)) {
+                    if (out_error) *out_error = "Corrupt RTP1 CONC recess";
+                    return std::nullopt;
+                }
+                bp->buildings[dr.building_index].recesses.push_back(BuildingRecessDesc{
+                    .edge_index = dr.edge_index,
+                    .kind = static_cast<RecessKind>(dr.kind),
+                    .flags = dr.flags,
+                    .u0_frac = dr.u0_frac,
+                    .u1_frac = dr.u1_frac,
+                    .y0_rel = dr.y0_rel,
+                    .y1_rel = dr.y1_rel,
+                    .depth = dr.depth,
+                    .interior_mat = dr.interior_mat,
+                    .soffit_mat = dr.soffit_mat,
+                });
+            }
+            for (uint32_t i = 0u; i < ch.void_count; ++i) {
+                DiskThroughVoid dv{};
+                if (!r.read_pod(dv) || dv.building_index >= bp->buildings.size() ||
+                    !std::isfinite(dv.u0_a) || !std::isfinite(dv.u1_a) ||
+                    !std::isfinite(dv.u0_b) || !std::isfinite(dv.u1_b) ||
+                    !std::isfinite(dv.y0_rel) || !std::isfinite(dv.y1_rel)) {
+                    if (out_error) *out_error = "Corrupt RTP1 CONC void";
+                    return std::nullopt;
+                }
+                bp->buildings[dv.building_index].through_voids.push_back(BuildingThroughVoidDesc{
+                    .edge_a = dv.edge_a,
+                    .edge_b = dv.edge_b,
+                    .flags = dv.flags,
+                    .u0_a = dv.u0_a,
+                    .u1_a = dv.u1_a,
+                    .u0_b = dv.u0_b,
+                    .u1_b = dv.u1_b,
+                    .y0_rel = dv.y0_rel,
+                    .y1_rel = dv.y1_rel,
+                    .interior_mat = dv.interior_mat,
+                });
+            }
+        } else if (std::memcmp(r.src.data() + r.pos, "TCUT", 4) == 0) {
+            DiskTcutHdr th{};
+            if (!r.read_pod(th) || th.cutout_count > 512u ||
+                bp->terrain_cutouts.size() + th.cutout_count > 512u) {
+                if (out_error) *out_error = "Corrupt RTP1 TCUT header";
                 return std::nullopt;
             }
-            bp->buildings[dr.building_index].recesses.push_back(BuildingRecessDesc{
-                .edge_index = dr.edge_index,
-                .kind = static_cast<RecessKind>(dr.kind),
-                .flags = dr.flags,
-                .u0_frac = dr.u0_frac,
-                .u1_frac = dr.u1_frac,
-                .y0_rel = dr.y0_rel,
-                .y1_rel = dr.y1_rel,
-                .depth = dr.depth,
-                .interior_mat = dr.interior_mat,
-                .soffit_mat = dr.soffit_mat,
-            });
-        }
-        for (uint32_t i = 0u; i < ch.void_count; ++i) {
-            DiskThroughVoid dv{};
-            if (!r.read_pod(dv) || dv.building_index >= bp->buildings.size() ||
-                !std::isfinite(dv.u0_a) || !std::isfinite(dv.u1_a) ||
-                !std::isfinite(dv.u0_b) || !std::isfinite(dv.u1_b) ||
-                !std::isfinite(dv.y0_rel) || !std::isfinite(dv.y1_rel)) {
-                if (out_error) *out_error = "Corrupt RTP1 CONC void";
-                return std::nullopt;
+            bp->terrain_cutouts.reserve(bp->terrain_cutouts.size() + th.cutout_count);
+            for (uint32_t i = 0u; i < th.cutout_count; ++i) {
+                TerrainCutoutDesc tc{};
+                if (!r.read_pod(tc) ||
+                    !std::isfinite(tc.cx) || !std::isfinite(tc.cz) ||
+                    !std::isfinite(tc.ux) || !std::isfinite(tc.uz) ||
+                    !std::isfinite(tc.hl) || !std::isfinite(tc.hw) ||
+                    !std::isfinite(tc.y_floor) || std::hypot(tc.ux, tc.uz) < 1e-4f ||
+                    tc.hl <= 0.004f || tc.hw <= 0.004f) {
+                    if (out_error) *out_error = "Corrupt RTP1 TCUT cutout";
+                    return std::nullopt;
+                }
+                bp->terrain_cutouts.push_back(tc);
             }
-            bp->buildings[dv.building_index].through_voids.push_back(BuildingThroughVoidDesc{
-                .edge_a = dv.edge_a,
-                .edge_b = dv.edge_b,
-                .flags = dv.flags,
-                .u0_a = dv.u0_a,
-                .u1_a = dv.u1_a,
-                .u0_b = dv.u0_b,
-                .u1_b = dv.u1_b,
-                .y0_rel = dv.y0_rel,
-                .y1_rel = dv.y1_rel,
-                .interior_mat = dv.interior_mat,
-            });
+        } else {
+            break;
         }
     }
 

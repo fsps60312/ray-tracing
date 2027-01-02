@@ -202,6 +202,7 @@ def build_street_detail_obj(
     civic_places: list | None = None,
     concave_by_key: dict[DockKey, BuildingConcavePlan] | None = None,
     concave_by_oid: dict[int, BuildingConcavePlan] | None = None,
+    tunnel_cutouts: list | None = None,
 ) -> tuple[int, int, dict[str, str]]:
     """Populate EVERY upgraded intersection and arterial road city-wide using TLAS/BLAS `instance`s.
 
@@ -280,7 +281,35 @@ def build_street_detail_obj(
                         return True
         return False
 
+    # Spatial hash of open tunnel portal / underpass trough cutouts so taxis/trees/poles never spawn inside troughs
+    tcut_cell = 0.60
+    tcut_grid: dict[tuple[int, int], list[tuple[float, float, float, float, float, float]]] = {}
+    if tunnel_cutouts:
+        for tc in tunnel_cutouts:
+            r_c = math.hypot(tc.hl, tc.hw) + 0.04
+            ent = (tc.cx, tc.cz, tc.ux, tc.uz, tc.hl, tc.hw)
+            for gz in range(int(math.floor((tc.cz - r_c) / tcut_cell)), int(math.floor((tc.cz + r_c) / tcut_cell)) + 1):
+                for gx in range(int(math.floor((tc.cx - r_c) / tcut_cell)), int(math.floor((tc.cx + r_c) / tcut_cell)) + 1):
+                    tcut_grid.setdefault((gx, gz), []).append(ent)
+
+    def in_tunnel_cutout(x: float, z: float, pad: float = 0.020) -> bool:
+        if not tcut_grid:
+            return False
+        bucket = tcut_grid.get((int(math.floor(x / tcut_cell)), int(math.floor(z / tcut_cell))))
+        if not bucket:
+            return False
+        for cx_t, cz_t, ux_t, uz_t, hl_t, hw_t in bucket:
+            dx = x - cx_t
+            dz = z - cz_t
+            along = abs(dx * ux_t + dz * uz_t)
+            lat = abs(-dx * uz_t + dz * ux_t)
+            if along <= hl_t + pad and lat <= hw_t + pad:
+                return True
+        return False
+
     def cam_blocked(x: float, z: float, pad: float = 0.0) -> bool:
+        if in_tunnel_cutout(x, z, max(0.018, pad * 0.6)):
+            return True
         lim = cam_clear_r + pad
         return any(math.hypot(x - ex, z - ez) < lim for ex, ez in cam_eyes)
 

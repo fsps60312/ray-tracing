@@ -71,6 +71,7 @@ from tools.taipei.building_overlap import resolve_building_overlaps
 from tools.taipei.materials import generate_taipei_materials
 from tools.taipei.prop_library import generate_prop_library
 from tools.taipei.road_network import build_city_arterial_roads_obj, build_road_graph
+from tools.taipei.road_topology import TUNNEL_CLEAR_H, RoadTopologyGraph, extract_vehicular_tunnel_plans
 from tools.taipei.street_detail import _make_terrain_mesh_sampler, _point_in_poly_2d, build_street_detail_obj
 
 OSM_DIR = _ROOT / "data" / "taipei" / "osm"
@@ -362,6 +363,56 @@ _SHARED_WATER_BBOX_POLYS: list[tuple[tuple[float, float, float, float], list[tup
 _SHARED_CONCAVE_BY_KEY: dict[DockKey, BuildingConcavePlan] | None = None
 _SHARED_CONCAVE_BY_OID: dict[int, BuildingConcavePlan] | None = None
 _SHARED_DISTRICT_RAW_BLDS: dict[str, list[BuildingFootprint]] | None = None
+_TUNNEL_CLEAR_CELL = 0.60
+_SHARED_TUNNEL_CLEAR_GRID: dict[tuple[int, int], list[tuple[float, float, float, float, float, float]]] | None = None
+
+
+def _build_tunnel_clear_grid(tunnel_plans: list) -> dict[tuple[int, int], list[tuple[float, float, float, float, float, float]]]:
+    """Spatial grid of underground tunnel ceiling heights so building -16 m basement skirts never block tunnels."""
+    grid: dict[tuple[int, int], list[tuple[float, float, float, float, float, float]]] = {}
+    c = _TUNNEL_CLEAR_CELL
+    for tp in tunnel_plans:
+        hw_pad = (tp.width_m * 0.5) * 0.01 + 0.025
+        pts3 = tp.tube_pts3
+        for i in range(len(pts3) - 1):
+            ax, ay, az = pts3[i]
+            bx, by, bz = pts3[i + 1]
+            y_ceil = max(ay, by) + TUNNEL_CLEAR_H + 0.008
+            ent = (ax, az, bx, bz, hw_pad, y_ceil)
+            for gz in range(int(math.floor((min(az, bz) - hw_pad) / c)), int(math.floor((max(az, bz) + hw_pad) / c)) + 1):
+                for gx in range(int(math.floor((min(ax, bx) - hw_pad) / c)), int(math.floor((max(ax, bx) + hw_pad) / c)) + 1):
+                    grid.setdefault((gx, gz), []).append(ent)
+    return grid
+
+
+def _tunnel_ceiling_under_building(
+    pts_xz: list[tuple[float, float]],
+    center_xz: tuple[float, float],
+    grid: dict[tuple[int, int], list[tuple[float, float, float, float, float, float]]] | None,
+) -> float | None:
+    if not grid:
+        return None
+    c = _TUNNEL_CLEAR_CELL
+    xs = [p[0] for p in pts_xz]
+    zs = [p[1] for p in pts_xz]
+    probes = [center_xz, *pts_xz]
+    max_ceil: float | None = None
+    seen: set[int] = set()
+    for gz in range(int(math.floor(min(zs) / c)), int(math.floor(max(zs) / c)) + 1):
+        for gx in range(int(math.floor(min(xs) / c)), int(math.floor(max(xs) / c)) + 1):
+            for ent in grid.get((gx, gz), ()):
+                eid = id(ent)
+                if eid in seen:
+                    continue
+                seen.add(eid)
+                ax, az, bx, bz, hw_pad, y_ceil = ent
+                lim2 = hw_pad * hw_pad
+                for px, pz in probes:
+                    if _pt_seg_dist2_2d(px, pz, ax, az, bx, bz) <= lim2:
+                        if max_ceil is None or y_ceil > max_ceil:
+                            max_ceil = y_ceil
+                        break
+    return max_ceil
 
 _MAJOR_COMMERCIAL_CATS = frozenset({"bank", "supermarket", "retail_3c", "fastfood", "drugstore"})
 _INSTITUTIONAL_ROLES = frozenset({"hospital", "school", "police", "fire_station", "post_library"})
@@ -1035,6 +1086,14 @@ def _build_district_worker(args: tuple[str, str, str]) -> tuple[str, int, int, i
         is_elev_bldg = b.min_height_m > 0.5
         y_base = ground_y + (meters_to_world(b.min_height_m) if is_elev_bldg else -0.16)
         y_top = ground_y + meters_to_world(b.height_m)
+        y_base_shift = 0.0
+        if not is_elev_bldg and _SHARED_TUNNEL_CLEAR_GRID:
+            t_ceil = _tunnel_ceiling_under_building(b.poly_xz, b.center_xz, _SHARED_TUNNEL_CLEAR_GRID)
+            if t_ceil is not None and t_ceil > y_base:
+                if y_top <= t_ceil + 0.015:
+                    continue
+                y_base_shift = t_ceil - y_base
+                y_base = t_ceil
         if y_top <= y_base + 0.005:
             continue
         canon_pts = canonicalize_building_poly_xz(b.poly_xz)
@@ -1042,7 +1101,7 @@ def _build_district_worker(args: tuple[str, str, str]) -> tuple[str, int, int, i
             continue
         recesses: list[ConcaveRecessSpec] = []
         voids: list[ConcaveVoidSpec] = []
-        if b.source != "infill":
+        if b.source != "infill" and y_base_shift == 0.0:
             plan = conc_by_key.get(building_dock_key(b, canon_pts))
             if plan is None and b.osm_id and not is_elev_bldg:
                 cand = conc_by_oid.get(int(b.osm_id))
@@ -1319,7 +1378,7 @@ def main(argv: list[str] | None = None) -> int:
             "civic_places": load_osm_civic_places(OSM_DIR),
             "building_passages": load_osm_building_passages(OSM_DIR),
         },
-        version=3,
+        version=4,
     )
     park_polys = osm_vec["park_polys"]
     water_polys_ctx = osm_vec["water_polys_ctx"]
@@ -1334,13 +1393,14 @@ def main(argv: list[str] | None = None) -> int:
     osm_brands = osm_vec["osm_brands"]
     civic_places = osm_vec["civic_places"]
     building_passages = osm_vec["building_passages"]
+    road_topo = RoadTopologyGraph(roads)
     timer.mark("osm_roads_parks")
 
     rtg_path = out_dir / "taipei_ground.rtg"
     if args.reuse_static and rtg_path.exists():
         print("[taipei] Reusing existing taipei_ground.rtg")
     else:
-        print(f"[taipei] Packing RTG1 vector ground map: {len(park_polys)} parks, {len(roads)} detailed roads, {len(cycleways)} cycleways...")
+        print(f"[taipei] Packing RTG1 vector ground map: {len(park_polys)} parks, {len(roads)} detailed roads ({len(road_topo.surface_pinned_nodes)} pinned OSM nodes), {len(cycleways)} cycleways...")
         write_rtg_ground_map(
             rtg_path,
             terrain,
@@ -1350,6 +1410,7 @@ def main(argv: list[str] | None = None) -> int:
             river_channels=MAJOR_RIVER_CHANNELS,
             dem_size=256,
             cycleways=cycleways,
+            topo=road_topo,
         )
     timer.mark("rtg_pack")
 
@@ -1374,9 +1435,15 @@ def main(argv: list[str] | None = None) -> int:
     timer.mark("landmarks")
     intersections = load_or_build_cache(
         f"road_graph_{args.profile}",
-        [taipei_src_dir / "road_network.py", taipei_src_dir / "loaders.py", *sorted(OSM_DIR.glob("roads_*.json"))],
+        [
+            taipei_src_dir / "road_network.py",
+            taipei_src_dir / "road_topology.py",
+            taipei_src_dir / "loaders.py",
+            OSM_DIR / "taipei_roads_major.json",
+            *sorted(OSM_DIR.glob("roads_*.json")),
+        ],
         lambda: build_road_graph(roads, min_hw_class=2),
-        version=1,
+        version=2,
     )
     timer.mark("road_graph")
     print(f"[taipei] Road graph: {len(intersections)} merged surface intersections across 12 districts")
@@ -1447,10 +1514,13 @@ def main(argv: list[str] | None = None) -> int:
         [
             taipei_src_dir / "building_overlap.py",
             taipei_src_dir / "addresses.py",
+            taipei_src_dir / "brands.py",
             taipei_src_dir / "loaders.py",
             taipei_src_dir / "districts.py",
             ADDR_CSV_PATH,
             *dist_osm_files,
+            *sorted(OSM_DIR.glob("*brand*.json")),
+            *sorted(OSM_DIR.glob("*civic*.json")),
         ],
         _build_resolved_all_blds,
         extra_key=args.profile,
@@ -1498,6 +1568,10 @@ def main(argv: list[str] | None = None) -> int:
     print(f"[taipei] Concave city plan (Phases 2–4): {conc_plan_stats}")
     timer.mark("building_ctx")
 
+    # Precompute vehicular tunnel plans ONCE (SSOT for elevated_structures, street_detail, and building foundation clearance)
+    tunnel_plans = extract_vehicular_tunnel_plans(road_topo, mesh_y)
+    all_tunnel_cutouts = [tc for tp in tunnel_plans for tc in tp.cutouts]
+
     # Precompute likely median bus-island station coords so raised concrete medians leave clean cutouts
     bus_island_zones = [n.pos_xz for n in bus_stations]
     bus_island_zones.extend(n.pos_xz for n in bus_stops if n.has_shelter)
@@ -1505,11 +1579,15 @@ def main(argv: list[str] | None = None) -> int:
         out_dir, roads, elevated_rails, skybridges, floodwalls, upgraded_aprons, mesh_y, args.profile,
         mrt_stations=mrt_stations, bus_island_zones=bus_island_zones,
         skybridge_docks=docks_by_sb_end,
+        topo=road_topo,
+        tunnel_plans=tunnel_plans,
     )
     timer.mark("elevated")
     print(
-        f"[taipei] Elevated structures (proc_mesh): "
-        f"expressways={elev_stats['expressway_sweeps']}, mrt={elev_stats['mrt_sweeps']} (stations={elev_stats['mrt_stations']}), "
+        f"[taipei] Elevated & tunnel structures (proc_mesh): "
+        f"expressways={elev_stats['expressway_sweeps']} (ramps={elev_stats['elevated_ramps']}), "
+        f"tunnels={elev_stats['tunnel_tubes']} (troughs={elev_stats['underpass_troughs']}, cutouts={elev_stats['terrain_cutouts']}), "
+        f"mrt={elev_stats['mrt_sweeps']} (stations={elev_stats['mrt_stations']}), "
         f"skybridges={elev_stats['skybridge_sweeps']} (docked={elev_stats.get('skybridges_docked', 0)}), floodwalls={elev_stats['floodwall_sweeps']}, "
         f"medians={elev_stats['median_sweeps']}, sidewalks_3d={elev_stats['sidewalk_sweeps']}, pillars={elev_stats['pillars']}"
     )
@@ -1530,6 +1608,7 @@ def main(argv: list[str] | None = None) -> int:
             civic_places=civic_places,
             concave_by_key=concave_by_key,
             concave_by_oid=concave_by_oid,
+            tunnel_cutouts=all_tunnel_cutouts,
         )
     timer.mark("street_detail")
     print(f"[taipei] Context: terrain={t_tris} tri, rivers={r_tris} tri, bridges={b_tris} tri, landmarks={l_tris} tri, intersections={len(upgraded_aprons)}, floodwalls_obj={s_tris} tri (+{s_inst} TLAS/BLAS prop instances)")
@@ -1548,7 +1627,7 @@ def main(argv: list[str] | None = None) -> int:
     # calibration priors, park/water bbox polys, raw buildings, and Phase 2–4 concave plans via fork CoW.
     global _INFILL_BLOCKED_CELLS, _RAIL_CORRIDOR_GRID, _SHARED_TERRAIN, _SHARED_CAL_PRIORS
     global _SHARED_PARK_BBOX_POLYS, _SHARED_WATER_BBOX_POLYS, _SHARED_DISTRICT_RAW_BLDS
-    global _SHARED_CONCAVE_BY_KEY, _SHARED_CONCAVE_BY_OID
+    global _SHARED_CONCAVE_BY_KEY, _SHARED_CONCAVE_BY_OID, _SHARED_TUNNEL_CLEAR_GRID
     _RAIL_CORRIDOR_GRID = _build_rail_corridor_grid(elevated_rails)
     _INFILL_BLOCKED_CELLS = _build_infill_exclusion_cells(roads, upgraded_aprons, elevated_rails=elevated_rails)
     _SHARED_TERRAIN = terrain
@@ -1558,6 +1637,7 @@ def main(argv: list[str] | None = None) -> int:
     _SHARED_CONCAVE_BY_KEY = concave_by_key
     _SHARED_CONCAVE_BY_OID = concave_by_oid
     _SHARED_DISTRICT_RAW_BLDS = district_raw_blds
+    _SHARED_TUNNEL_CLEAR_GRID = _build_tunnel_clear_grid(tunnel_plans)
     timer.mark("infill_grid")
     print(f"[taipei] Infill exclusion grid: {len(_INFILL_BLOCKED_CELLS)} blocked 20 m cells (all hw>=1 roads + {len(upgraded_aprons)} upgraded intersections + {len(elevated_rails)} elevated rail ways)")
 

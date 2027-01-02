@@ -15,6 +15,7 @@ if _TOOLS_DIR not in sys.path:
 from png_util import write_png_rgb
 from .coords import wgs84_to_world_xz
 from .loaders import RoadWay, TerrainSampler
+from .road_topology import RoadTopologyGraph, find_lifted_ramp_indices, simplify_dp_pinned
 
 
 def _clamp_b(v: float) -> int:
@@ -231,45 +232,6 @@ def bake_ground_map(
     write_png_rgb(out_path, size, size, bytes(buf))
 
 
-def _simplify_dp(pts: list[tuple[float, float]], eps: float) -> list[tuple[float, float]]:
-    """Iterative Douglas-Peucker polyline simplification."""
-    n = len(pts)
-    if n <= 2:
-        return pts
-    keep = [False] * n
-    keep[0] = True
-    keep[-1] = True
-    stack: list[tuple[int, int]] = [(0, n - 1)]
-    eps2 = eps * eps
-    while stack:
-        a, b = stack.pop()
-        if b - a <= 1:
-            continue
-        ax, az = pts[a]
-        bx, bz = pts[b]
-        dx, dz = bx - ax, bz - az
-        l2 = dx * dx + dz * dz
-        best_d2 = -1.0
-        best_i = -1
-        for i in range(a + 1, b):
-            px, pz = pts[i]
-            if l2 < 1e-12:
-                d2 = (px - ax) ** 2 + (pz - az) ** 2
-            else:
-                t = max(0.0, min(1.0, ((px - ax) * dx + (pz - az) * dz) / l2))
-                cx = ax + t * dx
-                cz = az + t * dz
-                d2 = (px - cx) ** 2 + (pz - cz) ** 2
-            if d2 > best_d2:
-                best_d2 = d2
-                best_i = i
-        if best_d2 > eps2 and best_i > a:
-            keep[best_i] = True
-            stack.append((a, best_i))
-            stack.append((best_i, b))
-    return [pts[i] for i in range(n) if keep[i]]
-
-
 def write_rtg_ground_map(
     out_path: pathlib.Path,
     terrain: TerrainSampler,
@@ -282,8 +244,9 @@ def write_rtg_ground_map(
     river_channels: list[tuple[list[tuple[float, float]], float]],
     dem_size: int = 256,
     cycleways: list[RoadWay] | None = None,
+    topo: RoadTopologyGraph | None = None,
 ) -> int:
-    """Pack DEM + parks + river strips + detailed OSM vector roads into compact RTG1 binary."""
+    """Pack DEM + parks + river strips + exact junction-pinned OSM surface roads into RTG1 binary."""
     inv_span_x = 65535.0 / (x1 - x0)
     inv_span_z = 65535.0 / (z1 - z0)
 
@@ -317,7 +280,7 @@ def write_rtg_ground_map(
     park_rec = bytearray()
     park_n = 0
     for poly in park_polys:
-        simp = _simplify_dp(poly, 0.015)
+        simp = simplify_dp_pinned(poly, 0.015)
         if len(simp) >= 3:
             off, cnt = append_pts(simp)
             park_rec.extend(struct.pack("<II", off, cnt))
@@ -332,23 +295,32 @@ def write_rtg_ground_map(
             river_rec.extend(struct.pack("<IIf", off, cnt, float(hw)))
             river_n += 1
 
-    # 4. Detailed OSM roads + Songshan Airport RWY 10/28 (hw_class=7) + OSM cycleways (hw_class=8)
-    all_roads = list(roads)
+    # 4. Detailed surface OSM roads + Songshan Airport RWY 10/28 (hw_class=7) + OSM cycleways (hw_class=8)
+    #    Skip tunnels, elevated bridge/viaduct decks, AND lifted layer=0 ramp connectors (all rendered in 3D).
+    if topo is None:
+        topo = RoadTopologyGraph(roads)
+    lifted_ramps = find_lifted_ramp_indices(topo)
+    all_roads: list[tuple[int, RoadWay]] = [(idx, r) for idx, r in enumerate(roads)]
     rwy_a = wgs84_to_world_xz(25.0708, 121.5390)
     rwy_b = wgs84_to_world_xz(25.0684, 121.5648)
-    all_roads.append(RoadWay(hw_class=7, flags=0, width_m=60.0, pts_xz=[rwy_a, rwy_b]))
+    all_roads.append((-1, RoadWay(hw_class=7, flags=0, width_m=60.0, pts_xz=[rwy_a, rwy_b])))
     if cycleways:
-        all_roads.extend(cycleways)
+        all_roads.extend((-1, c) for c in cycleways)
 
     road_rec = bytearray()
     road_n = 0
-    for r in all_roads:
+    for idx, r in all_roads:
         if r.is_tunnel:
+            continue
+        if idx in lifted_ramps:
+            continue
+        if r.hw_class <= 6 and (r.layer > 0 or (r.flags & 1) != 0):
             continue
         # Clamp strictly to terrain bbox? Keep points that overlap bbox.
         if not any(x0 - 2.0 <= x <= x1 + 2.0 and z0 - 2.0 <= z <= z1 + 2.0 for x, z in r.pts_xz):
             continue
-        simp = _simplify_dp(r.pts_xz, 0.008)
+        pinned = topo.pinned_vertex_indices(r) if r.node_ids else None
+        simp = simplify_dp_pinned(r.pts_xz, 0.008, pinned)
         if len(simp) < 2:
             continue
         if len(simp) > 65535:

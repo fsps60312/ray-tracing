@@ -280,6 +280,20 @@ void auto_frame_scene(Scene& scene) noexcept {
                 }
             }
             has_proc = true;
+        } else if (cmd == "terrain_cutout") {
+            TerrainCutoutDesc tc{};
+            if (iss >> tc.cx >> tc.cz >> tc.ux >> tc.uz >> tc.hl >> tc.hw >> tc.y_floor) {
+                uint32_t fl = 0u;
+                if (iss >> fl) tc.flags = fl;
+                if (std::isfinite(tc.cx) && std::isfinite(tc.cz) && std::isfinite(tc.ux) &&
+                    std::isfinite(tc.uz) && std::isfinite(tc.hl) && std::isfinite(tc.hw) &&
+                    std::isfinite(tc.y_floor) && std::hypot(tc.ux, tc.uz) >= 1e-4f &&
+                    tc.hl > 0.004f && tc.hw > 0.004f &&
+                    bp.terrain_cutouts.size() < 512u) {
+                    bp.terrain_cutouts.push_back(tc);
+                    has_proc = true;
+                }
+            }
         } else if (cmd == "building") {
             ProcBuildingDesc b{};
             std::string tok;
@@ -394,11 +408,9 @@ void auto_frame_scene(Scene& scene) noexcept {
                 if (tok == "profile") {
                     std::string pn;
                     if (iss >> pn) {
-                        if (pn == "box_deck") d.profile = ProcSweepDesc::Profile::BoxDeck;
-                        else if (pn == "u_guideway") d.profile = ProcSweepDesc::Profile::UGuideway;
-                        else if (pn == "skybridge") d.profile = ProcSweepDesc::Profile::Skybridge;
-                        else if (pn == "wall") d.profile = ProcSweepDesc::Profile::Wall;
-                        else if (pn == "sidewalk") d.profile = ProcSweepDesc::Profile::Sidewalk;
+                        if (const auto prof = parse_sweep_profile(pn)) {
+                            d.profile = *prof;
+                        }
                     }
                 } else if (tok == "width") iss >> d.width;
                 else if (tok == "top_width") iss >> d.top_width;

@@ -17,6 +17,15 @@ import pathlib
 from .bridges import is_excluded_by_bridge
 from .loaders import MAJOR_RIVER_CHANNELS, ElevatedRailWay, FloodwallWay, RoadWay, SkybridgeWay, TransitNode
 from .road_network import IntersectionApron, _clean_polyline, _clip_segment_outside_circles, _simplify_poly, _split_long_segs
+from .road_topology import (
+    TROUGH_WALL_H,
+    TUNNEL_CLEAR_H,
+    TUNNEL_COVER_DEPTH,
+    RoadTopologyGraph,
+    extract_vehicular_tunnel_plans,
+    find_lifted_ramp_indices,
+    solve_elevated_way_plans,
+)
 
 
 def has_3d_sidewalk(rw: RoadWay) -> bool:
@@ -45,6 +54,34 @@ def _near_river(x: float, z: float, pad: float = 0.05) -> bool:
 
 def _fmt_pts(pts3: list[tuple[float, float, float]]) -> str:
     return ";".join(f"{x:.3f},{y:.4f},{z:.3f}" for x, y, z in pts3)
+
+
+def _split_around_bridges_with_offs(
+    pts: list[tuple[float, float]],
+    offs: list[float],
+    extra_pad: float = 0.08,
+) -> list[tuple[list[tuple[float, float]], list[float]]]:
+    chains: list[tuple[list[tuple[float, float]], list[float]]] = []
+    cur_p: list[tuple[float, float]] = []
+    cur_o: list[float] = []
+    for i in range(len(pts) - 1):
+        ax, az = pts[i]
+        bx, bz = pts[i + 1]
+        mx, mz = 0.5 * (ax + bx), 0.5 * (az + bz)
+        if is_excluded_by_bridge(mx, mz, extra_pad=extra_pad):
+            if len(cur_p) >= 2:
+                chains.append((cur_p, cur_o))
+            cur_p, cur_o = [], []
+        else:
+            if not cur_p:
+                cur_p = [(ax, az), (bx, bz)]
+                cur_o = [offs[i], offs[i + 1]]
+            else:
+                cur_p.append((bx, bz))
+                cur_o.append(offs[i + 1])
+    if len(cur_p) >= 2:
+        chains.append((cur_p, cur_o))
+    return chains
 
 
 def _split_around_bridges(pts: list[tuple[float, float]], extra_pad: float = 0.08) -> list[list[tuple[float, float]]]:
@@ -218,14 +255,6 @@ def _choose_road_mat(rw: RoadWay) -> str:
     return "taipei_road_oneway" if oneway else "taipei_road_arterial_2way"
 
 
-def _layer_deck_height(layer: int) -> float:
-    if layer <= 1:
-        return 0.070
-    if layer == 2:
-        return 0.135
-    return 0.195
-
-
 def _emit_pillar_line(
     lines: list[str],
     pts: list[tuple[float, float]],
@@ -286,33 +315,32 @@ def build_elevated_structures_scene(
     mrt_stations: list[TransitNode] | None = None,
     bus_island_zones: list[tuple[float, float]] | None = None,
     skybridge_docks: dict[tuple[int, int], object] | None = None,
+    topo: RoadTopologyGraph | None = None,
+    tunnel_plans: list | None = None,
 ) -> dict[str, int]:
     """Write `out_dir/elevated_structures.scene` referencing `taipei_city.mtl`."""
     lines: list[str] = [
-        "# Taipei City procedural elevated structures (consumed on the fly by src/io/proc_mesh.cpp)",
+        "# Taipei City procedural elevated structures & underground vehicular tunnels (src/io/proc_mesh.cpp)",
         "# Data: © OpenStreetMap contributors (ODbL v1.0)",
         "mtllib taipei_city.mtl",
         "",
     ]
 
-    # Spatial index of surface road endpoints for smooth expressway ramps (layer -> 0).
-    surf_end_cells: set[tuple[int, int]] = set()
-    end_cell = 0.12
-    for rw in roads:
-        if rw.is_tunnel or rw.hw_class > 6 or len(rw.pts_xz) < 2:
-            continue
-        if rw.layer > 0 or (rw.flags & 1) != 0:
-            continue
-        for ep in (rw.pts_xz[0], rw.pts_xz[-1]):
-            surf_end_cells.add((int(math.floor(ep[0] / end_cell)), int(math.floor(ep[1] / end_cell))))
+    if topo is None:
+        topo = RoadTopologyGraph(roads)
+    lifted_ramp_ids = find_lifted_ramp_indices(topo)
+    if tunnel_plans is None:
+        tunnel_plans = extract_vehicular_tunnel_plans(topo, mesh_y)
 
-    def touches_surface(pt: tuple[float, float]) -> bool:
-        gx, gz = int(math.floor(pt[0] / end_cell)), int(math.floor(pt[1] / end_cell))
-        for dz in (-1, 0, 1):
-            for dx in (-1, 0, 1):
-                if (gx + dx, gz + dz) in surf_end_cells:
-                    return True
-        return False
+    # Spatial index of tunnel portal/trough cutouts so raised medians & 3D sidewalks never block open portals
+    cut_cell = 0.5
+    cut_grid: dict[tuple[int, int], list[tuple[float, float, float]]] = {}
+    for tp in tunnel_plans:
+        for tc in tp.cutouts:
+            r_c = math.hypot(tc.hl, tc.hw) + 0.035
+            for gx in range(int(math.floor((tc.cx - r_c) / cut_cell)), int(math.floor((tc.cx + r_c) / cut_cell)) + 1):
+                for gz in range(int(math.floor((tc.cz - r_c) / cut_cell)), int(math.floor((tc.cz + r_c) / cut_cell)) + 1):
+                    cut_grid.setdefault((gx, gz), []).append((tc.cx, tc.cz, r_c))
 
     # Build arterial apron exclusion index for raised boulevard medians
     ap_cell = 0.5
@@ -323,6 +351,10 @@ def build_elevated_structures_scene(
 
     stats = {
         "expressway_sweeps": 0,
+        "elevated_ramps": 0,
+        "tunnel_tubes": 0,
+        "underpass_troughs": 0,
+        "terrain_cutouts": 0,
         "mrt_sweeps": 0,
         "mrt_stations": 0,
         "skybridge_sweeps": 0,
@@ -332,60 +364,37 @@ def build_elevated_structures_scene(
         "pillars": 0,
     }
 
-    # 1. Elevated Expressways & Highway Bridges (box_deck + acoustic sound barriers + variable-height piers)
-    exp_eps = 0.015 if profile == "full" else 0.025
-    exp_seg = 1.20 if profile == "full" else 1.60
+    # 1. Elevated Expressways, Highway Bridges & Exact-Node-Solved *_link Ramps
     exp_pier_sp = 0.34 if profile == "full" else 0.48
-    ramp_len = 0.35
-    elev_roads = [
-        rw for rw in roads
-        if not rw.is_tunnel and rw.hw_class <= 6 and len(rw.pts_xz) >= 2
-        and (rw.layer > 0 or (rw.flags & 1) != 0)
-    ]
-    chained_exp = _chain_polylines(
-        elev_roads,
-        key_fn=lambda rw: (rw.layer, round(rw.width_m), rw.hw_class, rw.flags & 3),
-        allow_reverse_fn=lambda rw: (rw.flags & 2) == 0,
-    )
-    for rw, chain_pts in chained_exp:
-        raw_pts = _clean_polyline(_split_long_segs(_simplify_poly(chain_pts, exp_eps), exp_seg))
-        if len(raw_pts) < 2:
-            continue
-        ramp_s = touches_surface(raw_pts[0])
-        ramp_e = touches_surface(raw_pts[-1])
-        target_off = _layer_deck_height(max(1, rw.layer))
+    max_ramp_step = 0.22 if profile == "full" else 0.30
+    elev_plans = solve_elevated_way_plans(topo, max_ramp_step=max_ramp_step)
+    for ep in elev_plans:
+        rw = ep.road
         w_m = max(6.0, rw.width_m)
         w = w_m / 100.0
         depth = 0.016
         mat_top = _choose_road_mat(rw)
-        is_urban_exp = rw.hw_class >= 5 and rw.width_m >= 9.0
+        is_urban_exp = (not ep.is_ramp_connector) and rw.hw_class >= 5 and rw.width_m >= 9.0
         pier_style = "portal" if w_m >= 14.0 else "hammerhead"
         cap_w = min(w_m * 0.85, 22.0) / 100.0
 
-        for pts in _split_around_bridges(raw_pts, extra_pad=0.08):
+        for pts, deck_offs in _split_around_bridges_with_offs(ep.pts_xz, ep.deck_offs, extra_pad=0.08):
             s_cum = _cum_len(pts)
             tot = s_cum[-1]
-            if tot < 0.06:
+            if tot < 0.04:
                 continue
-            deck_offs: list[float] = []
-            for s in s_cum:
-                f = 1.0
-                if ramp_s and s < ramp_len:
-                    t = s / ramp_len
-                    f = min(f, t * t * (3.0 - 2.0 * t))
-                if ramp_e and (tot - s) < ramp_len:
-                    t = (tot - s) / ramp_len
-                    f = min(f, t * t * (3.0 - 2.0 * t))
-                deck_offs.append(0.002 + (target_off - 0.002) * f)
             pts3 = [(pts[i][0], mesh_y(pts[i][0], pts[i][1]) + deck_offs[i], pts[i][1]) for i in range(len(pts))]
             mx, mz = pts[len(pts) // 2]
-            barrier_h = 0.022 if (is_urban_exp and not _near_river(mx, mz, pad=0.06)) else 0.0
+            avg_off = sum(deck_offs) / len(deck_offs)
+            barrier_h = 0.022 if (is_urban_exp and avg_off >= 0.045 and not _near_river(mx, mz, pad=0.06)) else 0.0
             lines.append(
                 f"sweep profile box_deck width {w:.3f} depth {depth:.3f} wall_h 0.010 barrier_h {barrier_h:.3f} uv_v 8.333 "
                 f"mat_top {mat_top} mat_side taipei_bridge_deck mat_parapet taipei_curb "
                 f"mat_glass taipei_sound_barrier mat_rail taipei_pole_metal pts {_fmt_pts(pts3)}"
             )
             stats["expressway_sweeps"] += 1
+            if ep.is_ramp_connector:
+                stats["elevated_ramps"] += 1
             stats["pillars"] += _emit_pillar_line(
                 lines, pts, deck_offs, depth, s_cum, exp_pier_sp, mesh_y,
                 pier_style, cap_w, "taipei_bridge_deck", "taipei_curb", min_doff=0.032, skip_river=False,
@@ -663,6 +672,12 @@ def build_elevated_structures_scene(
                             bx_z, bz_z = bpt
                             if mnx <= bx_z <= mxx and mnz <= bz_z <= mxz:
                                 circles.append((bx_z, bz_z, 0.11))
+            if cut_grid:
+                for gx in range(int(math.floor(mnx / cut_cell)), int(math.floor(mxx / cut_cell)) + 1):
+                    for gz in range(int(math.floor(mnz / cut_cell)), int(math.floor(mxz / cut_cell)) + 1):
+                        for cx_c, cz_c, rc_c in cut_grid.get((gx, gz), ()):
+                            if cx_c + rc_c >= mnx and cx_c - rc_c <= mxx and cz_c + rc_c >= mnz and cz_c - rc_c <= mxz:
+                                circles.append((cx_c, cz_c, rc_c))
             for t0, t1 in _clip_segment_outside_circles(ax, az, bx, bz, circles):
                 p0 = (ax + (bx - ax) * t0, az + (bz - az) * t0)
                 p1 = (ax + (bx - ax) * t1, az + (bz - az) * t1)
@@ -731,7 +746,7 @@ def build_elevated_structures_scene(
 
     sw_eps = 0.015 if profile == "full" else 0.025
     for rid, rw in enumerate(roads):
-        if not has_3d_sidewalk(rw) or len(rw.pts_xz) < 2:
+        if rid in lifted_ramp_ids or not has_3d_sidewalk(rw) or len(rw.pts_xz) < 2:
             continue
         hw = max(0.055, (rw.width_m * 0.5) / 100.0)
         sw_w = 0.032 if rw.hw_class >= 4 else 0.026
@@ -776,6 +791,12 @@ def build_elevated_structures_scene(
                             rc = ap.apron_r + 0.055
                             if ap.cx + rc >= mnx and ap.cx - rc <= mxx and ap.cz + rc >= mnz and ap.cz - rc <= mxz:
                                 circles_sw.append((ap.cx, ap.cz, rc))
+                if cut_grid:
+                    for gx in range(int(math.floor(mnx / cut_cell)), int(math.floor(mxx / cut_cell)) + 1):
+                        for gz in range(int(math.floor(mnz / cut_cell)), int(math.floor(mxz / cut_cell)) + 1):
+                            for cx_c, cz_c, rc_c in cut_grid.get((gx, gz), ()):
+                                if cx_c + rc_c >= mnx and cx_c - rc_c <= mxx and cz_c + rc_c >= mnz and cz_c - rc_c <= mxz:
+                                    circles_sw.append((cx_c, cz_c, rc_c))
 
                 # Clip against any crossing surface street (hw_class >= 1) intersecting this sidewalk segment
                 s_dx, s_dz = sbx - sax, sbz - saz
@@ -829,6 +850,31 @@ def build_elevated_structures_scene(
                     f"mat_top taipei_sidewalk mat_parapet taipei_curb mat_side taipei_curb pts {_fmt_pts(pts3)}"
                 )
                 stats["sidewalk_sweeps"] += 1
+
+    # 7. Underground Vehicular Tunnels & Descending Underpass Troughs (drivable via SceneCollider3D + DEM cutouts)
+    for tp in tunnel_plans:
+        w = tp.width_m * 0.01
+        mat_top = "taipei_road_expressway" if tp.hw_class >= 6 else ("taipei_road_oneway" if tp.oneway else "taipei_road_arterial_2way")
+        if len(tp.tube_pts3) >= 2:
+            lines.append(
+                f"sweep profile tunnel_tube width {w:.3f} roof_h {TUNNEL_CLEAR_H:.3f} uv_v 8.333 "
+                f"mat_top {mat_top} mat_side taipei_canopy_panel mat_roof taipei_bridge_deck "
+                f"mat_parapet taipei_curb mat_glass taipei_landmark_glow pts {_fmt_pts(tp.tube_pts3)}"
+            )
+            stats["tunnel_tubes"] += 1
+        for trough3 in tp.troughs_pts3:
+            if len(trough3) >= 2:
+                lines.append(
+                    f"sweep profile underpass_trough width {w:.3f} depth {TUNNEL_COVER_DEPTH:.3f} wall_h {TROUGH_WALL_H:.3f} uv_v 8.333 "
+                    f"mat_top {mat_top} mat_side taipei_bridge_deck mat_parapet taipei_curb pts {_fmt_pts(trough3)}"
+                )
+                stats["underpass_troughs"] += 1
+        for tc in tp.cutouts:
+            lines.append(
+                f"terrain_cutout {tc.cx:.4f} {tc.cz:.4f} {tc.ux:.5f} {tc.uz:.5f} "
+                f"{tc.hl:.4f} {tc.hw:.4f} {tc.y_floor:.4f} {tc.flags}"
+            )
+            stats["terrain_cutouts"] += 1
 
     out_path = out_dir / "elevated_structures.scene"
     out_path.write_text("\n".join(lines) + "\n", encoding="utf-8")

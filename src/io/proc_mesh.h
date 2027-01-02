@@ -5,6 +5,7 @@
 
 #include <cstdint>
 #include <optional>
+#include <span>
 #include <string>
 #include <string_view>
 #include <unordered_map>
@@ -17,11 +18,13 @@ namespace rt {
 // and raised 15 cm sidewalks).
 struct ProcSweepDesc {
     enum class Profile : uint8_t {
-        BoxDeck = 0,    // Chamfered box-girder road deck + Jersey parapets + optional acoustic barriers
-        UGuideway = 1,  // Elevated rail/MRT concrete U-trough + dual running/guide rails
-        Skybridge = 2,  // Pedestrian overpass / covered glass skywalk with optional canopy & portal ribs
-        Wall = 3,       // Tapered retaining wall, river floodwall/levee, or raised boulevard median
-        Sidewalk = 4,   // Raised 15 cm sidewalk slab + chiseled granite curb + barrier-free end ramps
+        BoxDeck = 0,          // Chamfered box-girder road deck + Jersey parapets + optional acoustic barriers
+        UGuideway = 1,        // Elevated rail/MRT concrete U-trough + dual running/guide rails
+        Skybridge = 2,        // Pedestrian overpass / covered glass skywalk with optional canopy & portal ribs
+        Wall = 3,             // Tapered retaining wall, river floodwall/levee, or raised boulevard median
+        Sidewalk = 4,         // Raised 15 cm sidewalk slab + chiseled granite curb + barrier-free end ramps
+        TunnelTube = 5,       // Enclosed underground vehicular tunnel barrel (floor, tiled walls, ceiling, LED strips, portals)
+        UnderpassTrough = 6,  // Open-top descending U-ramp trough with concrete retaining walls & coping
     };
 
     Profile profile = Profile::BoxDeck;
@@ -162,6 +165,21 @@ struct ProcBuildingDesc {
     std::vector<BuildingThroughVoidDesc> through_voids;
 };
 
+// Oriented 2D terrain portal cutout rectangle (clipped cleanly out of warped DEM quads in proc_mesh.cpp).
+// Why: Opens watertight entrances for underground vehicular tunnels & descending underpass troughs
+//      without 3D boolean CSG, coarse DEM chasms, or shader changes (packed in RTP1 trailing "TCUT" chunk).
+struct TerrainCutoutDesc {
+    float cx = 0.0f;       // World X center
+    float cz = 0.0f;       // World Z center
+    float ux = 1.0f;       // Unit axis X along tunnel/trough
+    float uz = 0.0f;       // Unit axis Z along tunnel/trough
+    float hl = 0.0f;       // Half-length along u (world units)
+    float hw = 0.0f;       // Half-width perpendicular to u (world units)
+    float y_floor = 0.0f;  // Reference floor elevation (world units)
+    uint32_t flags = 0u;   // bit0 = open underpass trough, bit1 = hillside bore mouth
+};
+static_assert(sizeof(TerrainCutoutDesc) == 32);
+
 // Generic camera-adaptive DEM terrain mesh descriptor driven by Scene::ground_rtg_bytes.
 struct ProcTerrainDemDesc {
     bool enabled = false;
@@ -182,6 +200,7 @@ struct SceneBlueprint {
     std::vector<Scene::BlasMesh> base_blas_meshes;
     std::vector<Scene::PendingInstance> prop_instances;
     ProcTerrainDemDesc terrain_dem;
+    std::vector<TerrainCutoutDesc> terrain_cutouts;
     std::vector<ProcBuildingDesc> buildings;
     std::vector<ProcSweepDesc> sweeps;
     std::vector<ProcPillarDesc> pillars;
@@ -193,9 +212,22 @@ static_assert(static_cast<uint8_t>(ProcSweepDesc::Profile::UGuideway) == 1u);
 static_assert(static_cast<uint8_t>(ProcSweepDesc::Profile::Skybridge) == 2u);
 static_assert(static_cast<uint8_t>(ProcSweepDesc::Profile::Wall) == 3u);
 static_assert(static_cast<uint8_t>(ProcSweepDesc::Profile::Sidewalk) == 4u);
+static_assert(static_cast<uint8_t>(ProcSweepDesc::Profile::TunnelTube) == 5u);
+static_assert(static_cast<uint8_t>(ProcSweepDesc::Profile::UnderpassTrough) == 6u);
 static_assert(static_cast<uint8_t>(ProcPillarDesc::Style::Hammerhead) == 0u);
 static_assert(static_cast<uint8_t>(ProcPillarDesc::Style::Portal) == 1u);
 static_assert(static_cast<uint8_t>(ProcPillarDesc::Style::Column) == 2u);
+
+[[nodiscard]] constexpr std::optional<ProcSweepDesc::Profile> parse_sweep_profile(std::string_view sv) noexcept {
+    if (sv == "box_deck") return ProcSweepDesc::Profile::BoxDeck;
+    if (sv == "u_guideway") return ProcSweepDesc::Profile::UGuideway;
+    if (sv == "skybridge") return ProcSweepDesc::Profile::Skybridge;
+    if (sv == "wall") return ProcSweepDesc::Profile::Wall;
+    if (sv == "sidewalk") return ProcSweepDesc::Profile::Sidewalk;
+    if (sv == "tunnel_tube") return ProcSweepDesc::Profile::TunnelTube;
+    if (sv == "underpass_trough") return ProcSweepDesc::Profile::UnderpassTrough;
+    return std::nullopt;
+}
 
 struct ProcBlasCache {
     std::unordered_map<std::string, int> pillar_blas;
@@ -223,8 +255,14 @@ void generate_proc_station_lod(Scene& scene, const ProcStationDesc& desc, ProcBl
 // Used by: rebuild_scene_from_blueprint (src/io/proc_mesh.cpp) -> raycast_primary / GLSL / WGSL shaders; tests/test_cpu_tracer.cpp.
 void generate_proc_building(std::vector<GpuTriangle>& out, const ProcBuildingDesc& b, int lod, uint32_t obj_id = 0u);
 
-// Synthesizes a watertight camera-adaptive warped terrain grid directly from RTG1 DEM bytes.
-void generate_proc_terrain_dem(Scene& scene, const ProcTerrainDemDesc& desc, Vec2 cam_xz);
+// Synthesizes a watertight camera-adaptive warped terrain grid directly from RTG1 DEM bytes,
+// cleanly 2D-clipping any active tunnel/underpass portal cutouts out of intersecting quads.
+void generate_proc_terrain_dem(Scene& scene,
+                               const ProcTerrainDemDesc& desc,
+                               Vec2 cam_xz,
+                               std::span<const TerrainCutoutDesc> cutouts = {},
+                               float cutout_max_dist = 16.0f,
+                               float hillside_max_dist = 3.5f);
 
 // Solves adaptive quality scale via binary search to maximize detail within `tri_budget`,
 // skips distant low/flush sweeps to eliminate z-fighting, culls sub-pixel props, and rebuilds BVH/TLAS.

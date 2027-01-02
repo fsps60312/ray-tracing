@@ -17,7 +17,7 @@ Deterministic catalog of reusable C++23 libraries, Wasm C-ABI SSOT exports, Web 
 | `io/` | `src/io/obj_loader.h` | Desktop only (`#error` on Wasm) | `MeshTransform`, `MaterialOverride`, `ObjAssetCache` | — |
 | `io/` | `src/io/png_loader.h` | Desktop + Wasm | `ImageRgba8` | — |
 | `io/` | `src/io/proc_building_concave.h` | Desktop + Wasm | `EdgeCutout2D`, `ConcaveLodMask`, `ConcaveScratch` | — |
-| `io/` | `src/io/proc_mesh.h` | Desktop + Wasm | `ProcSweepDesc`, `Profile`, `ProcPillarDesc`, `Style`, `ProcStationDesc`, `BuildingHoleDesc`, `RecessKind`, `BuildingRecessDesc`, `BuildingThroughVoidDesc`, `ProcBuildingDesc`, `ProcTerrainDemDesc`, `SceneBlueprint`, `ProcBlasCache` | — |
+| `io/` | `src/io/proc_mesh.h` | Desktop + Wasm | `ProcSweepDesc`, `Profile`, `ProcPillarDesc`, `Style`, `ProcStationDesc`, `BuildingHoleDesc`, `RecessKind`, `BuildingRecessDesc`, `BuildingThroughVoidDesc`, `ProcBuildingDesc`, `TerrainCutoutDesc`, `ProcTerrainDemDesc`, `SceneBlueprint`, `ProcBlasCache` | — |
 | `io/` | `src/io/rtb_loader.h` | Desktop + Wasm | `RtbHeader`, `RtbVertex`, `RtbTriIdx` | — |
 | `io/` | `src/io/rtp_loader.h` | Desktop + Wasm | `RtpHeader` | — |
 | `io/` | `src/io/scene_loader.h` | Desktop only (`#error` on Wasm) | — | — |
@@ -127,6 +127,7 @@ Deterministic catalog of reusable C++23 libraries, Wasm C-ABI SSOT exports, Web 
 | `tools/taipei/prop_textures.py` | `prop_tile_uv`, `generate_prop_atlas` | Zero-dependency procedural texture atlas generator for Taipei street props & MOTC signs. |
 | `tools/taipei/qa_render_audit.py` | `render_props_phase`, `render_city_phase` | Close-up visual QA audit renderer for Taipei road signs, markings, vehicles & transit props. |
 | `tools/taipei/road_network.py` | `RoadArm`, `Intersection`, `IntersectionApron`, `build_road_graph`, `find_nearest_intersection`, `build_city_arterial_roads_obj` | Generic OSM surface-street topology graph & city-wide 3D road/viaduct builder. |
+| `tools/taipei/road_topology.py` | `layer_deck_offset`, `is_elevated_road`, `is_surface_road`, `is_vehicular_tunnel`, `TerrainCutoutSpec`, `TunnelComplexPlan` *(+6)* | Exact OSM node-ID road topology graph, elevated ramp height solver & vehicular tunnel extractor. |
 | `tools/taipei/street_detail.py` | `load_street_config`, `build_street_detail_obj` | 100% generic city-wide Taiwanese street prop & facade populator (2-level TLAS/BLAS instancing). |
 
 ### C++23 CLI Tools

@@ -588,6 +588,62 @@
         "distance": 0.21,
         "fov": 56.0
       }
+    },
+    {
+      "id": "taipei_road_interchange",
+      "title": "Exact OSM Road Topology — Nanjing W. Rd Lifted Expressway Ramp",
+      "lighting": "afternoon_sun",
+      "camera": {
+        "mode": "orbit",
+        "target": [-9.7207, 0.0889, -6.1096],
+        "yaw": 0.85,
+        "pitch": 0.48,
+        "distance": 1.25,
+        "fov": 52.0
+      }
+    },
+    {
+      "id": "taipei_tunnel_underpass",
+      "title": "Keelung Rd Vehicular Underpass — Twin Descending U-Troughs & DEM Portal Cutouts",
+      "lighting": "afternoon_sun",
+      "camera": {
+        "mode": "orbit",
+        "target": [44.7072, 0.1057, 13.2116],
+        "yaw": -0.5011,
+        "pitch": 0.22,
+        "distance": 0.42,
+        "fov": 56.0
+      }
+    },
+    {
+      "id": "taipei_tunnel_hillside",
+      "title": "Fude Tunnel — Hillside Mountain Bore Portal Cutout",
+      "sun": [0.68, 0.56, 0.47],
+      "sky": 0.9,
+      "sun_direct": 3.4,
+      "haze": 0.0008,
+      "exposure": 1.0,
+      "camera": {
+        "mode": "orbit",
+        "target": [80.7283, 0.8516, 42.2154],
+        "yaw": -0.1924,
+        "pitch": 0.1,
+        "distance": 0.28,
+        "fov": 54.0
+      }
+    },
+    {
+      "id": "taipei_tunnel_interior",
+      "title": "Xiangshan Tunnel — Driveable Underground Tunnel Interior & Overhead Lighting",
+      "lighting": "afternoon_sun",
+      "camera": {
+        "mode": "orbit",
+        "target": [55.2424, 0.2472, 19.0617],
+        "yaw": -3.0563,
+        "pitch": 0.02,
+        "distance": 0.18,
+        "fov": 62.0
+      }
     }
   ]
 }

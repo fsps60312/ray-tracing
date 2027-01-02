@@ -617,6 +617,115 @@ void generate_proc_sweep(Scene& scene, const ProcSweepDesc& desc) {
         emit_ribbon(tris, desc.mat_top, lt, rt, s_cum, 0.0f, std::max(0.5f, desc.width * 41.7f), 41.7f, false);
         emit_ribbon(tris, desc.mat_parapet, lb, lt, s_cum, 0.0f, 1.0f, 31.2f, false);
         emit_ribbon(tris, desc.mat_side, rt, rb, s_cum, 0.0f, 1.0f, 20.0f, false);
+    } else if (desc.profile == ProcSweepDesc::Profile::TunnelTube) {
+        // Enclosed underground vehicular tunnel barrel: asphalt deck (+Y), raised emergency curbs,
+        // inward-facing concrete tiled walls, ceiling soffit (-Y), emissive overhead light strip,
+        // and structural concrete portal headwalls at both ends.
+        const float rh = (desc.roof_h > 0.010f) ? desc.roof_h : 0.046f;
+        const float curb_w = std::min(0.0055f, hw * 0.16f);
+        const float curb_h = 0.0026f;
+        const float light_hw = std::min(0.0038f, hw * 0.14f);
+        std::vector<Vec3> lb(n), rb(n), lt(n), rt(n);
+        std::vector<Vec3> l_in(n), r_in(n), l_ct(n), r_ct(n), l_cw(n), r_cw(n);
+        std::vector<Vec3> ll(n), rl(n);
+        for (size_t i = 0u; i < n; ++i) {
+            const float y0 = pts[i].y;
+            const float y1 = y0 + rh;
+            const float mx = miter[i].x;
+            const float mz = miter[i].y;
+            lb[i] = {pts[i].x - mx * hw, y0, pts[i].z - mz * hw};
+            rb[i] = {pts[i].x + mx * hw, y0, pts[i].z + mz * hw};
+            lt[i] = {pts[i].x - mx * hw, y1, pts[i].z - mz * hw};
+            rt[i] = {pts[i].x + mx * hw, y1, pts[i].z + mz * hw};
+            l_in[i] = {pts[i].x - mx * (hw - curb_w), y0, pts[i].z - mz * (hw - curb_w)};
+            r_in[i] = {pts[i].x + mx * (hw - curb_w), y0, pts[i].z + mz * (hw - curb_w)};
+            l_ct[i] = {pts[i].x - mx * (hw - curb_w), y0 + curb_h, pts[i].z - mz * (hw - curb_w)};
+            r_ct[i] = {pts[i].x + mx * (hw - curb_w), y0 + curb_h, pts[i].z + mz * (hw - curb_w)};
+            l_cw[i] = {pts[i].x - mx * hw, y0 + curb_h, pts[i].z - mz * hw};
+            r_cw[i] = {pts[i].x + mx * hw, y0 + curb_h, pts[i].z + mz * hw};
+            ll[i] = {pts[i].x - mx * light_hw, y1 - 0.0012f, pts[i].z - mz * light_hw};
+            rl[i] = {pts[i].x + mx * light_hw, y1 - 0.0012f, pts[i].z + mz * light_hw};
+        }
+        // Drivable asphalt floor (+Y normal), inward walls, downward ceiling (-Y normal)
+        emit_ribbon(tris, desc.mat_top, lb, rb, s_cum, kUvMin, kUvMax, desc.uv_v, false);
+        emit_ribbon(tris, desc.mat_side, lt, lb, s_cum, 0.0f, 1.0f, 4.0f, false);
+        emit_ribbon(tris, desc.mat_side, rb, rt, s_cum, 0.0f, 1.0f, 4.0f, false);
+        emit_ribbon(tris, desc.mat_roof, lt, rt, s_cum, 0.0f, 1.0f, 4.0f, true);
+        // Twin raised concrete tunnel curbs / emergency walkways (inward risers + upward top decks)
+        emit_ribbon(tris, desc.mat_parapet, l_ct, l_in, s_cum, 0.0f, 1.0f, 6.0f, false);
+        emit_ribbon(tris, desc.mat_parapet, l_cw, l_ct, s_cum, 0.0f, 1.0f, 6.0f, false);
+        emit_ribbon(tris, desc.mat_parapet, r_in, r_ct, s_cum, 0.0f, 1.0f, 6.0f, false);
+        emit_ribbon(tris, desc.mat_parapet, r_ct, r_cw, s_cum, 0.0f, 1.0f, 6.0f, false);
+        // Emissive overhead ceiling light strip (-Y normal illuminating tunnel interior)
+        emit_ribbon(tris, desc.mat_glass, ll, rl, s_cum, 0.0f, 1.0f, 4.0f, true);
+        // Concrete portal headwall frames at entry (i=0) and exit (i=n-1), facing outward toward traffic
+        auto emit_portal_frame = [&](size_t idx, float dir_sign) {
+            const float y0 = pts[idx].y;
+            const float y1 = y0 + rh;
+            const float y_lintel = y1 + 0.016f;
+            const float hw_out = hw + 0.018f;
+            const float mx = miter[idx].x;
+            const float mz = miter[idx].y;
+            const Vec3 p_lo{pts[idx].x - mx * hw_out, y0 - 0.008f, pts[idx].z - mz * hw_out};
+            const Vec3 p_li{pts[idx].x - mx * hw,     y0 - 0.008f, pts[idx].z - mz * hw};
+            const Vec3 p_ri{pts[idx].x + mx * hw,     y0 - 0.008f, pts[idx].z + mz * hw};
+            const Vec3 p_ro{pts[idx].x + mx * hw_out, y0 - 0.008f, pts[idx].z + mz * hw_out};
+            const Vec3 p_lot{p_lo.x, y_lintel, p_lo.z};
+            const Vec3 p_lit{p_li.x, y1,       p_li.z};
+            const Vec3 p_rit{p_ri.x, y1,       p_ri.z};
+            const Vec3 p_rot{p_ro.x, y_lintel, p_ro.z};
+            const Vec3 p_li_top{p_li.x, y_lintel, p_li.z};
+            const Vec3 p_ri_top{p_ri.x, y_lintel, p_ri.z};
+            // Tangent forward T = (+z_local), miter right M = (+x_local): cross(M, +Y) = -T (outward at i=0).
+            if (dir_sign < 0.0f) {
+                emit_quad(tris, desc.mat_parapet, p_lo, p_li, p_li_top, p_lot, {0, 0}, {1, 0}, {1, 1}, {0, 1});
+                emit_quad(tris, desc.mat_parapet, p_ri, p_ro, p_rot, p_ri_top, {0, 0}, {1, 0}, {1, 1}, {0, 1});
+                emit_quad(tris, desc.mat_parapet, p_lit, p_rit, p_ri_top, p_li_top, {0, 0}, {1, 0}, {1, 1}, {0, 1});
+            } else {
+                emit_quad(tris, desc.mat_parapet, p_li, p_lo, p_lot, p_li_top, {0, 0}, {1, 0}, {1, 1}, {0, 1});
+                emit_quad(tris, desc.mat_parapet, p_ro, p_ri, p_ri_top, p_rot, {0, 0}, {1, 0}, {1, 1}, {0, 1});
+                emit_quad(tris, desc.mat_parapet, p_rit, p_lit, p_li_top, p_ri_top, {0, 0}, {1, 0}, {1, 1}, {0, 1});
+            }
+        };
+        emit_portal_frame(0u, -1.0f);
+        emit_portal_frame(n - 1u, 1.0f);
+    } else if (desc.profile == ProcSweepDesc::Profile::UnderpassTrough) {
+        // Open-top descending U-ramp trough: asphalt floor (+Y) + 0.55 m concrete retaining walls
+        // whose top coping follows the terrain surface from pts[0] (grade) to pts[n-1] (portal floor + depth)
+        // with +0.9 m parapet crest and watertight overlap over clipped terrain edges.
+        const float cover_d = (desc.depth > 0.010f) ? desc.depth : 0.056f;
+        const float crest_h = (desc.wall_h > 0.002f) ? desc.wall_h : 0.009f;
+        const float wall_t = 0.0055f;
+        const float tot_len = std::max(1e-4f, s_cum.back());
+        const float y_surf_start = pts.front().y;
+        const float y_surf_end = pts.back().y + cover_d;
+        std::vector<Vec3> lb(n), rb(n), lit(n), rit(n), lot(n), rot(n), lob(n), rob(n);
+        for (size_t i = 0u; i < n; ++i) {
+            const float t = clampf(s_cum[i] / tot_len, 0.0f, 1.0f);
+            const float y0 = pts[i].y;
+            const float y_surf = y_surf_start + (y_surf_end - y_surf_start) * t;
+            const float y_crest = std::max(y0 + 0.0045f, y_surf + crest_h * (0.35f + 0.65f * t));
+            const float y_skirt = y_surf - 0.008f;
+            const float mx = miter[i].x;
+            const float mz = miter[i].y;
+            const float hwo = hw + wall_t;
+            lb[i]  = {pts[i].x - mx * hw,  y0,      pts[i].z - mz * hw};
+            rb[i]  = {pts[i].x + mx * hw,  y0,      pts[i].z + mz * hw};
+            lit[i] = {pts[i].x - mx * hw,  y_crest, pts[i].z - mz * hw};
+            rit[i] = {pts[i].x + mx * hw,  y_crest, pts[i].z + mz * hw};
+            lot[i] = {pts[i].x - mx * hwo, y_crest, pts[i].z - mz * hwo};
+            rot[i] = {pts[i].x + mx * hwo, y_crest, pts[i].z + mz * hwo};
+            lob[i] = {pts[i].x - mx * hwo, y_skirt, pts[i].z - mz * hwo};
+            rob[i] = {pts[i].x + mx * hwo, y_skirt, pts[i].z + mz * hwo};
+        }
+        // Asphalt ramp floor (+Y), inward retaining wall faces, top concrete coping caps, outer skirts
+        emit_ribbon(tris, desc.mat_top, lb, rb, s_cum, kUvMin, kUvMax, desc.uv_v, false);
+        emit_ribbon(tris, desc.mat_side, lit, lb, s_cum, 0.0f, 1.0f, 4.0f, false);
+        emit_ribbon(tris, desc.mat_side, rb, rit, s_cum, 0.0f, 1.0f, 4.0f, false);
+        emit_ribbon(tris, desc.mat_parapet, lot, lit, s_cum, 0.0f, 1.0f, 6.0f, false);
+        emit_ribbon(tris, desc.mat_parapet, rit, rot, s_cum, 0.0f, 1.0f, 6.0f, false);
+        emit_ribbon(tris, desc.mat_parapet, lob, lot, s_cum, 0.0f, 1.0f, 4.0f, false);
+        emit_ribbon(tris, desc.mat_parapet, rot, rob, s_cum, 0.0f, 1.0f, 4.0f, false);
     }
 
     scene.dirty = true;
@@ -991,11 +1100,13 @@ void emit_obb_prism(std::vector<GpuTriangle>& out, const ProcBuildingDesc& b) {
                             : raw_segs;
     if (lod == 0) {
         switch (s.profile) {
-            case ProcSweepDesc::Profile::BoxDeck:   return segs * (s.barrier_h > 0.001f ? 32u : 20u);
-            case ProcSweepDesc::Profile::UGuideway: return segs * 40u;
-            case ProcSweepDesc::Profile::Skybridge: return segs * (s.roof_h > 0.005f ? 36u : 26u);
-            case ProcSweepDesc::Profile::Wall:      return segs * (s.wall_h >= 0.015f ? 12u : 6u) + 4u;
-            case ProcSweepDesc::Profile::Sidewalk:  return segs * 6u;
+            case ProcSweepDesc::Profile::BoxDeck:         return segs * (s.barrier_h > 0.001f ? 32u : 20u);
+            case ProcSweepDesc::Profile::UGuideway:       return segs * 40u;
+            case ProcSweepDesc::Profile::Skybridge:       return segs * (s.roof_h > 0.005f ? 36u : 26u);
+            case ProcSweepDesc::Profile::Wall:            return segs * (s.wall_h >= 0.015f ? 12u : 6u) + 4u;
+            case ProcSweepDesc::Profile::Sidewalk:        return segs * 6u;
+            case ProcSweepDesc::Profile::TunnelTube:      return segs * 14u + 16u;
+            case ProcSweepDesc::Profile::UnderpassTrough: return segs * 14u;
         }
     }
     if (lod == 1) return segs * 8u;
@@ -1306,7 +1417,8 @@ void generate_proc_building(std::vector<GpuTriangle>& out, const ProcBuildingDes
 }
 
 void generate_proc_sweep_lod(Scene& scene, const ProcSweepDesc& desc, int lod) {
-    if (lod <= 0) {
+    if (lod <= 0 || desc.profile == ProcSweepDesc::Profile::TunnelTube ||
+        desc.profile == ProcSweepDesc::Profile::UnderpassTrough) {
         generate_proc_sweep(scene, desc);
         return;
     }
@@ -1434,7 +1546,12 @@ void generate_proc_station_lod(Scene& scene, const ProcStationDesc& desc, ProcBl
     scene.dirty = true;
 }
 
-void generate_proc_terrain_dem(Scene& scene, const ProcTerrainDemDesc& desc, Vec2 cam_xz) {
+void generate_proc_terrain_dem(Scene& scene,
+                               const ProcTerrainDemDesc& desc,
+                               Vec2 cam_xz,
+                               std::span<const TerrainCutoutDesc> cutouts,
+                               float cutout_max_dist,
+                               float hillside_max_dist) {
     if (!desc.enabled || scene.ground_rtg_bytes.size() < sizeof(RtgHeader)) return;
     RtgHeader hdr{};
     std::memcpy(&hdr, scene.ground_rtg_bytes.data(), sizeof(RtgHeader));
@@ -1504,8 +1621,112 @@ void generate_proc_terrain_dem(Scene& scene, const ProcTerrainDemDesc& desc, Vec
         }
     }
 
+    // Filter active portal cutouts near camera (only quads overlapping these OBBs run 2D clipping).
+    struct ActiveCut {
+        float cx, cz, ux, uz, vx, vz, hl, hw;
+        float min_x, max_x, min_z, max_z;
+    };
+    std::vector<ActiveCut> active_cuts;
+    if (!cutouts.empty()) {
+        active_cuts.reserve(16u);
+        for (const auto& c : cutouts) {
+            if (c.hl <= 0.004f || c.hw <= 0.004f) continue;
+            const float ul = std::hypot(c.ux, c.uz);
+            if (ul < 1e-4f) continue;
+            const float ux = c.ux / ul;
+            const float uz = c.uz / ul;
+            const float vx = -uz;
+            const float vz = ux;
+            const float r = std::hypot(c.hl, c.hw);
+            const float max_d = ((c.flags & 2u) != 0u) ? hillside_max_dist : cutout_max_dist;
+            if (std::hypot(c.cx - cam_xz.x, c.cz - cam_xz.y) > max_d + r) continue;
+            const float ex = std::fabs(ux) * c.hl + std::fabs(vx) * c.hw;
+            const float ez = std::fabs(uz) * c.hl + std::fabs(vz) * c.hw;
+            active_cuts.push_back(ActiveCut{
+                c.cx, c.cz, ux, uz, vx, vz, c.hl, c.hw,
+                c.cx - ex, c.cx + ex, c.cz - ez, c.cz + ez,
+            });
+        }
+    }
+
+    // Exact 2D convex polygon half-plane clip: keep points with a*x + b*y + c >= 0.
+    using Poly2 = std::vector<Vec2>;
+    auto clip_halfplane = [](const Poly2& in, float a, float b, float c) -> Poly2 {
+        Poly2 out;
+        if (in.size() < 3u) return out;
+        out.reserve(in.size() + 1u);
+        const size_t n = in.size();
+        for (size_t i = 0u; i < n; ++i) {
+            const Vec2& p0 = in[i];
+            const Vec2& p1 = in[(i + 1u) % n];
+            const float d0 = a * p0.x + b * p0.y + c;
+            const float d1 = a * p1.x + b * p1.y + c;
+            const bool in0 = (d0 >= -1e-6f);
+            const bool in1 = (d1 >= -1e-6f);
+            if (in0) out.push_back(p0);
+            if (in0 != in1) {
+                const float denom = d0 - d1;
+                if (std::fabs(denom) > 1e-8f) {
+                    const float t = clampf(d0 / denom, 0.0f, 1.0f);
+                    out.push_back({p0.x + (p1.x - p0.x) * t, p0.y + (p1.y - p0.y) * t});
+                }
+            }
+        }
+        return out;
+    };
+
+    // Subtract oriented rectangle `cut` from a list of world-XZ convex polygons via 4 disjoint exterior strips.
+    auto subtract_cutout = [&](std::vector<Poly2>& polys, const ActiveCut& cut) {
+        std::vector<Poly2> next;
+        next.reserve(polys.size() + 4u);
+        auto push_if_area = [&](Poly2&& lp) {
+            if (lp.size() < 3u) return;
+            float area2 = 0.0f;
+            for (size_t i = 0u; i < lp.size(); ++i) {
+                const Vec2& p = lp[i];
+                const Vec2& q = lp[(i + 1u) % lp.size()];
+                area2 += p.x * q.y - q.x * p.y;
+            }
+            if (std::fabs(area2) < 1e-7f) return;
+            // Transform back from cutout local (s, t) to world (x, z)
+            for (Vec2& v : lp) {
+                const float s = v.x;
+                const float t = v.y;
+                v = {cut.cx + cut.ux * s + cut.vx * t, cut.cz + cut.uz * s + cut.vz * t};
+            }
+            next.push_back(std::move(lp));
+        };
+        for (const Poly2& wp : polys) {
+            Poly2 loc;
+            loc.reserve(wp.size());
+            for (const Vec2& v : wp) {
+                const float dx = v.x - cut.cx;
+                const float dz = v.y - cut.cz;
+                loc.push_back({dx * cut.ux + dz * cut.uz, dx * cut.vx + dz * cut.vz});
+            }
+            // Disjoint 4-band partition of R^2 \ [-hl, hl] x [-hw, hw]:
+            push_if_area(clip_halfplane(loc, -1.0f, 0.0f, -cut.hl)); // s <= -hl
+            push_if_area(clip_halfplane(loc,  1.0f, 0.0f, -cut.hl)); // s >= +hl
+            Poly2 mid = clip_halfplane(clip_halfplane(loc, 1.0f, 0.0f, cut.hl), -1.0f, 0.0f, cut.hl);
+            if (mid.size() >= 3u) {
+                push_if_area(clip_halfplane(mid, 0.0f, -1.0f, -cut.hw)); // t <= -hw
+                push_if_area(clip_halfplane(mid, 0.0f,  1.0f, -cut.hw)); // t >= +hw
+            }
+        }
+        polys = std::move(next);
+    };
+
+    const float inv_span_x = 1.0f / (hdr.x1 - hdr.x0);
+    const float inv_span_z = 1.0f / (hdr.z1 - hdr.z0);
+    auto world_uv = [&](float wx, float wz) noexcept -> Vec2 {
+        const float fx = clampf((wx - hdr.x0) * inv_span_x, 0.0f, 1.0f);
+        const float fz = clampf((wz - hdr.z0) * inv_span_z, 0.0f, 1.0f);
+        return {0.001f + 0.998f * fx, 0.999f - 0.998f * fz};
+    };
+
     auto& tris = scene.triangles;
-    tris.reserve(tris.size() + static_cast<size_t>(nx) * static_cast<size_t>(nz) * 2u);
+    tris.reserve(tris.size() + static_cast<size_t>(nx) * static_cast<size_t>(nz) * 2u + active_cuts.size() * 16u);
+    std::vector<Poly2> clipped;
     for (int iz = 0; iz < nz; ++iz) {
         const float z0 = zs[static_cast<size_t>(iz)];
         const float z1 = zs[static_cast<size_t>(iz + 1)];
@@ -1516,13 +1737,59 @@ void generate_proc_terrain_dem(Scene& scene, const ProcTerrainDemDesc& desc, Vec
             const float x1 = xs[static_cast<size_t>(ix + 1)];
             const float u0 = 0.001f + 0.998f * fxs[static_cast<size_t>(ix)];
             const float u1 = 0.001f + 0.998f * fxs[static_cast<size_t>(ix + 1)];
+            bool hit_cut = false;
+            for (const auto& cut : active_cuts) {
+                if (x1 >= cut.min_x && x0 <= cut.max_x && z1 >= cut.min_z && z0 <= cut.max_z) {
+                    hit_cut = true;
+                    break;
+                }
+            }
             const float h00 = hs[static_cast<size_t>(iz) * stride_x + static_cast<size_t>(ix)];
             const float h10 = hs[static_cast<size_t>(iz) * stride_x + static_cast<size_t>(ix + 1)];
             const float h01 = hs[static_cast<size_t>(iz + 1) * stride_x + static_cast<size_t>(ix)];
             const float h11 = hs[static_cast<size_t>(iz + 1) * stride_x + static_cast<size_t>(ix + 1)];
-            emit_quad(tris, mat_idx,
-                      {x0, h01, z1}, {x1, h11, z1}, {x1, h10, z0}, {x0, h00, z0},
-                      {u0, v1}, {u1, v1}, {u1, v0}, {u0, v0});
+            if (!hit_cut) {
+                emit_quad(tris, mat_idx,
+                          {x0, h01, z1}, {x1, h11, z1}, {x1, h10, z0}, {x0, h00, z0},
+                          {u0, v1}, {u1, v1}, {u1, v0}, {u0, v0});
+                continue;
+            }
+            // Clip this DEM quad against all overlapping portal OBBs into watertight rim triangles.
+            // Bilinearly interpolate vertex height from the quad's 4 corners (h00..h11) to prevent T-junction cracks.
+            const float inv_dx = 1.0f / std::max(1e-6f, x1 - x0);
+            const float inv_dz = 1.0f / std::max(1e-6f, z1 - z0);
+            auto quad_h = [&](float vx, float vz) noexcept -> float {
+                const float tx = clampf((vx - x0) * inv_dx, 0.0f, 1.0f);
+                const float tz = clampf((vz - z0) * inv_dz, 0.0f, 1.0f);
+                return (h00 * (1.0f - tx) + h10 * tx) * (1.0f - tz) +
+                       (h01 * (1.0f - tx) + h11 * tx) * tz;
+            };
+            clipped.clear();
+            clipped.push_back(Poly2{{x0, z1}, {x1, z1}, {x1, z0}, {x0, z0}});
+            for (const auto& cut : active_cuts) {
+                if (x1 >= cut.min_x && x0 <= cut.max_x && z1 >= cut.min_z && z0 <= cut.max_z) {
+                    subtract_cutout(clipped, cut);
+                    if (clipped.empty()) break;
+                }
+            }
+            for (const Poly2& poly : clipped) {
+                if (poly.size() < 3u) continue;
+                const Vec3 p0{poly[0].x, quad_h(poly[0].x, poly[0].y), poly[0].y};
+                const Vec2 uv0 = world_uv(poly[0].x, poly[0].y);
+                for (size_t k = 1u; k + 1u < poly.size(); ++k) {
+                    const Vec3 p1{poly[k].x, quad_h(poly[k].x, poly[k].y), poly[k].y};
+                    const Vec3 p2{poly[k + 1u].x, quad_h(poly[k + 1u].x, poly[k + 1u].y), poly[k + 1u].y};
+                    const Vec2 uv1 = world_uv(poly[k].x, poly[k].y);
+                    const Vec2 uv2 = world_uv(poly[k + 1u].x, poly[k + 1u].y);
+                    // Enforce +Y upward normal regardless of clip winding
+                    const Vec3 nrm = cross(p1 - p0, p2 - p0);
+                    if (nrm.y >= 0.0f) {
+                        emit_tri(tris, mat_idx, p0, p1, p2, uv0, uv1, uv2);
+                    } else {
+                        emit_tri(tris, mat_idx, p0, p2, p1, uv0, uv2, uv1);
+                    }
+                }
+            }
         }
     }
 }
@@ -1638,6 +1905,15 @@ void rebuild_scene_from_blueprint(Scene& scene, int tri_budget) {
             (s.profile == ProcSweepDesc::Profile::Wall && s.wall_h <= 0.006f)) {
             return (d <= 3.4f) ? 0 : -1;
         }
+        // Underground tunnel interiors build early (200 m floor for Drive Mode) and cull when far away.
+        if (s.profile == ProcSweepDesc::Profile::TunnelTube) {
+            return (d <= std::max(2.0f, 3.5f * q)) ? 0 : -1;
+        }
+        if (s.profile == ProcSweepDesc::Profile::UnderpassTrough) {
+            if (d <= 6.5f * q) return 0;
+            if (d <= 16.0f * q) return 1;
+            return -1;
+        }
         if (s.profile == ProcSweepDesc::Profile::Skybridge && s.width < 0.045f && d > 20.0f * q) {
             return -1;
         }
@@ -1687,9 +1963,10 @@ void rebuild_scene_from_blueprint(Scene& scene, int tri_budget) {
     st.quality_scale = q;
     st.tri_budget = budget;
 
-    // 1. Adaptive warped DEM terrain
+    // 1. Adaptive warped DEM terrain (with watertight 2D portal cutouts matched to trough/tube culling)
     if (bp.terrain_dem.enabled) {
-        generate_proc_terrain_dem(scene, bp.terrain_dem, cam_xz);
+        generate_proc_terrain_dem(scene, bp.terrain_dem, cam_xz, bp.terrain_cutouts,
+                                  16.0f * q, std::max(2.0f, 3.5f * q));
     }
 
     // 2. Multi-threaded building extrusion across all 4 distance LODs

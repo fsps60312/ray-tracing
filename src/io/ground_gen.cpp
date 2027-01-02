@@ -1066,14 +1066,16 @@ std::optional<ImageRgba8> rasterize_rtg_decoded(const RtgDecoded& decoded,
     };
     std::vector<PreJunc> pre_juncs;
     if (street_mode) {
-        constexpr float kCell = 0.05f;
+        // Shared OSM junction vertices are pinned in RTG1 (quantization <= 0.35 m), so a tight 1.2 m
+        // bucket matches true shared-node crossings without falsely bucketing parallel lanes 3–5 m apart.
+        constexpr float kCell = 0.012f;
         std::map<std::pair<int, int>, std::vector<LocalArm>> buckets;
         std::map<std::pair<int, int>, std::array<float, 3>> sums;
         const float pad_j = 0.65f;
 
         auto push_arm = [&](float wx, float wz, float dx, float dz, const RtgRoad& rd, int8_t ow_dir) {
             const float el = std::hypot(dx, dz);
-            if (el < 0.025f) return;
+            if (el < 0.020f) return;
             const auto key = std::make_pair(static_cast<int>(std::lround(wx / kCell)),
                                             static_cast<int>(std::lround(wz / kCell)));
             buckets[key].push_back(LocalArm{std::atan2(dz, dx), rd.width_m, rd.hw_class, (rd.flags & 2u) != 0u, ow_dir});
@@ -1082,7 +1084,7 @@ std::optional<ImageRgba8> rasterize_rtg_decoded(const RtgDecoded& decoded,
         };
 
         for (const auto& rd : roads) {
-            if (rd.hw_class < 1u || rd.hw_class >= 6u || (rd.flags & 1u) != 0u) continue;
+            if (rd.hw_class < 1u || rd.hw_class > 6u || (rd.flags & 1u) != 0u) continue;
             if (static_cast<uint64_t>(rd.pt_offset) + rd.pt_count > hdr.total_points || rd.pt_count < 2u) continue;
             const bool is_ow = (rd.flags & 2u) != 0u;
             for (uint16_t i = 0u; i < rd.pt_count; ++i) {
@@ -1099,7 +1101,7 @@ std::optional<ImageRgba8> rasterize_rtg_decoded(const RtgDecoded& decoded,
             }
         }
 
-        struct RawJ { float score, wx, wz; std::vector<LocalArm> arms; };
+        struct RawJ { float score, wx, wz; uint8_t max_c; std::vector<LocalArm> arms; };
         std::vector<RawJ> raws;
         for (const auto& kv : buckets) {
             if (kv.second.size() < 2u) continue;
@@ -1107,27 +1109,40 @@ std::optional<ImageRgba8> rasterize_rtg_decoded(const RtgDecoded& decoded,
             if (cl.size() < 3u) continue;
             const auto& s = sums[kv.first];
             float sc = 0.0f;
-            for (const auto& a : cl) sc += static_cast<float>(a.cls) * 10.0f + a.width_m;
-            raws.push_back(RawJ{sc, s[0] / s[2], s[1] / s[2], std::move(cl)});
+            uint8_t mc = 0u;
+            for (const auto& a : cl) {
+                sc += static_cast<float>(a.cls) * 10.0f + a.width_m;
+                mc = std::max(mc, a.cls);
+            }
+            raws.push_back(RawJ{sc, s[0] / s[2], s[1] / s[2], mc, std::move(cl)});
         }
         std::sort(raws.begin(), raws.end(), [](const RawJ& a, const RawJ& b) { return a.score > b.score; });
 
         std::vector<LocalJunc> juncs;
+        std::vector<uint8_t> junc_max_c;
         for (auto& rj : raws) {
             bool merged = false;
-            for (auto& ex : juncs) {
-                if (std::hypot(rj.wx - ex.wx, rj.wz - ex.wz) <= 0.34f) {
+            for (size_t ji = 0u; ji < juncs.size(); ++ji) {
+                auto& ex = juncs[ji];
+                const uint8_t pair_c = std::max(rj.max_c, junc_max_c[ji]);
+                // Keep arterial divided-carriageway merge <= 22 m and minor street merge <= 10 m
+                const float mr = (pair_c >= 3u) ? 0.22f : 0.10f;
+                if (std::hypot(rj.wx - ex.wx, rj.wz - ex.wz) <= mr) {
                     const float w0 = std::max(ex.score, 1.0f);
                     const float w1 = std::max(rj.score, 1.0f);
                     ex.wx = (ex.wx * w0 + rj.wx * w1) / (w0 + w1);
                     ex.wz = (ex.wz * w0 + rj.wz * w1) / (w0 + w1);
                     ex.score += rj.score * 0.25f;
+                    junc_max_c[ji] = pair_c;
                     ex.arms.insert(ex.arms.end(), rj.arms.begin(), rj.arms.end());
                     merged = true;
                     break;
                 }
             }
-            if (!merged) juncs.push_back(LocalJunc{rj.wx, rj.wz, rj.score, std::move(rj.arms)});
+            if (!merged) {
+                juncs.push_back(LocalJunc{rj.wx, rj.wz, rj.score, std::move(rj.arms)});
+                junc_max_c.push_back(rj.max_c);
+            }
         }
 
         for (auto& jc : juncs) {

@@ -455,6 +455,11 @@ class RoadWay:
     pts_xz: list[tuple[float, float]]
     layer: int = 0
     is_tunnel: bool = False
+    osm_id: int = 0
+    node_ids: list[int] = field(default_factory=list)
+    is_link: bool = False
+    tunnel_kind: str = ""
+    name: str = ""
 
 
 _HW_CLASS_MAP: dict[str, tuple[int, float]] = {
@@ -541,8 +546,12 @@ def load_detailed_osm_roads(osm_dir: pathlib.Path) -> list[RoadWay]:
                 flags |= 1
             oneway_tag = str(tags.get("oneway", "")).lower()
             pts = [wgs84_to_world_xz(g["lat"], g["lon"]) for g in geom]
+            raw_nodes = el.get("nodes")
+            node_ids = [int(nid) for nid in raw_nodes] if (isinstance(raw_nodes, list) and len(raw_nodes) == len(pts)) else []
             if oneway_tag == "-1":
                 pts.reverse()
+                if node_ids:
+                    node_ids.reverse()
                 flags |= 2
             elif oneway_tag in ("yes", "1", "true"):
                 flags |= 2
@@ -552,7 +561,21 @@ def load_detailed_osm_roads(osm_dir: pathlib.Path) -> list[RoadWay]:
                 or (hw_class == 4 and lanes >= 4 and str(tags.get("dual_carriageway", "")) == "yes")
             ):
                 flags |= 4
-            out.append(RoadWay(hw_class=hw_class, flags=flags, width_m=width_m, pts_xz=pts, layer=layer, is_tunnel=is_tunnel))
+            out.append(
+                RoadWay(
+                    hw_class=hw_class,
+                    flags=flags,
+                    width_m=width_m,
+                    pts_xz=pts,
+                    layer=layer,
+                    is_tunnel=is_tunnel,
+                    osm_id=wid if wid >= 0 else 0,
+                    node_ids=node_ids,
+                    is_link=hw.endswith("_link"),
+                    tunnel_kind=tn,
+                    name=str(tags.get("name", "")),
+                )
+            )
     return out
 
 

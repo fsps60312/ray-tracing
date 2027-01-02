@@ -7,6 +7,22 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.47.0] - 2027-01-02
+
+### Added
+- **Exact OSM shared-node road topology & smooth elevated ramp solver (`tools/taipei/{road_topology,loaders,ground_map,road_network,elevated_structures}.py`, `src/io/ground_gen.cpp`):**
+  - Preserved exact OSM `osm_id`, `node_ids`, `is_link`, `tunnel_kind`, and `name` on all `20,004` highway ways in `tools/taipei/loaders.py` (`oneway=-1` reverses `pts_xz` & `node_ids` in lockstep).
+  - Created SSOT `tools/taipei/road_topology.py` (`RoadTopologyGraph`, `simplify_dp_pinned()`, `find_lifted_ramp_indices()`, `solve_elevated_way_plans()`, `extract_vehicular_tunnel_plans()`):
+    - Pinned **`18,151`** shared OSM surface junction nodes during `RTG1` simplification so side streets and ramps never drift off mainlines, and omitted elevated bridges/viaducts and lifted ramps from flat `RTG1` ground paint (`taipei_ground.rtg` `606 KB → 580 KB`).
+    - Upgraded `road_network.py` to group intersections by exact OSM node ID (merging dual-carriageway boxes only when graph-connected) and tightened `ground_gen.cpp` junction bucketing (`5 m → 1.2 m`) & merge radii (`34 m → 22 m` arterial / `10 m` minor).
+    - Replaced `touches_surface()` `36×36 m` spatial heuristics in `elevated_structures.py` with Laplace-solved per-node deck heights across **`2,083`** elevated structures including **`413`** newly lifted `layer=0` `*_link` ramps (eliminating fake viaduct dives, floating ramp ends, and `6.5 m` layer cliffs).
+- **Real 3D driveable underground vehicular tunnels & 2D DEM portal cutouts (`src/io/{proc_mesh.h,proc_mesh.cpp,scene_loader.cpp,rtp_loader.cpp}`, `tools/taipei/{road_topology,elevated_structures,build_city,street_detail}.py`, `tests/test_cpu_tracer.cpp`):**
+  - Added `ProcSweepDesc::Profile::TunnelTube` (asphalt deck, tiled walls, ceiling, raised emergency walkways, warm emissive overhead LED strips, outward-facing portal headwalls) and `UnderpassTrough` (open-top descending concrete U-ramps with watertight coping), plus `parse_sweep_profile()` SSOT parser and LOD gating (`TunnelTube <= max(2.0, 3.5*q)`, `UnderpassTrough <= 16.0*q`).
+  - Added exact 2D OBB DEM quad clipping (`TerrainCutoutDesc`, 4-band exterior polygon splitting with bilinear corner-height interpolation to prevent T-junction cracks) inside `generate_proc_terrain_dem()` and backward-compatible trailing `"TCUT"` chunk (`14.3 KB` raw, `456` cutouts `<= 512` cap) alongside `"CONC"` in `RTP1` (keeping `RtpHeader == 144 B` & `DiskSweepHdr == 60 B` unchanged).
+  - Extracted all **`134`** real Taipei vehicular tunnel bores (`29` hillside bores incl. Fude/Xiangshan/Muzha/Nangang/Wenshan + `105` flat-basin vehicular underpasses incl. Keelung Rd/Zhongxiao W./Songjiang-Minsheng/Gongguan/Xinhai, `208` U-troughs, `456` portal cutouts), added `_SHARED_TUNNEL_CLEAR_GRID` building foundation ceiling clearance (preventing `-16 m` basement skirts from punching through tunnel roofs), and excluded tunnel portal cutouts from raised medians, 3D sidewalks, and street props/taxis.
+  - Added unit test #29 (`tunnels`) verifying DEM cutout pass-through, depressed trough floor, interior tunnel floor & overhead emissive light strip, `RTP1` `"TCUT"` round-trip, and distant LOD culling.
+  - Rebuilt `assets/taipei/taipei_city.rtp` (**`15.45 MiB`**, `CONC=558.1 KB`, `TCUT=14.3 KB`, `test_wasm.mjs` `peakMem=726.6 MB`) and added 4 visually verified official gallery renders in `docs/GALLERY.md` & `assets/scenes/taipei_views.json` (`140` replayable views).
+
 ## [0.46.1] - 2027-01-02
 
 ### Fixed

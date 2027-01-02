@@ -28,6 +28,7 @@
 #include <string_view>
 #include <cmath>
 #include <cstdio>
+#include <cstring>
 #include <fstream>
 #include <iterator>
 #include <cstdlib>
@@ -1729,6 +1730,118 @@ int main(int argc, char** argv) {
         require(execute_console_command("help", ctx).ok, "Console help");
         require(!execute_console_command("bogus_cmd_xyz", ctx).ok, "Console rejects unknown command");
         std::printf("[test] Live console command executor OK\n");
+    }
+
+    });
+
+    run_case("tunnels", [&]() {
+    // 29. Underground vehicular tunnels (TunnelTube + UnderpassTrough + 2D DEM portal cutout + RTP1 TCUT round-trip)
+    {
+        Scene ts{};
+        ts.materials.resize(4u);
+        ts.materials[0].albedo_type = {0.45f, 0.48f, 0.42f, 0.0f}; // terrain
+        ts.materials[1].albedo_type = {0.20f, 0.21f, 0.22f, 0.0f}; // road asphalt
+        ts.materials[2].albedo_type = {0.75f, 0.75f, 0.72f, 0.0f}; // concrete wall/ceiling
+        ts.materials[3].albedo_type = {1.0f, 0.85f, 0.50f, 3.0f};  // overhead LED strip (Emissive)
+        ts.materials[3].params = {0.0f, 1.0f, 2.8f, 0.0f};
+        ts.material_tex_index.assign(4u, -1);
+        ts.material_emissive_tex_index.assign(4u, -1);
+        ts.ground_mat_index = 0;
+
+        // Build a minimal uncompressed 4x4 flat RTG1 DEM at y = 0.100 (100 dm) covering [-2, +2] x [-2, +2]
+        RtgHeader rh{};
+        std::memcpy(rh.magic, "RTG1", 4);
+        rh.version = 1u;
+        rh.flags = 0u;
+        rh.payload_raw_size = 4u * 4u * 2u;
+        rh.x0 = -2.0f; rh.x1 = 2.0f; rh.z0 = -2.0f; rh.z1 = 2.0f;
+        rh.dem_nx = 4u; rh.dem_nz = 4u;
+        ts.ground_rtg_bytes.resize(sizeof(RtgHeader) + rh.payload_raw_size);
+        std::memcpy(ts.ground_rtg_bytes.data(), &rh, sizeof(RtgHeader));
+        for (size_t i = 0u; i < 16u; ++i) {
+            const uint16_t dm = 100u;
+            std::memcpy(ts.ground_rtg_bytes.data() + sizeof(RtgHeader) + i * 2u, &dm, 2u);
+        }
+
+        auto bp = std::make_shared<SceneBlueprint>();
+        bp->terrain_dem = ProcTerrainDemDesc{.enabled = true, .nx = 16, .nz = 16, .ground_mat = 0};
+        bp->terrain_cutouts.push_back(TerrainCutoutDesc{
+            .cx = 0.0f, .cz = 0.0f, .ux = 0.0f, .uz = 1.0f,
+            .hl = 0.25f, .hw = 0.06f, .y_floor = 0.044f, .flags = 1u,
+        });
+
+        ProcSweepDesc trough{};
+        trough.profile = ProcSweepDesc::Profile::UnderpassTrough;
+        trough.width = 0.12f;
+        trough.depth = 0.056f;
+        trough.wall_h = 0.009f;
+        trough.mat_top = 1; trough.mat_side = 2; trough.mat_parapet = 2;
+        trough.pts = {{0.0f, 0.101f, -0.25f}, {0.0f, 0.072f, 0.0f}, {0.0f, 0.044f, 0.25f}};
+        compute_sweep_bounds(trough);
+        bp->sweeps.push_back(trough);
+
+        ProcSweepDesc tube{};
+        tube.profile = ProcSweepDesc::Profile::TunnelTube;
+        tube.width = 0.12f;
+        tube.roof_h = 0.046f;
+        tube.mat_top = 1; tube.mat_side = 2; tube.mat_roof = 2; tube.mat_parapet = 2; tube.mat_glass = 3;
+        tube.pts = {{0.0f, 0.044f, 0.25f}, {0.0f, 0.044f, 0.85f}};
+        compute_sweep_bounds(tube);
+        bp->sweeps.push_back(tube);
+
+        ts.blueprint = bp;
+        ts.camera.target = {0.0f, 0.08f, 0.0f};
+        ts.camera.distance = 0.15f;
+        ts.camera.pitch = 0.1f;
+        ts.camera.yaw = 0.0f;
+        ts.rebuild_adaptive_lod(200000);
+
+        // Ray down inside the DEM portal cutout passes cleanly through terrain and hits depressed trough asphalt floor
+        const SceneRayHit h_in = ts.raycast_primary({0.0f, 0.50f, 0.0f}, {0.0f, -1.0f, 0.0f});
+        require(h_in.hit && h_in.mat_idx == 1 && h_in.pos.y < 0.085f,
+                "DEM portal cutout opens cleanly down to UnderpassTrough asphalt floor");
+
+        // Ray down outside the cutout still hits uncut flat terrain DEM at y = 0.100
+        const SceneRayHit h_out = ts.raycast_primary({0.45f, 0.50f, 0.0f}, {0.0f, -1.0f, 0.0f});
+        require(h_out.hit && h_out.mat_idx == 0 && std::fabs(h_out.pos.y - 0.100f) < 0.002f,
+                "Uncut DEM terrain stays solid outside portal cutout");
+
+        // Inside TunnelTube: downward ray hits asphalt floor (y=0.044); upward ray hits emissive ceiling strip (mat=3)
+        const SceneRayHit h_floor = ts.raycast_primary({0.0f, 0.065f, 0.55f}, {0.0f, -1.0f, 0.0f});
+        require(h_floor.hit && h_floor.mat_idx == 1 && std::fabs(h_floor.pos.y - 0.044f) < 0.002f,
+                "TunnelTube floor hit at y=0.044");
+        const SceneRayHit h_light = ts.raycast_primary({0.0f, 0.065f, 0.55f}, {0.0f, 1.0f, 0.0f});
+        require(h_light.hit && h_light.mat_idx == 3 && std::fabs(h_light.pos.y - 0.0888f) < 0.003f,
+                "TunnelTube overhead emissive light strip hit inside barrel");
+
+        // RTP1 "TCUT" trailing chunk round-trip + profile 5/6 preservation
+        const std::filesystem::path tmp_rtp = std::filesystem::temp_directory_path() / "rt_test_tunnels.rtp";
+        std::string rtp_err;
+        require(write_rtp_raw(tmp_rtp, ts, &rtp_err), "write_rtp_raw with TCUT chunk succeeds");
+        const auto rt_loaded = load_rtp_file(tmp_rtp, &rtp_err, 256, 200000, false);
+        std::filesystem::remove(tmp_rtp);
+        require(rt_loaded.has_value() && rt_loaded->blueprint &&
+                rt_loaded->blueprint->terrain_cutouts.size() == 1u &&
+                rt_loaded->blueprint->sweeps.size() == 2u &&
+                rt_loaded->blueprint->sweeps[0].profile == ProcSweepDesc::Profile::UnderpassTrough &&
+                rt_loaded->blueprint->sweeps[1].profile == ProcSweepDesc::Profile::TunnelTube,
+                "RTP1 TCUT cutout + TunnelTube/UnderpassTrough round-trip matches");
+
+        // Distant camera culls TunnelTube cleanly (LOD gating)
+        Scene far_sc{};
+        far_sc.materials = ts.materials;
+        far_sc.material_tex_index = ts.material_tex_index;
+        far_sc.material_emissive_tex_index = ts.material_emissive_tex_index;
+        far_sc.ground_mat_index = 0;
+        far_sc.ground_rtg_bytes = ts.ground_rtg_bytes;
+        far_sc.blueprint = bp;
+        far_sc.camera.target = {0.0f, 0.2f, 20.0f};
+        far_sc.camera.distance = 0.1f;
+        far_sc.rebuild_adaptive_lod(200000);
+        const SceneRayHit h_far_tun = far_sc.raycast_primary({0.0f, 0.065f, 0.55f}, {0.0f, -1.0f, 0.0f});
+        require(!h_far_tun.hit, "TunnelTube is LOD-culled when far from camera");
+        std::printf("[test] Underground tunnels + 2D DEM portal cutouts + RTP1 TCUT round-trip OK (tris=%zu)\n",
+                    ts.triangles.size());
     }
 
     });

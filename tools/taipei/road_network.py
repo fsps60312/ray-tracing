@@ -151,17 +151,26 @@ def _is_true_junction(arms: list[RoadArm]) -> bool:
 
 
 def build_road_graph(roads: list[RoadWay], min_hw_class: int = 2) -> list[Intersection]:
-    """Extract canonical merged surface intersections from raw OSM road polylines."""
+    """Extract canonical merged surface intersections using exact OSM shared node IDs when available."""
     cell = 0.05
-    buckets: dict[tuple[int, int], list[RoadArm]] = {}
-    pts_sum: dict[tuple[int, int], list[float]] = {}
+    buckets: dict[tuple[int, int, int], list[RoadArm]] = {}
+    pts_sum: dict[tuple[int, int, int], list[float]] = {}
+    key_adj: dict[tuple[int, int, int], set[tuple[int, int, int]]] = {}
 
-    def add_arm(kx: int, kz: int, x: float, z: float, dx: float, dz: float, rw: RoadWay, tail_pts: list[tuple[float, float]], ow_dir: int) -> None:
+    def add_arm(
+        key: tuple[int, int, int],
+        x: float,
+        z: float,
+        dx: float,
+        dz: float,
+        rw: RoadWay,
+        tail_pts: list[tuple[float, float]],
+        ow_dir: int,
+    ) -> None:
         elen = math.hypot(dx, dz)
         if elen < 0.03:
             return
         ang = math.atan2(dz, dx)
-        key = (kx, kz)
         buckets.setdefault(key, []).append(RoadArm(
             angle_rad=ang,
             dir_xz=(dx / elen, dz / elen),
@@ -185,11 +194,16 @@ def build_road_graph(roads: list[RoadWay], min_hw_class: int = 2) -> list[Inters
             continue
         pts = rw.pts_xz
         n = len(pts)
+        has_nids = len(rw.node_ids) == n
         is_ow = (rw.flags & 2) != 0
+        v_keys: list[tuple[int, int, int]] = []
         for i in range(n):
             x, z = pts[i]
-            kx = int(round(x / cell))
-            kz = int(round(z / cell))
+            if has_nids:
+                key = (1, rw.node_ids[i], 0)
+            else:
+                key = (0, int(round(x / cell)), int(round(z / cell)))
+            v_keys.append(key)
             if i + 1 < n:
                 nx, nz = pts[i + 1]
                 tx, tz = nx, nz
@@ -197,7 +211,7 @@ def build_road_graph(roads: list[RoadWay], min_hw_class: int = 2) -> list[Inters
                     tx, tz = pts[j]
                     if math.hypot(tx - x, tz - z) >= 0.14:
                         break
-                add_arm(kx, kz, x, z, tx - x, tz - z, rw, pts[i : min(n, i + 12)], 1 if is_ow else 0)
+                add_arm(key, x, z, tx - x, tz - z, rw, pts[i : min(n, i + 12)], 1 if is_ow else 0)
             if i > 0:
                 px, pz = pts[i - 1]
                 tx, tz = px, pz
@@ -205,9 +219,16 @@ def build_road_graph(roads: list[RoadWay], min_hw_class: int = 2) -> list[Inters
                     tx, tz = pts[j]
                     if math.hypot(tx - x, tz - z) >= 0.14:
                         break
-                add_arm(kx, kz, x, z, tx - x, tz - z, rw, list(reversed(pts[max(0, i - 11) : i + 1])), -1 if is_ow else 0)
+                add_arm(key, x, z, tx - x, tz - z, rw, list(reversed(pts[max(0, i - 11) : i + 1])), -1 if is_ow else 0)
+        # Track short direct road links (<= 34 m) so dual-carriageway box nodes merge ONLY if connected
+        for i in range(n - 1):
+            if math.hypot(pts[i + 1][0] - pts[i][0], pts[i + 1][1] - pts[i][1]) <= 0.34:
+                ka, kb = v_keys[i], v_keys[i + 1]
+                if ka != kb:
+                    key_adj.setdefault(ka, set()).add(kb)
+                    key_adj.setdefault(kb, set()).add(ka)
 
-    raw_junc: list[tuple[float, float, float, list[RoadArm]]] = []
+    raw_junc: list[tuple[float, float, float, list[RoadArm], tuple[int, int, int]]] = []
     for key, arms in buckets.items():
         if len(arms) < 2:
             continue
@@ -217,22 +238,25 @@ def build_road_graph(roads: list[RoadWay], min_hw_class: int = 2) -> list[Inters
         sx, sz, sc = pts_sum[key]
         cx, cz = sx / sc, sz / sc
         score = sum(a.hw_class * 10.0 + a.width_m for a in clustered)
-        raw_junc.append((score, cx, cz, clustered))
+        raw_junc.append((score, cx, cz, clustered, key))
 
     raw_junc.sort(key=lambda t: t[0], reverse=True)
 
-    merge_r = 0.34
+    merge_r_conn = 0.32
+    merge_r_close = 0.14
     grid_r = 0.40
     spatial: dict[tuple[int, int], list[int]] = {}
-    groups: list[tuple[float, float, float, list[RoadArm]]] = []
-    for score, cx, cz, arms in raw_junc:
+    groups: list[tuple[float, float, float, list[RoadArm], set[tuple[int, int, int]]]] = []
+    for score, cx, cz, arms, k_id in raw_junc:
         gx, gz = int(math.floor(cx / grid_r)), int(math.floor(cz / grid_r))
         hit_idx = -1
         for dz in (-1, 0, 1):
             for dx in (-1, 0, 1):
                 for idx in spatial.get((gx + dx, gz + dz), ()):
-                    _, ox, oz, _ = groups[idx]
-                    if math.hypot(cx - ox, cz - oz) <= merge_r:
+                    _, ox, oz, _, ok_set = groups[idx]
+                    d = math.hypot(cx - ox, cz - oz)
+                    connected = any(k_id in key_adj.get(ok, ()) for ok in ok_set)
+                    if (connected and d <= merge_r_conn) or d <= merge_r_close:
                         hit_idx = idx
                         break
                 if hit_idx >= 0:
@@ -240,17 +264,18 @@ def build_road_graph(roads: list[RoadWay], min_hw_class: int = 2) -> list[Inters
             if hit_idx >= 0:
                 break
         if hit_idx >= 0:
-            oscore, ox, oz, oarms = groups[hit_idx]
+            oscore, ox, oz, oarms, ok_set = groups[hit_idx]
             w0, w1 = max(oscore, 1.0), max(score, 1.0)
             ncx = (ox * w0 + cx * w1) / (w0 + w1)
             ncz = (oz * w0 + cz * w1) / (w0 + w1)
-            groups[hit_idx] = (oscore + score * 0.25, ncx, ncz, oarms + arms)
+            ok_set.add(k_id)
+            groups[hit_idx] = (oscore + score * 0.25, ncx, ncz, oarms + arms, ok_set)
         else:
-            groups.append((score, cx, cz, list(arms)))
+            groups.append((score, cx, cz, list(arms), {k_id}))
             spatial.setdefault((gx, gz), []).append(len(groups) - 1)
 
     out: list[Intersection] = []
-    for _, cx, cz, all_arms in groups:
+    for _, cx, cz, all_arms, _ in groups:
         final_arms = _cluster_arms(all_arms, merge_deg=30.0)
         if not _is_true_junction(final_arms):
             continue
