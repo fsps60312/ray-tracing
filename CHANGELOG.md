@@ -7,6 +7,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.48.2] - 2027-01-02
+
+### Changed
+- **4×–5× faster C++ adaptive LOD & BVH rebuilds while moving (`src/scene/bvh.cpp`, `src/scene/scene.{h,cpp}`, `src/io/{rtp_loader,scene_loader,proc_mesh}.cpp`, `src/scene/async_updater.{h,cpp}`, `src/main.cpp`, `tests/test_cpu_tracer.cpp`):**
+  - Overhauled `rt::build_bvh()` with trivially-default-constructible 28 B `TriPrim` AABB-center binning (`make_unique_for_overwrite`, 10× less per-level memory bandwidth), single-pass 3-axis `SahBin[3][8]` (4 bins for leaves `<= 64`), fused 2-pointer partition with child bounds propagation, RAII-safe `ScopedPool` across parallel top-tree ping-pong (`>= 65,536` tris), dynamic work-stealing 256-node atomic slabs (exact `2^24 - 2` float32 node cap, zero pinned 2×N excess capacity), uninitialized parallel gather on Desktop, and zero-extra-copy in-place cycle permutation on Wasm (`build_bvh` at Street 1.22M tris: **`1,153 ms → 225 ms` (5.1× faster)**; total Street LOD: **`1,294 ms → 319 ms` (4.1× faster)**; Wasm `RTP load`: **`4,235 ms → ~3,000 ms`**, Wasm `lod`: **`1,924 ms → ~1,073 ms`**).
+  - Cached immutable prop BLAS BVHs once via `Scene::prebuild_blas_bvhs()` in both `rtp_loader.cpp` and `scene_loader.cpp` (`~27 ms` saved per LOD pass) and fast-pathed `Scene::ground_rtg_decoded` inside `generate_proc_terrain_dem()` (eliminating redundant per-LOD `RTG1` zlib inflate).
+  - Split `AsyncSceneUpdater` into two dedicated threads (`gd_worker_` + `lod_worker_`) with parallel `tri_geom`/`tri_shade` splitting, livelock-free `invalidate()` running-state tracking, faster desktop LOD settle debounce (`220 ms → 80 ms`) + long-flight moving LOD trigger, and `async_updater.invalidate()` before synchronous jumps; added unit test #31 (`bvh_parallel_async`).
+
 ## [0.48.1] - 2027-01-02
 
 ### Added

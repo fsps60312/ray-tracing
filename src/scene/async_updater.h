@@ -51,9 +51,12 @@ struct AdaptiveLodResult {
     uint64_t generation = 0u;
 };
 
-// Persistent race-free background worker for multi-LOD ground rasterization
-// and adaptive blueprint LOD/BVH rebuilds. Uses latest-request-wins coalescing
+// Persistent race-free 2-thread background updater separating fast ground-detail rasterization
+// (`gd_worker_`) from heavier adaptive blueprint LOD/BVH rebuilds (`lod_worker_`) so ground updates
+// never suffer head-of-line blocking behind BVH builds. Uses latest-request-wins coalescing
 // and a generation counter for instant non-blocking invalidation on scene switch.
+// Depends on: SceneBlueprint / GroundDetailRequest (src/scene/scene.h), rasterize_rtg_decoded (src/io/ground_gen.h).
+// Used by: src/main.cpp, tests/test_cpu_tracer.cpp.
 class AsyncSceneUpdater {
 public:
     AsyncSceneUpdater();
@@ -86,22 +89,27 @@ private:
         uint64_t generation = 0u;
     };
 
-    void worker_loop();
+    void gd_worker_loop();
+    void lod_worker_loop();
 
     mutable std::mutex mutex_;
-    std::condition_variable cv_;
+    std::condition_variable gd_cv_;
+    std::condition_variable lod_cv_;
     bool stop_ = false;
     uint64_t generation_ = 1u;
 
     std::optional<PendingGd> pending_gd_;
     std::optional<GroundDetailResult> done_gd_;
+    bool gd_running_ = false;
     std::atomic<bool> gd_busy_{false};
 
     std::optional<PendingLod> pending_lod_;
     std::optional<AdaptiveLodResult> done_lod_;
+    bool lod_running_ = false;
     std::atomic<bool> lod_busy_{false};
 
-    std::thread worker_;
+    std::thread gd_worker_;
+    std::thread lod_worker_;
 };
 
 } // namespace rt

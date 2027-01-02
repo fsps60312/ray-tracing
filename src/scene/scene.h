@@ -202,11 +202,17 @@ struct Scene {
     int tlas_root = -1;
 
     // Host-side BLAS / instance staging buffers consumed and cleared by finalize()
+    // Why: Optional prebuilt_bvh caches immutable prop BLAS BVHs once on SceneBlueprint so
+    //      adaptive LOD rebuilds skip re-running build_bvh() across all 93 prop meshes (~27 ms/LOD).
+    // Depends on: build_bvh() (src/scene/bvh.h).
+    // Used by: src/io/rtp_loader.cpp, src/io/scene_loader.cpp, src/scene/scene.cpp.
     struct BlasMesh {
         std::vector<GpuTriangle> triangles;
+        std::vector<GpuBvhNode> prebuilt_bvh;
         Vec3 bmin{};
         Vec3 bmax{};
     };
+    static void prebuild_blas_bvhs(std::vector<BlasMesh>& meshes);
     struct PendingInstance {
         int blas_index = -1;
         Vec3 pos{};

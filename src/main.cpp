@@ -688,6 +688,7 @@ int main(int argc, char** argv) {
         const OfficialCameraView& v = official_views[idx];
         if (drive_mode) exit_drive();
         script_playing = false;
+        async_updater.invalidate();
         ensure_scene_for_target(v.preset, "", "");
         scene.camera = v.camera;
         if (v.has_lighting) {
@@ -732,6 +733,7 @@ int main(int argc, char** argv) {
             return;
         }
         if (drive_mode) exit_drive();
+        async_updater.invalidate();
         const std::string_view eff_preset = !loaded_script->preset.empty()
                                                 ? std::string_view(loaded_script->preset)
                                                 : std::string_view(m.preset);
@@ -979,6 +981,7 @@ int main(int argc, char** argv) {
                         }
                     } else if (cr.camera_changed) {
                         script_playing = false;
+                        async_updater.invalidate();
                         if (scene.blueprint) (void)scene.rebuild_adaptive_lod(scene.tri_budget);
                         if (scene.ground_mat_index >= 0 && !scene.ground_rtg_bytes.empty()) (void)scene.update_ground_detail(2048);
                         last_cam_move_time = -1.0;
@@ -1270,27 +1273,31 @@ int main(int argc, char** argv) {
             }
         }
 
-        // Schedule debounced non-blocking adaptive blueprint LOD rebuild (stays active while driving)
-        if (((!cam_moving && idle_s >= 0.22) || drive_mode) && scene.blueprint && !async_updater.adaptive_lod_busy()) {
+        // Schedule debounced non-blocking adaptive blueprint LOD rebuild (stays active while driving or long free-flight)
+        if (scene.blueprint && !async_updater.adaptive_lod_busy()) {
             const Vec3 eye = scene.camera.position();
             const float moved_xz = std::hypot(eye.x - scene.lod_eye_pos.x, eye.z - scene.lod_eye_pos.z);
             const float moved_y = std::fabs(eye.y - scene.lod_eye_pos.y);
-            const Vec3 cam_fwd = scene.camera.forward();
-            const float fl = std::hypot(cam_fwd.x, cam_fwd.z);
-            const Vec2 fwd_xz = (fl > 1e-4f) ? Vec2{cam_fwd.x / fl, cam_fwd.z / fl} : scene.lod_fwd_xz;
-            const float fwd_dot = fwd_xz.x * scene.lod_fwd_xz.x + fwd_xz.y * scene.lod_fwd_xz.y;
-            const float xz_thresh = (drive_mode && cam_moving) ? 1.2f : ((eye.y < 1.5f) ? 0.6f : 2.0f);
-            const float dot_thresh = (drive_mode && cam_moving) ? 0.65f : 0.75f;
-            if (pending_budget_rebuild || moved_xz >= xz_thresh || moved_y >= 0.45f || fwd_dot < dot_thresh) {
-                async_updater.submit_adaptive_lod(AdaptiveLodRequest{
-                    .blueprint = scene.blueprint,
-                    .camera = scene.camera,
-                    .tri_budget = scene.tri_budget,
-                    .ground_mat_index = scene.ground_mat_index,
-                    .rtg_decoded = scene.ground_rtg_decoded,
-                    .rtg_bytes = scene.ground_rtg_bytes,
-                });
-                pending_budget_rebuild = false;
+            const bool settled = (idle_s >= 0.08);
+            const bool long_flight = (cam_moving && (moved_xz >= 6.0f || moved_y >= 1.5f));
+            if (settled || drive_mode || long_flight) {
+                const Vec3 cam_fwd = scene.camera.forward();
+                const float fl = std::hypot(cam_fwd.x, cam_fwd.z);
+                const Vec2 fwd_xz = (fl > 1e-4f) ? Vec2{cam_fwd.x / fl, cam_fwd.z / fl} : scene.lod_fwd_xz;
+                const float fwd_dot = fwd_xz.x * scene.lod_fwd_xz.x + fwd_xz.y * scene.lod_fwd_xz.y;
+                const float xz_thresh = (drive_mode && cam_moving) ? 1.2f : ((eye.y < 1.5f) ? 0.6f : 2.0f);
+                const float dot_thresh = (drive_mode && cam_moving) ? 0.65f : 0.75f;
+                if (pending_budget_rebuild || long_flight || moved_xz >= xz_thresh || moved_y >= 0.45f || fwd_dot < dot_thresh) {
+                    async_updater.submit_adaptive_lod(AdaptiveLodRequest{
+                        .blueprint = scene.blueprint,
+                        .camera = scene.camera,
+                        .tri_budget = scene.tri_budget,
+                        .ground_mat_index = scene.ground_mat_index,
+                        .rtg_decoded = scene.ground_rtg_decoded,
+                        .rtg_bytes = scene.ground_rtg_decoded ? std::vector<uint8_t>{} : scene.ground_rtg_bytes,
+                    });
+                    pending_budget_rebuild = false;
+                }
             }
         }
 

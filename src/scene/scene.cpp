@@ -217,6 +217,14 @@ void Scene::pack_texture_atlas() {
     atlas_dirty = true;
 }
 
+void Scene::prebuild_blas_bvhs(std::vector<BlasMesh>& meshes) {
+    for (auto& bm : meshes) {
+        if (!bm.triangles.empty() && bm.prebuilt_bvh.empty()) {
+            build_bvh(bm.triangles, bm.prebuilt_bvh);
+        }
+    }
+}
+
 void Scene::rebuild_acceleration(bool consume_staging) {
     // 2. Build static BVH over world-space triangles
     build_bvh(triangles, bvh_nodes);
@@ -229,19 +237,26 @@ void Scene::rebuild_acceleration(bool consume_staging) {
     if (!pending_instances.empty() && !blas_meshes.empty()) {
         const size_t nblas = blas_meshes.size();
         std::vector<std::vector<GpuBvhNode>> blas_node_lists(nblas);
+        // Only build local BVHs for BLAS meshes lacking a prebuilt cache (e.g. dynamic pillars/stations).
+        std::vector<size_t> to_build;
+        to_build.reserve(nblas);
+        for (size_t bi = 0u; bi < nblas; ++bi) {
+            if (!blas_meshes[bi].triangles.empty() && blas_meshes[bi].prebuilt_bvh.empty()) {
+                to_build.push_back(bi);
+            }
+        }
 #ifndef __wasm__
-        if (nblas > 1u) {
+        if (to_build.size() > 1u) {
             unsigned int nth = std::thread::hardware_concurrency();
             if (nth == 0u) nth = 4u;
-            const size_t workers = std::min<size_t>(nth, nblas);
-            std::atomic<size_t> next_bi{0u};
+            const size_t workers = std::min<size_t>(nth, to_build.size());
+            std::atomic<size_t> next_k{0u};
             auto build_worker = [&]() {
                 while (true) {
-                    const size_t bi = next_bi.fetch_add(1u, std::memory_order_relaxed);
-                    if (bi >= nblas) break;
-                    if (!blas_meshes[bi].triangles.empty()) {
-                        build_bvh(blas_meshes[bi].triangles, blas_node_lists[bi]);
-                    }
+                    const size_t k = next_k.fetch_add(1u, std::memory_order_relaxed);
+                    if (k >= to_build.size()) break;
+                    const size_t bi = to_build[k];
+                    build_bvh(blas_meshes[bi].triangles, blas_node_lists[bi]);
                 }
             };
             std::vector<std::thread> ths;
@@ -249,21 +264,20 @@ void Scene::rebuild_acceleration(bool consume_staging) {
             for (size_t wi = 1u; wi < workers; ++wi) ths.emplace_back(build_worker);
             build_worker();
             for (auto& th : ths) th.join();
-        } else if (!blas_meshes[0].triangles.empty()) {
-            build_bvh(blas_meshes[0].triangles, blas_node_lists[0]);
+        } else if (to_build.size() == 1u) {
+            const size_t bi = to_build[0];
+            build_bvh(blas_meshes[bi].triangles, blas_node_lists[bi]);
         }
 #else
-        for (size_t bi = 0u; bi < nblas; ++bi) {
-            if (!blas_meshes[bi].triangles.empty()) {
-                build_bvh(blas_meshes[bi].triangles, blas_node_lists[bi]);
-            }
+        for (size_t bi : to_build) {
+            build_bvh(blas_meshes[bi].triangles, blas_node_lists[bi]);
         }
 #endif
 
         std::vector<int> blas_roots(nblas, -1);
         for (size_t bi = 0u; bi < nblas; ++bi) {
             const auto& bm = blas_meshes[bi];
-            const auto& local_nodes = blas_node_lists[bi];
+            const auto& local_nodes = bm.prebuilt_bvh.empty() ? blas_node_lists[bi] : bm.prebuilt_bvh;
             if (bm.triangles.empty() || local_nodes.empty()) continue;
             const size_t tri_off = triangles.size();
             const size_t node_off = bvh_nodes.size();

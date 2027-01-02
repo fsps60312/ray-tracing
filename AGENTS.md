@@ -7,7 +7,7 @@ Zero-dependency **C++23** GPU/CPU path tracer (GL 4.3 compute + CPU debug + DIY 
 2. **Document every folder:** Concise `README.md` per dir (`.github/ABOUT.md`, `SKILL.md` for skills) — `tools/check_docs.py`.
 3. **Automate:** Zero-dep `tools/`, `Makefile` gates, lean `AGENTS.md`, on-demand skills.
 4. **Showcase features:** Update `ScenePreset` (C++ & Web), `make render-examples` (512 SPP), inspect PNGs, update `docs/GALLERY.md` + `README.md`.
-5. **Safe commits:** Commit & push to `origin/main` proactively when `make check` passes.
+5. **Safe commits:** Run `make check` + `practice-guardian` sign-off before committing/pushing to `origin/main`.
 6. **SemVer bumps:** `tools/bump_version.py <patch|minor|major>`, `CHANGELOG.md`, tag `vX.Y.Z`, push.
 7. **Complexity & stage budgets:** Watch time/memory complexity per module; optimize hotspots risking timeouts/RAM caps; log stage timing.
 8. **Recursive modularization + SSOT:** Modularize at every level + single source of truth (C++/Wasm/tools) for effortless, sustainable reorganization.

@@ -1552,25 +1552,40 @@ void generate_proc_terrain_dem(Scene& scene,
                                std::span<const TerrainCutoutDesc> cutouts,
                                float cutout_max_dist,
                                float hillside_max_dist) {
-    if (!desc.enabled || scene.ground_rtg_bytes.size() < sizeof(RtgHeader)) return;
+    if (!desc.enabled) return;
     RtgHeader hdr{};
-    std::memcpy(&hdr, scene.ground_rtg_bytes.data(), sizeof(RtgHeader));
-    if (std::memcmp(hdr.magic, "RTG1", 4) != 0 || hdr.dem_nx < 2u || hdr.dem_nz < 2u ||
-        hdr.x1 <= hdr.x0 || hdr.z1 <= hdr.z0) {
-        return;
-    }
-    const size_t dem_bytes_need = static_cast<size_t>(hdr.dem_nx) * static_cast<size_t>(hdr.dem_nz) * 2u;
-    const std::span<const uint8_t> comp_span(scene.ground_rtg_bytes.data() + sizeof(RtgHeader),
-                                             scene.ground_rtg_bytes.size() - sizeof(RtgHeader));
+    const uint16_t* dem_u16 = nullptr;
     std::vector<uint8_t> raw_buf;
     std::span<const uint8_t> payload;
-    if ((hdr.flags & 1u) != 0u) {
-        if (!inflate_zlib(comp_span, raw_buf, static_cast<size_t>(hdr.payload_raw_size))) return;
-        payload = raw_buf;
+
+    // Fast path: reuse already-decoded RtgDecoded (avoids redundant zlib inflate & works when rtg_bytes is omitted).
+    if (scene.ground_rtg_decoded &&
+        scene.ground_rtg_decoded->hdr.dem_nx >= 2u &&
+        scene.ground_rtg_decoded->hdr.dem_nz >= 2u &&
+        scene.ground_rtg_decoded->dem_dm.size() >=
+            static_cast<size_t>(scene.ground_rtg_decoded->hdr.dem_nx) *
+            static_cast<size_t>(scene.ground_rtg_decoded->hdr.dem_nz)) {
+        hdr = scene.ground_rtg_decoded->hdr;
+        if (std::memcmp(hdr.magic, "RTG1", 4) != 0 || hdr.x1 <= hdr.x0 || hdr.z1 <= hdr.z0) return;
+        dem_u16 = scene.ground_rtg_decoded->dem_dm.data();
     } else {
-        payload = comp_span;
+        if (scene.ground_rtg_bytes.size() < sizeof(RtgHeader)) return;
+        std::memcpy(&hdr, scene.ground_rtg_bytes.data(), sizeof(RtgHeader));
+        if (std::memcmp(hdr.magic, "RTG1", 4) != 0 || hdr.dem_nx < 2u || hdr.dem_nz < 2u ||
+            hdr.x1 <= hdr.x0 || hdr.z1 <= hdr.z0) {
+            return;
+        }
+        const size_t dem_bytes_need = static_cast<size_t>(hdr.dem_nx) * static_cast<size_t>(hdr.dem_nz) * 2u;
+        const std::span<const uint8_t> comp_span(scene.ground_rtg_bytes.data() + sizeof(RtgHeader),
+                                                 scene.ground_rtg_bytes.size() - sizeof(RtgHeader));
+        if ((hdr.flags & 1u) != 0u) {
+            if (!inflate_zlib(comp_span, raw_buf, static_cast<size_t>(hdr.payload_raw_size))) return;
+            payload = raw_buf;
+        } else {
+            payload = comp_span;
+        }
+        if (payload.size() < dem_bytes_need) return;
     }
-    if (payload.size() < dem_bytes_need) return;
 
     auto sample_dem = [&](float x, float z) noexcept -> float {
         const float fx = clampf((x - hdr.x0) / (hdr.x1 - hdr.x0), 0.0f, 1.0f) * static_cast<float>(hdr.dem_nx - 1u);
@@ -1580,9 +1595,10 @@ void generate_proc_terrain_dem(Scene& scene,
         const float tx = fx - static_cast<float>(i0);
         const float tz = fz - static_cast<float>(j0);
         auto load_dm = [&](uint32_t ix, uint32_t iz) noexcept -> float {
-            const size_t off = (static_cast<size_t>(iz) * static_cast<size_t>(hdr.dem_nx) + static_cast<size_t>(ix)) * 2u;
+            const size_t idx = static_cast<size_t>(iz) * static_cast<size_t>(hdr.dem_nx) + static_cast<size_t>(ix);
+            if (dem_u16) return static_cast<float>(dem_u16[idx]) * 0.001f;
             uint16_t dm = 0u;
-            std::memcpy(&dm, payload.data() + off, 2u);
+            std::memcpy(&dm, payload.data() + idx * 2u, 2u);
             return static_cast<float>(dm) * 0.001f;
         };
         const float h00 = load_dm(i0, j0);

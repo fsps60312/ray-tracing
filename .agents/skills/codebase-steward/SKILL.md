@@ -23,7 +23,7 @@ Keep the main conversation context lean and focused by delegating five orthogona
 - **Keep subagents alive and on-demand during implementation:** once invoked, do **not** kill them between steps; reuse their live `conversationId` via `send_message` to offload targeted lookups, reviews, budget checks, or optimization passes with minimal main-context noise.
 - **Before implementing a non-trivial feature:** ask `module-librarian` for reusable helpers/SSOT owners and `budget-strategist` for exact per-feature caps/tradeoffs.
 - **After edits / milestones / releases or when spotting structural smell:** send the relevant scope or `git diff` to `architecture-auditor` (structural/code quality) AND `practice-guardian` (documented principles, invariants, skill checklists, docs/tests/changelog/gallery/best-practice compliance).
-- **Before committing or tagging a release (or before starting a large feature):** run a quick `practice-guardian` compliance check so no standing principle, skill note, archive rule, or invariant is missed.
+- **Mandatory pre-push gate:** ALWAYS run a final `practice-guardian` compliance check (and resolve any `GAPS FOUND`) **before** committing/pushing to `origin/main` or tagging a release.
 - **When a module hits a timing/RAM/FPS outlier:** send the target function/module + measured baseline to `code-optimizer` (`Model: "inherit"`, matching the parent model's reasoning tier).
 - **Model upgrades on demand:** if a deep cross-cutting refactor, budget conflict, or subtle audit would benefit from a smarter reasoning model, let the user know so they can upgrade the subagent's model.
 - **Never dump raw file scans into the main context:** require concise, cited reports within the line caps below, then act only on the highest-leverage items.

@@ -22,11 +22,12 @@ description: >-
    make render-examples
    ```
    Inspect updated PNGs in `render/current-images/` and append the release block to `docs/GALLERY.md` and `README.md`.
-5. **Run full verification gate:**
+5. **Run full verification gate & pre-push `practice-guardian` sign-off:**
    ```bash
    make check
    ```
-6. **Commit, tag, and push (proactively on meaningful milestones/fixes):**
+   Send the final pre-push diff/summary to `practice-guardian` (`codebase-steward` skill) and resolve any reported gaps before committing or pushing.
+6. **Commit, tag, and push (proactively on meaningful milestones/fixes after `make check` + `practice-guardian` PASS):**
    ```bash
    git add -A
    git commit -m "Release vX.Y.Z"

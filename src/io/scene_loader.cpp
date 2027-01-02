@@ -576,6 +576,7 @@ std::optional<Scene> load_scene_from_text(std::string_view text,
         bp->base_triangles = std::move(scene.triangles);
         bp->base_blas_meshes = std::move(scene.blas_meshes);
         bp->prop_instances = std::move(scene.pending_instances);
+        Scene::prebuild_blas_bvhs(bp->base_blas_meshes);
         scene.triangles.clear();
         scene.blas_meshes.clear();
         scene.pending_instances.clear();

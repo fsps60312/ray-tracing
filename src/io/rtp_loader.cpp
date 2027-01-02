@@ -708,6 +708,9 @@ std::optional<Scene> load_rtp_bytes(std::span<const uint8_t> bytes,
         }
     }
 
+    // Prebuild immutable prop BLAS BVHs once before sharing SceneBlueprint across LOD rebuilds.
+    Scene::prebuild_blas_bvhs(bp->base_blas_meshes);
+
     scene.blueprint = std::move(bp);
     scene.detect_sign_blases();
     if (build_initial_lod) {
