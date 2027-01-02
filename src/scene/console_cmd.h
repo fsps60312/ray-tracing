@@ -22,6 +22,8 @@ struct ConsoleCommandContext {
     Scene* scene = nullptr;
     float* exposure = nullptr;
     float* move_speed = nullptr;
+    float* script_speed = nullptr;
+    bool script_playing = false;
     int* max_bounces = nullptr;
     const std::vector<OfficialCameraView>* official_views = nullptr;
     const std::vector<OfficialCameraMotion>* official_motions = nullptr;

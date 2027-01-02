@@ -381,6 +381,12 @@ ConsoleCommandResult execute_console_command(std::string_view raw_cmd,
     if (verb == "speed" && toks.size() == 2u) {
         float v = 0.0f;
         if (!parse_float(toks[1], v)) { res.message = "Usage: speed <val>"; return res; }
+        if (ctx.script_playing && ctx.script_speed) {
+            *ctx.script_speed = std::clamp(v, 0.0625f, 16.0f);
+            res.ok = true;
+            res.message = "Updated motion speed";
+            return res;
+        }
         if (ctx.move_speed) *ctx.move_speed = std::clamp(v, 0.05f, 50.0f);
         res.ok = true;
         res.message = "Updated move speed";

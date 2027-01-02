@@ -83,6 +83,7 @@
     sceneId: "showcase",
     target: [0, 0.85, 0], yaw: 0.35, pitch: 0.22, distance: 6.2, fov: 45.0,
     moveSpeed: 3.5,
+    scriptSpeed: 1.0,
     bounces: 6, exposure: 1.0, roughness: 0.08, sky: 1.0,
     sunDir: DEFAULT_SUN_DIR.slice(), haze: 0.0, sunDirect: 0.0, frame: 0,
     spheres: new Float32Array(12), sphereCount: 0,
@@ -336,8 +337,8 @@
   }
 
   function updateTourButton() {
-    if (!btnTour) return;
-    btnTour.textContent = state.scriptPlaying ? "Pause Tour" : "Play Tour";
+    if (btnTour) btnTour.textContent = state.scriptPlaying ? "Pause Tour" : "Play Tour";
+    if (typeof syncSpeedHud === "function") syncSpeedHud();
   }
 
   function stopTourIfPlaying() {
@@ -358,7 +359,8 @@
     set("exposure", state.exposure, v => Number(v).toFixed(2));
     set("fov", state.fov, v => String(Math.round(v)));
     set("move-speed", state.moveSpeed, v => Number(v).toFixed(2));
-    if (speedPresetBtn) speedPresetBtn.textContent = `${state.moveSpeed.toFixed(2)}\u00d7`;
+    if (typeof syncSpeedHud === "function") syncSpeedHud();
+    else if (speedPresetBtn) speedPresetBtn.textContent = `${state.moveSpeed.toFixed(2)}\u00d7`;
     set("roughness", state.roughness, v => Number(v).toFixed(2));
     set("sky", state.sky, v => Number(v).toFixed(2));
     if (reprojectChk) reprojectChk.checked = !!state.temporalReproject;

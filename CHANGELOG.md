@@ -7,6 +7,16 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.51.1] - 2027-01-02
+
+### Added
+- **Adjustable official motion playback speed sharing free-roam speed controls (`src/main.cpp`, `src/scene/console_cmd.{h,cpp}`, `web/src/{app,controls,boot,camera_script,markup}.*`, `tests/test_cpu_tracer.cpp`):**
+  - While an official camera motion or tour is playing on Desktop or Web, the existing free-roam speed controls (`[` / `]` ÷1.5 / ×1.5 with clean snap back to `1.00×`, `Shift` 2× hold boost, Web viewport `-`/`+`/preset HUD pill cycling `0.25×`–`4.0×`, and console `speed <val>`) adjust `script_speed` (`0.0625×`..`16.0×`, default `1.00×`) without pausing playback or altering free-roam `move_speed`.
+  - Added a live `Motion Speed ([/])` slider & speed readout (`Script: <name> (1.50x)`) to the Desktop script panel, pruned the OS-intercepted 3-finger touch speed gesture on Windows (replaced cleanly by the viewport HUD `-`/`×`/`+` pill), and added unit test coverage in `tests/test_cpu_tracer.cpp` (`console_cmd`).
+
+### Fixed
+- **Uniform touchscreen two-finger pinch sensitivity (`web/src/controls.js`):** Replaced ratio-based pinch zoom (`prevPinchDist / dist`, whose `1/dist` derivative made zoom overly sensitive when fingers started close together and sluggish once spread far apart) with uniform per-pixel exponential zoom (`exp(-dDist * 0.0055)`).
+
 ## [0.51.0] - 2027-01-02
 
 ### Added

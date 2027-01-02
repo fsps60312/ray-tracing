@@ -1730,8 +1730,16 @@ int main(int argc, char** argv) {
         Scene sc{};
         float exp_v = 1.0f;
         float spd_v = 3.5f;
+        float mspd_v = 1.0f;
         int bnc_v = 6;
-        ConsoleCommandContext ctx{.scene = &sc, .exposure = &exp_v, .move_speed = &spd_v, .max_bounces = &bnc_v};
+        ConsoleCommandContext ctx{
+            .scene = &sc,
+            .exposure = &exp_v,
+            .move_speed = &spd_v,
+            .script_speed = &mspd_v,
+            .script_playing = false,
+            .max_bounces = &bnc_v,
+        };
         const auto r_cli = execute_console_command(
             "./build/raytracer assets/taipei/taipei_city.rtp --cam 60.2658,0.0909,-17.9243,0.2955,-0.1147,0.2359,56.0 --sun 0.68,0.56,0.47 --sky 1.1 --sun-direct 1.35 --haze 0.0007 --exposure 1.25 --bounces 4",
             ctx);
@@ -1749,7 +1757,12 @@ int main(int argc, char** argv) {
         require(r_gps.ok && near(sc.camera.target.x, 0.0f, 0.02f) && near(sc.camera.target.y, 0.5f, 1e-3f) &&
                 near(sc.camera.target.z, 0.0f, 0.02f), "Console gps maps Taipei Main Station origin");
         require(execute_console_command("fov 60", ctx).ok && near(sc.camera.fov_deg, 60.0f, 1e-3f), "Console fov");
-        require(execute_console_command("speed 8.5", ctx).ok && near(spd_v, 8.5f, 1e-3f), "Console speed");
+        require(execute_console_command("speed 8.5", ctx).ok && near(spd_v, 8.5f, 1e-3f) && near(mspd_v, 1.0f, 1e-3f),
+                "Console speed adjusts move_speed when no motion is playing");
+        ctx.script_playing = true;
+        require(execute_console_command("speed 2.5", ctx).ok && near(mspd_v, 2.5f, 1e-3f) && near(spd_v, 8.5f, 1e-3f),
+                "Console speed adjusts script_speed without altering move_speed while motion is playing");
+        ctx.script_playing = false;
         require(execute_console_command("bounces 3", ctx).ok && bnc_v == 3, "Console bounces");
         require(execute_console_command("exp 1.4", ctx).ok && near(exp_v, 1.4f, 1e-3f), "Console exp");
         require(execute_console_command("sun 0,1,0", ctx).ok && near(sc.sun_dir.y, 1.0f, 1e-3f), "Console sun");

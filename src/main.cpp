@@ -479,6 +479,11 @@ int main(int argc, char** argv) {
         "Drag: Look", "Drag: Orbit", "Drag: Pan", "Drag: Zoom", "Drag: Inspect"
     }};
     float move_speed = 3.5f;
+    float script_speed = 1.0f;
+    const auto adjust_script_speed = [](float v) noexcept -> float {
+        const float c = clampf(v, 0.0625f, 16.0f);
+        return (std::fabs(c - 1.0f) < 0.04f) ? 1.0f : c;
+    };
     bool show_nav_overlay = false;
     RoadLabelIndex road_labels;
     bool road_labels_tried = false;
@@ -945,6 +950,8 @@ int main(int argc, char** argv) {
                         .scene = &scene,
                         .exposure = &settings.exposure,
                         .move_speed = &move_speed,
+                        .script_speed = &script_speed,
+                        .script_playing = camera_script.has_value() && script_playing,
                         .max_bounces = &settings.max_bounces,
                         .official_views = &official_views,
                         .official_motions = &official_motions,
@@ -1019,10 +1026,18 @@ int main(int argc, char** argv) {
         }
 
         if (!cmd_open && input.key_pressed(Key::BracketLeft)) {
-            move_speed = clampf(move_speed / 1.5f, 0.02f, 50.0f);
+            if (camera_script && script_playing) {
+                script_speed = adjust_script_speed(script_speed / 1.5f);
+            } else {
+                move_speed = clampf(move_speed / 1.5f, 0.02f, 50.0f);
+            }
         }
         if (!cmd_open && input.key_pressed(Key::BracketRight)) {
-            move_speed = clampf(move_speed * 1.5f, 0.02f, 50.0f);
+            if (camera_script && script_playing) {
+                script_speed = adjust_script_speed(script_speed * 1.5f);
+            } else {
+                move_speed = clampf(move_speed * 1.5f, 0.02f, 50.0f);
+            }
         }
 
         const float speed_mul = input.key_down(Key::Shift) ? 2.0f : 1.0f;
@@ -1065,6 +1080,7 @@ int main(int argc, char** argv) {
             failed_hero_ids.clear();
             active_official_view = -1;
             active_official_motion = -1;
+            script_speed = 1.0f;
             last_cam_move_time = -1.0;
             cam_changed = true;
         }
@@ -1150,7 +1166,7 @@ int main(int argc, char** argv) {
 
         if (camera_script && script_playing) {
             const float dur = camera_script->duration();
-            script_time += dt;
+            script_time += dt * script_speed * speed_mul;
             if (dur > 1e-5f) {
                 if (script_loop) {
                     script_time = std::fmod(script_time, dur);
@@ -1196,6 +1212,7 @@ int main(int argc, char** argv) {
                 failed_hero_ids.clear();
                 active_official_view = -1;
                 active_official_motion = -1;
+                script_speed = 1.0f;
                 last_cam_move_time = -1.0;
                 cam_changed = true;
             }
@@ -1477,6 +1494,7 @@ int main(int argc, char** argv) {
             failed_hero_ids.clear();
             active_official_view = -1;
             active_official_motion = -1;
+            script_speed = 1.0f;
             last_cam_move_time = -1.0;
             reset_all_accum();
         }
@@ -1520,7 +1538,8 @@ int main(int argc, char** argv) {
             ui_spacer(ui, 6.0f);
             const std::string_view sname = camera_script->name.empty() ? std::string_view("Camera Script")
                                                                        : std::string_view(camera_script->name);
-            ui_labelf(ui, "Script: %.*s", static_cast<int>(sname.size()), sname.data());
+            ui_labelf(ui, "Script: %.*s (%.2fx)", static_cast<int>(sname.size()), sname.data(),
+                      static_cast<double>(script_speed));
             if (ui_button(ui, script_playing ? "Pause Script (P)" : "Play Script (P)")) {
                 if (!script_playing && !script_loop && script_time >= camera_script->duration() - 1e-4f) {
                     script_time = 0.0f;
@@ -1534,6 +1553,7 @@ int main(int argc, char** argv) {
                 reset_all_accum();
             }
             ui_checkbox(ui, "Loop Script", script_loop);
+            ui_slider_float(ui, "Motion Speed ([/])", script_speed, 0.10f, 8.0f);
             const float dur = std::max(0.01f, camera_script->duration());
             if (ui_slider_float(ui, "Script Time", script_time, 0.0f, dur)) {
                 camera_script->loop = script_loop;
@@ -1559,6 +1579,7 @@ int main(int argc, char** argv) {
             failed_hero_ids.clear();
             active_official_view = -1;
             active_official_motion = -1;
+            script_speed = 1.0f;
             last_cam_move_time = -1.0;
             reset_all_accum();
         }

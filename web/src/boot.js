@@ -45,7 +45,7 @@
       applyKeyboardCamera(dt);
       if (state.scriptPlaying && state.cameraScript) {
         const dur = state.cameraScript.duration;
-        state.scriptTime += dt;
+        state.scriptTime += dt * state.scriptSpeed * (shiftHeld ? 2.0 : 1.0);
         if (dur > 1e-5) {
           if (state.cameraScript.loop) state.scriptTime %= dur;
           else if (state.scriptTime >= dur) {

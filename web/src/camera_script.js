@@ -720,6 +720,10 @@
     if (verb === "speed" && toks.length === 2) {
       const v = Number(toks[1]);
       if (!Number.isFinite(v)) throw new Error("Usage: speed <val>");
+      if (state.scriptPlaying) {
+        setScriptSpeed(v, false);
+        return `Motion Speed ${state.scriptSpeed.toFixed(2)}\u00d7`;
+      }
       setMoveSpeed(Math.max(0.05, Math.min(50, v)), false);
       return `Speed ${state.moveSpeed.toFixed(2)}`;
     }
