@@ -4,6 +4,7 @@ Project architecture documentation, release render gallery, and generated showca
 
 ## Contents
 - `ARCHITECTURE.md` — module index, render dataflow diagram, `GpuSphere`/`GpuCamera` memory layout, porting notes.
+- `MODULE_INDEX.md` — auto-generated catalog of reusable C++23 headers, Wasm C-ABI exports, `web/src/` modules, Python/C++ tools, and assets (`tools/gen_module_index.py`).
 - `CONCAVE_BUILDINGS.md` — CSG-free 2.5D LOD0-only concave building architecture (`WallOpening`, `ColonnadeTier`, `AtriumHole`, `ThroughVoid`) & `RTP1` `"CONC"` chunk spec.
 - `DATA_LICENSES.md` — open-data attributions (ODbL v1.0, OGDL v1.0), Taiwan §58 policy, and prohibited sources.
 - `GALLERY.md` — versioned showcase of rendered example scenes with exact settings.

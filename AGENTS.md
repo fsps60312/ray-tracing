@@ -41,7 +41,8 @@ make check   # version + docs + test + test-san + test-wasm + linux + win + rend
 - **Blogspot safety:** Keep CSS inside `<!-- RT_EMBED_START -->`..`<!-- RT_EMBED_END -->` scoped under `.rt-app`.
 
 ## Project Skills (load on demand)
-- `build-and-verify` — full check, PE/ELF verification, `/tmp/zig` recovery, compiler quirks.
-- `add-render-scene` — adding a C++ & Web preset, GPU-accelerated rendering, gallery update.
-- `release-version` — SemVer 2.0.0 bump, changelog, renders, verification, git tag.
-- `maintain-docs-and-skills` — folder READMEs, skill note capture, `check_docs.py`, token budgets.
+- `build-and-verify` — checks, PE/ELF, `/tmp/zig`, quirks.
+- `add-render-scene` — presets, GPU renders, gallery.
+- `release-version` — SemVer, changelog, tag, push.
+- `maintain-docs-and-skills` — READMEs, notes, audits.
+- `codebase-steward` — module-librarian & architecture-auditor subagents.

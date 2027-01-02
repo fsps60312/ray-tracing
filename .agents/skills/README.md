@@ -7,6 +7,7 @@ On-demand AI runbooks (`SKILL.md`) following the Antigravity progressive-disclos
 - [`add-render-scene/`](add-render-scene/SKILL.md) — adding C++ & Web presets, GPU-accelerated rendering, gallery updates.
 - [`release-version/`](release-version/SKILL.md) — SemVer 2.0.0 bump, changelog, renders, verification, git tagging.
 - [`maintain-docs-and-skills/`](maintain-docs-and-skills/SKILL.md) — keeping folder `README.md`s accurate, recording learned notes, and token-budget checks.
+- [`codebase-steward/`](codebase-steward/SKILL.md) — specialized `module-librarian` & `architecture-auditor` read-only subagents keeping main context lean.
 
 ## Notes
 - Record newly discovered bugs/quirks under `## Learned Notes` in the matching `SKILL.md`.
