@@ -201,6 +201,7 @@ def build_street_detail_obj(
     skybridge_terminals: list[tuple[float, float, float, float, bool]] | None = None,
     underpass_portals: list[UnderpassPortal] | None = None,
     brands: list | None = None,
+    civic_places: list | None = None,
 ) -> tuple[int, int, dict[str, str]]:
     """Populate EVERY upgraded intersection and arterial road city-wide using TLAS/BLAS `instance`s.
 
@@ -1640,9 +1641,9 @@ def build_street_detail_obj(
                     best_arch = aname
             return best_arch
 
-        # 2d. Real OSM chained-brand ground-truth placement (before procedural Pass 2e zoning)
+        # 2d. Real OSM churches, underground parkings, and chained-brand placement (before procedural Pass 2e zoning)
         brand_building_edges: set[tuple[int, int]] = set()
-        if brands:
+        if brands or civic_places:
             brand_b_cell = 0.45
             brand_bld_grid: dict[tuple[int, int], list[int]] = {}
             for bi, bb in enumerate(all_buildings):
@@ -1650,11 +1651,6 @@ def build_street_detail_obj(
                     continue
                 bx_g, bz_g = bb.center_xz
                 brand_bld_grid.setdefault((int(math.floor(bx_g / brand_b_cell)), int(math.floor(bz_g / brand_b_cell))), []).append(bi)
-
-            brand_prop_counts: dict[str, int] = {}
-            brand_placed = 0
-            brand_skipped_fuel = 0
-            max_brands = 2600 if profile == "showcase" else 99999
 
             def _nearest_road_rot(px: float, pz: float) -> tuple[float, float]:
                 segs = corridor_grid.get((int(math.floor(px / corr_cell)), int(math.floor(pz / corr_cell))))
@@ -1675,6 +1671,120 @@ def build_street_detail_obj(
                             if llen > 1e-6:
                                 best_dir = (sdx / llen, sdz / llen)
                 return best_dir
+
+            if civic_places:
+                ch_placed = 0
+                pk_placed = 0
+                pk_skipped = 0
+                max_pk = 180 if profile == "showcase" else 9999
+                max_ch = 160 if profile == "showcase" else 9999
+                for cp in civic_places:
+                    px, pz = cp.pos_xz
+                    if cp.kind == "underground_parking":
+                        if pk_placed >= max_pk:
+                            continue
+                        chosen = None
+                        for rad in (0.0, 0.05, 0.09, 0.14):
+                            n_ang = 1 if rad == 0.0 else 8
+                            for ai in range(n_ang):
+                                ang = (ai / n_ang) * 2.0 * math.pi
+                                fx = px + rad * math.cos(ang)
+                                fz = pz + rad * math.sin(ang)
+                                if cam_blocked(fx, fz, 0.042):
+                                    continue
+                                if inside_building(fx, fz):
+                                    continue
+                                if in_any_carriageway(fx, fz, 0.022):
+                                    continue
+                                if not hits_solid(fx, fz, 0.032):
+                                    chosen = (fx, fz)
+                                    break
+                            if chosen is not None:
+                                break
+                        if chosen is None:
+                            pk_skipped += 1
+                            continue
+                        fx, fz = chosen
+                        rdx, rdz = _nearest_road_rot(fx, fz)
+                        # Orient opening (-Z) toward the nearest road segment
+                        segs = corridor_grid.get((int(math.floor(fx / corr_cell)), int(math.floor(fz / corr_cell))))
+                        nx_r, nz_r = -rdz, rdx
+                        if segs:
+                            best_d2 = float("inf")
+                            for ax, az, sdx, sdz, inv_l2, _hw_r in segs:
+                                t = max(0.0, min(1.0, ((fx - ax) * sdx + (fz - az) * sdz) * inv_l2))
+                                rx_q, rz_q = (ax + t * sdx) - fx, (az + t * sdz) - fz
+                                d2 = rx_q * rx_q + rz_q * rz_q
+                                if d2 < best_d2 and d2 > 1e-8:
+                                    best_d2 = d2
+                                    dl = math.sqrt(d2)
+                                    nx_r, nz_r = rx_q / dl, rz_q / dl
+                        place("underground_parking_entry.obj", fx, mesh_y(fx, fz), fz, rot_y=_rot_neg_z(nx_r, nz_r))
+                        add_solid(fx, fz, 0.036)
+                        pk_placed += 1
+                    elif cp.kind == "church":
+                        if ch_placed >= max_ch:
+                            continue
+                        gx, gz = int(math.floor(px / brand_b_cell)), int(math.floor(pz / brand_b_cell))
+                        best_cand = None
+                        best_score = float("inf")
+                        for dx in (-1, 0, 1):
+                            for dz in (-1, 0, 1):
+                                for bi in brand_bld_grid.get((gx + dx, gz + dz), ()):
+                                    bb = all_buildings[bi]
+                                    bcx, bcz = bb.center_xz
+                                    poly = bb.poly_xz
+                                    n_p = len(poly)
+                                    segs = corridor_grid.get((int(math.floor(bcx / corr_cell)), int(math.floor(bcz / corr_cell))))
+                                    for ei in range(n_p):
+                                        if (bi, ei) in brand_building_edges:
+                                            continue
+                                        p0x, p0z = poly[ei]
+                                        p1x, p1z = poly[(ei + 1) % n_p]
+                                        ex, ez = p1x - p0x, p1z - p0z
+                                        elen = math.hypot(ex, ez)
+                                        if elen < 0.045 or elen > 0.90:
+                                            continue
+                                        fx_e, fz_e = ex / elen, ez / elen
+                                        nx_e, nz_e = fz_e, -fx_e
+                                        emx, emz = 0.5 * (p0x + p1x), 0.5 * (p0z + p1z)
+                                        if (emx - bcx) * nx_e + (emz - bcz) * nz_e < 0.0:
+                                            nx_e, nz_e = -nx_e, -nz_e
+                                        d = math.hypot(emx - px, emz - pz)
+                                        if d > 0.42:
+                                            continue
+                                        road_bonus = 1.0
+                                        if segs:
+                                            for ax, az, sdx, sdz, inv_l2, hw_r in segs:
+                                                t = max(0.0, min(1.0, ((emx - ax) * sdx + (emz - az) * sdz) * inv_l2))
+                                                rx_q, rz_q = (ax + t * sdx) - emx, (az + t * sdz) - emz
+                                                d2 = rx_q * rx_q + rz_q * rz_q
+                                                lim = hw_r + 0.24
+                                                if d2 < lim * lim and d2 > 1e-8 and (rx_q * nx_e + rz_q * nz_e) / math.sqrt(d2) > 0.30:
+                                                    road_bonus = 0.55
+                                                    break
+                                        sc = d * road_bonus
+                                        if sc < best_score:
+                                            best_score = sc
+                                            best_cand = (bi, ei, emx, emz, nx_e, nz_e)
+                        if best_cand is None:
+                            continue
+                        bi, ei, emx, emz, nx_e, nz_e = best_cand
+                        if cam_blocked(emx + nx_e * 0.014, emz + nz_e * 0.014, 0.042):
+                            continue
+                        place("civic_church_facade.obj", emx + nx_e * 0.004, mesh_y(emx, emz), emz + nz_e * 0.004, rot_y=_rot_neg_z(nx_e, nz_e))
+                        brand_building_edges.add((bi, ei))
+                        claim_spot(emx + nx_e * 0.014, emz + nz_e * 0.014, 0.085)
+                        ch_placed += 1
+                print(f"[street_detail] civic_places: total={len(civic_places)}, churches={ch_placed}, ug_parkings={pk_placed}, pk_skipped={pk_skipped}")
+
+        if brands:
+            brand_prop_counts: dict[str, int] = {}
+            brand_placed = 0
+            brand_skipped_fuel = 0
+            doorplates_placed = 0
+            max_brands = 2600 if profile == "showcase" else 99999
+            max_doorplates = 600 if profile == "showcase" else 4000
 
             for bp in brands:
                 if brand_placed >= max_brands:
@@ -1798,6 +1908,15 @@ def build_street_detail_obj(
                             and not hits_solid(ppx_p, ppz_p, 0.012)):
                         place("postbox_taipei.obj", ppx_p, mesh_y(ppx_p, ppz_p), ppz_p, rot_y=f_rot)
                         add_solid(ppx_p, ppz_p, 0.012)
+                if doorplates_placed < max_doorplates:
+                    dp_off = 0.0372 if can_arcade else 0.0022
+                    dp_side = min(0.022, elen * 0.35)
+                    place("doorplate_taipei_green.obj",
+                          emx + nx_e * dp_off + fx_e * dp_side,
+                          by0,
+                          emz + nz_e * dp_off + fz_e * dp_side,
+                          rot_y=f_rot)
+                    doorplates_placed += 1
                 brand_building_edges.add((bi, ei))
                 claim_spot(ax_q, az_q, 0.085)
                 if bp.zoning_archetype in arch_counts:
@@ -1806,7 +1925,7 @@ def build_street_detail_obj(
                     _add_pt(arch_grid[bp.zoning_archetype], 0.50, emx, emz)
                 brand_prop_counts[bp.prop] = brand_prop_counts.get(bp.prop, 0) + 1
                 brand_placed += 1
-            print(f"[street_detail] brands: osm_total={len(brands)}, placed={brand_placed}, fuel_skipped={brand_skipped_fuel}, props={dict(sorted(brand_prop_counts.items()))}")
+            print(f"[street_detail] brands: osm_total={len(brands)}, placed={brand_placed}, fuel_skipped={brand_skipped_fuel}, doorplates={doorplates_placed}, props={dict(sorted(brand_prop_counts.items()))}")
 
         max_corridor_facades = 2600 if profile == "showcase" else 18000
         # Pre-filter buildings before sorting (skips civic buildings, tiny sheds & ultra-tall towers)

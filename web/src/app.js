@@ -51,6 +51,10 @@
   const navHeadingEl = root.querySelector('[data-role="nav-heading"]');
   const navPosEl = root.querySelector('[data-role="nav-pos"]');
   const navRoadEl = root.querySelector('[data-role="nav-road"]');
+  const navPlaceEl = root.querySelector('[data-role="nav-place"]');
+  const navSearchWrapEl = root.querySelector('[data-role="nav-search-wrap"]');
+  const navSearchInputEl = root.querySelector('[data-role="nav-search-input"]');
+  const navSearchListEl = root.querySelector('[data-role="nav-search-list"]');
   const toastEl = root.querySelector('[data-role="toast"]');
 
   let customSceneObj = null;

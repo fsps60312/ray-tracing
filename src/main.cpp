@@ -411,6 +411,8 @@ int main(int argc, char** argv) {
     bool show_nav_overlay = false;
     RoadLabelIndex road_labels;
     bool road_labels_tried = false;
+    PlaceIndex place_index;
+    bool place_index_tried = false;
     StreetSignCache sign_cache;
     bool sign_assigned_for_scene = false;
 
@@ -1225,6 +1227,10 @@ int main(int argc, char** argv) {
                 road_labels_tried = true;
                 (void)road_labels.load_default_taipei(false);
             }
+            if (is_taipei && !place_index_tried) {
+                place_index_tried = true;
+                (void)place_index.load_default_taipei();
+            }
             if (is_taipei && road_labels.loaded() && !sign_assigned_for_scene) {
                 if (update_scene_street_signs(scene, road_labels, sign_cache)) {
                     scene.dirty = true;
@@ -1232,16 +1238,34 @@ int main(int argc, char** argv) {
                 sign_assigned_for_scene = true;
             }
             uint32_t hovered_nid = UINT32_MAX;
-            if (is_taipei && road_labels.loaded()) {
+            uint32_t hovered_place_id = UINT32_MAX;
+            if (is_taipei && (road_labels.loaded() || place_index.loaded())) {
                 if (show_nav_overlay && !ui_wants_mouse(ui)) {
                     NavViewport vp{};
                     vp.width = static_cast<float>(input.fb_width);
                     vp.height = static_cast<float>(input.fb_height);
-                    const NavGroundSampler ground{scene.ground_rtg_decoded.get(), nullptr};
-                    hovered_nid = road_labels.pick_road_at_screen_pos(
-                        ui.mouse_x, ui.mouse_y, scene.camera, vp, ground, &scene);
+                    const float u = ui.mouse_x / std::max(1.0f, vp.width);
+                    const float v = ui.mouse_y / std::max(1.0f, vp.height);
+                    const float aspect = vp.width / std::max(1.0f, vp.height);
+                    const float half_h = std::tan(deg_to_rad(scene.camera.fov_deg * 0.5f));
+                    const float half_w = half_h * aspect;
+                    const Vec3 ro = scene.camera.position();
+                    const Vec3 rd = normalize(scene.camera.forward() +
+                                              scene.camera.right() * ((u * 2.0f - 1.0f) * half_w) +
+                                              scene.camera.up() * ((1.0f - v * 2.0f) * half_h));
+                    const SceneRayHit rh = scene.raycast_primary(ro, rd);
+                    if (rh.hit && rh.is_tri) {
+                        const bool is_ground = (scene.ground_mat_index < 0 || rh.mat_idx == scene.ground_mat_index);
+                        if (is_ground && road_labels.loaded()) {
+                            hovered_nid = road_labels.pick_road_at_world_xz(rh.pos.x, rh.pos.z, rh.t);
+                        } else if (!is_ground && place_index.loaded()) {
+                            hovered_place_id = place_index.pick_at_world_xz(rh.pos.x, rh.pos.z, 0.14f);
+                        }
+                    }
                 }
-                (void)update_road_texture_overlay(scene, road_labels, show_nav_overlay, hovered_nid);
+                if (road_labels.loaded()) {
+                    (void)update_road_texture_overlay(scene, road_labels, show_nav_overlay, hovered_nid);
+                }
             }
             if (show_nav_overlay) {
                 const std::string_view disp_name = custom_scene_path.empty()
@@ -1249,7 +1273,8 @@ int main(int argc, char** argv) {
                                                        : std::string_view("Custom Scene");
                 draw_nav_overlay(ui, scene, disp_name, is_taipei,
                                  is_taipei ? &road_labels : nullptr,
-                                 input.fb_width, input.fb_height, 344.0f, hovered_nid);
+                                 input.fb_width, input.fb_height, 344.0f, hovered_nid,
+                                 is_taipei ? &place_index : nullptr, hovered_place_id);
             }
         }
         ui_end(ui, *gfx, input.fb_width, input.fb_height);

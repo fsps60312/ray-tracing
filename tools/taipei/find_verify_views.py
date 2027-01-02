@@ -7,10 +7,10 @@ Scans the built Taipei City assets directly (zero external dependencies):
   - build/taipei/districts/*.scene         (exact building footprint polygons & roof heights)
   - build/taipei/elevated_structures.scene (elevated viaduct/MRT spans for headroom/LOS checks)
 
-Covers 89 views across 9 categories:
-  - 82 placed prop OBJ types (across 78 views)
+Covers 92 views across 9 categories:
+  - 85 placed prop OBJ types (across 81 views)
   - 11 road marking / texture-first ground detail views (RTG1 fine_street_mode)
-  - Accounts for all 97 OBJ files in assets/props/ (82 placed + 10 composite sub-parts + 5 RTG1 ground details)
+  - Accounts for all 100 OBJ files in assets/props/ (85 placed + 10 composite sub-parts + 5 RTG1 ground details)
 
 Usage:
   python3 tools/taipei/find_verify_views.py
@@ -589,6 +589,9 @@ PROP_SPECS: list[tuple[str, str, str, str, str, str, float, float, float, float,
     ("verify_prop_police_totem", "civic_prop", "civic_police_totem.obj", "Police Station Beacon Totem & Header (警察局標誌燈柱)", "Civic", "neg_z_34", 0.0200, 0.020, 0.080, 46.0, []),
     ("verify_prop_fire_bay", "civic_prop", "civic_fire_bay.obj", "Crimson Fire Station Bay Portal (消防隊車庫門面)", "Civic", "neg_z_34", 0.0210, 0.022, 0.095, 48.0, []),
     ("verify_prop_elder_care", "civic_prop", "civic_elder_care_canopy.obj", "Accessible Elder-Care Center Canopy (長照日照中心雨庇)", "Civic", "neg_z_34", 0.0170, 0.020, 0.085, 46.0, []),
+    ("verify_prop_underground_parking", "civic_prop", "underground_parking_entry.obj", "Underground Parking Ramp Portal (地下停車場入口)", "Parking", "neg_z_34", 0.0170, 0.022, 0.105, 48.0, []),
+    ("verify_prop_church_facade", "civic_prop", "civic_church_facade.obj", "Christian Church Entrance Frontage & Cross (教會入口立面)", "Civic", "neg_z_34", 0.0260, 0.024, 0.110, 48.0, []),
+    ("verify_prop_doorplate_tw", "civic_prop", "doorplate_taipei_green.obj", "Taipei Emerald-Green Enamel Doorplate (臺北市綠底門牌)", "Address", "neg_z", 0.0235, 0.0235, 0.020, 38.0, []),
 
     # --- G. Commercial Storefronts, Architectural & Rooftop Props (11 views, 13 OBJ files) ---
     ("verify_prop_qilou_arcade", "commercial_arch_prop", "shopfront_arcade_unit.obj", "Taipei Qilou Covered Arcade Bay (騎樓店面單元)", "Architecture", "neg_z_34", 0.0190, 0.020, 0.125, 50.0, []),
@@ -678,7 +681,7 @@ def _find_prop_view(world: SpatialWorld, spec: tuple, pick_rank: int) -> dict:
                                     "storefront_convenience.obj", "storefront_pharmacy.obj", "storefront_bank_fascia.obj",
                                     "shop_awning_unit.obj", "shopfront_arcade_unit.obj", "civic_fire_bay.obj",
                                     "civic_elder_care_canopy.obj", "civic_school_gate.obj", "civic_hospital_sign.obj",
-                                    "civic_police_totem.obj")
+                                    "civic_police_totem.obj", "civic_church_facade.obj", "doorplate_taipei_green.obj")
     ignore_names = {prop_name} | set(extra_targets)
     if prop_name == "overhead_gantry_sign.obj":
         ignore_names.update({"traffic_signal_assembly.obj", "street_sign_face.obj"})
@@ -717,6 +720,18 @@ def _find_prop_view(world: SpatialWorld, spec: tuple, pick_rank: int) -> dict:
         elif vid == "verify_prop_park_lamp":
             if y > 0.14 or dist_center > 28.0:
                 continue
+        elif vid == "verify_prop_church_facade":
+            if world.nearby_prop_count("underground_parking_entry.obj", x, z, 0.16) > 0:
+                continue
+        elif vid == "verify_prop_doorplate_tw":
+            # Require a real building wall directly behind (+local Z) AND open sunlit wall (no dark arcade ceiling)
+            if world.nearby_prop_nearest("shopfront_arcade_unit.obj", x, z, 0.08) is not None:
+                continue
+            rad_d = math.radians(ry)
+            bx_d = x + 0.048 * math.sin(rad_d)
+            bz_d = z + 0.048 * math.cos(rad_d)
+            if not world.near_building(bx_d, bz_d, y + tgt_y_off, pad=0.015):
+                continue
 
         tgt = (x, y + tgt_y_off, z)
         if angle_mode in ("sign_face_cant", "sign_face_lamp"):
@@ -734,6 +749,13 @@ def _find_prop_view(world: SpatialWorld, spec: tuple, pick_rank: int) -> dict:
             if not world.los_clear_buildings(eye, tgt, pad=0.004 if not is_wall_mounted else 0.002,
                                              skip_last_m=4.0 if (is_wall_mounted or is_roof) else 0.0):
                 continue
+            if vid == "verify_prop_church_facade":
+                edge_l = (tgt[0] - rx * 0.028, tgt[1], tgt[2] - rz * 0.028)
+                edge_r = (tgt[0] + rx * 0.028, tgt[1], tgt[2] + rz * 0.028)
+                if (not world.los_clear_buildings(eye, tgt, pad=0.002, skip_last_m=1.2)
+                        or not world.los_clear_buildings(eye, edge_l, pad=0.002, skip_last_m=1.2)
+                        or not world.los_clear_buildings(eye, edge_r, pad=0.002, skip_last_m=1.2)):
+                    continue
             clutter = world.count_clutter_in_ray(eye, tgt, ignore_pt=(x, z), ignore_names=ignore_names,
                                                  r_mult=0.75 if is_wall_mounted else 0.90)
             if best_dir is None or clutter < best_dir[0]:
@@ -1077,7 +1099,7 @@ def _render_gallery_markdown(views: list[dict]) -> str:
     lines = [
         f"### Complete Taipei City Baseline & Verification Catalog ({len(views)} In-City Views)",
         "",
-        "*Deterministically located across the live 12-district Taipei City model by [`tools/taipei/find_verify_views.py`](../tools/taipei/find_verify_views.py) and replayed via [`assets/scenes/taipei_verify_views.json`](../assets/scenes/taipei_verify_views.json) (balanced visual-verification profile: props `480×270`, 32 SPP, 3 bounces, `--ground-res 2048`; road markings & road-name signs `640×360`, 48 SPP, 3 bounces). Covers **100% of placed prop types (82 `.obj` files across 78 views, incl. dedicated close-ups of both bilingual road-name sign faces & 11 zero-trademark chain-brand archetypes)** plus **11 MOTC road-marking & ground-detail views** (accounting for all 97 `.obj` files in `assets/props/`: 82 placed + 10 composite sub-parts + 5 RTG1 texture-first ground details).*",
+        "*Deterministically located across the live 12-district Taipei City model by [`tools/taipei/find_verify_views.py`](../tools/taipei/find_verify_views.py) and replayed via [`assets/scenes/taipei_verify_views.json`](../assets/scenes/taipei_verify_views.json) (balanced visual-verification profile: props `480×270`, 32 SPP, 3 bounces, `--ground-res 2048`; road markings & road-name signs `640×360`, 48 SPP, 3 bounces). Covers **100% of placed prop types (85 `.obj` files across 81 views, incl. dedicated close-ups of both bilingual road-name sign faces, 11 zero-trademark chain-brand archetypes, underground parking, church facade & Taipei green doorplate)** plus **11 MOTC road-marking & ground-detail views** (accounting for all 100 `.obj` files in `assets/props/`: 85 placed + 10 composite sub-parts + 5 RTG1 texture-first ground details).*",
         "",
     ]
     for cat_key, cat_title in CATEGORY_ORDER:
@@ -1135,7 +1157,7 @@ def main(argv: list[str] | None = None) -> int:
     print(f"[find_verify_views] Loaded rtg={len(rtg.roads)} roads / {len(juncs)} juncs, bld={nb}, via_segs={nv}, inst={ni} in {time.monotonic()-t0:.2f}s")
 
     views_by_cat: dict[str, list[dict]] = collections.defaultdict(list)
-    print(f"[find_verify_views] Selecting {len(PROP_SPECS)} prop close-ups (82 placed OBJ types):")
+    print(f"[find_verify_views] Selecting {len(PROP_SPECS)} prop close-ups (85 placed OBJ types):")
     for spec in PROP_SPECS:
         v = _find_prop_view(world, spec, overrides.get(spec[0], 0))
         views_by_cat[v["category"]].append(v)
@@ -1151,7 +1173,7 @@ def main(argv: list[str] | None = None) -> int:
     out_path.parent.mkdir(parents=True, exist_ok=True)
     payload = {
         "version": 1,
-        "description": "Deterministic in-city baseline/verification catalog for every MOTC traffic sign, road marking, and placed prop in Taipei City (89 views).",
+        "description": "Deterministic in-city baseline/verification catalog for every MOTC traffic sign, road marking, and placed prop in Taipei City (92 views).",
         "defaults": {
             "scene_file": "build/taipei/taipei_city.rtp",
             "fallback_scene_file": "assets/taipei/taipei_city.rtb",

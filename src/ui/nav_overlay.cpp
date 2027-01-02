@@ -1,4 +1,5 @@
 #include "ui/nav_overlay.h"
+#include "io/deflate.h"
 #include "io/ground_gen.h"
 #ifndef __wasm__
 #include "ui/font8x8.h"
@@ -1656,7 +1657,222 @@ static void draw_compass_dial(UiContext& ui, float cx, float cy, float radius, f
     // Center pivot
     ui_draw_rect(ui, cx - 1.8f, cy - 1.8f, 3.6f, 3.6f, 0.97f, 0.98f, 1.0f, 1.0f);
 }
+#endif
 
+namespace {
+
+[[nodiscard]] inline uint32_t read_u32_le(const uint8_t* p) noexcept {
+    return static_cast<uint32_t>(p[0]) |
+           (static_cast<uint32_t>(p[1]) << 8u) |
+           (static_cast<uint32_t>(p[2]) << 16u) |
+           (static_cast<uint32_t>(p[3]) << 24u);
+}
+
+[[nodiscard]] inline float read_f32_le(const uint8_t* p) noexcept {
+    float v = 0.0f;
+    std::memcpy(&v, p, sizeof(float));
+    return v;
+}
+
+[[nodiscard]] inline char lower_ascii_ch(char c) noexcept {
+    return (c >= 'A' && c <= 'Z') ? static_cast<char>(c - 'A' + 'a') : c;
+}
+
+[[nodiscard]] bool icontains(std::string_view hay, std::string_view needle) noexcept {
+    if (needle.empty()) return true;
+    if (needle.size() > hay.size()) return false;
+    for (size_t i = 0u; i + needle.size() <= hay.size(); ++i) {
+        bool match = true;
+        for (size_t j = 0u; j < needle.size(); ++j) {
+            if (lower_ascii_ch(hay[i + j]) != lower_ascii_ch(needle[j])) {
+                match = false;
+                break;
+            }
+        }
+        if (match) return true;
+    }
+    return false;
+}
+
+} // namespace
+
+void PlaceIndex::clear() {
+    entries_.clear();
+    pool_.clear();
+    grid_.clear();
+}
+
+std::string_view PlaceIndex::pool_str(uint32_t off) const noexcept {
+    if (off == 0u || off >= pool_.size()) return {};
+    const char* s = reinterpret_cast<const char*>(pool_.data() + off);
+    const size_t max_n = pool_.size() - off;
+    const void* nul = std::memchr(s, 0, max_n);
+    const size_t len = nul ? static_cast<size_t>(static_cast<const char*>(nul) - s) : max_n;
+    return std::string_view(s, len);
+}
+
+std::string_view PlaceIndex::addr_of(uint32_t id) const noexcept {
+    return (id < entries_.size()) ? pool_str(entries_[id].addr_off) : std::string_view{};
+}
+
+std::string_view PlaceIndex::store_of(uint32_t id) const noexcept {
+    return (id < entries_.size()) ? pool_str(entries_[id].store_off) : std::string_view{};
+}
+
+std::string_view PlaceIndex::ascii_of(uint32_t id) const noexcept {
+    return (id < entries_.size()) ? pool_str(entries_[id].ascii_off) : std::string_view{};
+}
+
+bool PlaceIndex::center_of(uint32_t id, float& out_x, float& out_z, float& out_radius) const noexcept {
+    if (id >= entries_.size()) return false;
+    const auto& e = entries_[id];
+    out_x = 0.5f * (e.x0 + e.x1);
+    out_z = 0.5f * (e.z0 + e.z1);
+    out_radius = std::max(0.08f, 0.5f * std::hypot(e.x1 - e.x0, e.z1 - e.z0));
+    return true;
+}
+
+bool PlaceIndex::load_from_rtpl(std::span<const uint8_t> bytes) {
+    clear();
+    if (bytes.size() < 16u) return false;
+    if (bytes[0] != 'R' || bytes[1] != 'T' || bytes[2] != 'P' || bytes[3] != 'L') return false;
+    const uint32_t version = read_u32_le(bytes.data() + 4u);
+    const uint32_t count = read_u32_le(bytes.data() + 8u);
+    const uint32_t flags = read_u32_le(bytes.data() + 12u);
+    if (version != 1u || count == 0u || count > 2000000u) return false;
+
+    std::vector<uint8_t> raw_buf;
+    std::span<const uint8_t> payload = bytes.subspan(16u);
+    if ((flags & 1u) != 0u) {
+        if (!inflate_zlib(payload, raw_buf, static_cast<size_t>(count) * 28u + 65536u)) return false;
+        payload = raw_buf;
+    }
+
+    const size_t rec_bytes = static_cast<size_t>(count) * 28u;
+    if (payload.size() < rec_bytes + 4u) return false;
+    const uint32_t pool_size = read_u32_le(payload.data() + rec_bytes);
+    if (pool_size == 0u || payload.size() < rec_bytes + 4u + static_cast<size_t>(pool_size)) return false;
+
+    entries_.reserve(count);
+    for (uint32_t i = 0u; i < count; ++i) {
+        const uint8_t* p = payload.data() + static_cast<size_t>(i) * 28u;
+        PlaceEntry e{};
+        e.x0 = read_f32_le(p + 0u);
+        e.z0 = read_f32_le(p + 4u);
+        e.x1 = read_f32_le(p + 8u);
+        e.z1 = read_f32_le(p + 12u);
+        e.addr_off = read_u32_le(p + 16u);
+        e.store_off = read_u32_le(p + 20u);
+        e.ascii_off = read_u32_le(p + 24u);
+        if (e.addr_off >= pool_size) e.addr_off = 0u;
+        if (e.store_off >= pool_size) e.store_off = 0u;
+        if (e.ascii_off >= pool_size) e.ascii_off = 0u;
+        entries_.push_back(e);
+    }
+    pool_.assign(payload.data() + rec_bytes + 4u,
+                 payload.data() + rec_bytes + 4u + static_cast<size_t>(pool_size));
+    pool_.back() = 0u;
+
+    grid_.reserve(count / 2u + 16u);
+    for (uint32_t i = 0u; i < count; ++i) {
+        const auto& e = entries_[i];
+        const int gx0 = static_cast<int>(std::floor(e.x0 / kCellSize));
+        const int gx1 = static_cast<int>(std::floor(e.x1 / kCellSize));
+        const int gz0 = static_cast<int>(std::floor(e.z0 / kCellSize));
+        const int gz1 = static_cast<int>(std::floor(e.z1 / kCellSize));
+        // Guard against oversized campus polygons flooding grid
+        if ((gx1 - gx0) > 12 || (gz1 - gz0) > 12) {
+            const float cx = 0.5f * (e.x0 + e.x1);
+            const float cz = 0.5f * (e.z0 + e.z1);
+            grid_[cell_key(static_cast<int>(std::floor(cx / kCellSize)),
+                           static_cast<int>(std::floor(cz / kCellSize)))].push_back(i);
+            continue;
+        }
+        for (int gz = gz0; gz <= gz1; ++gz) {
+            for (int gx = gx0; gx <= gx1; ++gx) {
+                grid_[cell_key(gx, gz)].push_back(i);
+            }
+        }
+    }
+    return true;
+}
+
+#ifndef __wasm__
+bool PlaceIndex::load_from_file(const std::string& path) {
+    std::ifstream ifs(path, std::ios::binary);
+    if (!ifs) return false;
+    std::vector<uint8_t> buf((std::istreambuf_iterator<char>(ifs)), std::istreambuf_iterator<char>());
+    return load_from_rtpl(buf);
+}
+
+bool PlaceIndex::load_default_taipei() {
+    static constexpr std::array<const char*, 4> kPaths = {{
+        "assets/taipei/taipei_places.bin",
+        "../assets/taipei/taipei_places.bin",
+        "build/taipei/taipei_places.bin",
+        "../../assets/taipei/taipei_places.bin",
+    }};
+    for (const char* p : kPaths) {
+        if (load_from_file(p)) return true;
+    }
+    return false;
+}
+#endif
+
+uint32_t PlaceIndex::pick_at_world_xz(float wx, float wz, float max_dist_w) const {
+    if (entries_.empty()) return UINT32_MAX;
+    const int gx = static_cast<int>(std::floor(wx / kCellSize));
+    const int gz = static_cast<int>(std::floor(wz / kCellSize));
+    const float max_d2 = max_dist_w * max_dist_w;
+    uint32_t best_id = UINT32_MAX;
+    float best_score = 1e30f;
+    for (int dz = -1; dz <= 1; ++dz) {
+        for (int dx = -1; dx <= 1; ++dx) {
+            const auto it = grid_.find(cell_key(gx + dx, gz + dz));
+            if (it == grid_.end()) continue;
+            for (const uint32_t id : it->second) {
+                const auto& e = entries_[id];
+                const float clx = std::clamp(wx, e.x0, e.x1);
+                const float clz = std::clamp(wz, e.z0, e.z1);
+                const float ex = wx - clx;
+                const float ez = wz - clz;
+                const float d2 = ex * ex + ez * ez;
+                if (d2 > max_d2) continue;
+                // Slightly prefer records with a store/church/parking name on near ties
+                const float bonus = (e.store_off != 0u) ? 0.0020f : 0.0f;
+                const float score = d2 - bonus;
+                if (score < best_score) {
+                    best_score = score;
+                    best_id = id;
+                }
+            }
+        }
+    }
+    return best_id;
+}
+
+size_t PlaceIndex::search(std::string_view query, std::vector<uint32_t>& out_ids, size_t max_results) const {
+    out_ids.clear();
+    if (query.empty() || entries_.empty() || max_results == 0u) return 0u;
+    // Trim ASCII whitespace
+    while (!query.empty() && (query.front() == ' ' || query.front() == '\t')) query.remove_prefix(1u);
+    while (!query.empty() && (query.back() == ' ' || query.back() == '\t')) query.remove_suffix(1u);
+    if (query.empty()) return 0u;
+
+    for (uint32_t i = 0u; i < static_cast<uint32_t>(entries_.size()); ++i) {
+        const auto& e = entries_[i];
+        const bool hit = (e.store_off != 0u && icontains(pool_str(e.store_off), query)) ||
+                         (e.addr_off != 0u && icontains(pool_str(e.addr_off), query)) ||
+                         (e.ascii_off != 0u && icontains(pool_str(e.ascii_off), query));
+        if (hit) {
+            out_ids.push_back(i);
+            if (out_ids.size() >= max_results) break;
+        }
+    }
+    return out_ids.size();
+}
+
+#if !defined(RT_NAV_NO_UI) && !defined(__wasm__)
 static void stamp_capsule_rgba(uint8_t* rgba, int w, int h,
                                float x0, float y0, float x1, float y1,
                                float half_w, uint8_t cr, uint8_t cg, uint8_t cb, float alpha) noexcept {
@@ -1778,7 +1994,9 @@ void draw_nav_overlay(UiContext& ui,
                       int fb_width,
                       int fb_height,
                       float left_panel_right_x,
-                      uint32_t hovered_nid) {
+                      uint32_t hovered_nid,
+                      const PlaceIndex* places,
+                      uint32_t hovered_place_id) {
     if (fb_width <= 320 || fb_height <= 180) return;
 
     const Vec3 eye = scene.camera.position();
@@ -1787,20 +2005,27 @@ void draw_nav_overlay(UiContext& ui,
     const float gy = is_taipei ? ground.sample_y(eye.x, eye.z) : 0.0f;
     const float alt_m = std::max(0.0f, (eye.y - gy) * 100.0f);
 
+    uint32_t show_pid = hovered_place_id;
+    if (is_taipei && places != nullptr && places->loaded() && show_pid == UINT32_MAX && alt_m < 90.0f) {
+        show_pid = places->pick_at_world_xz(eye.x, eye.z, 0.35f);
+    }
+    const bool show_place_line = (is_taipei && places != nullptr && show_pid != UINT32_MAX &&
+                                  !places->ascii_of(show_pid).empty());
+
     // Top-right glassmorphic HUD card geometry (road names & hover highlight live directly in road texture!)
     constexpr float kCardW = 456.0f;
-    constexpr float kCardH = 78.0f;
+    const float card_h = show_place_line ? 96.0f : 78.0f;
     const float card_x = std::max(left_panel_right_x + 12.0f, static_cast<float>(fb_width) - kCardW - 16.0f);
     constexpr float kCardY = 16.0f;
 
     // Top-right HUD card with vector compass dial
-    ui_draw_rect(ui, card_x, kCardY, kCardW, kCardH, 0.05f, 0.06f, 0.09f, 0.82f);
+    ui_draw_rect(ui, card_x, kCardY, kCardW, card_h, 0.05f, 0.06f, 0.09f, 0.82f);
     ui_draw_rect(ui, card_x, kCardY, kCardW, 1.0f, 0.35f, 0.45f, 0.62f, 0.84f);
-    ui_draw_rect(ui, card_x, kCardY + kCardH - 1.0f, kCardW, 1.0f, 0.35f, 0.45f, 0.62f, 0.84f);
-    ui_draw_rect(ui, card_x, kCardY, 1.0f, kCardH, 0.35f, 0.45f, 0.62f, 0.84f);
-    ui_draw_rect(ui, card_x + kCardW - 1.0f, kCardY, 1.0f, kCardH, 0.35f, 0.45f, 0.62f, 0.84f);
+    ui_draw_rect(ui, card_x, kCardY + card_h - 1.0f, kCardW, 1.0f, 0.35f, 0.45f, 0.62f, 0.84f);
+    ui_draw_rect(ui, card_x, kCardY, 1.0f, card_h, 0.35f, 0.45f, 0.62f, 0.84f);
+    ui_draw_rect(ui, card_x + kCardW - 1.0f, kCardY, 1.0f, card_h, 0.35f, 0.45f, 0.62f, 0.84f);
 
-    draw_compass_dial(ui, card_x + 34.0f, kCardY + kCardH * 0.5f, 23.0f, hdg.heading_deg);
+    draw_compass_dial(ui, card_x + 34.0f, kCardY + card_h * 0.5f, 23.0f, hdg.heading_deg);
 
     const float tx = card_x + 68.0f;
     char line1[96]{};
@@ -1856,6 +2081,10 @@ void draw_nav_overlay(UiContext& ui,
     }
     ui_draw_text(ui, line3, tx, kCardY + 52.0f, 1.20f,
                  is_hov_line ? 0.99f : 0.49f, is_hov_line ? 0.85f : 0.82f, is_hov_line ? 0.35f : 0.99f);
+    if (show_place_line) {
+        const std::string line4 = truncate_ascii(places->ascii_of(show_pid), 38u);
+        ui_draw_text(ui, line4, tx, kCardY + 72.0f, 1.15f, 0.52f, 0.94f, 0.68f);
+    }
 }
 #endif
 

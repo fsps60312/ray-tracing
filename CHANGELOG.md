@@ -7,6 +7,27 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.40.0] - 2027-01-02
+
+### Added
+- **Official Taipei doorplate & OSM civic-places data pipeline (`tools/taipei/fetch_open_data.py`, `tools/taipei/addresses.py`, `tools/taipei/loaders.py`, `Makefile` `taipei-places`):**
+  - Fetched official Taipei City doorplates (`data/taipei/gov/taipei_addresses.csv`, `data.gov.tw` #155472, OGDL v1.0, **`1,159,286`** rows, `124.8 MB`) and real OSM churches + underground/multi-storey parkings (`data/taipei/osm/taipei_civic_places.json`, `1,985` raw → `1,734` deduplicated places).
+  - Packed **`assets/taipei/taipei_places.bin`** (`RTPL` v1 zlib, **`1.76 MB`**, **`69,431`** records: **`66,644`** buildings with official addresses from `255,361` unique base addresses / `207,445` matched, `5,028` matched + `556` standalone OSM brands, `347` matched + `1,579` standalone churches & parkings).
+- **Building height & model-type calibration from doorplates + OSM POIs (`tools/taipei/loaders.py`, `tools/taipei/addresses.py`, `tools/taipei/build_city.py`):**
+  - Tracked explicit OSM height/level/kind provenance (`has_explicit_height`, `has_explicit_levels`, `has_explicit_kind`, `floor_count`, `has_basement`) and added Chinese/Arabic floor parsing (`parse_floor_info()` + fork-shared `load_building_calibration_priors()`).
+  - Calibrated all 12 districts (`full`): **`42,206`** calibrated heights, **`1,148`** boosted levels, **`512`** commercial upgrades, **`836`** tower promotions, **`178`** residential refinements, **`256`** churches (hipped roofs + warm brick/cream civic facades), and **`38`** multi-storey parkings (modern/slate concrete facades), while restricting `taipei_roof_green` to low/mid-rise residential/mixed buildings `< 32 m`.
+- **3 new zero-trademark props & 92-view verification catalog (`tools/taipei/prop_textures.py`, `tools/taipei/prop_library.py`, `tools/taipei/street_detail.py`, `docs/GALLERY.md`):**
+  - Reached **`100` reusable prop units** (`16,674` unique tris; atlas stays `1024×768` / packed `2048×2829`): `underground_parking_entry.obj` (`1,322`), `civic_church_facade.obj` (`313`), and `doorplate_taipei_green.obj` (`4,000`).
+  - Expanded baseline catalog (`89 → 92` views) and visually verified `verify_prop_underground_parking.png`, `verify_prop_church_facade.png`, and `verify_prop_doorplate_tw.png` (`showcase` `19.78 MB`, `full` `15.19 MB`, `356,641` prop_inst).
+- **Shared C++23 & Web Wasm SSOT `PlaceIndex` overlay (`src/ui/nav_overlay.{h,cpp}`, `src/main.cpp`, `src/wasm/wasm_api.cpp`, `web/src/*`):**
+  - Added binary `"RTPL"` v1 loader (`rt::inflate_zlib`), `50 m` spatial hash lookup, live bilingual address/store/church/parking display on hover/nearby with zero accumulation reset, and live search + click-to-teleport dropdown.
+  - Added `PlaceIndex` unit tests in `tests/test_cpu_tracer.cpp`, Wasm checks in `tools/test_wasm.mjs`, and building-hover logging in `tools/bench_web.mjs`.
+
+### Fixed
+- **Church footing & doorplate shadow-bias / framing (`tools/taipei/prop_library.py`, `tools/taipei/street_detail.py`, `tools/taipei/find_verify_views.py`):**
+  - Extended `civic_church_facade.obj` pilasters `-20 cm` and removed `+0.002` spawn lift so churches sit flush on sloped sidewalks; separated `doorplate_taipei_green.obj` enamel face (`z = -0.00095`) from its dark backing (`-0.0002..+0.0004`) to eliminate float32 shadow-bias stippling and nudged `dp_off` `0.0368 → 0.0372`.
+  - Added `civic_church_facade.obj` and `doorplate_taipei_green.obj` to `is_wall_mounted`, excluded shaded qilou arcades for doorplate QA, excluded adjacent parking ramps for church QA, and added 3-ray left/center/right facade LOS checks (`skip_last_m=1.2`). Archived retry renders under `render/deprecated-images/2027-01-02/`.
+
 ## [0.39.0] - 2027-01-02
 
 ### Added

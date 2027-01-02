@@ -44,14 +44,23 @@ class BuildingFootprint:
     source: str
     center_xz: tuple[float, float]
     civic_role: str = ""
+    has_explicit_height: bool = False
+    has_explicit_levels: bool = False
+    has_explicit_kind: bool = False
+    osm_building_tag: str = ""
+    floor_count: int = 0
+    has_basement: bool = False
 
 
 _NUM_RE = re.compile(r"([+-]?\d+(?:\.\d+)?)")
 
 
-def parse_height_m(tags: dict, default_h: float) -> tuple[float, float]:
-    """Extract (height_m, min_height_m) from OSM/GeoJSON tags."""
+def parse_height_m_detailed(tags: dict, default_h: float) -> tuple[float, float, bool, bool, int]:
+    """Extract (height_m, min_height_m, has_explicit_height, has_explicit_levels, levels_int) from OSM/GeoJSON tags."""
     h: float | None = None
+    has_explicit_height = False
+    has_explicit_levels = False
+    levels_int = 0
     for key in ("height", "building:height", "HEIGHT", "BLDG_H"):
         raw = tags.get(key)
         if raw is None:
@@ -63,6 +72,7 @@ def parse_height_m(tags: dict, default_h: float) -> tuple[float, float]:
                 val *= 0.3048
             if 2.0 <= val <= 550.0:
                 h = val
+                has_explicit_height = True
                 break
 
     if h is None:
@@ -75,6 +85,8 @@ def parse_height_m(tags: dict, default_h: float) -> tuple[float, float]:
                 lv = float(m.group(1))
                 if 1.0 <= lv <= 130.0:
                     h = lv * 3.4 + 1.0
+                    has_explicit_levels = True
+                    levels_int = int(round(lv))
                     break
 
     if h is None:
@@ -86,6 +98,12 @@ def parse_height_m(tags: dict, default_h: float) -> tuple[float, float]:
         m = _NUM_RE.search(str(raw_min))
         if m:
             min_h = max(0.0, min(h - 2.0, float(m.group(1))))
+    return h, min_h, has_explicit_height, has_explicit_levels, levels_int
+
+
+def parse_height_m(tags: dict, default_h: float) -> tuple[float, float]:
+    """Extract (height_m, min_height_m) from OSM/GeoJSON tags."""
+    h, min_h, _, _, _ = parse_height_m_detailed(tags, default_h)
     return h, min_h
 
 
@@ -122,6 +140,10 @@ def classify_civic_role(tags: dict) -> str:
         return "elder_care"
     if am in ("post_office", "library", "marketplace") or bval in ("library", "marketplace", "civic", "public"):
         return "post_library"
+    if (str(tags.get("religion", "")).lower() == "christian" and am == "place_of_worship") or bval in ("church", "cathedral", "chapel"):
+        return "church"
+    if bval == "parking" or (am == "parking" and str(tags.get("parking", "")).lower() == "multi-storey"):
+        return "parking"
     return ""
 
 
@@ -275,8 +297,11 @@ def load_osm_buildings(path: pathlib.Path, default_height_m: float) -> list[Buil
         if len(pts) < 3:
             continue
         est_h = estimate_default_height_m(tags, pts, default_height_m)
-        h, min_h = parse_height_m(tags, est_h)
+        h, min_h, has_exp_h, has_exp_lv, lv_int = parse_height_m_detailed(tags, est_h)
         roof_shape = str(tags.get("roof:shape", "flat")).lower()
+        btag = str(tags.get("building", "")).lower().strip()
+        civic_role = classify_civic_role(tags)
+        has_exp_kind = bool((btag and btag != "yes") or civic_role)
         out.append(
             BuildingFootprint(
                 poly_xz=pts,
@@ -286,7 +311,12 @@ def load_osm_buildings(path: pathlib.Path, default_height_m: float) -> list[Buil
                 kind=classify_building(tags, h),
                 source="osm",
                 center_xz=_poly_center(pts),
-                civic_role=classify_civic_role(tags),
+                civic_role=civic_role,
+                has_explicit_height=has_exp_h,
+                has_explicit_levels=has_exp_lv,
+                has_explicit_kind=has_exp_kind,
+                osm_building_tag=btag,
+                floor_count=lv_int,
             )
         )
     return out
@@ -473,9 +503,12 @@ def load_geojson_buildings(path: pathlib.Path, default_height_m: float) -> list[
             for poly in geom.get("coordinates", []):
                 if poly:
                     rings.append(poly[0])
-        h, min_h = parse_height_m(props, default_height_m)
+        h, min_h, has_exp_h, has_exp_lv, lv_int = parse_height_m_detailed(props, default_height_m)
         kind = classify_building(props, h)
         roof_shape = str(props.get("roof:shape", "flat")).lower()
+        btag = str(props.get("building", "")).lower().strip()
+        civic_role = classify_civic_role(props)
+        has_exp_kind = bool((btag and btag != "yes") or civic_role)
         for ring in rings:
             pts = [_coord_to_world(c) for c in ring]
             if len(pts) >= 3:
@@ -488,6 +521,12 @@ def load_geojson_buildings(path: pathlib.Path, default_height_m: float) -> list[
                         kind=kind,
                         source="gov_geojson",
                         center_xz=_poly_center(pts),
+                        civic_role=civic_role,
+                        has_explicit_height=has_exp_h,
+                        has_explicit_levels=has_exp_lv,
+                        has_explicit_kind=has_exp_kind,
+                        osm_building_tag=btag,
+                        floor_count=lv_int,
                     )
                 )
     return out
@@ -1316,4 +1355,92 @@ def load_osm_cycleways(osm_dir: pathlib.Path) -> list[RoadWay]:
         is_riverside_path = near_rv or any(k in name_s for k in ("河濱", "基隆河", "淡水河", "新店溪"))
         cw_flags = 0 if is_riverside_path else 8
         out.append(RoadWay(hw_class=8, flags=cw_flags, width_m=width_m, pts_xz=pts, layer=0, is_tunnel=False))
+    return out
+
+
+@dataclass
+class CivicPlaceNode:
+    kind: str  # "church" | "underground_parking"
+    name: str
+    pos_xz: tuple[float, float]
+    is_entrance: bool = False
+    is_multi_storey: bool = False
+
+
+def load_osm_civic_places(osm_dir: pathlib.Path) -> list[CivicPlaceNode]:
+    """Load deduplicated real OSM Taipei underground/multi-storey parkings & Christian churches."""
+    raw: list[CivicPlaceNode] = []
+    fp = osm_dir / "taipei_civic_places.json"
+    files = [fp] if fp.exists() else []
+    # Also scan cached district building files for church buildings in case any weren't in taipei_civic_places.json
+    for df in sorted(osm_dir.glob("*_full.json")):
+        if not df.name.startswith(("taipei_", "new_taipei_")):
+            files.append(df)
+
+    for path in files:
+        try:
+            data = json.loads(path.read_text(encoding="utf-8"))
+        except Exception:
+            continue
+        is_dedicated = (path == fp)
+        for el in data.get("elements", []):
+            tags = el.get("tags") or {}
+            am = str(tags.get("amenity", "")).lower()
+            bval = str(tags.get("building", "")).lower()
+            rel = str(tags.get("religion", "")).lower()
+            kind = ""
+            is_ent = False
+            is_ms = False
+            if am == "parking_entrance":
+                kind = "underground_parking"
+                is_ent = True
+            elif is_dedicated and am == "parking" and str(tags.get("parking", "")).lower() in ("underground", "multi-storey"):
+                kind = "underground_parking"
+                is_ms = (str(tags.get("parking", "")).lower() == "multi-storey")
+            elif (rel == "christian" and am == "place_of_worship") or bval in ("church", "cathedral", "chapel"):
+                kind = "church"
+            if not kind:
+                continue
+            lat = el.get("lat")
+            lon = el.get("lon")
+            if lat is None or lon is None:
+                c = el.get("center")
+                if c:
+                    lat, lon = c.get("lat"), c.get("lon")
+                elif el.get("geometry"):
+                    g = el["geometry"]
+                    lat = sum(pt["lat"] for pt in g) / len(g)
+                    lon = sum(pt["lon"] for pt in g) / len(g)
+            if lat is None or lon is None:
+                continue
+            wx, wz = wgs84_to_world_xz(float(lat), float(lon))
+            name = str(tags.get("name") or tags.get("name:zh") or tags.get("name:en") or "").strip()
+            raw.append(CivicPlaceNode(kind=kind, name=name, pos_xz=(wx, wz), is_entrance=is_ent, is_multi_storey=is_ms))
+
+    # Prefer named entries and parking_entrance nodes when deduplicating within 25 m (0.25 world units)
+    raw.sort(key=lambda n: (0 if n.is_entrance else 1, 0 if n.name else 1))
+    cell = 0.25
+    grids: dict[str, dict[tuple[int, int], list[tuple[float, float]]]] = {
+        "church": {},
+        "underground_parking": {},
+    }
+    out: list[CivicPlaceNode] = []
+    for node in raw:
+        px, pz = node.pos_xz
+        g = grids[node.kind]
+        gx, gz = int(math.floor(px / cell)), int(math.floor(pz / cell))
+        dup = False
+        for dz in (-1, 0, 1):
+            for dx in (-1, 0, 1):
+                for ox, oz in g.get((gx + dx, gz + dz), ()):
+                    if (px - ox) ** 2 + (pz - oz) ** 2 <= cell * cell:
+                        dup = True
+                        break
+                if dup:
+                    break
+            if dup:
+                break
+        if not dup:
+            g.setdefault((gx, gz), []).append((px, pz))
+            out.append(node)
     return out

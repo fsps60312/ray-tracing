@@ -1,6 +1,6 @@
 {
   "version": 1,
-  "description": "Deterministic in-city baseline/verification catalog for every MOTC traffic sign, road marking, and placed prop in Taipei City (89 views).",
+  "description": "Deterministic in-city baseline/verification catalog for every MOTC traffic sign, road marking, and placed prop in Taipei City (92 views).",
   "defaults": {
     "scene_file": "build/taipei/taipei_city.rtp",
     "fallback_scene_file": "assets/taipei/taipei_city.rtb",
@@ -330,7 +330,7 @@
         "fov": 40.0
       },
       "candidate_rank": 0,
-      "candidate_count": 48
+      "candidate_count": 47
     },
     {
       "id": "verify_sign_warn_signal",
@@ -368,7 +368,7 @@
         "fov": 38.0
       },
       "candidate_rank": 0,
-      "candidate_count": 100
+      "candidate_count": 101
     },
     {
       "id": "verify_sign_guide_crossing",
@@ -1494,7 +1494,7 @@
         "fov": 46.0
       },
       "candidate_rank": 0,
-      "candidate_count": 214
+      "candidate_count": 216
     },
     {
       "id": "verify_prop_bus_pole",
@@ -1505,29 +1505,29 @@
         "bus_stop_pole.obj"
       ],
       "world_xz": [
-        -6.6754,
-        -3.944
+        5.9025,
+        5.383
       ],
       "wgs84": [
-        25.051384,
-        121.510399
+        25.04292,
+        121.522829
       ],
       "sun": [
-        0.3013,
+        -0.068,
         0.5912,
-        0.7482
+        -0.8037
       ],
       "camera": {
         "mode": "look_at",
         "eye": [
-          -6.6417,
-          0.1025,
-          -3.9142
+          5.8791,
+          0.0969,
+          5.3446
         ],
         "target": [
-          -6.6754,
-          0.1015,
-          -3.944
+          5.9025,
+          0.0959,
+          5.383
         ],
         "fov": 42.0
       },
@@ -1733,34 +1733,34 @@
         "suv_van_taipei.obj"
       ],
       "world_xz": [
-        -1.2316,
-        -3.7679
+        -0.5337,
+        -3.5893
       ],
       "wgs84": [
-        25.051206,
-        121.515794
+        25.051042,
+        121.516485
       ],
       "sun": [
-        -0.8062,
+        -0.8065,
         0.5912,
-        0.0224
+        0.0126
       ],
       "camera": {
         "mode": "look_at",
         "eye": [
-          -1.2951,
-          0.1028,
-          -3.7339
+          -0.5976,
+          0.1001,
+          -3.5561
         ],
         "target": [
-          -1.2316,
-          0.0948,
-          -3.7679
+          -0.5337,
+          0.0921,
+          -3.5893
         ],
         "fov": 44.0
       },
       "candidate_rank": 0,
-      "candidate_count": 164
+      "candidate_count": 167
     },
     {
       "id": "verify_prop_ambulance",
@@ -1809,34 +1809,34 @@
         "scooter_taipei.obj"
       ],
       "world_xz": [
-        -2.8798,
-        -6.5352
+        3.0005,
+        3.8331
       ],
       "wgs84": [
-        25.05371,
-        121.514171
+        25.044329,
+        121.519959
       ],
       "sun": [
-        -0.7907,
+        0.0966,
         0.5912,
-        0.1591
+        0.8008
       ],
       "camera": {
         "mode": "look_at",
         "eye": [
-          -2.9082,
-          0.1008,
-          -6.5131
+          3.0203,
+          0.098,
+          3.8631
         ],
         "target": [
-          -2.8798,
-          0.0933,
-          -6.5352
+          3.0005,
+          0.0905,
+          3.8331
         ],
         "fov": 40.0
       },
       "candidate_rank": 0,
-      "candidate_count": 159
+      "candidate_count": 148
     },
     {
       "id": "verify_prop_scooter_row",
@@ -2153,34 +2153,34 @@
         "postbox_taipei.obj"
       ],
       "world_xz": [
-        -9.4391,
-        6.3059
+        10.3989,
+        14.1357
       ],
       "wgs84": [
-        25.042139,
-        121.507622
+        25.035002,
+        121.527251
       ],
       "sun": [
-        0.7658,
+        0.3409,
         0.5912,
-        -0.2532
+        0.731
       ],
       "camera": {
         "mode": "look_at",
         "eye": [
-          -9.4136,
-          0.0997,
-          6.2805
+          10.4271,
+          0.1055,
+          14.1581
         ],
         "target": [
-          -9.4391,
-          0.0937,
-          6.3059
+          10.3989,
+          0.0995,
+          14.1357
         ],
         "fov": 42.0
       },
       "candidate_rank": 0,
-      "candidate_count": 173
+      "candidate_count": 170
     },
     {
       "id": "verify_prop_trash_bin",
@@ -2191,34 +2191,34 @@
         "trash_bin_taipei.obj"
       ],
       "world_xz": [
-        16.1094,
-        6.3666
+        -13.5139,
+        1.5943
       ],
       "wgs84": [
-        25.041996,
-        121.53294
+        25.046407,
+        121.503601
       ],
       "sun": [
-        -0.251,
+        0.398,
         0.5912,
-        -0.7665
+        -0.7015
       ],
       "camera": {
         "mode": "look_at",
         "eye": [
-          16.0869,
-          0.0993,
-          6.3439
+          -13.5122,
+          0.0725,
+          1.5623
         ],
         "target": [
-          16.1094,
-          0.0923,
-          6.3666
+          -13.5139,
+          0.0655,
+          1.5943
         ],
         "fov": 42.0
       },
       "candidate_rank": 0,
-      "candidate_count": 160
+      "candidate_count": 161
     },
     {
       "id": "verify_prop_utility_box",
@@ -2229,29 +2229,29 @@
         "utility_box_taipei.obj"
       ],
       "world_xz": [
-        -10.2243,
-        -2.7279
+        2.6689,
+        9.9159
       ],
       "wgs84": [
-        25.050298,
-        121.506878
+        25.038839,
+        121.519607
       ],
       "sun": [
-        -0.0445,
+        -0.7927,
         0.5912,
-        0.8053
+        0.1489
       ],
       "camera": {
         "mode": "look_at",
         "eye": [
-          -10.2092,
-          0.0552,
-          -2.693
+          2.6386,
+          0.101,
+          9.9389
         ],
         "target": [
-          -10.2243,
-          0.0487,
-          -2.7279
+          2.6689,
+          0.0945,
+          9.9159
         ],
         "fov": 42.0
       },
@@ -2370,7 +2370,7 @@
         "fov": 48.0
       },
       "candidate_rank": 0,
-      "candidate_count": 153
+      "candidate_count": 311
     },
     {
       "id": "verify_prop_hospital_sign",
@@ -2408,7 +2408,7 @@
         "fov": 48.0
       },
       "candidate_rank": 0,
-      "candidate_count": 71
+      "candidate_count": 69
     },
     {
       "id": "verify_prop_police_totem",
@@ -2446,7 +2446,7 @@
         "fov": 46.0
       },
       "candidate_rank": 0,
-      "candidate_count": 47
+      "candidate_count": 43
     },
     {
       "id": "verify_prop_fire_bay",
@@ -2525,6 +2525,120 @@
       "candidate_count": 27
     },
     {
+      "id": "verify_prop_underground_parking",
+      "title": "Underground Parking Ramp Portal (地下停車場入口)",
+      "category": "civic_prop",
+      "article": "Parking",
+      "targets": [
+        "underground_parking_entry.obj"
+      ],
+      "world_xz": [
+        -0.5889,
+        0.7658
+      ],
+      "wgs84": [
+        25.047111,
+        121.516413
+      ],
+      "sun": [
+        0.3008,
+        0.5912,
+        -0.7484
+      ],
+      "camera": {
+        "mode": "look_at",
+        "eye": [
+          -0.5974,
+          0.098,
+          0.6611
+        ],
+        "target": [
+          -0.5889,
+          0.093,
+          0.7658
+        ],
+        "fov": 48.0
+      },
+      "candidate_rank": 0,
+      "candidate_count": 157
+    },
+    {
+      "id": "verify_prop_church_facade",
+      "title": "Christian Church Entrance Frontage & Cross (教會入口立面)",
+      "category": "civic_prop",
+      "article": "Civic",
+      "targets": [
+        "civic_church_facade.obj"
+      ],
+      "world_xz": [
+        -11.6309,
+        10.0981
+      ],
+      "wgs84": [
+        25.038723,
+        121.505436
+      ],
+      "sun": [
+        -0.7535,
+        0.5912,
+        0.2877
+      ],
+      "camera": {
+        "mode": "look_at",
+        "eye": [
+          -11.7053,
+          0.1265,
+          10.1792
+        ],
+        "target": [
+          -11.6309,
+          0.1285,
+          10.0981
+        ],
+        "fov": 48.0
+      },
+      "candidate_rank": 0,
+      "candidate_count": 5
+    },
+    {
+      "id": "verify_prop_doorplate_tw",
+      "title": "Taipei Emerald-Green Enamel Doorplate (臺北市綠底門牌)",
+      "category": "civic_prop",
+      "article": "Address",
+      "targets": [
+        "doorplate_taipei_green.obj"
+      ],
+      "world_xz": [
+        0.0325,
+        -2.6298
+      ],
+      "wgs84": [
+        25.050174,
+        121.517042
+      ],
+      "sun": [
+        -0.5582,
+        0.5912,
+        -0.5822
+      ],
+      "camera": {
+        "mode": "look_at",
+        "eye": [
+          0.0137,
+          0.1007,
+          -2.6365
+        ],
+        "target": [
+          0.0325,
+          0.1007,
+          -2.6298
+        ],
+        "fov": 38.0
+      },
+      "candidate_rank": 0,
+      "candidate_count": 118
+    },
+    {
       "id": "verify_prop_qilou_arcade",
       "title": "Taipei Qilou Covered Arcade Bay (騎樓店面單元)",
       "category": "commercial_arch_prop",
@@ -2533,34 +2647,34 @@
         "shopfront_arcade_unit.obj"
       ],
       "world_xz": [
-        0.1146,
-        0.9588
+        -0.346,
+        1.8965
       ],
       "wgs84": [
-        25.046934,
-        121.51711
+        25.046089,
+        121.51665
       ],
       "sun": [
-        -0.2304,
+        0.4094,
         0.5912,
-        -0.7729
+        0.695
       ],
       "camera": {
         "mode": "look_at",
         "eye": [
-          0.0291,
-          0.1016,
-          0.8676
+          -0.2411,
+          0.1134,
+          1.9645
         ],
         "target": [
-          0.1146,
-          0.1006,
-          0.9588
+          -0.346,
+          0.1124,
+          1.8965
         ],
         "fov": 50.0
       },
       "candidate_rank": 0,
-      "candidate_count": 168
+      "candidate_count": 150
     },
     {
       "id": "verify_prop_shop_awning",
@@ -2571,34 +2685,34 @@
         "shop_awning_unit.obj"
       ],
       "world_xz": [
-        4.5027,
-        -4.6559
+        -0.3648,
+        -3.6087
       ],
       "wgs84": [
-        25.051988,
-        121.52148
+        25.051059,
+        121.516652
       ],
       "sun": [
-        -0.425,
+        -0.7768,
         0.5912,
-        -0.6855
+        0.2169
       ],
       "camera": {
         "mode": "look_at",
         "eye": [
-          4.4278,
-          0.0905,
-          -4.7021
+          -0.43,
+          0.1037,
+          -3.5496
         ],
         "target": [
-          4.5027,
-          0.0955,
-          -4.6559
+          -0.3648,
+          0.1087,
+          -3.6087
         ],
         "fov": 46.0
       },
       "candidate_rank": 0,
-      "candidate_count": 141
+      "candidate_count": 148
     },
     {
       "id": "verify_prop_store_conv",
@@ -2609,34 +2723,34 @@
         "storefront_convenience.obj"
       ],
       "world_xz": [
-        1.9682,
-        -0.2257
+        -1.2067,
+        -1.4373
       ],
       "wgs84": [
-        25.047997,
-        121.518951
+        25.049102,
+        121.51581
       ],
       "sun": [
-        -0.7589,
+        -0.0609,
         0.5912,
-        0.2732
+        0.8043
       ],
       "camera": {
         "mode": "look_at",
         "eye": [
-          1.9026,
-          0.0884,
-          -0.1569
+          -1.1708,
+          0.0865,
+          -1.3494
         ],
         "target": [
-          1.9682,
-          0.0994,
-          -0.2257
+          -1.2067,
+          0.0975,
+          -1.4373
         ],
         "fov": 46.0
       },
       "candidate_rank": 0,
-      "candidate_count": 178
+      "candidate_count": 174
     },
     {
       "id": "verify_prop_store_pharm",
@@ -2647,34 +2761,34 @@
         "storefront_pharmacy.obj"
       ],
       "world_xz": [
-        0.2448,
-        3.4064
+        1.2598,
+        -3.0147
       ],
       "wgs84": [
-        25.044724,
-        121.51723
+        25.050517,
+        121.51826
       ],
       "sun": [
-        -0.7981,
+        0.7721,
         0.5912,
-        -0.1168
+        -0.2331
       ],
       "camera": {
         "mode": "look_at",
         "eye": [
-          0.1574,
-          0.1191,
-          3.4352
+          1.3267,
+          0.0966,
+          -3.0779
         ],
         "target": [
-          0.2448,
-          0.1301,
-          3.4064
+          1.2598,
+          0.1076,
+          -3.0147
         ],
         "fov": 46.0
       },
       "candidate_rank": 0,
-      "candidate_count": 195
+      "candidate_count": 178
     },
     {
       "id": "verify_prop_store_bank",
@@ -2685,34 +2799,34 @@
         "storefront_bank_fascia.obj"
       ],
       "world_xz": [
-        4.5094,
-        3.2611
+        -1.1234,
+        -3.6174
       ],
       "wgs84": [
-        25.04484,
-        121.521456
+        25.05107,
+        121.5159
       ],
       "sun": [
-        0.2196,
+        0.7733,
         0.5912,
-        0.7761
+        -0.2291
       ],
       "camera": {
         "mode": "look_at",
         "eye": [
-          4.5768,
-          0.1054,
-          3.335
+          -1.0503,
+          0.1077,
+          -3.6857
         ],
         "target": [
-          4.5094,
-          0.1174,
-          3.2611
+          -1.1234,
+          0.1197,
+          -3.6174
         ],
         "fov": 46.0
       },
       "candidate_rank": 3,
-      "candidate_count": 183
+      "candidate_count": 199
     },
     {
       "id": "verify_prop_sign_horiz",
@@ -2723,34 +2837,34 @@
         "storefront_sign_horiz.obj"
       ],
       "world_xz": [
-        -2.102,
-        1.5383
+        1.7835,
+        -2.888
       ],
       "wgs84": [
-        25.046418,
-        121.514911
+        25.050401,
+        121.518778
       ],
       "sun": [
-        0.8011,
+        0.7721,
         0.5912,
-        -0.0937
+        -0.2331
       ],
       "camera": {
         "mode": "look_at",
         "eye": [
-          -2.0284,
-          0.1095,
-          1.4901
+          1.8475,
+          0.0944,
+          -2.9484
         ],
         "target": [
-          -2.102,
-          0.1245,
-          1.5383
+          1.7835,
+          0.1094,
+          -2.888
         ],
         "fov": 46.0
       },
       "candidate_rank": 0,
-      "candidate_count": 194
+      "candidate_count": 204
     },
     {
       "id": "verify_prop_sign_vert",
@@ -2762,34 +2876,34 @@
         "vertical_sign_frame.obj"
       ],
       "world_xz": [
-        1.6301,
-        -1.9257
+        -1.8932,
+        -2.8158
       ],
       "wgs84": [
-        25.049533,
-        121.518623
+        25.050349,
+        121.515134
       ],
       "sun": [
-        -0.8063,
+        -0.6023,
         0.5912,
-        0.021
+        0.5365
       ],
       "camera": {
         "mode": "look_at",
         "eye": [
-          1.5701,
-          0.1424,
-          -1.8937
+          -1.9184,
+          0.1398,
+          -2.7526
         ],
         "target": [
-          1.6301,
-          0.1444,
-          -1.9257
+          -1.8932,
+          0.1418,
+          -2.8158
         ],
         "fov": 44.0
       },
       "candidate_rank": 0,
-      "candidate_count": 176
+      "candidate_count": 171
     },
     {
       "id": "verify_prop_balcony_ac",
@@ -2801,34 +2915,34 @@
         "ac_unit_taipei.obj"
       ],
       "world_xz": [
-        1.4381,
-        -2.9704
+        0.949,
+        -2.0975
       ],
       "wgs84": [
-        25.050477,
-        121.518436
+        25.04969,
+        121.517948
       ],
       "sun": [
-        0.0907,
+        -0.1033,
         0.5912,
-        -0.8014
+        0.7999
       ],
       "camera": {
         "mode": "look_at",
         "eye": [
-          1.4147,
-          0.1419,
-          -3.0343
+          0.9714,
+          0.137,
+          -2.0333
         ],
         "target": [
-          1.4381,
-          0.1459,
-          -2.9704
+          0.949,
+          0.141,
+          -2.0975
         ],
         "fov": 44.0
       },
       "candidate_rank": 0,
-      "candidate_count": 150
+      "candidate_count": 152
     },
     {
       "id": "verify_prop_potted_plants",
@@ -2839,34 +2953,34 @@
         "potted_plants_tw.obj"
       ],
       "world_xz": [
-        0.4939,
-        -3.397
+        4.5545,
+        -4.2655
       ],
       "wgs84": [
-        25.050865,
-        121.517502
+        25.051635,
+        121.52153
       ],
       "sun": [
-        -0.7653,
+        0.6892,
         0.5912,
-        0.2546
+        -0.419
       ],
       "camera": {
         "mode": "look_at",
         "eye": [
-          0.4698,
-          0.0934,
-          -3.373
+          4.5726,
+          0.0842,
+          -4.2943
         ],
         "target": [
-          0.4939,
-          0.0849,
-          -3.397
+          4.5545,
+          0.0757,
+          -4.2655
         ],
         "fov": 42.0
       },
       "candidate_rank": 0,
-      "candidate_count": 204
+      "candidate_count": 225
     },
     {
       "id": "verify_prop_water_tank",
@@ -2877,34 +2991,34 @@
         "rooftop_water_tank.obj"
       ],
       "world_xz": [
-        -1.282,
-        -0.2705
+        -1.5465,
+        -0.6464
       ],
       "wgs84": [
-        25.048049,
-        121.515731
+        25.048389,
+        121.51547
       ],
       "sun": [
-        -0.7606,
+        0.7015,
         0.5912,
-        0.2684
+        0.398
       ],
       "camera": {
         "mode": "look_at",
         "eye": [
-          -1.3251,
-          0.2055,
-          -0.2259
+          -1.4846,
+          0.2334,
+          -0.6432
         ],
         "target": [
-          -1.282,
-          0.1895,
-          -0.2705
+          -1.5465,
+          0.2174,
+          -0.6464
         ],
         "fov": 42.0
       },
       "candidate_rank": 0,
-      "candidate_count": 251
+      "candidate_count": 260
     },
     {
       "id": "verify_prop_rooftop_hvac",
@@ -2942,7 +3056,7 @@
         "fov": 46.0
       },
       "candidate_rank": 5,
-      "candidate_count": 254
+      "candidate_count": 244
     },
     {
       "id": "verify_prop_tree_banyan",
@@ -2980,7 +3094,7 @@
         "fov": 48.0
       },
       "candidate_rank": 0,
-      "candidate_count": 170
+      "candidate_count": 168
     },
     {
       "id": "verify_prop_tree_camphor",
@@ -2991,34 +3105,34 @@
         "tree_camphor_tall.obj"
       ],
       "world_xz": [
-        -3.3448,
-        0.2788
+        -4.7587,
+        -4.6686
       ],
       "wgs84": [
-        25.04756,
-        121.513684
+        25.052031,
+        121.512301
       ],
       "sun": [
-        -0.4086,
+        -0.7093,
         0.5912,
-        -0.6954
+        0.3841
       ],
       "camera": {
         "mode": "look_at",
         "eye": [
-          -3.479,
-          0.0916,
-          0.1917
+          -4.8505,
+          0.1128,
+          -4.5375
         ],
         "target": [
-          -3.3448,
-          0.1036,
-          0.2788
+          -4.7587,
+          0.1248,
+          -4.6686
         ],
         "fov": 48.0
       },
       "candidate_rank": 0,
-      "candidate_count": 168
+      "candidate_count": 178
     },
     {
       "id": "verify_prop_tree_palm",
@@ -3105,34 +3219,34 @@
         "storefront_cvs_bluegreen.obj"
       ],
       "world_xz": [
-        9.722,
-        -2.2158
+        3.8652,
+        -10.8537
       ],
       "wgs84": [
-        25.049767,
-        121.526643
+        25.057585,
+        121.520872
       ],
       "sun": [
-        0.2264,
+        0.6433,
         0.5912,
-        0.7741
+        -0.4865
       ],
       "camera": {
         "mode": "look_at",
         "eye": [
-          9.7866,
-          0.1023,
-          -2.1462
+          3.9073,
+          0.1163,
+          -10.9388
         ],
         "target": [
-          9.722,
-          0.1168,
-          -2.2158
+          3.8652,
+          0.1308,
+          -10.8537
         ],
         "fov": 46.0
       },
       "candidate_rank": 0,
-      "candidate_count": 186
+      "candidate_count": 194
     },
     {
       "id": "verify_brand_cvs_redwhite",
@@ -3170,7 +3284,7 @@
         "fov": 46.0
       },
       "candidate_rank": 0,
-      "candidate_count": 154
+      "candidate_count": 146
     },
     {
       "id": "verify_brand_supermarket",
@@ -3322,7 +3436,7 @@
         "fov": 46.0
       },
       "candidate_rank": 0,
-      "candidate_count": 105
+      "candidate_count": 98
     },
     {
       "id": "verify_brand_tea_shop",
@@ -3333,34 +3447,34 @@
         "storefront_tea_shop.obj"
       ],
       "world_xz": [
-        -5.2551,
-        6.2268
+        -6.1689,
+        -7.1129
       ],
       "wgs84": [
-        25.042196,
-        121.511769
+        25.054243,
+        121.510913
       ],
       "sun": [
-        0.6884,
+        0.6726,
         0.5912,
-        -0.4202
+        -0.4452
       ],
       "camera": {
         "mode": "look_at",
         "eye": [
-          -5.2074,
-          0.1164,
-          6.1505
+          -6.124,
+          0.1109,
+          -7.1909
         ],
         "target": [
-          -5.2551,
-          0.1309,
-          6.2268
+          -6.1689,
+          0.1254,
+          -7.1129
         ],
         "fov": 46.0
       },
       "candidate_rank": 3,
-      "candidate_count": 140
+      "candidate_count": 135
     },
     {
       "id": "verify_brand_fastfood",
@@ -3398,7 +3512,7 @@
         "fov": 46.0
       },
       "candidate_rank": 0,
-      "candidate_count": 201
+      "candidate_count": 198
     },
     {
       "id": "verify_brand_eatery_chain",
@@ -3409,34 +3523,34 @@
         "storefront_eatery_chain.obj"
       ],
       "world_xz": [
-        -12.494,
-        6.316
+        18.0301,
+        -7.3779
       ],
       "wgs84": [
-        25.042141,
-        121.504595
+        25.054397,
+        121.534897
       ],
       "sun": [
-        0.2745,
+        -0.4033,
         0.5912,
-        0.7584
+        -0.6985
       ],
       "camera": {
         "mode": "look_at",
         "eye": [
-          -12.4273,
-          0.132,
-          6.3794
+          17.9533,
+          0.1101,
+          -7.4286
         ],
         "target": [
-          -12.494,
-          0.1465,
-          6.316
+          18.0301,
+          0.1246,
+          -7.3779
         ],
         "fov": 46.0
       },
       "candidate_rank": 2,
-      "candidate_count": 185
+      "candidate_count": 173
     },
     {
       "id": "verify_brand_telecom_3c",
@@ -3474,7 +3588,7 @@
         "fov": 46.0
       },
       "candidate_rank": 2,
-      "candidate_count": 261
+      "candidate_count": 257
     },
     {
       "id": "verify_brand_fuel_canopy",

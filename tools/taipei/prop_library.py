@@ -2707,6 +2707,74 @@ def _gen_fuel_canopy_tw(out_dir: pathlib.Path) -> int:
     return ob.write(out_dir / "fuel_canopy_tw.obj", "Generic Taipei service-station canopy & twin pump islands (10x6.4x4.6 m)")
 
 
+def _gen_underground_parking_entry(out_dir: pathlib.Path) -> int:
+    """Zero-trademark Taipei underground parking ramp portal (5.2x3.4x4.2 m, -Z opening)."""
+    ob = _new_ob()
+    # Retaining side walls & rear concrete lintel framing the dark descending ramp throat
+    _add_box_bounds(ob, "prop_concrete", -0.0260, -0.0205, 0.0, 0.0320, -0.0200, 0.0220)
+    _add_box_bounds(ob, "prop_concrete", 0.0205, 0.0260, 0.0, 0.0320, -0.0200, 0.0220)
+    _add_box_bounds(ob, "prop_concrete", -0.0265, 0.0265, 0.0265, 0.0345, -0.0210, 0.0225)
+    # Dark interior tunnel mouth & sloping concrete ramp floor leading underground
+    _add_box_bounds(ob, "prop_frame_dark", -0.0205, 0.0205, 0.0005, 0.0265, 0.0060, 0.0220)
+    ob.add_quad("prop_curb_dark", (-0.0202, 0.0006, -0.0200), (0.0202, 0.0006, -0.0200),
+                (0.0202, 0.0002, 0.0065), (-0.0202, 0.0002, 0.0065), normal=(0, 1, 0))
+    # Front-facing blue P + hazard height-clearance fascia board (proud on -Z)
+    puv = prop_tile_uv("parking_underground_fascia")
+    u0, v0, u1, v1 = puv
+    ob.add_quad("prop_atlas_lit", (0.0255, 0.0265, -0.0216), (-0.0255, 0.0265, -0.0216),
+                (-0.0255, 0.0345, -0.0216), (0.0255, 0.0345, -0.0216),
+                (u0, v0), (u1, v0), (u1, v1), (u0, v1), normal=(0, 0, -1))
+    # Rear return fascia (subtle blue box) & pair of safety yellow entrance bollards
+    _add_box_bounds(ob, "prop_mrt_blue", -0.0255, 0.0255, 0.0265, 0.0345, -0.0215, -0.0206)
+    for bx in (-0.0232, 0.0232):
+        _add_box_bounds(ob, "prop_sign_yellow", bx - 0.0012, bx + 0.0012, 0.0, 0.0092, -0.0245, -0.0221)
+    # Suspended overhead height-clearance bar
+    _add_box_bounds(ob, "prop_sign_yellow", -0.0202, 0.0202, 0.0238, 0.0252, -0.0206, -0.0196)
+    return ob.write(out_dir / "underground_parking_entry.obj", "Taipei underground parking ramp portal (5.2x3.4x4.2 m, -Z)")
+
+
+def _gen_civic_church_facade(out_dir: pathlib.Path) -> int:
+    """Zero-trademark Taipei Christian church entrance frontage (5.0x4.6 m, -Z facing)."""
+    ob = _new_ob()
+    # Sandstone base pilasters flanking glazed/wood double entrance doors (extended -20 cm for sloped sidewalks)
+    _add_box_bounds(ob, "prop_concrete", -0.0250, -0.0185, -0.0020, 0.0390, -0.0040, 0.0060)
+    _add_box_bounds(ob, "prop_concrete", 0.0185, 0.0250, -0.0020, 0.0390, -0.0040, 0.0060)
+    _add_box_bounds(ob, "prop_brick_school", -0.0185, 0.0185, -0.0020, 0.0265, -0.0010, 0.0050)
+    # Warm timber double door panel
+    _add_box_bounds(ob, "prop_bench_wood", -0.0105, 0.0105, -0.0010, 0.0230, -0.0022, -0.0004)
+    # Pitched gable canopy cornice + textured church transom board
+    _add_box_bounds(ob, "prop_concrete", -0.0265, 0.0265, 0.0265, 0.0385, -0.0055, 0.0060)
+    cuv = prop_tile_uv("civic_church_fascia")
+    u0, v0, u1, v1 = cuv
+    ob.add_quad("prop_atlas_lit", (0.0245, 0.0278, -0.0061), (-0.0245, 0.0278, -0.0061),
+                (-0.0245, 0.0372, -0.0061), (0.0245, 0.0372, -0.0061),
+                (u0, v0), (u1, v0), (u1, v1), (u0, v1), normal=(0, 0, -1))
+    # Gable pediment roof cap
+    ob.add_tri("prop_brick_school", (0.0270, 0.0385, -0.0062), (-0.0270, 0.0385, -0.0062), (0.0, 0.0475, -0.0062), normal=(0, 0, -1))
+    ob.add_tri("prop_brick_school", (-0.0270, 0.0385, 0.0062), (0.0270, 0.0385, 0.0062), (0.0, 0.0475, 0.0062), normal=(0, 0, 1))
+    ob.add_quad("prop_brick_school", (-0.0270, 0.0385, -0.0062), (0.0, 0.0475, -0.0062),
+                (0.0, 0.0475, 0.0062), (-0.0270, 0.0385, 0.0062), normal=(-0.31, 0.95, 0))
+    ob.add_quad("prop_brick_school", (0.0, 0.0475, -0.0062), (0.0270, 0.0385, -0.0062),
+                (0.0270, 0.0385, 0.0062), (0.0, 0.0475, 0.0062), normal=(0.31, 0.95, 0))
+    # Golden Latin cross atop gable apex
+    _add_box_bounds(ob, "prop_bank_gold", -0.0010, 0.0010, 0.0468, 0.0605, -0.0038, -0.0018)
+    _add_box_bounds(ob, "prop_bank_gold", -0.0046, 0.0046, 0.0542, 0.0562, -0.0038, -0.0018)
+    return ob.write(out_dir / "civic_church_facade.obj", "Taipei Christian church entrance frontage with gable & cross (5x6 m, -Z)")
+
+
+def _gen_doorplate_taipei_green(out_dir: pathlib.Path) -> int:
+    """Authentic Taipei City emerald-green enamel wall doorplate (0.48x0.24 m, mounted at y=2.35 m, -Z)."""
+    ob = _new_ob()
+    duv = prop_tile_uv("taipei_doorplate_green")
+    u0, v0, u1, v1 = duv
+    # Separate enamel face cleanly from dark backing plate (> float32 shadow bias across city coords)
+    _add_box_bounds(ob, "prop_frame_dark", -0.0025, 0.0025, 0.0223, 0.0247, -0.0002, 0.0004)
+    ob.add_quad("prop_atlas_sign", (0.0024, 0.02235, -0.00095), (-0.0024, 0.02235, -0.00095),
+                (-0.0024, 0.02465, -0.00095), (0.0024, 0.02465, -0.00095),
+                (u0, v0), (u1, v0), (u1, v1), (u0, v1), normal=(0, 0, -1))
+    return ob.write(out_dir / "doorplate_taipei_green.obj", "Taipei emerald-green enamel wall doorplate (0.48x0.24 m, -Z)")
+
+
 def generate_prop_library(out_dir: pathlib.Path) -> dict[str, int]:
     """Generate all reusable street-prop units + 4 composite assemblies and return {filename: tri_count}."""
     out_dir.mkdir(parents=True, exist_ok=True)
@@ -2806,6 +2874,9 @@ def generate_prop_library(out_dir: pathlib.Path) -> dict[str, int]:
         ("storefront_eatery_chain.obj", _gen_storefront_eatery_chain),
         ("storefront_telecom_3c.obj", _gen_storefront_telecom_3c),
         ("fuel_canopy_tw.obj", _gen_fuel_canopy_tw),
+        ("underground_parking_entry.obj", _gen_underground_parking_entry),
+        ("civic_church_facade.obj", _gen_civic_church_facade),
+        ("doorplate_taipei_green.obj", _gen_doorplate_taipei_green),
     )
     stats: dict[str, int] = {}
     for fname, fn in generators:

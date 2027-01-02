@@ -32,6 +32,8 @@ static std::vector<std::unique_ptr<rt::CameraScript>> g_scripts;
 static std::string g_last_error;
 static std::string g_export_json;
 static rt::RoadLabelIndex g_nav_roads;
+static rt::PlaceIndex g_nav_places;
+static std::vector<uint32_t> g_nav_search_ids;
 static rt::NavDemGrid g_nav_dem;
 static std::vector<rt::ProjectedRoadLabel> g_nav_labels_tmp;
 static std::vector<float> g_nav_labels_buf;
@@ -863,16 +865,18 @@ int32_t rt_scene_pick_ray(int32_t handle,
     const rt::Vec3 ro = cam.position();
     const rt::Vec3 rd = rt::normalize(cam.forward() + cam.right() * (ndc_x * half_w) + cam.up() * (ndc_y * half_h));
     const rt::SceneRayHit rh = slot->scene.raycast_primary(ro, rd);
-    const bool ok = rh.hit && rh.is_tri &&
-                    (slot->scene.ground_mat_index < 0 || rh.mat_idx == slot->scene.ground_mat_index);
+    if (!rh.hit || !rh.is_tri) {
+        return 0;
+    }
+    const bool is_ground = (slot->scene.ground_mat_index < 0 || rh.mat_idx == slot->scene.ground_mat_index);
     if (out5) {
-        out5[0] = ok ? 1.0f : 0.0f;
+        out5[0] = is_ground ? 1.0f : -1.0f;
         out5[1] = rh.pos.x;
         out5[2] = rh.pos.y;
         out5[3] = rh.pos.z;
         out5[4] = rh.t;
     }
-    return ok ? 1 : 0;
+    return is_ground ? 1 : 2;
 }
 
 RT_EXPORT(rt_nav_pick_road_xz)
@@ -1006,6 +1010,77 @@ uint32_t rt_nav_abbrev_en(const uint8_t* ptr, uint32_t len, uint8_t* out_ptr, ui
         return static_cast<uint32_t>(n);
     }
     return static_cast<uint32_t>(g_nav_abbrev_buf.size());
+}
+
+// ============================================================================
+// Taipei Addresses & Store/Church/Parking PlaceIndex SSOT API
+// ============================================================================
+
+RT_EXPORT(rt_nav_load_places)
+int32_t rt_nav_load_places(const uint8_t* ptr, uint32_t len) {
+    if (!ptr || len == 0u) return 0;
+    if (!g_nav_places.load_from_rtpl(std::span<const uint8_t>{ptr, static_cast<size_t>(len)})) return 0;
+    return static_cast<int32_t>(g_nav_places.count());
+}
+
+RT_EXPORT(rt_nav_place_count)
+uint32_t rt_nav_place_count() {
+    return static_cast<uint32_t>(g_nav_places.count());
+}
+
+RT_EXPORT(rt_nav_pick_place_xz)
+int32_t rt_nav_pick_place_xz(float wx, float wz, float max_dist_w) {
+    if (!g_nav_places.loaded()) return -1;
+    const uint32_t id = g_nav_places.pick_at_world_xz(wx, wz, max_dist_w);
+    return (id == UINT32_MAX) ? -1 : static_cast<int32_t>(id);
+}
+
+RT_EXPORT(rt_nav_place_addr_ptr)
+const char* rt_nav_place_addr_ptr(uint32_t id) {
+    const auto sv = g_nav_places.addr_of(id);
+    return sv.empty() ? nullptr : sv.data();
+}
+
+RT_EXPORT(rt_nav_place_addr_len)
+uint32_t rt_nav_place_addr_len(uint32_t id) {
+    return static_cast<uint32_t>(g_nav_places.addr_of(id).size());
+}
+
+RT_EXPORT(rt_nav_place_store_ptr)
+const char* rt_nav_place_store_ptr(uint32_t id) {
+    const auto sv = g_nav_places.store_of(id);
+    return sv.empty() ? nullptr : sv.data();
+}
+
+RT_EXPORT(rt_nav_place_store_len)
+uint32_t rt_nav_place_store_len(uint32_t id) {
+    return static_cast<uint32_t>(g_nav_places.store_of(id).size());
+}
+
+RT_EXPORT(rt_nav_place_center)
+int32_t rt_nav_place_center(uint32_t id, float* out3) {
+    if (!out3) return 0;
+    float cx = 0.0f, cz = 0.0f, cr = 0.1f;
+    if (!g_nav_places.center_of(id, cx, cz, cr)) return 0;
+    out3[0] = cx;
+    out3[1] = cz;
+    out3[2] = cr;
+    return 1;
+}
+
+RT_EXPORT(rt_nav_search_places)
+uint32_t rt_nav_search_places(const uint8_t* ptr, uint32_t len, uint32_t max_results) {
+    if (!ptr || len == 0u || !g_nav_places.loaded()) {
+        g_nav_search_ids.clear();
+        return 0u;
+    }
+    return static_cast<uint32_t>(g_nav_places.search(safe_sv(ptr, len), g_nav_search_ids,
+                                                     std::min<uint32_t>(max_results, 32u)));
+}
+
+RT_EXPORT(rt_nav_search_ids_ptr)
+const uint32_t* rt_nav_search_ids_ptr() {
+    return g_nav_search_ids.empty() ? nullptr : g_nav_search_ids.data();
 }
 
 // ============================================================================

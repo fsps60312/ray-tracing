@@ -76,6 +76,9 @@ PROP_RECT_TILES: dict[str, tuple[int, int, int, int]] = {
     "storefront_eatery_chain": (0, 640, 256, 64),
     "storefront_telecom_3c": (256, 640, 256, 64),
     "fuel_canopy_fascia": (512, 640, 256, 64),
+    "parking_underground_fascia": (768, 640, 256, 64),
+    "civic_church_fascia": (0, 704, 256, 64),
+    "taipei_doorplate_green": (256, 704, 128, 64),
 }
 
 
@@ -942,6 +945,60 @@ def _draw_fuel_canopy_fascia() -> _TileCanvas:
     return tc
 
 
+def _draw_parking_underground_fascia() -> _TileCanvas:
+    tc = _TileCanvas(256, 64, (20, 62, 138))
+    tc.fill_rect(4.0, 4.0, 252.0, 46.0, (24, 78, 168))
+    # Left blue P square emblem
+    tc.fill_rect(14.0, 9.0, 50.0, 42.0, C_WHITE)
+    tc.fill_rect(18.0, 12.0, 46.0, 39.0, (16, 66, 152))
+    tc.fill_rect(25.0, 15.0, 30.0, 36.0, C_WHITE)
+    tc.fill_rect(25.0, 15.0, 40.0, 20.0, C_WHITE)
+    tc.fill_rect(25.0, 24.0, 40.0, 28.0, C_WHITE)
+    tc.fill_rect(36.0, 15.0, 41.0, 28.0, C_WHITE)
+    # Stylized label bars + green/red status dots
+    for bx in (68.0, 96.0, 124.0, 152.0, 180.0):
+        tc.fill_rect(bx, 18.0, bx + 18.0, 34.0, C_WHITE)
+    tc.fill_circle(218.0, 26.0, 6.0, (44, 212, 108))
+    tc.fill_circle(236.0, 26.0, 6.0, (238, 68, 68))
+    # Yellow/black diagonal hazard height-clearance bar along bottom
+    tc.fill_rect(0.0, 48.0, 256.0, 64.0, (242, 198, 22))
+    for i in range(-1, 18):
+        sx = i * 18.0
+        tc.fill_tri(sx, 64.0, sx + 9.0, 64.0, sx + 17.0, 48.0, (26, 28, 32))
+        tc.fill_tri(sx, 64.0, sx + 17.0, 48.0, sx + 8.0, 48.0, (26, 28, 32))
+    return tc
+
+
+def _draw_civic_church_fascia() -> _TileCanvas:
+    tc = _TileCanvas(256, 64, (226, 214, 192))
+    tc.fill_rect(6.0, 6.0, 250.0, 58.0, (142, 54, 42))
+    tc.fill_rect(12.0, 11.0, 244.0, 53.0, (242, 232, 212))
+    # Subtle stained-glass diamond medallions flanking centered golden cross
+    for cx in (44.0, 212.0):
+        tc.fill_circle(cx, 32.0, 14.0, (66, 98, 152))
+        tc.fill_circle(cx, 32.0, 9.0, (218, 168, 56))
+        tc.fill_circle(cx, 32.0, 4.5, (186, 56, 56))
+    # Centered golden Latin cross
+    tc.fill_rect(125.0, 14.0, 131.0, 50.0, (206, 158, 38))
+    tc.fill_rect(114.0, 23.0, 142.0, 29.0, (206, 158, 38))
+    # Clean architectural bands left/right of cross
+    tc.fill_rect(72.0, 26.0, 102.0, 38.0, (108, 42, 34))
+    tc.fill_rect(154.0, 26.0, 184.0, 38.0, (108, 42, 34))
+    return tc
+
+
+def _draw_taipei_doorplate_green() -> _TileCanvas:
+    tc = _TileCanvas(128, 64, (0, 107, 70))
+    tc.fill_rect(4.0, 4.0, 124.0, 60.0, C_WHITE)
+    tc.fill_rect(8.0, 8.0, 120.0, 56.0, (0, 107, 70))
+    # Top district/road white bar + bottom bold house-number bars
+    tc.fill_rect(18.0, 14.0, 110.0, 22.0, C_WHITE)
+    for bx in (26.0, 50.0, 74.0):
+        tc.fill_rect(bx, 30.0, bx + 16.0, 50.0, C_WHITE)
+    tc.fill_rect(96.0, 38.0, 104.0, 50.0, (214, 240, 226))
+    return tc
+
+
 def generate_prop_atlas(out_dir: pathlib.Path) -> pathlib.Path:
     """Render and write assets/props/prop_atlas.png (1024x768 RGB PNG)."""
     builders = {
@@ -984,6 +1041,9 @@ def generate_prop_atlas(out_dir: pathlib.Path) -> pathlib.Path:
         "storefront_eatery_chain": _draw_eatery_chain,
         "storefront_telecom_3c": _draw_telecom_3c,
         "fuel_canopy_fascia": _draw_fuel_canopy_fascia,
+        "parking_underground_fascia": _draw_parking_underground_fascia,
+        "civic_church_fascia": _draw_civic_church_fascia,
+        "taipei_doorplate_green": _draw_taipei_doorplate_green,
     }
     atlas = bytearray(ATLAS_W * ATLAS_H * 3)
     for name, (col, row, cw, ch) in PROP_TILES.items():

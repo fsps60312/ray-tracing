@@ -34,9 +34,15 @@ Do **NOT** commit, import, scrape, or trace any of the following:
 * **Attribution:** **© OpenStreetMap contributors** (**ODbL v1.0**).
 
 ### 4. Taipei City Open Data (`data.taipei`) & Taiwan MOI/NLSC (`data.gov.tw`) — **OGDL v1.0**
-* **Supported optionally in:** `data/taipei/gov/` (building GeoJSON/LOD1) and `data/taipei/dtm/` (20 m grid DTM `全臺灣20公尺網格數值地形模型DTM資料`).
+* **Used in:**
+  - `data/taipei/gov/taipei_addresses.csv` (gitignored, **`1,159,286` rows**, `124.8 MB`, `data.gov.tw` dataset **#155472**, **臺北市政府民政局 — `臺北市門牌位置數值資料`**) — used both to calibrate missing/low OSM building heights from official floor counts (`樓`) and to build the compact `assets/taipei/taipei_places.bin` doorplate index (`66,644` buildings matched).
+  - Optional `data/taipei/gov/` building GeoJSON/LOD1 and `data/taipei/dtm/` 20 m grid DTM (`全臺灣20公尺網格數值地形模型DTM資料`).
 * **License:** **Open Government Data License, version 1.0 (`政府資料開放授權條款－第1版`)**, compatible with **CC BY 4.0**.
-* **Attribution:** Credit the providing agency (e.g., Taipei City Government / Department of Urban Development / Ministry of the Interior / NLSC) plus dataset name and year.
+* **Attribution:** Credit the providing agency (e.g., Taipei City Government Department of Civil Affairs / Department of Urban Development / Ministry of the Interior / NLSC) plus dataset name and year.
+
+### 5. OpenStreetMap Civic Places (Churches & Underground / Multi-Storey Parkings) — **ODbL v1.0**
+* **Used in:** `data/taipei/osm/taipei_civic_places.json` (gitignored, `1,985` raw elements → `1,734` deduplicated Christian churches, underground parking ramps, and multi-storey parking garages) — drives `civic_church_facade.obj` & `underground_parking_entry.obj` placement, building roof/facade calibration, and `assets/taipei/taipei_places.bin` overlay labels.
+* **Attribution:** **© OpenStreetMap contributors** (**ODbL v1.0**).
 
 ---
 

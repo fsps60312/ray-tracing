@@ -6,10 +6,13 @@
   const RT_SIGN_H = 64;
 
   let rtRoadLoadState = "idle"; // idle | loading | ready | fallback
+  let rtPlacesLoadState = "idle"; // idle | loading | ready | unavailable
   let rtNavDemUploaded = false;
   let rtNavPosePtr = 0;
   let rtNavInitPending = false;
   let rtHoveredRoadNid = -1;
+  let rtHoveredPlaceId = -1;
+  let rtSearchBound = false;
   let rtLastOverlayKey = "";
   let rtLastOverlayAt = 0;
   let rtLastPickAt = 0;
@@ -228,11 +231,131 @@
     ];
   }
 
+  function rtReadPlace(pid) {
+    const ex = rtWasmExports;
+    if (!ex || !ex.rt_nav_place_addr_ptr || pid < 0) return ["", ""];
+    const mem = new Uint8Array(ex.memory.buffer);
+    const ap = ex.rt_nav_place_addr_ptr(pid >>> 0);
+    const al = ex.rt_nav_place_addr_len(pid >>> 0);
+    const sp = ex.rt_nav_place_store_ptr(pid >>> 0);
+    const sl = ex.rt_nav_place_store_len(pid >>> 0);
+    return [
+      al > 0 ? rtTextDec.decode(mem.subarray(ap, ap + al)) : "",
+      sl > 0 ? rtTextDec.decode(mem.subarray(sp, sp + sl)) : ""
+    ];
+  }
+
+  function rtRenderPlaceEl(pid, isHover) {
+    if (!navPlaceEl) return;
+    if (pid < 0) {
+      navPlaceEl.style.display = "none";
+      navPlaceEl.textContent = "";
+      return;
+    }
+    const [addr, store] = rtReadPlace(pid);
+    if (!addr && !store) {
+      navPlaceEl.style.display = "none";
+      return;
+    }
+    navPlaceEl.style.display = "";
+    navPlaceEl.textContent = "";
+    if (addr) {
+      const aSpan = document.createElement("span");
+      aSpan.textContent = `${isHover ? "\u{1F4CD} " : ""}${addr}`;
+      navPlaceEl.appendChild(aSpan);
+    }
+    if (store) {
+      const sSpan = document.createElement("span");
+      sSpan.className = "rt-nav-store";
+      sSpan.textContent = `\u{1F3EA} ${store}`;
+      navPlaceEl.appendChild(sSpan);
+    }
+  }
+
+  function rtBindNavSearch() {
+    if (rtSearchBound || !navSearchInputEl || !navSearchListEl) return;
+    rtSearchBound = true;
+    const stopEv = (e) => { e.stopPropagation(); };
+    for (const ev of ["keydown", "keyup", "keypress", "pointerdown", "pointerup", "wheel", "touchstart"]) {
+      navSearchWrapEl && navSearchWrapEl.addEventListener(ev, stopEv, { passive: false });
+    }
+    let timer = 0;
+    const runSearch = () => {
+      const q = (navSearchInputEl.value || "").trim();
+      const ex = rtWasmExports;
+      if (!q || !ex || !ex.rt_nav_search_places || rtPlacesLoadState !== "ready") {
+        navSearchListEl.style.display = "none";
+        navSearchListEl.innerHTML = "";
+        return;
+      }
+      const enc = rtTextEnc.encode(q);
+      const qp = ex.rt_alloc(enc.length);
+      if (!qp) return;
+      new Uint8Array(ex.memory.buffer, qp, enc.length).set(enc);
+      const n = ex.rt_nav_search_places(qp, enc.length, 8);
+      ex.rt_free(qp);
+      navSearchListEl.innerHTML = "";
+      if (n <= 0) {
+        navSearchListEl.style.display = "none";
+        return;
+      }
+      const idsPtr = ex.rt_nav_search_ids_ptr();
+      const ids = new Uint32Array(ex.memory.buffer, idsPtr, n);
+      for (let i = 0; i < n; i++) {
+        const pid = ids[i];
+        const [addr, store] = rtReadPlace(pid);
+        const btn = document.createElement("button");
+        btn.type = "button";
+        btn.className = "rt-nav-search-item";
+        btn.textContent = addr || store;
+        if (store && addr) {
+          const sm = document.createElement("small");
+          sm.textContent = store;
+          btn.appendChild(sm);
+        }
+        btn.addEventListener("click", () => {
+          const outP = ex.rt_alloc(12);
+          if (outP && ex.rt_nav_place_center(pid, outP)) {
+            const c = new Float32Array(ex.memory.buffer, outP, 3);
+            const wx = c[0], wz = c[1], wr = c[2];
+            ex.rt_free(outP);
+            const gy = (typeof TAIPEI_DEM_GRID !== "undefined" && TAIPEI_DEM_GRID && TAIPEI_DEM_GRID.heights_m)
+              ? state.target[1] : 0.08;
+            state.target[0] = wx;
+            state.target[1] = Math.max(0.08, gy);
+            state.target[2] = wz;
+            state.distance = Math.max(0.65, Math.min(2.2, wr * 3.8));
+            state.pitch = -0.34;
+            rtHoveredPlaceId = pid;
+            navSearchListEl.style.display = "none";
+            if (typeof resetAccum === "function") resetAccum();
+            updateNavOverlay(true);
+          } else if (outP) {
+            ex.rt_free(outP);
+          }
+        });
+        navSearchListEl.appendChild(btn);
+      }
+      navSearchListEl.style.display = "";
+    };
+    navSearchInputEl.addEventListener("input", () => {
+      clearTimeout(timer);
+      timer = setTimeout(runSearch, 120);
+    });
+    navSearchInputEl.addEventListener("keydown", (e) => {
+      if (e.key === "Escape") {
+        navSearchListEl.style.display = "none";
+        navSearchInputEl.blur();
+      }
+    });
+  }
+
   function rtClearHoveredRoad() {
     rtPickSeq++;
     rtPendingPickClient = null;
-    if (rtHoveredRoadNid !== -1) {
+    if (rtHoveredRoadNid !== -1 || rtHoveredPlaceId !== -1) {
       rtHoveredRoadNid = -1;
+      rtHoveredPlaceId = -1;
       if (typeof window !== "undefined" && window.__rtRoadTexStats) window.__rtRoadTexStats.hoveredNid = -1;
       rtSyncRoadTextureOverlay(true, true);
     }
@@ -385,12 +508,19 @@
         const nid = (res && res.isGround)
           ? rtWasmExports.rt_nav_pick_road_xz(res.x, res.z, res.t)
           : -1;
+        const pid = (res && res.hit && !res.isGround && rtPlacesLoadState === "ready" && rtWasmExports.rt_nav_pick_place_xz)
+          ? rtWasmExports.rt_nav_pick_place_xz(res.x, res.z, 0.16)
+          : -1;
         if (typeof window !== "undefined" && window.__rtRoadTexStats) {
           window.__rtRoadTexStats.lastPickMs = Number((performance.now() - t0).toFixed(2));
+          window.__rtRoadTexStats.hoveredPlaceId = pid;
         }
-        if (nid !== rtHoveredRoadNid) {
+        const changed = (nid !== rtHoveredRoadNid) || (pid !== rtHoveredPlaceId);
+        if (changed) {
+          const roadChanged = (nid !== rtHoveredRoadNid);
           rtHoveredRoadNid = nid;
-          rtSyncRoadTextureOverlay(true, true);
+          rtHoveredPlaceId = pid;
+          if (roadChanged) rtSyncRoadTextureOverlay(true, true);
           updateNavOverlay(true);
         }
       }).catch(() => {}).finally(() => {
@@ -428,7 +558,40 @@
     return nid;
   }
 
+  async function ensurePlacesLoaded() {
+    if (rtPlacesLoadState === "ready" || rtPlacesLoadState === "loading" || rtPlacesLoadState === "unavailable") return;
+    if (!canFetchAssets || !rtWasmExports || !rtWasmExports.rt_nav_load_places) {
+      rtPlacesLoadState = "unavailable";
+      return;
+    }
+    rtPlacesLoadState = "loading";
+    try {
+      const url = new URL("taipei/taipei_places.bin", resolveRepoAssetsBase()).href;
+      const resp = await fetch(url);
+      if (!resp.ok) throw new Error(`HTTP ${resp.status}`);
+      const bytes = new Uint8Array(await resp.arrayBuffer());
+      const ex = rtWasmExports;
+      const p = ex.rt_alloc(bytes.length);
+      if (!p) throw new Error("WASM alloc failed for taipei_places.bin");
+      new Uint8Array(ex.memory.buffer, p, bytes.length).set(bytes);
+      const count = ex.rt_nav_load_places(p, bytes.length);
+      ex.rt_free(p);
+      if (count > 0) {
+        rtPlacesLoadState = "ready";
+        rtBindNavSearch();
+        if (navSearchWrapEl) navSearchWrapEl.style.display = "";
+        updateNavOverlay(true);
+        return;
+      }
+      rtPlacesLoadState = "unavailable";
+    } catch (err) {
+      console.warn("[overlay] Places index unavailable:", err.message || err);
+      rtPlacesLoadState = "unavailable";
+    }
+  }
+
   async function ensureRoadLabelsLoaded() {
+    ensurePlacesLoaded();
     if (rtRoadLoadState === "ready" || rtRoadLoadState === "loading") return;
     if (!rtWasmExports) {
       await initWasmCore();
@@ -480,7 +643,7 @@
     if (!rtEnsureNavWasmReady()) return;
 
     const now = performance.now();
-    const key = `${state.sceneId}|${state.target[0].toFixed(3)},${state.target[1].toFixed(3)},${state.target[2].toFixed(3)}|${state.yaw.toFixed(4)},${state.pitch.toFixed(4)},${state.distance.toFixed(3)},${state.fov.toFixed(1)}|${rtRoadLoadState}|${rtHoveredRoadNid}`;
+    const key = `${state.sceneId}|${state.target[0].toFixed(3)},${state.target[1].toFixed(3)},${state.target[2].toFixed(3)}|${state.yaw.toFixed(4)},${state.pitch.toFixed(4)},${state.distance.toFixed(3)},${state.fov.toFixed(1)}|${rtRoadLoadState}|${rtPlacesLoadState}|${rtHoveredRoadNid}|${rtHoveredPlaceId}`;
     if (!force && (key === rtLastOverlayKey || now - rtLastOverlayAt < 65)) return;
     rtLastOverlayKey = key;
     rtLastOverlayAt = now;
@@ -544,7 +707,22 @@
           navRoadEl.textContent = rtRoadLoadState === "loading" ? "Loading road names..." : "Taipei City";
         }
       }
+      if (rtPlacesLoadState === "ready" && ex.rt_nav_pick_place_xz) {
+        let pid = rtHoveredPlaceId;
+        let isHov = pid >= 0;
+        if (pid < 0 && altM < 90.0) {
+          pid = ex.rt_nav_pick_place_xz(eyeX, eyeZ, 0.35);
+          isHov = false;
+        }
+        rtRenderPlaceEl(pid, isHov);
+        if (navSearchWrapEl) navSearchWrapEl.style.display = "";
+      } else {
+        rtRenderPlaceEl(-1, false);
+        if (navSearchWrapEl) navSearchWrapEl.style.display = "none";
+      }
     } else {
+      rtRenderPlaceEl(-1, false);
+      if (navSearchWrapEl) navSearchWrapEl.style.display = "none";
       if (navPosEl) navPosEl.textContent = `Pos (${eyeX.toFixed(2)}, ${eyeY.toFixed(2)}, ${eyeZ.toFixed(2)})`;
       if (navRoadEl) {
         navRoadEl.style.color = "";

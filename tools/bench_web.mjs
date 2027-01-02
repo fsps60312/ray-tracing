@@ -380,6 +380,11 @@ function buildBodyHarness(mode, cfg) {
       if (occludedCheckBefore.hoveredNid !== -1 || occludedCheckBefore.decalsEnabled !== false) {
         throw new Error("Building hover MUST NOT highlight obstructed road: " + JSON.stringify(occludedCheckBefore));
       }
+      const navPlaceEl = document.querySelector('[data-role="nav-place"]');
+      const bldPlaceTxt = navPlaceEl ? (navPlaceEl.textContent || "").trim() : "";
+      if (bldPlaceTxt) {
+        await log("Building hover place card OK: " + bldPlaceTxt);
+      }
 
       // Sweep pointer across unobstructed road surface to trigger exact 3D BVH+TLAS hover pick & ZERO-RESET decal highlight
       let pickedHover = -1;

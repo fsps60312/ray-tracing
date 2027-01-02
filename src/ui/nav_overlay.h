@@ -243,6 +243,52 @@ bool update_scene_street_signs(Scene& scene,
                                StreetSignCache& cache);
 #endif
 
+struct PlaceEntry {
+    float x0 = 0.0f;
+    float z0 = 0.0f;
+    float x1 = 0.0f;
+    float z1 = 0.0f;
+    uint32_t addr_off = 0u;
+    uint32_t store_off = 0u;
+    uint32_t ascii_off = 0u;
+};
+
+class PlaceIndex {
+public:
+    bool load_from_rtpl(std::span<const uint8_t> bytes);
+
+#ifndef __wasm__
+    bool load_from_file(const std::string& path);
+    bool load_default_taipei();
+#endif
+
+    [[nodiscard]] bool loaded() const noexcept { return !entries_.empty(); }
+    [[nodiscard]] size_t count() const noexcept { return entries_.size(); }
+    [[nodiscard]] const PlaceEntry* entry(uint32_t id) const noexcept {
+        return (id < entries_.size()) ? &entries_[id] : nullptr;
+    }
+    [[nodiscard]] std::string_view addr_of(uint32_t id) const noexcept;
+    [[nodiscard]] std::string_view store_of(uint32_t id) const noexcept;
+    [[nodiscard]] std::string_view ascii_of(uint32_t id) const noexcept;
+    [[nodiscard]] bool center_of(uint32_t id, float& out_x, float& out_z, float& out_radius) const noexcept;
+
+    [[nodiscard]] uint32_t pick_at_world_xz(float wx, float wz, float max_dist_w = 0.14f) const;
+    size_t search(std::string_view query, std::vector<uint32_t>& out_ids, size_t max_results = 8u) const;
+
+    static constexpr float kCellSize = 0.50f; // 50 m spatial hash buckets
+    [[nodiscard]] static int64_t cell_key(int cx, int cz) noexcept {
+        return (static_cast<int64_t>(cx) << 32) ^ static_cast<uint32_t>(cz);
+    }
+
+private:
+    void clear();
+    [[nodiscard]] std::string_view pool_str(uint32_t off) const noexcept;
+
+    std::vector<PlaceEntry> entries_;
+    std::vector<uint8_t> pool_;
+    std::unordered_map<int64_t, std::vector<uint32_t>> grid_;
+};
+
 #if !defined(RT_NAV_NO_UI) && !defined(__wasm__)
 bool update_road_texture_overlay(Scene& scene,
                                  const RoadLabelIndex& roads,
@@ -257,7 +303,9 @@ void draw_nav_overlay(UiContext& ui,
                       int fb_width,
                       int fb_height,
                       float left_panel_right_x = 344.0f,
-                      uint32_t hovered_nid = UINT32_MAX);
+                      uint32_t hovered_nid = UINT32_MAX,
+                      const PlaceIndex* places = nullptr,
+                      uint32_t hovered_place_id = UINT32_MAX);
 #endif
 
 } // namespace rt

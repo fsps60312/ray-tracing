@@ -42,6 +42,7 @@ from tools.taipei.loaders import (
     load_detailed_osm_roads,
     load_geojson_buildings,
     load_osm_buildings,
+    load_osm_civic_places,
     load_osm_cycleways,
     load_osm_elevated_rail,
     load_osm_floodwalls,
@@ -67,13 +68,30 @@ TERRAIN_Z0, TERRAIN_Z1 = -182.0, 102.0
 
 
 def _pick_roof_mat(b: BuildingFootprint) -> str:
+    if b.civic_role == "church" and b.roof_shape != "flat":
+        return "taipei_station_roof"
+    if (
+        b.kind == "tower"
+        or b.height_m >= 32.0
+        or b.civic_role in ("church", "parking", "hospital", "school", "police", "fire_station", "post_library")
+        or b.osm_building_tag in ("industrial", "warehouse")
+    ):
+        return "taipei_roof_concrete"
     h_idx = abs(int(round(b.center_xz[0] * 53.0 + b.center_xz[1] * 29.0)))
-    # ~35% of Taipei residential/low-rise rooftops have iconic waterproof green paint
-    if b.kind != "tower" and (h_idx % 20) < 7:
+    # ~35% of low/mid-rise Taipei residential & mixed rooftops have iconic waterproof green paint
+    if (h_idx % 20) < 7:
         return "taipei_roof_green"
     return "taipei_roof_concrete"
+
+
 def _pick_facade_mat(b: BuildingFootprint) -> str:
     h_idx = abs(int(round(b.center_xz[0] * 37.0 + b.center_xz[1] * 91.0)))
+    if b.civic_role == "church" and b.height_m <= 26.0:
+        return ("taipei_residential_warm", "taipei_residential_cream", "taipei_modern_white")[h_idx % 3]
+    if b.civic_role == "parking":
+        return ("taipei_modern_white", "taipei_residential_slate")[h_idx % 2]
+    if b.civic_role in ("hospital", "school", "police", "fire_station", "post_library") and b.kind != "tower":
+        return ("taipei_modern_white", "taipei_commercial", "taipei_residential_cream")[h_idx % 3]
     if b.kind == "tower":
         return ("taipei_glass_blue", "taipei_glass_bronze", "taipei_modern_white")[h_idx % 3]
     if b.kind == "commercial":
@@ -322,6 +340,197 @@ _RAIL_CORRIDOR_CELL = 2.0  # 200 m spatial grid for elevated MRT right-of-way ex
 _INFILL_BLOCKED_CELLS: set[tuple[int, int]] = set()
 _RAIL_CORRIDOR_GRID: dict[tuple[int, int], list[tuple[float, float, float, float, float]]] = {}
 _SHARED_TERRAIN: TerrainSampler | None = None
+_SHARED_CAL_PRIORS: dict | None = None
+
+_MAJOR_COMMERCIAL_CATS = frozenset({"bank", "supermarket", "retail_3c", "fastfood", "drugstore"})
+_INSTITUTIONAL_ROLES = frozenset({"hospital", "school", "police", "fire_station", "post_library"})
+
+
+def calibrate_buildings(blds: list[BuildingFootprint], priors: dict | None) -> dict[str, int]:
+    """Calibrate missing/low OSM building heights, model types, roofs & civic roles from official doorplates + OSM POIs."""
+    stats = {
+        "heights_calibrated": 0,
+        "heights_boosted": 0,
+        "to_commercial": 0,
+        "to_tower": 0,
+        "to_residential": 0,
+        "churches": 0,
+        "parkings": 0,
+    }
+    if not priors or not blds:
+        return stats
+
+    cell = float(priors["cell"])
+    inv_c = 1.0 / cell
+    door_grid = priors["door_grid"]
+    brand_grid = priors["brand_grid"]
+    civic_grid = priors["civic_grid"]
+
+    for b in blds:
+        poly = b.poly_xz
+        n = len(poly)
+        if n < 3:
+            continue
+        x0 = z0 = float("inf")
+        x1 = z1 = float("-inf")
+        for px, pz in poly:
+            if px < x0: x0 = px
+            if px > x1: x1 = px
+            if pz < z0: z0 = pz
+            if pz > z1: z1 = pz
+        area_m2 = abs(signed_area_2d(poly)) * 10000.0
+        pad = 0.06
+        gx0 = int(math.floor((x0 - pad) * inv_c))
+        gx1 = int(math.floor((x1 + pad) * inv_c))
+        gz0 = int(math.floor((z0 - pad) * inv_c))
+        gz1 = int(math.floor((z1 + pad) * inv_c))
+
+        # 1. Doorplate match (strict PIP first; tight 3.5 m fallback capped at <= 12F on >= 30 m^2 buildings)
+        max_floor = 0
+        door_rows = 0
+        has_basement = False
+        pip_hits = 0
+        if door_grid:
+            for gz in range(gz0, gz1 + 1):
+                for gx in range(gx0, gx1 + 1):
+                    for wx, wz, fl, rcnt, hb in door_grid.get((gx, gz), ()):
+                        if x0 <= wx <= x1 and z0 <= wz <= z1 and _point_in_poly_2d(wx, wz, poly):
+                            pip_hits += 1
+                            if fl > max_floor:
+                                max_floor = fl
+                            door_rows += rcnt
+                            if hb:
+                                has_basement = True
+            if pip_hits == 0 and area_m2 >= 30.0:
+                best_d2 = 0.035 * 0.035
+                best_rec: tuple[int, int, bool] | None = None
+                for gz in range(gz0, gz1 + 1):
+                    for gx in range(gx0, gx1 + 1):
+                        for wx, wz, fl, rcnt, hb in door_grid.get((gx, gz), ()):
+                            if fl > 12:
+                                continue
+                            if wx < x0 - 0.035 or wx > x1 + 0.035 or wz < z0 - 0.035 or wz > z1 + 0.035:
+                                continue
+                            for i in range(n):
+                                ax, az = poly[i]
+                                bx, bz = poly[(i + 1) % n]
+                                d2 = _pt_seg_dist2_2d(wx, wz, ax, az, bx, bz)
+                                if d2 < best_d2:
+                                    best_d2 = d2
+                                    best_rec = (fl, rcnt, hb)
+                if best_rec is not None:
+                    max_floor, door_rows, has_basement = best_rec
+
+        if area_m2 < 60.0:
+            max_floor = min(max_floor, 5)
+        elif area_m2 < 120.0:
+            max_floor = min(max_floor, 14)
+
+        # 2. Brand match (interior PIP or within 5 m of edge)
+        brand_cats: set[str] = set()
+        if brand_grid:
+            b_lim2 = 0.05 * 0.05
+            for gz in range(gz0, gz1 + 1):
+                for gx in range(gx0, gx1 + 1):
+                    for wx, wz, cat in brand_grid.get((gx, gz), ()):
+                        if wx < x0 - 0.05 or wx > x1 + 0.05 or wz < z0 - 0.05 or wz > z1 + 0.05:
+                            continue
+                        if x0 <= wx <= x1 and z0 <= wz <= z1 and _point_in_poly_2d(wx, wz, poly):
+                            brand_cats.add(cat)
+                            continue
+                        for i in range(n):
+                            ax, az = poly[i]
+                            bx, bz = poly[(i + 1) % n]
+                            if _pt_seg_dist2_2d(wx, wz, ax, az, bx, bz) <= b_lim2:
+                                brand_cats.add(cat)
+                                break
+
+        # 3. Civic place match (church or multi-storey parking)
+        civic_match = ""
+        if civic_grid:
+            c_lim2 = 0.06 * 0.06
+            for gz in range(gz0, gz1 + 1):
+                for gx in range(gx0, gx1 + 1):
+                    for wx, wz, role in civic_grid.get((gx, gz), ()):
+                        if wx < x0 - 0.06 or wx > x1 + 0.06 or wz < z0 - 0.06 or wz > z1 + 0.06:
+                            continue
+                        if x0 <= wx <= x1 and z0 <= wz <= z1 and _point_in_poly_2d(wx, wz, poly):
+                            civic_match = role
+                            break
+                        if area_m2 >= 60.0 and not b.civic_role:
+                            for i in range(n):
+                                ax, az = poly[i]
+                                bx, bz = poly[(i + 1) % n]
+                                if _pt_seg_dist2_2d(wx, wz, ax, az, bx, bz) <= c_lim2:
+                                    civic_match = role
+                                    break
+                        if civic_match:
+                            break
+                    if civic_match:
+                        break
+                if civic_match:
+                    break
+
+        # 4. Civic role & roof calibration
+        if civic_match == "church" or b.civic_role == "church":
+            if b.civic_role != "church":
+                stats["churches"] += 1
+            b.civic_role = "church"
+            if b.height_m <= 24.0 and b.roof_shape == "flat":
+                b.roof_shape = "hipped"
+        elif civic_match == "parking" or b.civic_role == "parking":
+            if b.civic_role != "parking":
+                stats["parkings"] += 1
+            b.civic_role = "parking"
+            b.kind = "commercial"
+        elif b.civic_role in _INSTITUTIONAL_ROLES and b.height_m < 62.0:
+            b.kind = "commercial"
+
+        # 5. Height calibration from official doorplate max floor
+        has_major_commercial = bool(brand_cats & _MAJOR_COMMERCIAL_CATS)
+        if max_floor >= 1:
+            if max_floor >= 16 or b.kind == "tower":
+                floor_h = 3.8
+            elif b.kind == "commercial" or has_major_commercial or b.civic_role in ("hospital", "school"):
+                floor_h = 3.5
+            else:
+                floor_h = 3.2
+            parapet = 2.0 if max_floor >= 12 else 1.2
+            cal_h = max(3.8, min(180.0, max_floor * floor_h + parapet))
+            if not b.has_explicit_height and not b.has_explicit_levels:
+                b.height_m = cal_h
+                b.floor_count = max_floor
+                stats["heights_calibrated"] += 1
+            elif not b.has_explicit_height and b.has_explicit_levels and cal_h > b.height_m + 5.5:
+                b.height_m = cal_h
+                b.floor_count = max_floor
+                stats["heights_boosted"] += 1
+        if has_basement:
+            b.has_basement = True
+
+        # 6. Model-type (kind) supplementation for generic OSM buildings (or tower promotion at >= 62 m)
+        orig_kind = b.kind
+        if b.civic_role not in ("church", "parking"):
+            if not b.has_explicit_kind or b.height_m >= 62.0:
+                if b.height_m >= 62.0:
+                    b.kind = "tower"
+                elif not b.has_explicit_kind:
+                    if (has_major_commercial or len(brand_cats) >= 2) and b.height_m >= 12.0:
+                        b.kind = "commercial"
+                    elif brand_cats and b.height_m >= 24.0:
+                        b.kind = "commercial"
+                    elif 36.0 <= b.height_m < 62.0:
+                        b.kind = "residential" if door_rows >= 24 else "commercial"
+                    elif max_floor >= 1 and b.height_m < 20.0 and not has_major_commercial:
+                        b.kind = "residential"
+        if b.kind != orig_kind:
+            if b.kind == "commercial":
+                stats["to_commercial"] += 1
+            elif b.kind == "tower":
+                stats["to_tower"] += 1
+            elif b.kind == "residential":
+                stats["to_residential"] += 1
+    return stats
 
 
 def _pt_seg_dist2_2d(px: float, pz: float, ax: float, az: float, bx: float, bz: float) -> float:
@@ -610,7 +819,7 @@ def _district_owns_point(slug: str, cx: float, cz: float) -> bool:
     return best_slug == slug
 
 
-def _build_district_worker(args: tuple[str, str, str]) -> tuple[str, int, int, int]:
+def _build_district_worker(args: tuple[str, str, str]) -> tuple[str, int, int, int, dict[str, int]]:
     slug, profile, out_dir_str = args
     out_dir = pathlib.Path(out_dir_str)
     d: DistrictInfo = next(x for x in DISTRICTS if x.slug == slug)
@@ -696,6 +905,8 @@ def _build_district_worker(args: tuple[str, str, str]) -> tuple[str, int, int, i
             continue
         filtered.append(b)
 
+    cal_stats = calibrate_buildings(filtered, _SHARED_CAL_PRIORS)
+
     infill_cap = 320 if profile == "showcase" else 3000
     infill = [
         b for b in _synthesize_urban_infill(
@@ -752,7 +963,7 @@ def _build_district_worker(args: tuple[str, str, str]) -> tuple[str, int, int, i
 
     out_sc = out_dir / "districts" / f"{slug}.scene"
     out_sc.write_text("\n".join(lines) + "\n", encoding="utf-8")
-    return slug, len(tier_items), b_tris_est, rail_dropped
+    return slug, len(tier_items), b_tris_est, rail_dropped, cal_stats
 
 
 def _build_new_taipei_rim(out_dir: pathlib.Path, terrain: TerrainSampler, profile: str) -> tuple[int, int]:
@@ -978,7 +1189,11 @@ def main(argv: list[str] | None = None) -> int:
         )
     timer.mark("osm_buildings")
     osm_brands: list[BrandPOI] = load_osm_brands(OSM_DIR)
-    print(f"[taipei] Chained-brand OSM POIs loaded: {len(osm_brands)}")
+    civic_places = load_osm_civic_places(OSM_DIR)
+    from tools.taipei.addresses import CSV_PATH as ADDR_CSV_PATH, load_building_calibration_priors
+    cal_priors = load_building_calibration_priors(ADDR_CSV_PATH, osm_brands, civic_places)
+    ctx_cal_stats = calibrate_buildings(all_osm_blds, cal_priors)
+    print(f"[taipei] Chained-brand OSM POIs loaded: {len(osm_brands)} | civic_places={len(civic_places)} | ctx_cal={ctx_cal_stats}")
     s_tris, s_inst, cam_hints = build_street_detail_obj(
         out_dir, _ROOT / "assets" / "props", terrain, 255, 255, TERRAIN_X0, TERRAIN_X1, TERRAIN_Z0, TERRAIN_Z1,
         roads=roads, aprons=upgraded_aprons, all_buildings=all_osm_blds, profile=args.profile, config_path=street_cfg,
@@ -987,6 +1202,7 @@ def main(argv: list[str] | None = None) -> int:
         skybridge_terminals=elev_stats.get("skybridge_terminals"),
         underpass_portals=underpass_portals,
         brands=osm_brands,
+        civic_places=civic_places,
     )
     timer.mark("street_detail")
     print(f"[taipei] Context: terrain={t_tris} tri, rivers={r_tris} tri, bridges={b_tris} tri, landmarks={l_tris} tri, intersections={len(upgraded_aprons)}, floodwalls_obj={s_tris} tri (+{s_inst} TLAS/BLAS prop instances)")
@@ -999,11 +1215,12 @@ def main(argv: list[str] | None = None) -> int:
     (out_dir / "dem_preview.json").write_text(json.dumps(dem_preview, separators=(",", ":")), encoding="utf-8")
     timer.mark("dem_preview")
 
-    # Build city-wide road, intersection & elevated-MRT exclusion grids & share bare-earth terrain via fork
-    global _INFILL_BLOCKED_CELLS, _RAIL_CORRIDOR_GRID, _SHARED_TERRAIN
+    # Build city-wide road, intersection & elevated-MRT exclusion grids & share bare-earth terrain + calibration priors via fork
+    global _INFILL_BLOCKED_CELLS, _RAIL_CORRIDOR_GRID, _SHARED_TERRAIN, _SHARED_CAL_PRIORS
     _RAIL_CORRIDOR_GRID = _build_rail_corridor_grid(elevated_rails)
     _INFILL_BLOCKED_CELLS = _build_infill_exclusion_cells(roads, upgraded_aprons, elevated_rails=elevated_rails)
     _SHARED_TERRAIN = terrain
+    _SHARED_CAL_PRIORS = cal_priors
     timer.mark("infill_grid")
     print(f"[taipei] Infill exclusion grid: {len(_INFILL_BLOCKED_CELLS)} blocked 20 m cells (all hw>=1 roads + {len(upgraded_aprons)} upgraded intersections + {len(elevated_rails)} elevated rail ways)")
 
@@ -1013,14 +1230,14 @@ def main(argv: list[str] | None = None) -> int:
     total_d_tris = 0
     total_tasks = len(tasks)
     t_b0 = time.monotonic()
-    results_map: dict[str, tuple[str, int, int, int]] = {}
+    results_map: dict[str, tuple[str, int, int, int, dict[str, int]]] = {}
     try:
         with ProcessPoolExecutor(max_workers=workers) as pool:
             fut_map = {pool.submit(_build_district_worker, t): t[0] for t in tasks}
             done_n = 0
             for fut in as_completed(fut_map):
-                slug, nb, nt, rd = fut.result()
-                results_map[slug] = (slug, nb, nt, rd)
+                slug, nb, nt, rd, cs = fut.result()
+                results_map[slug] = (slug, nb, nt, rd, cs)
                 done_n += 1
                 el = time.monotonic() - t_b0
                 eta = el * (total_tasks - done_n) / done_n if done_n > 0 else 0.0
@@ -1047,13 +1264,30 @@ def main(argv: list[str] | None = None) -> int:
 
     timer.mark("districts")
     total_rail_dropped = 0
-    for slug, nb, nt, rd in results:
+    total_cal: dict[str, int] = {
+        "heights_calibrated": 0,
+        "heights_boosted": 0,
+        "to_commercial": 0,
+        "to_tower": 0,
+        "to_residential": 0,
+        "churches": 0,
+        "parkings": 0,
+    }
+    for slug, nb, nt, rd, cs in results:
         total_blds += nb
         total_d_tris += nt
         total_rail_dropped += rd
+        for k, v in cs.items():
+            total_cal[k] = total_cal.get(k, 0) + v
         rd_note = f" (rail_dropped={rd})" if rd > 0 else ""
         print(f"  - {slug:11s}: {nb:4d} buildings, {nt:5d} tri{rd_note}")
     print(f"[taipei] Elevated-MRT right-of-way exclusion: dropped {total_rail_dropped} track-blocking buildings across 12 districts")
+    print(
+        f"[taipei] Building calibration summary: "
+        f"calibrated_heights={total_cal['heights_calibrated']}, boosted_levels={total_cal['heights_boosted']}, "
+        f"upgraded_commercial={total_cal['to_commercial']}, upgraded_tower={total_cal['to_tower']}, "
+        f"refined_residential={total_cal['to_residential']}, churches={total_cal['churches']}, parkings={total_cal['parkings']}"
+    )
 
     rim_nb, rim_nt = _build_new_taipei_rim(out_dir, terrain, args.profile)
     timer.mark("new_taipei_rim")

@@ -247,6 +247,37 @@ async function main() {
     };
   }
 
+  // Test 4: Wasm SSOT PlaceIndex (taipei_places.bin RTPL v1)
+  const placesPath = path.resolve("assets/taipei/taipei_places.bin");
+  if (fs.existsSync(placesPath) && typeof ex.rt_nav_load_places === "function") {
+    const pb = fs.readFileSync(placesPath);
+    const pp = ex.rt_alloc(pb.length);
+    new Uint8Array(ex.memory.buffer).set(pb, pp);
+    const tp0 = performance.now();
+    const pCount = ex.rt_nav_load_places(pp, pb.length);
+    const pLoadMs = performance.now() - tp0;
+    ex.rt_free(pp);
+    assert(pCount > 50000, `Expected >50000 places in taipei_places.bin, got ${pCount}`);
+    const [qp, ql] = allocStr("7-Eleven");
+    const nHits = ex.rt_nav_search_places(qp, ql, 8);
+    ex.rt_free(qp);
+    assert(nHits > 0, `Expected rt_nav_search_places('7-Eleven') > 0, got ${nHits}`);
+    const firstPid = new Uint32Array(ex.memory.buffer, ex.rt_nav_search_ids_ptr(), nHits)[0];
+    const sp = ex.rt_nav_place_store_ptr(firstPid);
+    const sl = ex.rt_nav_place_store_len(firstPid);
+    const sName = sl > 0 ? dec.decode(new Uint8Array(ex.memory.buffer, sp, sl)) : "";
+    const ap = ex.rt_nav_place_addr_ptr(firstPid);
+    const al = ex.rt_nav_place_addr_len(firstPid);
+    const aName = al > 0 ? dec.decode(new Uint8Array(ex.memory.buffer, ap, al)) : "";
+    const cp = ex.rt_alloc(12);
+    assert(ex.rt_nav_place_center(firstPid, cp) === 1, "rt_nav_place_center failed");
+    const cv = new Float32Array(ex.memory.buffer, cp, 3);
+    const pickPid = ex.rt_nav_pick_place_xz(cv[0], cv[1], 0.25);
+    ex.rt_free(cp);
+    assert(pickPid >= 0, `Expected rt_nav_pick_place_xz hit, got ${pickPid}`);
+    report.places = { loadMs: Number(pLoadMs.toFixed(1)), count: pCount, sampleAddr: aName, sampleStore: sName };
+  }
+
   // 5) 3D Vehicle physics SSOT test on loaded Taipei RTP1 scene
   if (report.rtp && typeof ex.rt_drive_init === "function") {
     // Re-load RTP1 cleanly for physics test (previous scene was destroyed)
@@ -324,6 +355,10 @@ async function main() {
     if (report.nav) {
       const n = report.nav;
       console.log(`[test_wasm] NAV load=${n.loadMs}ms anchors=${n.anchors} lines=${n.lines} labels=${n.projectedLabels} hlSegs=${n.highlightSegs} near='${n.near}'`);
+    }
+    if (report.places) {
+      const p = report.places;
+      console.log(`[test_wasm] PLACES load=${p.loadMs}ms count=${p.count} sample='${p.sampleAddr}' store='${p.sampleStore}'`);
     }
     if (report.rtp) {
       const r = report.rtp;

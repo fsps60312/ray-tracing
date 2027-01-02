@@ -1222,6 +1222,30 @@ int main() {
                     phys_sc.dyn_tri_geom.size(), phys_sc.dyn_bvh_nodes.size());
     }
 
+    // 24. Official Taipei addresses + store/church/parking PlaceIndex (RTPL v1)
+    {
+        rt::PlaceIndex places;
+        if (places.load_default_taipei()) {
+            require(places.count() > 50000u, "taipei_places.bin has >50k mapped buildings/POIs");
+            std::vector<uint32_t> hits;
+            require(places.search("信義路五段7號", hits, 4u) > 0u ||
+                    places.search("7-Eleven", hits, 4u) > 0u,
+                    "PlaceIndex search finds Taipei 101 address or 7-Eleven");
+            require(!places.addr_of(hits[0]).empty() || !places.store_of(hits[0]).empty(),
+                    "matched PlaceIndex record has non-empty addr or store");
+            float cx = 0.0f, cz = 0.0f, cr = 0.0f;
+            require(places.center_of(hits[0], cx, cz, cr) && cr > 0.0f, "PlaceIndex center_of valid");
+            const uint32_t picked = places.pick_at_world_xz(cx, cz, 0.25f);
+            require(picked != UINT32_MAX, "PlaceIndex pick_at_world_xz hits searched record");
+            std::printf("[test] PlaceIndex RTPL OK (count=%zu sample='%.*s' store='%.*s')\n",
+                        places.count(),
+                        static_cast<int>(places.addr_of(hits[0]).size()), places.addr_of(hits[0]).data(),
+                        static_cast<int>(places.store_of(hits[0]).size()), places.store_of(hits[0]).data());
+        } else {
+            std::printf("[test] PlaceIndex skipped (taipei_places.bin not present)\n");
+        }
+    }
+
     std::printf("ALL TESTS PASSED\n");
     return 0;
 }

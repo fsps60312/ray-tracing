@@ -272,7 +272,7 @@
             msg.vpLeft, msg.vpTop, msg.vpW, msg.vpH, p
           );
           const out = new Float32Array(ex.memory.buffer, p, 5);
-          const res = { isGround: ok !== 0 && out[0] > 0.5, x: out[1], y: out[2], z: out[3], t: out[4] };
+          const res = { hit: ok > 0, isGround: ok === 1 && out[0] > 0.5, x: out[1], y: out[2], z: out[3], t: out[4] };
           ex.rt_free(p);
           self.postMessage({ id, ok: true, result: res });
           return;
@@ -546,7 +546,7 @@
         msg.vpLeft, msg.vpTop, msg.vpW, msg.vpH, p
       );
       const out = new Float32Array(ex.memory.buffer, p, 5);
-      const res = { isGround: ok !== 0 && out[0] > 0.5, x: out[1], y: out[2], z: out[3], t: out[4] };
+      const res = { hit: ok > 0, isGround: ok === 1 && out[0] > 0.5, x: out[1], y: out[2], z: out[3], t: out[4] };
       ex.rt_free(p);
       return res;
     }
@@ -755,7 +755,7 @@
   }
 
   function wasmPickRay(st, sx, sy, rect) {
-    if (!st.wasmHandle) return Promise.resolve({ isGround: false, x: 0, y: 0, z: 0, t: 0 });
+    if (!st.wasmHandle) return Promise.resolve({ hit: false, isGround: false, x: 0, y: 0, z: 0, t: 0 });
     return wasmDispatchScene("pickRay", {
       handle: st.wasmHandle,
       sx, sy,

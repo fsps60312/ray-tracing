@@ -29,7 +29,12 @@ if str(_ROOT) not in sys.path:
 from tools.taipei.districts import DISTRICT_MAP, DISTRICTS, TAIPEI_CITY_BBOX
 
 OSM_DIR = _ROOT / "data" / "taipei" / "osm"
+GOV_DIR = _ROOT / "data" / "taipei" / "gov"
 DEM_DIR = _ROOT / "data" / "taipei" / "dem"
+ADDRESS_CSV_URL = (
+    "https://data.taipei/api/dataset/b7c8e724-1e98-45ee-a0bd-f3840623ed97/"
+    "resource/ce76ca0c-7f94-4935-ab47-1d2a41ca2abb/download"
+)
 TERRARIUM_URL = "https://s3.amazonaws.com/elevation-tiles-prod/terrarium/{z}/{x}/{y}.png"
 DEM_ZOOM = 12
 DEM_BBOX = (24.93, 121.43, 25.24, 121.69)
@@ -295,6 +300,64 @@ def fetch_underpasses(force: bool) -> None:
     print(f"[fetch] Saved {out_path.relative_to(_ROOT)} ({count} elements, {out_path.stat().st_size} bytes)", flush=True)
 
 
+def fetch_addresses(force: bool) -> None:
+    """Download official Taipei City doorplate coordinates CSV (data.gov.tw #155472, OGDL v1.0)."""
+    GOV_DIR.mkdir(parents=True, exist_ok=True)
+    out_path = GOV_DIR / "taipei_addresses.csv"
+    if out_path.exists() and out_path.stat().st_size > 1_000_000 and not force:
+        print(f"[fetch] Cached: {out_path.relative_to(_ROOT)} ({out_path.stat().st_size} bytes)", flush=True)
+        return
+    tmp_path = out_path.with_suffix(".csv.tmp")
+    print("[fetch] Downloading official Taipei doorplate CSV (data.taipei #155472, OGDL v1.0)...", flush=True)
+    t0 = time.monotonic()
+    req = urllib.request.Request(ADDRESS_CSV_URL, headers={"User-Agent": USER_AGENT})
+    downloaded = 0
+    last_log = 0
+    with urllib.request.urlopen(req, timeout=180) as resp, tmp_path.open("wb") as f:
+        total = int(resp.headers.get("Content-Length") or "0")
+        while True:
+            chunk = resp.read(1 << 20)
+            if not chunk:
+                break
+            f.write(chunk)
+            downloaded += len(chunk)
+            if downloaded - last_log >= 20 * (1 << 20):
+                last_log = downloaded
+                pct = (100.0 * downloaded / total) if total > 0 else 0.0
+                print(f"[fetch]   addresses: {downloaded / 1e6:.1f}/{total / 1e6:.1f} MB ({pct:.0f}%)", flush=True)
+    if downloaded < 1_000_000:
+        tmp_path.unlink(missing_ok=True)
+        raise RuntimeError(f"Address CSV too small ({downloaded} bytes)")
+    tmp_path.replace(out_path)
+    print(f"[fetch] Saved {out_path.relative_to(_ROOT)} ({downloaded} bytes in {time.monotonic() - t0:.1f}s)", flush=True)
+
+
+def fetch_civic_places(force: bool) -> None:
+    """Download real OSM Taipei underground/multi-storey parkings and Christian churches."""
+    out_path = OSM_DIR / "taipei_civic_places.json"
+    if out_path.exists() and not force:
+        print(f"[fetch] Cached: {out_path.relative_to(_ROOT)}", flush=True)
+        return
+    s, w, n, e = TAIPEI_CITY_BBOX
+    ql = (
+        f"[out:json][timeout:90];("
+        f'node["amenity"="parking_entrance"]({s},{w},{n},{e});'
+        f'way["amenity"="parking_entrance"]({s},{w},{n},{e});'
+        f'node["amenity"="parking"]["parking"~"^(underground|multi-storey)$"]({s},{w},{n},{e});'
+        f'way["amenity"="parking"]["parking"~"^(underground|multi-storey)$"]({s},{w},{n},{e});'
+        f'node["amenity"="place_of_worship"]["religion"="christian"]({s},{w},{n},{e});'
+        f'way["amenity"="place_of_worship"]["religion"="christian"]({s},{w},{n},{e});'
+        f'node["building"~"^(church|cathedral|chapel)$"]({s},{w},{n},{e});'
+        f'way["building"~"^(church|cathedral|chapel)$"]({s},{w},{n},{e});'
+        f");out center;"
+    )
+    print("[fetch] Downloading Taipei underground/multi-storey parkings & churches...", flush=True)
+    data = overpass_query(ql, mirror_offset=0)
+    count = len(data.get("elements", []))
+    out_path.write_text(json.dumps(data, separators=(",", ":")), encoding="utf-8")
+    print(f"[fetch] Saved {out_path.relative_to(_ROOT)} ({count} elements, {out_path.stat().st_size} bytes)", flush=True)
+
+
 def fetch_new_taipei_rim(force: bool) -> None:
     """Download real OSM buildings across visible opposite-riverbank urban strips (Sanchong/Luzhou & Yonghe/Zhonghe)."""
     out_path = OSM_DIR / "new_taipei_rim_full.json"
@@ -406,6 +469,8 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument("--cycleways-only", action="store_true", help="Download Taipei cycleways and riverside bike paths only.")
     ap.add_argument("--underpasses-only", action="store_true", help="Download Taipei pedestrian underpasses only.")
     ap.add_argument("--brands-only", action="store_true", help="Download Taipei chained-brand and commercial POIs only.")
+    ap.add_argument("--addresses-only", action="store_true", help="Download official Taipei doorplate coordinates CSV only.")
+    ap.add_argument("--places-only", action="store_true", help="Download Taipei underground parkings & churches only.")
     ap.add_argument("--rim-only", action="store_true", help="Download opposite-riverbank New Taipei building rim only.")
     ap.add_argument("--water-parks-only", action="store_true", help="Download river and park multipolygons only.")
     ap.add_argument("--workers", type=int, default=3, help="Concurrent Overpass mirror workers (capped to mirror count).")
@@ -445,6 +510,14 @@ def main(argv: list[str] | None = None) -> int:
         fetch_brands(args.force)
         return 0
 
+    if args.addresses_only:
+        fetch_addresses(args.force)
+        return 0
+
+    if args.places_only:
+        fetch_civic_places(args.force)
+        return 0
+
     if args.rim_only:
         fetch_new_taipei_rim(args.force)
         return 0
@@ -461,6 +534,8 @@ def main(argv: list[str] | None = None) -> int:
         fetch_cycleways(args.force)
         fetch_underpasses(args.force)
         fetch_brands(args.force)
+        fetch_addresses(args.force)
+        fetch_civic_places(args.force)
         fetch_new_taipei_rim(args.force)
         fetch_dem_tiles(args.force)
 
