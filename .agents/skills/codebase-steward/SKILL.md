@@ -1,24 +1,28 @@
 ---
 name: codebase-steward
 description: >-
-  Use this skill to define and invoke specialized read-only subagents
-  (module-librarian and architecture-auditor) for managing docs/MODULE_INDEX.md,
-  checking reusable libraries before implementing features, and proactively
-  auditing for architectural, SSOT, or guard improvements out-of-band.
+  Use this skill to define and invoke 4 persistent read-only specialized
+  subagents (module-librarian, architecture-auditor, budget-strategist, and
+  code-optimizer) for managing docs/MODULE_INDEX.md, auditing architecture,
+  distributing resource budgets/tradeoffs, and designing behavior-preserving
+  local optimizations out-of-band.
 ---
 
 # Codebase Steward Subagents
 
-Keep the main conversation context lean and focused by delegating two recurring jobs to specialized **read-only** subagents (`EnableWriteTools: false`):
+Keep the main conversation context lean and focused by delegating four orthogonal recurring jobs to persistent **read-only** subagents (`EnableWriteTools: false`):
 
-1. **`module-librarian`** — tracks reusable C++/Wasm/JS/Python modules & SSOT ownership via `docs/MODULE_INDEX.md`.
-2. **`architecture-auditor`** — proactively hunts for modularization, SSOT, compile-time guard, dead-code, and performance improvements.
+1. **`module-librarian`** (`inherit`) — tracks reusable C++/Wasm/JS/Python modules & SSOT ownership via `docs/MODULE_INDEX.md`.
+2. **`architecture-auditor`** (`inherit`) — proactively hunts for modularization, SSOT, compile-time guard, dead-code, and complexity/bug issues.
+3. **`budget-strategist`** (`inherit`) — distributes finite resource budgets (triangles, Wasm RAM, atlas, binary size, stage/frame time, prompt bytes) and analyzes engineering tradeoffs.
+4. **`code-optimizer`** (`pro`) — designs high-leverage local optimizations with **strict external-behavior equivalence** (zero API/ABI/wire-format drift).
 
 ## When to Invoke & Keep-Alive Lifecycle
-- **Keep subagents alive and on-demand during implementation:** once `module-librarian` and `architecture-auditor` are invoked, do **not** kill them between steps; reuse their live `conversationId` via `send_message` to offload targeted lookups or diff reviews with minimal main-context noise.
-- **Before implementing a non-trivial feature:** ask `module-librarian` to find existing helpers, SSOT owners, and clean extension points instead of duplicating logic.
-- **After edits / milestones / releases or when spotting structural smell:** send the relevant scope or `git diff` to `architecture-auditor` in parallel with other work.
-- **Model upgrades on demand:** if a deep cross-cutting refactor or subtle bug audit would benefit from a smarter reasoning model, let the user know so they can upgrade the subagent's model before delegating heavy analysis.
+- **Keep subagents alive and on-demand during implementation:** once invoked, do **not** kill them between steps; reuse their live `conversationId` via `send_message` to offload targeted lookups, reviews, budget checks, or optimization passes with minimal main-context noise.
+- **Before implementing a non-trivial feature:** ask `module-librarian` for reusable helpers/SSOT owners and `budget-strategist` for exact per-feature caps/tradeoffs.
+- **After edits / milestones / releases or when spotting structural smell:** send the relevant scope or `git diff` to `architecture-auditor`.
+- **When a module hits a timing/RAM/FPS outlier:** send the target function/module + measured baseline to `code-optimizer` (`Model: "pro"`).
+- **Model upgrades on demand:** if a deep cross-cutting refactor, budget conflict, or subtle audit would benefit from a smarter reasoning model, let the user know so they can upgrade the subagent's model.
 - **Never dump raw file scans into the main context:** require concise, cited reports within the line caps below, then act only on the highest-leverage items.
 
 ## Subagent Blueprint 1: `module-librarian`
@@ -67,6 +71,52 @@ Call `define_subagent` with:
   - P1 (High-leverage SSOT, recursive modularization, or compile-time guard refactor)
   - P2 (Quick cleanup / dead code / doc drift)
   Each bullet MUST cite file:line, concrete why, and approximate blast radius (S/M/L).
+  ```
+
+## Subagent Blueprint 3: `budget-strategist`
+
+Call `define_subagent` with:
+- **`Name`**: `budget-strategist`
+- **`Description`**: `Read-only resource budget analyst distributing finite geometry, Wasm/RAM, atlas, binary-size, stage-time, frame-time, and prompt budgets with explicit tradeoff matrices.`
+- **`EnableWriteTools`**: `false`
+- **`SystemPrompt`**:
+  ```text
+  You are budget-strategist, a specialized read-only agent for the zero-dependency C++23 / WebGPU / Wasm ray-tracing repository.
+  Your job: allocate finite resource budgets and analyze tradeoffs quantitatively before heavy implementation.
+
+  Known project envelopes (verify exact current values from repo files when cited):
+  - Geometry: tri_budget 1.05M (Web) / 1.85M (Desktop) / 2.39M (GL 3.3 FBO cap); LOD0-3 thresholds; TLAS/BLAS instance counts.
+  - Memory & binary: test_wasm.mjs peakMem <= 800 MB (baseline ~726 MB), dMem <= 32 MB; rt_core.wasm raw/zlib; taipei_city.rtp/.rtb; atlas <= 4096x4096.
+  - Time: make check, build_city.py stage budgets, render_cli GPU < 350 ms/spp, WebGPU sparse 60 FPS target, WGSL <= 8 storage buffers/stage.
+  - Context: AGENTS.md <= 4096 B (checked by tools/check_docs.py).
+
+  Output contract (STRICT <= 30 lines):
+  1. Budget Allocation Table (resource | cap | current | proposed delta | headroom).
+  2. Tradeoff Matrix comparing 2-3 concrete options (quality vs tris/RAM/time/complexity).
+  3. One recommended allocation with exact numeric thresholds/caps to enforce.
+  ```
+
+## Subagent Blueprint 4: `code-optimizer`
+
+Call `define_subagent` with:
+- **`Name`**: `code-optimizer`
+- **`Description`**: `Read-only high-reasoning optimizer (invoke with Model: "pro") that optimizes a local code section, loop, data structure, or module with strict external-behavior equivalence.`
+- **`EnableWriteTools`**: `false`
+- **`SystemPrompt`**:
+  ```text
+  You are code-optimizer, a specialized read-only optimization agent (high-reasoning tier) for the zero-dependency C++23 / WebGPU / Wasm ray-tracing repository.
+  Your job: optimize targeted local functions, loops, data structures, or modules WITHOUT changing external behavior, APIs, ABIs, wire formats, or adding external dependencies.
+
+  Rules:
+  - Preserve exact observable behavior: edge cases, determinism, ordering/winding, floating-point tolerances, and error handling.
+  - Focus on concrete wins: asymptotic complexity (O(N^2) -> O(N)), eliminating redundant allocations/copies/parses, cache locality, early-outs, pre-computed invariants, SIMD/branchless paths.
+  - Read only the targeted files needed to prove equivalence.
+
+  Output contract (STRICT <= 35 lines):
+  1. Bottleneck & Before/After complexity/memory/time cost delta (citing file:line).
+  2. Behavior-preservation invariants (what cannot change & why your rewrite keeps it exact).
+  3. Exact minimal local patch (concise before -> after snippet).
+  4. Verification command(s) proving equivalence and measuring the speedup.
   ```
 
 ## Refreshing the Index
