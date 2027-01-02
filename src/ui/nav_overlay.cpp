@@ -208,21 +208,6 @@ bool parse_int(std::string_view s, size_t& pos, int64_t& out) noexcept {
     return true;
 }
 
-bool project_rel_to_screen(float dx, float dy, float dz,
-                           const Vec3& fwd, const Vec3& rgt, const Vec3& up,
-                           float tan_hfov, float aspect, const NavViewport& vp,
-                           float& out_sx, float& out_sy, float min_zc = 0.20f) noexcept {
-    const float zc = dx * fwd.x + dy * fwd.y + dz * fwd.z;
-    if (zc < min_zc) return false;
-    const float xc = dx * rgt.x + dy * rgt.y + dz * rgt.z;
-    const float yc = dx * up.x + dy * up.y + dz * up.z;
-    const float nx = xc / (zc * tan_hfov * aspect);
-    const float ny = yc / (zc * tan_hfov);
-    out_sx = vp.left + (nx * 0.5f + 0.5f) * vp.width;
-    out_sy = vp.top + (0.5f - ny * 0.5f) * vp.height;
-    return true;
-}
-
 bool is_all_ascii_sv(std::string_view s) noexcept {
     for (char ch : s) {
         const auto c = static_cast<unsigned char>(ch);
@@ -725,177 +710,6 @@ NearestRoadResult RoadLabelIndex::find_nearest(float ex, float ez) const {
     return res;
 }
 
-void RoadLabelIndex::project_road_labels(const OrbitCamera& cam,
-                                         float alt_m,
-                                         const NavViewport& vp,
-                                         const NavGroundSampler& ground,
-                                         std::vector<ProjectedRoadLabel>& out) const {
-    out.clear();
-    if (anchors_.empty() || vp.width <= 1.0f || vp.height <= 1.0f) return;
-
-    const Vec3 eye = cam.position();
-    const Vec3 fwd = cam.forward();
-    const Vec3 rgt = cam.right();
-    const Vec3 up = cam.up();
-    const uint8_t min_hw = (alt_m > 300.0f) ? 4u : ((alt_m > 80.0f) ? 3u : 0u);
-    const float max_dist = (alt_m > 300.0f) ? 55.0f : ((alt_m > 80.0f) ? 24.0f : 8.5f);
-    const float max_dist2 = max_dist * max_dist;
-    const float tan_hfov = std::tan(deg_to_rad(cam.fov_deg * 0.5f));
-    const float aspect = vp.width / std::max(1.0f, vp.height);
-
-    std::unordered_map<uint32_t, ProjectedRoadLabel> best_by_name;
-    constexpr float kProbeStep = 0.25f;
-    constexpr float kMaxTiltRad = 78.0f * static_cast<float>(kPiD) / 180.0f;
-    constexpr float kHalfPi = static_cast<float>(kPiD) * 0.5f;
-    constexpr float kPiF = static_cast<float>(kPiD);
-
-    auto consider = [&](uint32_t idx) {
-        const auto& a = anchors_[idx];
-        if (a.hw_class < min_hw) return;
-        const float dx = a.x - eye.x;
-        const float dz = a.z - eye.z;
-        const float d2 = dx * dx + dz * dz;
-        if (d2 > max_dist2 || d2 < 0.04f) return;
-        const float wy = ground.sample_y(a.x, a.z) + ((a.hw_class >= 5u) ? 0.16f : 0.06f);
-        const float dy = wy - eye.y;
-        const float zc = dx * fwd.x + dy * fwd.y + dz * fwd.z;
-        if (zc < 0.35f) return;
-        const float xc = dx * rgt.x + dy * rgt.y + dz * rgt.z;
-        const float yc = dx * up.x + dy * up.y + dz * up.z;
-        const float nx = xc / (zc * tan_hfov * aspect);
-        const float ny = yc / (zc * tan_hfov);
-        if (nx < -0.90f || nx > 0.90f || ny < -0.82f || ny > 0.80f) return;
-        const float sx = vp.left + (nx * 0.5f + 0.5f) * vp.width;
-        const float sy = vp.top + (0.5f - ny * 0.5f) * vp.height;
-        if (sx < vp.min_x) return;
-        if (sy < vp.avoid_top_y && sx > vp.avoid_right_x) return;
-
-        const float score = static_cast<float>(a.hw_class) * 8.0f -
-                            std::sqrt(d2) * (alt_m > 150.0f ? 0.25f : 0.85f);
-        const auto it = best_by_name.find(a.name_idx);
-        if (it != best_by_name.end() && score <= it->second.score) return;
-
-        // Compute exact 3D perspective screen-space road tangent angle (upright, clamped to [-78, 78] deg)
-        float sx_a = 0.0f, sy_a = 0.0f, sx_b = 0.0f, sy_b = 0.0f;
-        const float ox = a.tx * kProbeStep;
-        const float oz = a.tz * kProbeStep;
-        const bool ok_pos = project_rel_to_screen(dx + ox, dy, dz + oz, fwd, rgt, up, tan_hfov, aspect, vp, sx_b, sy_b, 0.20f);
-        const bool ok_neg = project_rel_to_screen(dx - ox, dy, dz - oz, fwd, rgt, up, tan_hfov, aspect, vp, sx_a, sy_a, 0.20f);
-        float angle_rad = 0.0f;
-        if (ok_pos && ok_neg) {
-            angle_rad = std::atan2(sy_b - sy_a, sx_b - sx_a);
-        } else if (ok_pos) {
-            angle_rad = std::atan2(sy_b - sy, sx_b - sx);
-        } else if (ok_neg) {
-            angle_rad = std::atan2(sy - sy_a, sx - sx_a);
-        }
-        if (angle_rad > kHalfPi) angle_rad -= kPiF;
-        else if (angle_rad < -kHalfPi) angle_rad += kPiF;
-        angle_rad = clampf(angle_rad, -kMaxTiltRad, kMaxTiltRad);
-
-        best_by_name[a.name_idx] = ProjectedRoadLabel{a.name_idx, a.hw_class, sx, sy, angle_rad, score};
-    };
-
-    if (alt_m > 120.0f) {
-        const size_t step = (major_indices_.size() > 4500u) ? ((major_indices_.size() + 4499u) / 4500u) : 1u;
-        for (size_t i = 0u; i < major_indices_.size(); i += step) consider(major_indices_[i]);
-    } else {
-        const int r_cells = static_cast<int>(std::ceil(max_dist / kCellSize));
-        const int cx = static_cast<int>(std::floor(eye.x / kCellSize));
-        const int cz = static_cast<int>(std::floor(eye.z / kCellSize));
-        for (int dz = -r_cells; dz <= r_cells; ++dz) {
-            for (int dx = -r_cells; dx <= r_cells; ++dx) {
-                const auto it = grid_.find(cell_key(cx + dx, cz + dz));
-                if (it == grid_.end()) continue;
-                for (const uint32_t idx : it->second) consider(idx);
-            }
-        }
-    }
-
-    std::vector<ProjectedRoadLabel> cands;
-    cands.reserve(best_by_name.size());
-    for (const auto& kv : best_by_name) cands.push_back(kv.second);
-    std::sort(cands.begin(), cands.end(), [](const ProjectedRoadLabel& a, const ProjectedRoadLabel& b) {
-        return a.score > b.score;
-    });
-
-    out.reserve(vp.max_labels);
-    for (const auto& c : cands) {
-        if (out.size() >= vp.max_labels) break;
-        bool overlap = false;
-        for (const auto& p : out) {
-            if (std::fabs(c.sx - p.sx) < vp.min_sep_x && std::fabs(c.sy - p.sy) < vp.min_sep_y) {
-                overlap = true;
-                break;
-            }
-        }
-        if (!overlap) out.push_back(c);
-    }
-}
-
-void RoadLabelIndex::project_road_highlight(uint32_t name_idx,
-                                            const OrbitCamera& cam,
-                                            const NavViewport& vp,
-                                            const NavGroundSampler& ground,
-                                            std::vector<ScreenSegment>& out) const {
-    out.clear();
-    if (name_idx >= lines_by_name_.size() || vp.width <= 1.0f || vp.height <= 1.0f) return;
-    const auto& polylines = lines_by_name_[name_idx];
-    if (polylines.empty()) return;
-
-    const Vec3 eye = cam.position();
-    const Vec3 fwd = cam.forward();
-    const Vec3 rgt = cam.right();
-    const Vec3 up = cam.up();
-    const float tan_hfov = std::tan(deg_to_rad(cam.fov_deg * 0.5f));
-    const float aspect = vp.width / std::max(1.0f, vp.height);
-    constexpr float kNear = 0.25f;
-
-    for (const auto& poly : polylines) {
-        const size_t npts = poly.xz.size() / 2u;
-        for (size_t k = 0u; k + 1u < npts; ++k) {
-            const float axw = poly.xz[k * 2u];
-            const float azw = poly.xz[k * 2u + 1u];
-            const float bxw = poly.xz[(k + 1u) * 2u];
-            const float bzw = poly.xz[(k + 1u) * 2u + 1u];
-            const float ayw = ground.sample_y(axw, azw) + 0.04f;
-            const float byw = ground.sample_y(bxw, bzw) + 0.04f;
-
-            const float dax = axw - eye.x, day = ayw - eye.y, daz = azw - eye.z;
-            const float dbx = bxw - eye.x, dby = byw - eye.y, dbz = bzw - eye.z;
-            float azc = dax * fwd.x + day * fwd.y + daz * fwd.z;
-            float bzc = dbx * fwd.x + dby * fwd.y + dbz * fwd.z;
-            if (azc < kNear && bzc < kNear) continue;
-
-            float axc = dax * rgt.x + day * rgt.y + daz * rgt.z;
-            float ayc = dax * up.x + day * up.y + daz * up.z;
-            float bxc = dbx * rgt.x + dby * rgt.y + dbz * rgt.z;
-            float byc = dbx * up.x + dby * up.y + dbz * up.z;
-            if (azc < kNear) {
-                const float t = (kNear - azc) / (bzc - azc);
-                axc += (bxc - axc) * t;
-                ayc += (byc - ayc) * t;
-                azc = kNear;
-            } else if (bzc < kNear) {
-                const float t = (kNear - azc) / (bzc - azc);
-                bxc = axc + (bxc - axc) * t;
-                byc = ayc + (byc - ayc) * t;
-                bzc = kNear;
-            }
-
-            const float nax = axc / (azc * tan_hfov * aspect);
-            const float nay = ayc / (azc * tan_hfov);
-            const float nbx = bxc / (bzc * tan_hfov * aspect);
-            const float nby = byc / (bzc * tan_hfov);
-            const float sx0 = vp.left + (nax * 0.5f + 0.5f) * vp.width;
-            const float sy0 = vp.top + (0.5f - nay * 0.5f) * vp.height;
-            const float sx1 = vp.left + (nbx * 0.5f + 0.5f) * vp.width;
-            const float sy1 = vp.top + (0.5f - nby * 0.5f) * vp.height;
-            out.push_back(ScreenSegment{sx0, sy0, sx1, sy1});
-        }
-    }
-}
-
 uint32_t RoadLabelIndex::pick_road_at_world_xz(float wx, float wz, float hit_t) const {
     if (anchors_.empty()) return UINT32_MAX;
     const int cx = static_cast<int>(std::floor(wx / kCellSize));
@@ -981,63 +795,6 @@ uint32_t RoadLabelIndex::pick_road_at_world_xz(float wx, float wz, float hit_t) 
         }
     }
     return best_nid;
-}
-
-uint32_t RoadLabelIndex::pick_road_at_screen_pos(float sx, float sy,
-                                                 const OrbitCamera& cam,
-                                                 const NavViewport& vp,
-                                                 const NavGroundSampler& ground,
-                                                 const Scene* scene) const {
-    if (anchors_.empty() || vp.width <= 1.0f || vp.height <= 1.0f) return UINT32_MAX;
-    const float u = (sx - vp.left) / vp.width;
-    const float v = (sy - vp.top) / vp.height;
-    if (u < 0.0f || u > 1.0f || v < 0.0f || v > 1.0f) return UINT32_MAX;
-
-    const float ndc_x = u * 2.0f - 1.0f;
-    const float ndc_y = 1.0f - v * 2.0f;
-    const float aspect = vp.width / std::max(1.0f, vp.height);
-    const float half_h = std::tan(deg_to_rad(cam.fov_deg * 0.5f));
-    const float half_w = half_h * aspect;
-    const Vec3 ro = cam.position();
-    const Vec3 rd = normalize(cam.forward() + cam.right() * (ndc_x * half_w) + cam.up() * (ndc_y * half_h));
-
-    // Exact 3D BVH+TLAS occlusion test: reject hover obstructed by buildings, viaducts, sidewalks, trees, vehicles, props, or sky!
-    if (scene != nullptr && !scene->bvh_nodes.empty()) {
-        const SceneRayHit rh = scene->raycast_primary(ro, rd);
-        if (!rh.hit || !rh.is_tri) return UINT32_MAX;
-        if (scene->ground_mat_index >= 0 && rh.mat_idx != scene->ground_mat_index) return UINT32_MAX;
-        return pick_road_at_world_xz(rh.pos.x, rh.pos.z, rh.t);
-    }
-
-    // Fallback: exponential raymarch against bare terrain DEM + 10-step bisection
-    constexpr int kSteps = 96;
-    constexpr float kTMin = 0.05f;
-    constexpr float kTMax = 120.0f;
-    const float ratio = std::pow(kTMax / kTMin, 1.0f / static_cast<float>(kSteps - 1));
-    float prev_t = kTMin;
-    float t_cur = kTMin;
-    bool hit = false;
-    for (int i = 0; i < kSteps; ++i) {
-        const float px = ro.x + rd.x * t_cur;
-        const float py = ro.y + rd.y * t_cur;
-        const float pz = ro.z + rd.z * t_cur;
-        if (py <= ground.sample_y(px, pz)) {
-            hit = true;
-            break;
-        }
-        prev_t = t_cur;
-        t_cur *= ratio;
-    }
-    if (!hit) return UINT32_MAX;
-
-    float lo = prev_t, hi = t_cur;
-    for (int i = 0; i < 10; ++i) {
-        const float mid = 0.5f * (lo + hi);
-        if (ro.y + rd.y * mid <= ground.sample_y(ro.x + rd.x * mid, ro.z + rd.z * mid)) hi = mid;
-        else lo = mid;
-    }
-    const float hit_t = 0.5f * (lo + hi);
-    return pick_road_at_world_xz(ro.x + rd.x * hit_t, ro.z + rd.z * hit_t, hit_t);
 }
 
 uint32_t RoadLabelIndex::find_road_for_sign(float wx, float wz,
@@ -1458,112 +1215,6 @@ bool update_scene_street_signs(Scene& scene,
 }
 #endif
 
-void RoadLabelIndex::query_tile_road_labels(float wx0, float wz0, float wx1, float wz1,
-                                            int tex_res, float cam_rx, float cam_rz,
-                                            size_t max_labels,
-                                            std::vector<TileRoadLabel>& out) const {
-    out.clear();
-    if (anchors_.empty() || tex_res < 32 || wx1 <= wx0 || wz1 <= wz0 || max_labels == 0u) return;
-
-    const float span_x = wx1 - wx0;
-    const float span_z = wz1 - wz0;
-    const float m_per_px = (span_x * 100.0f) / static_cast<float>(tex_res);
-    uint8_t min_hw = 0u;
-    float spacing = 0.70f;
-    float base_m = 3.2f, hw_bonus_m = 0.55f, min_fpx = 16.0f, max_fpx = 44.0f;
-    if (m_per_px < 0.35f) {
-        min_hw = 0u; spacing = 0.70f; base_m = 2.8f; hw_bonus_m = 0.55f; min_fpx = 16.0f; max_fpx = 44.0f;
-    } else if (m_per_px < 1.60f) {
-        min_hw = 2u; spacing = 2.20f; base_m = 9.0f; hw_bonus_m = 1.4f; min_fpx = 12.0f; max_fpx = 24.0f;
-    } else if (m_per_px < 6.50f) {
-        min_hw = 4u; spacing = 6.50f; base_m = 30.0f; hw_bonus_m = 3.8f; min_fpx = 9.0f; max_fpx = 15.0f;
-    } else {
-        min_hw = 4u; spacing = 12.0f; base_m = 65.0f; hw_bonus_m = 6.0f; min_fpx = 8.0f; max_fpx = 14.0f;
-    }
-
-    const int c_x0 = static_cast<int>(std::floor(wx0 / kCellSize));
-    const int c_x1 = static_cast<int>(std::floor(wx1 / kCellSize));
-    const int c_z0 = static_cast<int>(std::floor(wz0 / kCellSize));
-    const int c_z1 = static_cast<int>(std::floor(wz1 / kCellSize));
-
-    struct DedupKey {
-        uint32_t nid;
-        int gx, gz;
-        bool operator==(const DedupKey& o) const noexcept {
-            return nid == o.nid && gx == o.gx && gz == o.gz;
-        }
-    };
-    struct DedupHash {
-        size_t operator()(const DedupKey& k) const noexcept {
-            return (static_cast<size_t>(k.nid) * 2654435761u) ^
-                   (static_cast<size_t>(k.gx) * 73856093u) ^
-                   (static_cast<size_t>(k.gz) * 19349663u);
-        }
-    };
-    std::unordered_map<DedupKey, uint32_t, DedupHash> best_in_cell;
-    const float pad = spacing * 0.15f;
-    for (int cz = c_z0; cz <= c_z1; ++cz) {
-        for (int cx = c_x0; cx <= c_x1; ++cx) {
-            const auto it = grid_.find(cell_key(cx, cz));
-            if (it == grid_.end()) continue;
-            for (const uint32_t idx : it->second) {
-                const auto& a = anchors_[idx];
-                if (a.hw_class < min_hw) continue;
-                if (a.x < wx0 + pad || a.x > wx1 - pad || a.z < wz0 + pad || a.z > wz1 - pad) continue;
-                const DedupKey dk{
-                    a.name_idx,
-                    static_cast<int>(std::floor(a.x / spacing)),
-                    static_cast<int>(std::floor(a.z / spacing)),
-                };
-                const auto hit = best_in_cell.find(dk);
-                if (hit == best_in_cell.end() || a.hw_class > anchors_[hit->second].hw_class) {
-                    best_in_cell[dk] = idx;
-                }
-            }
-        }
-    }
-
-    std::vector<TileRoadLabel> cands;
-    cands.reserve(best_in_cell.size());
-    const float inv_sx = static_cast<float>(tex_res) / span_x;
-    const float inv_sz = static_cast<float>(tex_res) / span_z;
-    for (const auto& kv : best_in_cell) {
-        const auto& a = anchors_[kv.second];
-        float tx = a.tx, tz = a.tz;
-        if (tx * cam_rx + tz * cam_rz < 0.0f) {
-            tx = -tx;
-            tz = -tz;
-        }
-        const float angle_rad = std::atan2(tz, tx);
-        const float font_px = clampf((base_m + static_cast<float>(a.hw_class) * hw_bonus_m) / m_per_px, min_fpx, max_fpx);
-        cands.push_back(TileRoadLabel{
-            a.name_idx,
-            a.hw_class,
-            (a.x - wx0) * inv_sx,
-            (a.z - wz0) * inv_sz,
-            angle_rad,
-            font_px,
-        });
-    }
-    std::sort(cands.begin(), cands.end(), [](const TileRoadLabel& a, const TileRoadLabel& b) {
-        return a.hw_class > b.hw_class;
-    });
-
-    out.reserve(std::min(max_labels, cands.size()));
-    for (const auto& c : cands) {
-        if (out.size() >= max_labels) break;
-        const float sep = c.font_px * 3.8f;
-        const float sep2 = sep * sep;
-        bool overlap = false;
-        for (const auto& p : out) {
-            const float dx = c.px - p.px;
-            const float dy = c.py - p.py;
-            if (dx * dx + dy * dy < sep2) { overlap = true; break; }
-        }
-        if (!overlap) out.push_back(c);
-    }
-}
-
 void RoadLabelIndex::query_tile_road_highlight(uint32_t name_idx,
                                                float wx0, float wz0, float wx1, float wz1,
                                                int tex_res,
@@ -1886,29 +1537,6 @@ size_t PlaceIndex::search(std::string_view query, std::vector<uint32_t>& out_ids
     return out_ids.size();
 }
 
-namespace {
-
-[[nodiscard]] bool point_in_poly_xz(float px, float pz, const std::vector<Vec2>& poly) noexcept {
-    const size_t n = poly.size();
-    if (n < 3u) return false;
-    bool inside = false;
-    size_t j = n - 1u;
-    for (size_t i = 0u; i < n; ++i) {
-        const float xi = poly[i].x, zi = poly[i].y;
-        const float xj = poly[j].x, zj = poly[j].y;
-        if ((zi > pz) != (zj > pz)) {
-            const float dz = zj - zi;
-            if (std::fabs(dz) > 1e-12f && px < xi + (xj - xi) * ((pz - zi) / dz)) {
-                inside = !inside;
-            }
-        }
-        j = i;
-    }
-    return inside;
-}
-
-} // namespace
-
 static bool write_proc_building_obb(const ProcBuildingDesc& b, float out8[8]) noexcept {
     const Vec2& p0 = b.obb_xz[0];
     const Vec2& p1 = b.obb_xz[1];
@@ -1929,6 +1557,18 @@ static bool write_proc_building_obb(const ProcBuildingDesc& b, float out8[8]) no
     return true;
 }
 
+static bool write_place_aabb_obb(const PlaceEntry& pe, float out8[8]) noexcept {
+    out8[0] = 0.5f * (pe.x0 + pe.x1);
+    out8[1] = 0.5f * (pe.z0 + pe.z1);
+    out8[2] = std::max(0.04f, 0.5f * (pe.x1 - pe.x0));
+    out8[3] = std::max(0.04f, 0.5f * (pe.z1 - pe.z0));
+    out8[4] = 1.0f;
+    out8[5] = 0.0f;
+    out8[6] = 0.0f;
+    out8[7] = 0.0f;
+    return true;
+}
+
 bool get_blueprint_building_obb(const Scene* scene,
                                 uint32_t obj_id,
                                 float out8[8]) noexcept {
@@ -1936,53 +1576,6 @@ bool get_blueprint_building_obb(const Scene* scene,
     const size_t bi = static_cast<size_t>(obj_id - 1u);
     if (bi >= scene->blueprint->buildings.size()) return false;
     return write_proc_building_obb(scene->blueprint->buildings[bi], out8);
-}
-
-bool find_blueprint_building_obb(const Scene* scene,
-                                 float hit_x,
-                                 float hit_z,
-                                 float out8[8]) noexcept {
-    if (!out8 || scene == nullptr || scene->blueprint == nullptr) return false;
-    const ProcBuildingDesc* best_bld = nullptr;
-    float best_d2 = 0.06f * 0.06f;
-    for (const auto& b : scene->blueprint->buildings) {
-        if (b.poly_xz.size() < 3u) continue;
-        const float cdx = hit_x - b.center_xz.x;
-        const float cdz = hit_z - b.center_xz.y;
-        const float d2 = cdx * cdx + cdz * cdz;
-        if (d2 > 2.25f) continue;
-        if (point_in_poly_xz(hit_x, hit_z, b.poly_xz)) {
-            if (write_proc_building_obb(b, out8)) return true;
-        }
-        if (d2 < best_d2) {
-            best_d2 = d2;
-            best_bld = &b;
-        }
-    }
-    return best_bld != nullptr && write_proc_building_obb(*best_bld, out8);
-}
-
-bool resolve_hover_building_obb(const Scene* scene,
-                                const PlaceIndex& places,
-                                uint32_t place_id,
-                                float hit_x,
-                                float hit_z,
-                                float out8[8]) noexcept {
-    if (!out8) return false;
-    const PlaceEntry* pe = places.entry(place_id);
-    if (!pe) return false;
-
-    if (find_blueprint_building_obb(scene, hit_x, hit_z, out8)) return true;
-
-    out8[0] = 0.5f * (pe->x0 + pe->x1);
-    out8[1] = 0.5f * (pe->z0 + pe->z1);
-    out8[2] = std::max(0.04f, 0.5f * (pe->x1 - pe->x0));
-    out8[3] = std::max(0.04f, 0.5f * (pe->z1 - pe->z0));
-    out8[4] = 1.0f;
-    out8[5] = 0.0f;
-    out8[6] = 0.0f;
-    out8[7] = 0.0f;
-    return true;
 }
 
 HoverPickResult resolve_hover_pick(bool hit,
@@ -2025,10 +1618,12 @@ HoverPickResult resolve_hover_pick(bool hit,
     // Static non-blueprint mesh (e.g., hero landmark): strict inside-footprint pick.
     const uint32_t pid = places->pick_at_world_xz(hit_x, hit_z, 0.001f);
     if (pid == UINT32_MAX) return res;
+    const PlaceEntry* pe = places->entry(pid);
+    if (pe == nullptr) return res;
     res.place_id = pid;
     res.bld_obj_id = 0u;
     res.pad = 0.002f;
-    res.bld_enabled = resolve_hover_building_obb(nullptr, *places, pid, hit_x, hit_z, res.obb);
+    res.bld_enabled = write_place_aabb_obb(*pe, res.obb);
     return res;
 }
 

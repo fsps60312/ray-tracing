@@ -63,42 +63,11 @@ struct NearestRoadResult {
     bool found = false;
 };
 
-struct ProjectedRoadLabel {
-    uint32_t name_idx = 0u;
-    uint8_t hw_class = 0u;
-    float sx = 0.0f;
-    float sy = 0.0f;
-    float angle_rad = 0.0f;
-    float score = 0.0f;
-};
-
-struct NavViewport {
-    float left = 0.0f;
-    float top = 0.0f;
-    float width = 1280.0f;
-    float height = 720.0f;
-    float min_x = 0.0f;
-    float avoid_right_x = 1e9f;
-    float avoid_top_y = -1e9f;
-    float min_sep_x = 118.0f;
-    float min_sep_y = 28.0f;
-    size_t max_labels = 12u;
-};
-
 struct ScreenSegment {
     float x0 = 0.0f;
     float y0 = 0.0f;
     float x1 = 0.0f;
     float y1 = 0.0f;
-};
-
-struct TileRoadLabel {
-    uint32_t name_idx = 0u;
-    uint8_t hw_class = 0u;
-    float px = 0.0f;
-    float py = 0.0f;
-    float angle_rad = 0.0f;
-    float font_px = 16.0f;
 };
 
 [[nodiscard]] GeoLatLon world_xz_to_wgs84(float x, float z) noexcept;
@@ -146,34 +115,11 @@ public:
         return name_idx < lines_by_name_.size() ? lines_by_name_[name_idx] : kEmpty;
     }
 
-    void project_road_labels(const OrbitCamera& cam,
-                             float alt_m,
-                             const NavViewport& vp,
-                             const NavGroundSampler& ground,
-                             std::vector<ProjectedRoadLabel>& out) const;
-
-    void project_road_highlight(uint32_t name_idx,
-                                const OrbitCamera& cam,
-                                const NavViewport& vp,
-                                const NavGroundSampler& ground,
-                                std::vector<ScreenSegment>& out) const;
-
     [[nodiscard]] uint32_t pick_road_at_world_xz(float wx, float wz, float hit_t) const;
-
-    [[nodiscard]] uint32_t pick_road_at_screen_pos(float sx, float sy,
-                                                   const OrbitCamera& cam,
-                                                   const NavViewport& vp,
-                                                   const NavGroundSampler& ground,
-                                                   const Scene* scene = nullptr) const;
 
     [[nodiscard]] uint32_t find_road_for_sign(float wx, float wz,
                                               float dir_x, float dir_z,
                                               bool want_parallel) const;
-
-    void query_tile_road_labels(float wx0, float wz0, float wx1, float wz1,
-                                int tex_res, float cam_rx, float cam_rz,
-                                size_t max_labels,
-                                std::vector<TileRoadLabel>& out) const;
 
     void query_tile_road_highlight(uint32_t name_idx,
                                    float wx0, float wz0, float wx1, float wz1,
@@ -289,26 +235,14 @@ private:
     std::unordered_map<int64_t, std::vector<uint32_t>> grid_;
 };
 
-// Shared C++23 & Wasm SSOT: resolves the 3D oriented bounding box
-// (cx, cz, hx, hz, cos_a, sin_a, y_base, y_top) of a hovered building/place
-// for flicker-free, zero-reset 3D silhouette highlighting.
+// Shared C++23 & Wasm SSOT for hover picking and O(1) blueprint building OBB lookup.
+// Why: Keeps desktop (main.cpp) and Web (overlay.js via wasm_api.cpp) picking identical without JS duplication.
+// Depends on: Scene::blueprint (ProcBuildingDesc::obb_xz), RoadLabelIndex, PlaceIndex.
+// Used by: src/main.cpp, src/wasm/wasm_api.cpp (rt_scene_building_obb_by_id, rt_nav_resolve_hover_pick), tests/test_cpu_tracer.cpp.
 bool get_blueprint_building_obb(const Scene* scene,
                                 uint32_t obj_id,
                                 float out8[8]) noexcept;
 
-bool find_blueprint_building_obb(const Scene* scene,
-                                 float hit_x,
-                                 float hit_z,
-                                 float out8[8]) noexcept;
-
-bool resolve_hover_building_obb(const Scene* scene,
-                                const PlaceIndex& places,
-                                uint32_t place_id,
-                                float hit_x,
-                                float hit_z,
-                                float out8[8]) noexcept;
-
-// Single-source-of-truth hover picking shared by C++ desktop and Web/Wasm.
 struct HoverPickResult {
     uint32_t road_nid = UINT32_MAX;
     uint32_t place_id = UINT32_MAX;

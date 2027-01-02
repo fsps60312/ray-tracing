@@ -5,7 +5,6 @@
 
   const stage = root.querySelector('[data-role="stage"]');
   const canvas = root.querySelector(".rt-canvas");
-  const roadHlCanvas = root.querySelector('[data-role="road-hl"]');
   const backendEl = root.querySelector('[data-role="backend"]');
   const statsEl = root.querySelector('[data-role="stats"]');
   const errorEl = root.querySelector('[data-role="error"]');
@@ -46,7 +45,6 @@
   const overlayChk = root.querySelector('[data-role="overlay-toggle"]');
   const fullscreenBtn = root.querySelector('[data-role="fullscreen-btn"]');
   const navOverlayEl = root.querySelector('[data-role="nav-overlay"]');
-  const roadLabelsEl = root.querySelector('[data-role="road-labels"]');
   const compassNeedleEl = root.querySelector('[data-role="compass-needle"]');
   const navHeadingEl = root.querySelector('[data-role="nav-heading"]');
   const navPosEl = root.querySelector('[data-role="nav-pos"]');

@@ -15,7 +15,6 @@
   let rtSearchBound = false;
   let rtLastOverlayKey = "";
   let rtLastOverlayAt = 0;
-  let rtLastPickAt = 0;
   let rtPickSeq = 0;
   let rtPickInFlight = false;
   let rtPendingPickClient = null;
@@ -501,96 +500,74 @@
     return anyChanged;
   }
 
+  // Why: Single Web hover entry point; delegates raycast to worker Wasm and classification to SSOT rt_nav_resolve_hover_pick.
+  // Depends on: wasmPickRay (web/src/wasm_bridge.js), rt_nav_resolve_hover_pick (src/wasm/wasm_api.cpp).
+  // Used by: web/src/controls.js (pointermove).
   function rtPickRoadAtClientPos(clientX, clientY) {
     if (!state.overlayEnabled || !rtIsTaipeiScene() || !rtWasmExports || !rtEnsureNavWasmReady()) return -1;
-    if (state.wasmHandle > 0 && state.groundMatIndex >= 0 && typeof wasmPickRay === "function") {
-      if (rtPickInFlight) {
-        rtPendingPickClient = [clientX, clientY];
-        return rtHoveredRoadNid;
-      }
-      rtLastPickAt = performance.now();
-      const sr = stage.getBoundingClientRect();
-      const sx = clientX - sr.left;
-      const sy = clientY - sr.top;
-      const rect = rtGetActiveCanvasRect();
-      const seq = ++rtPickSeq;
-      const t0 = performance.now();
-      rtPickInFlight = true;
-      wasmPickRay(state, sx, sy, rect).then((res) => {
-        if (seq !== rtPickSeq || !state.overlayEnabled) return;
-        let nid = -1;
-        let pid = -1;
-        const hasObb = !!(res && res.obb && res.obb.length >= 8);
-        const obbPtr = hasObb ? rtNavPosePtr : 0;
-        if (hasObb) new Float32Array(rtWasmExports.memory.buffer, obbPtr, 8).set(res.obb);
-        const outPtr = rtNavPosePtr + 32; // 32 B input + 52 B output fits inside 96 B scratch
-        rtWasmExports.rt_nav_resolve_hover_pick(
-          res && res.hit ? 1 : 0,
-          res && res.isGround ? 1 : 0,
-          res && res.isInst ? 1 : 0,
-          res ? (res.objId >>> 0) : 0,
-          res ? res.x : 0, res ? res.z : 0, res ? res.t : 0,
-          obbPtr, outPtr
-        );
-        const hp = new Float32Array(rtWasmExports.memory.buffer, outPtr, 13);
-        nid = Math.round(hp[0]);
-        pid = Math.round(hp[1]);
-        const bldEnabled = hp[2] > 0.5;
-        state.hoverBldEnabled = bldEnabled;
-        state.hoverBldObjId = Math.round(hp[3]) >>> 0;
-        if (bldEnabled) {
-          state.decalsEnabled = false;
-          state.hoverBldBox = [hp[5], hp[6], hp[7], hp[8]];
-          state.hoverBldRot = [hp[9], hp[10], hp[4], 0];
-          state.hoverBldY = [hp[11], hp[12], 0, 0];
-        }
-        if (typeof window !== "undefined" && window.__rtRoadTexStats) {
-          window.__rtRoadTexStats.lastPickMs = Number((performance.now() - t0).toFixed(2));
-          window.__rtRoadTexStats.hoveredPlaceId = pid;
-          window.__rtRoadTexStats.hoverBldEnabled = !!state.hoverBldEnabled;
-          window.__rtRoadTexStats.hoverBldObjId = state.hoverBldObjId >>> 0;
-        }
-        const changed = (nid !== rtHoveredRoadNid) || (pid !== rtHoveredPlaceId);
-        if (changed) {
-          const roadChanged = (nid !== rtHoveredRoadNid);
-          rtHoveredRoadNid = nid;
-          rtHoveredPlaceId = pid;
-          if (roadChanged) rtSyncRoadTextureOverlay(true, true);
-          updateNavOverlay(true);
-        }
-      }).catch(() => {}).finally(() => {
-        rtPickInFlight = false;
-        if (rtPendingPickClient && state.overlayEnabled) {
-          const [nx, ny] = rtPendingPickClient;
-          rtPendingPickClient = null;
-          rtPickRoadAtClientPos(nx, ny);
-        }
-      });
+    if (!(state.wasmHandle > 0 && state.groundMatIndex >= 0 && typeof wasmPickRay === "function")) return -1;
+    if (rtPickInFlight) {
+      rtPendingPickClient = [clientX, clientY];
       return rtHoveredRoadNid;
     }
-    const now = performance.now();
-    if (now - rtLastPickAt < 25) return rtHoveredRoadNid;
-    rtLastPickAt = now;
     const sr = stage.getBoundingClientRect();
     const sx = clientX - sr.left;
     const sy = clientY - sr.top;
     const rect = rtGetActiveCanvasRect();
+    const seq = ++rtPickSeq;
     const t0 = performance.now();
-    const nid = rtWasmExports.rt_nav_pick_road(
-      sx, sy,
-      state.target[0], state.target[1], state.target[2],
-      state.yaw, state.pitch, state.distance, state.fov,
-      rect.left, rect.top, rect.width, rect.height
-    );
-    if (typeof window !== "undefined" && window.__rtRoadTexStats) {
-      window.__rtRoadTexStats.lastPickMs = Number((performance.now() - t0).toFixed(2));
-    }
-    if (nid !== rtHoveredRoadNid) {
-      rtHoveredRoadNid = nid;
-      rtSyncRoadTextureOverlay(true, true);
-      updateNavOverlay(true);
-    }
-    return nid;
+    rtPickInFlight = true;
+    wasmPickRay(state, sx, sy, rect).then((res) => {
+      if (seq !== rtPickSeq || !state.overlayEnabled) return;
+      let nid = -1;
+      let pid = -1;
+      const hasObb = !!(res && res.obb && res.obb.length >= 8);
+      const obbPtr = hasObb ? rtNavPosePtr : 0;
+      if (hasObb) new Float32Array(rtWasmExports.memory.buffer, obbPtr, 8).set(res.obb);
+      const outPtr = rtNavPosePtr + 32; // 32 B input + 52 B output fits inside 96 B scratch
+      rtWasmExports.rt_nav_resolve_hover_pick(
+        res && res.hit ? 1 : 0,
+        res && res.isGround ? 1 : 0,
+        res && res.isInst ? 1 : 0,
+        res ? (res.objId >>> 0) : 0,
+        res ? res.x : 0, res ? res.z : 0, res ? res.t : 0,
+        obbPtr, outPtr
+      );
+      const hp = new Float32Array(rtWasmExports.memory.buffer, outPtr, 13);
+      nid = Math.round(hp[0]);
+      pid = Math.round(hp[1]);
+      const bldEnabled = hp[2] > 0.5;
+      state.hoverBldEnabled = bldEnabled;
+      state.hoverBldObjId = Math.round(hp[3]) >>> 0;
+      if (bldEnabled) {
+        state.decalsEnabled = false;
+        state.hoverBldBox = [hp[5], hp[6], hp[7], hp[8]];
+        state.hoverBldRot = [hp[9], hp[10], hp[4], 0];
+        state.hoverBldY = [hp[11], hp[12], 0, 0];
+      }
+      if (typeof window !== "undefined" && window.__rtRoadTexStats) {
+        window.__rtRoadTexStats.lastPickMs = Number((performance.now() - t0).toFixed(2));
+        window.__rtRoadTexStats.hoveredPlaceId = pid;
+        window.__rtRoadTexStats.hoverBldEnabled = !!state.hoverBldEnabled;
+        window.__rtRoadTexStats.hoverBldObjId = state.hoverBldObjId >>> 0;
+      }
+      const changed = (nid !== rtHoveredRoadNid) || (pid !== rtHoveredPlaceId);
+      if (changed) {
+        const roadChanged = (nid !== rtHoveredRoadNid);
+        rtHoveredRoadNid = nid;
+        rtHoveredPlaceId = pid;
+        if (roadChanged) rtSyncRoadTextureOverlay(true, true);
+        updateNavOverlay(true);
+      }
+    }).catch(() => {}).finally(() => {
+      rtPickInFlight = false;
+      if (rtPendingPickClient && state.overlayEnabled) {
+        const [nx, ny] = rtPendingPickClient;
+        rtPendingPickClient = null;
+        rtPickRoadAtClientPos(nx, ny);
+      }
+    });
+    return rtHoveredRoadNid;
   }
 
   async function ensurePlacesLoaded() {
@@ -682,9 +659,6 @@
     if (!force && (key === rtLastOverlayKey || now - rtLastOverlayAt < 65)) return;
     rtLastOverlayKey = key;
     rtLastOverlayAt = now;
-
-    if (roadLabelsEl) roadLabelsEl.style.display = "none";
-    if (roadHlCanvas) roadHlCanvas.style.display = "none";
 
     const taipei = rtIsTaipeiScene();
     const ex = rtWasmExports;

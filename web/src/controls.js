@@ -180,8 +180,6 @@
   function setOverlayEnabled(enabled, announce = false) {
     state.overlayEnabled = !!enabled;
     if (navOverlayEl) navOverlayEl.style.display = state.overlayEnabled ? "flex" : "none";
-    if (roadLabelsEl) roadLabelsEl.style.display = "none";
-    if (roadHlCanvas) roadHlCanvas.style.display = "none";
     if (overlayBtn) overlayBtn.setAttribute("aria-pressed", state.overlayEnabled ? "true" : "false");
     if (overlayChk) overlayChk.checked = state.overlayEnabled;
     if (state.overlayEnabled) {
@@ -328,7 +326,6 @@
   stage.addEventListener("selectstart", e => e.preventDefault());
   stage.addEventListener("dragstart", e => e.preventDefault());
   canvas.addEventListener("touchstart", e => e.preventDefault(), { passive: false });
-  if (roadLabelsEl) roadLabelsEl.addEventListener("touchstart", e => e.preventDefault(), { passive: false });
   canvas.addEventListener("dblclick", () => loadScene(state.sceneId));
   const onCanvasPointerDown = e => {
     canvas.focus({ preventScroll: true });
@@ -344,7 +341,6 @@
     }
   };
   canvas.addEventListener("pointerdown", onCanvasPointerDown);
-  if (roadLabelsEl) roadLabelsEl.addEventListener("pointerdown", onCanvasPointerDown);
   canvas.addEventListener("pointermove", e => {
     const prev = pointers.get(e.pointerId);
     if (!prev) {
@@ -411,7 +407,6 @@
     }
   };
   canvas.addEventListener("wheel", onCanvasWheel, { passive: false });
-  if (roadLabelsEl) roadLabelsEl.addEventListener("wheel", onCanvasWheel, { passive: false });
 
   const heldKeys = new Set(); let shiftHeld = false;
   const isTyping = el => el && (el.tagName === "INPUT" || el.tagName === "SELECT" || el.tagName === "TEXTAREA");

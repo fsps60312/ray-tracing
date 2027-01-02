@@ -1241,12 +1241,11 @@ int main(int argc, char** argv) {
             uint32_t hovered_place_id = UINT32_MAX;
             if (is_taipei && (road_labels.loaded() || place_index.loaded())) {
                 if (show_nav_overlay && !ui_wants_mouse(ui)) {
-                    NavViewport vp{};
-                    vp.width = static_cast<float>(input.fb_width);
-                    vp.height = static_cast<float>(input.fb_height);
-                    const float u = ui.mouse_x / std::max(1.0f, vp.width);
-                    const float v = ui.mouse_y / std::max(1.0f, vp.height);
-                    const float aspect = vp.width / std::max(1.0f, vp.height);
+                    const float vp_w = static_cast<float>(input.fb_width);
+                    const float vp_h = static_cast<float>(input.fb_height);
+                    const float u = ui.mouse_x / std::max(1.0f, vp_w);
+                    const float v = ui.mouse_y / std::max(1.0f, vp_h);
+                    const float aspect = vp_w / std::max(1.0f, vp_h);
                     const float half_h = std::tan(deg_to_rad(scene.camera.fov_deg * 0.5f));
                     const float half_w = half_h * aspect;
                     const Vec3 ro = scene.camera.position();

@@ -466,6 +466,9 @@ bool is_occluded(vec3 ro, vec3 rd) {
 }
 float g_first_hit_t = 1e20;
 bool g_first_hit_is_decal = false;
+// Why: Tracks per-pixel primary-hit obj_id alongside depth for zero-reset, exact single-building hover highlight.
+// Depends on: GpuTriangle::mat_pad.y stamped by src/io/proc_mesh.cpp.
+// Used by: build_compute_sparse_clear_shader, build_compute_sparse_reproject_shader, build_compute_sparse_scatter_shader, build_sparse_present_frag_shader.
 uint g_first_hit_obj_id = 0u;
 vec3 trace_ray(vec3 ro, vec3 rd, inout uint rng) {
     g_first_hit_t = 1e20;
@@ -1499,75 +1502,57 @@ bool ray_hover_obb(vec3 ro, vec3 rd, float extra_y_hi, float pad_min, out float 
     t_exit = tmax;
     return tmax > 0.0;
 }
+// Why: Single predicate classifying traced pixels for both Mode A (exact procedural building ID)
+//      and Mode B (non-blueprint hero landmark fallback), so sky/ground/other buildings always vote negative.
+// Depends on: u_depth, u_obj_id, u_hover_bld_* uniforms.
+// Used by: in_hover_bld() (parity with web/src/backend_webgpu.js).
+bool is_traced_in_hover(ivec2 cq, uint db, uint oid, uint target_oid) {
+    if (target_oid > 0u) {
+        return oid == target_oid;
+    }
+    if ((db & 1u) != 0u || oid != 0u) return false;
+    float hit_t = uintBitsToFloat(db & 0xFFFFFFFEu);
+    if (hit_t >= 1e15) return false; // sky NEVER belongs to a hovered landmark
+    vec3 wp = u_cam_origin_fov.xyz + cam_ray_dir(cq) * hit_t;
+    vec2 d_xz = wp.xz - u_hover_bld_box.xy;
+    float lx = d_xz.x * u_hover_bld_rot.x + d_xz.y * u_hover_bld_rot.y;
+    float lz = -d_xz.x * u_hover_bld_rot.y + d_xz.y * u_hover_bld_rot.x;
+    float pad = u_hover_bld_rot.z;
+    if (abs(lx) > u_hover_bld_box.z + pad || abs(lz) > u_hover_bld_box.w + pad) return false;
+    if (u_hover_bld_y.y > u_hover_bld_y.x && (wp.y < u_hover_bld_y.x - 0.02 || wp.y > u_hover_bld_y.y + 0.04)) return false;
+    return true;
+}
 bool in_hover_bld(ivec2 q) {
     ivec2 cq = clamp(q, ivec2(0), ivec2(u_width - 1, u_height - 1));
     uint db = texelFetch(u_depth, cq, 0).r;
     uint oid = texelFetch(u_obj_id, cq, 0).r;
     uint target_oid = (u_hover_bld_obj_id > 0) ? uint(u_hover_bld_obj_id) : 0u;
-    vec3 ro = u_cam_origin_fov.xyz;
-    vec3 rd = cam_ray_dir(cq);
-    if (target_oid > 0u) {
-        // Mode A: exact per-building triangle ID membership (zero bleed onto shrubs, trees, cars, courtyards, or neighbors).
-        if (db != 0x7F800000u) {
-            return oid == target_oid;
-        }
-        if (u_hover_bld_box.z > 0.0) {
-            float t_enter = 0.0;
-            float t_exit = 0.0;
-            if (!ray_hover_obb(ro, rd, 0.25, 0.015, t_enter, t_exit)) return false;
-        }
-        float score = 0.0;
-        for (int dy = -2; dy <= 2; ++dy) {
-            int sy = clamp(cq.y + dy, 0, u_height - 1);
-            for (int dx = -2; dx <= 2; ++dx) {
-                if ((dx == 0 && dy == 0) || (abs(dx) + abs(dy) > 3)) continue;
-                ivec2 sq = ivec2(clamp(cq.x + dx, 0, u_width - 1), sy);
-                uint nb = texelFetch(u_depth, sq, 0).r;
-                if (nb == 0x7F800000u) continue;
-                uint n_oid = texelFetch(u_obj_id, sq, 0).r;
-                float wt = 1.0 / float(dx * dx + dy * dy);
-                score += (n_oid == target_oid) ? wt : -wt;
-            }
-        }
-        return score > 0.0;
-    }
-    // Mode B: non-blueprint hero landmark fallback (tight OBB, never bleeds onto ground or ID'd procedural buildings).
     if (db != 0x7F800000u) {
-        if ((db & 1u) != 0u || oid != 0u) return false;
-        float hit_t = uintBitsToFloat(db & 0xFFFFFFFEu);
-        if (hit_t >= 1e15) return false;
-        vec3 wp = ro + rd * hit_t;
-        vec2 d_xz = wp.xz - u_hover_bld_box.xy;
-        float lx = d_xz.x * u_hover_bld_rot.x + d_xz.y * u_hover_bld_rot.y;
-        float lz = -d_xz.x * u_hover_bld_rot.y + d_xz.y * u_hover_bld_rot.x;
-        float pad = u_hover_bld_rot.z;
-        if (abs(lx) > u_hover_bld_box.z + pad || abs(lz) > u_hover_bld_box.w + pad) return false;
-        if (u_hover_bld_y.y > u_hover_bld_y.x && (wp.y < u_hover_bld_y.x - 0.02 || wp.y > u_hover_bld_y.y + 0.04)) return false;
-        return true;
+        return is_traced_in_hover(cq, db, oid, target_oid);
     }
-    float t_enter = 0.0;
-    float t_exit = 0.0;
-    if (!ray_hover_obb(ro, rd, 0.04, 0.0, t_enter, t_exit)) return false;
+    // Why: Unified neighbor vote for untraced sparse pixels in BOTH Mode A and Mode B prevents
+    //      the 600 m landmark OBB from lighting up empty sky (sky neighbors vote negative).
+    if (u_hover_bld_box.z > 0.0) {
+        float t_enter = 0.0;
+        float t_exit = 0.0;
+        float extra_y = (target_oid > 0u) ? 0.25 : 0.04;
+        float pad_min = (target_oid > 0u) ? 0.015 : 0.0;
+        if (!ray_hover_obb(u_cam_origin_fov.xyz, cam_ray_dir(cq), extra_y, pad_min, t_enter, t_exit)) return false;
+    }
+    float score = 0.0;
     for (int dy = -2; dy <= 2; ++dy) {
         int sy = clamp(cq.y + dy, 0, u_height - 1);
         for (int dx = -2; dx <= 2; ++dx) {
-            if (dx == 0 && dy == 0) continue;
-            if (abs(dx) + abs(dy) > 3) continue;
+            if ((dx == 0 && dy == 0) || (abs(dx) + abs(dy) > 3)) continue;
             ivec2 sq = ivec2(clamp(cq.x + dx, 0, u_width - 1), sy);
             uint nb = texelFetch(u_depth, sq, 0).r;
             if (nb == 0x7F800000u) continue;
             uint n_oid = texelFetch(u_obj_id, sq, 0).r;
-            float nbt = uintBitsToFloat(nb & 0xFFFFFFFEu);
-            if ((nb & 1u) != 0u) {
-                if (nbt < t_enter - 0.005) return false;
-            } else if (n_oid != 0u) {
-                if (nbt < t_enter - 0.005) return false;
-            } else if (nbt < t_enter - 0.025) {
-                return false;
-            }
+            float wt = 1.0 / float(dx * dx + dy * dy);
+            score += is_traced_in_hover(sq, nb, n_oid, target_oid) ? wt : -wt;
         }
     }
-    return true;
+    return score > 0.0;
 }
 void main() {
     ivec2 px = clamp(ivec2(v_uv * vec2(float(u_width), float(u_height))),

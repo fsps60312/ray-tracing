@@ -7,6 +7,20 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.40.4] - 2027-01-02
+
+### Fixed
+- **Landmark sky ghost-box bug (`web/src/backend_webgpu.js`, `src/tracer/shader_sources.h`):**
+  - Hero landmarks (e.g., National Concert Hall `國家音樂廳` in `landmarks.obj`) have `obj_id == 0` and use Mode B with unconstrained Y (`y_hi = 6.0` = 600 m). Previously, untraced sparse sky pixels tested `ray_hover_obb` against the 600 m column and returned `true`, drawing a semi-transparent golden ghost box up into the sky.
+  - Unified Mode A and Mode B inside a single `is_traced_in_hover()` predicate and the same 12-line signed-score `[-2..2]` neighbor vote in `in_hover_bld()` (traced sky pixels always vote negative, eliminating the sky ghost box and removing ~40 lines of duplicated occlusion code per shader).
+
+### Changed
+- **Bidirectional rationale docs, automated Wasm-export liveness gate, and dead-code pruning:**
+  - Recorded the `Why:` / `Depends on:` / `Used by:` + prune-on-obsolescence rule in `AGENTS.md` (`3988/4096 B`) and `.agents/skills/maintain-docs-and-skills/SKILL.md`.
+  - Added `check_wasm_exports()` to `tools/check_docs.py` (`93/93` Wasm exports referenced in `web/src/*.js`) so orphaned `RT_EXPORT(...)` functions fail `make check` automatically.
+  - Pruned 12 orphaned Wasm exports (`rt_nav_line_count`, `rt_nav_project_labels`/`_ptr`, `rt_nav_project_highlight`/`_ptr`, `rt_nav_pick_road_xz`, `rt_nav_pick_road`, `rt_nav_tile_labels`/`_ptr`, `rt_nav_place_count`, `rt_scene_pick_building_obb`, `rt_nav_place_obb`), their dead C++ implementations (`project_road_labels`, `project_road_highlight`, `pick_road_at_screen_pos`, `query_tile_road_labels`, `find_blueprint_building_obb`, `resolve_hover_building_obb`, `ProjectedRoadLabel`, `NavViewport`, `TileRoadLabel`), and unused DOM/CSS/JS nodes (`road-hl`, `road-labels`, `.rt-road-pin*`, non-Wasm pick fallback). `rt_core.wasm` shrank `479 → 446 KB` raw (`181 → 170 KB` zlib); `web/index.html` shrank `531.7 → 514.2 KB`.
+  - Added concise `Why:` / `Depends on:` / `Used by:` comments across the hover/nav/Wasm/shader graph and updated `src/ui/README.md`, `src/wasm/README.md`, `tests/test_cpu_tracer.cpp`, and `tools/test_wasm.mjs`.
+
 ## [0.40.3] - 2027-01-02
 
 ### Fixed

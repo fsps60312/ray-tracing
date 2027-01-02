@@ -5,12 +5,13 @@ Zero-dependency **C++23** GPU/CPU path tracer (OpenGL 4.3 compute + pure-C++ deb
 ## Standing Principles
 1. **Capture skill notes:** Record non-obvious bugs, quirks, and tips in `.agents/skills/<name>/SKILL.md` so future sessions never rediscover them.
 2. **Document every folder:** Every directory needs a concise `README.md` (`.github/ABOUT.md` for `.github/`, `SKILL.md` for skill leaves) — enforced by `tools/check_docs.py`.
-3. **Automate to save tokens:** Favor zero-dep `tools/` scripts, `Makefile` gates, lean `AGENTS.md` pointers, and on-demand skills.
+3. **Automate:** Zero-dep `tools/`, `Makefile` gates, lean `AGENTS.md`, on-demand skills.
 4. **Showcase every new feature:** Add/update a `ScenePreset` (C++ & Web), run `make render-examples` (GPU 512 SPP), inspect PNGs, and update `docs/GALLERY.md` + `README.md`.
 5. **Proactive safe commits:** When safe and `make check` passes, commit and push to `origin/main` proactively.
 6. **Proactive SemVer bumps:** Bump `VERSION` via `tools/bump_version.py <patch|minor|major>`, update `CHANGELOG.md`/docs, tag `vX.Y.Z`, and push on milestones/fixes.
 7. **Measure every stage:** Log wall-clock timing for build/pack/render stages and inspect slow outliers.
-8. **KISS, modular & Wasm SSOT:** Keep logic consistent, modular, and simple; put C++/Web shared logic in C++23 via `src/wasm/wasm_api.cpp`.
+8. **KISS, modular & Wasm SSOT:** Simple, consistent logic; shared C++/Web code in `src/wasm/wasm_api.cpp`.
+9. **Why + bidirectional links + prune:** Comment *why* code exists and `Depends on`/`Used by` links; prune dead code immediately.
 
 ## Key Paths
 - `VERSION` / `src/version.h` / `CHANGELOG.md` — SemVer 2.0.0 (`tools/bump_version.py`).

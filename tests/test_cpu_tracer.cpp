@@ -899,48 +899,17 @@ int main() {
         require(nr.found && !nr.primary.empty() && nr.primary_dist_m < 150.0f, "nearest road near Daan found");
         require(!rli.lines_for_name(nr.primary_name_idx).empty(), "nearest road has highlight polyline");
 
-        rt::OrbitCamera st_cam{};
-        st_cam.target = {16.1f, 0.25f, 11.4f};
-        st_cam.yaw = -0.5f; st_cam.pitch = 0.06f; st_cam.distance = 1.2f; st_cam.fov_deg = 45.0f;
-        rt::NavViewport vp{};
-        vp.width = 1280.0f; vp.height = 720.0f; vp.max_labels = 12u;
-        rt::NavGroundSampler ground{};
-        std::vector<rt::ProjectedRoadLabel> labels;
-        rli.project_road_labels(st_cam, 25.0f, vp, ground, labels);
-        require(!labels.empty(), "projected street road labels non-empty");
-        bool any_tilted = false;
-        for (const auto& l : labels) {
-            if (std::fabs(l.angle_rad) > 0.02f) { any_tilted = true; break; }
-        }
-        require(any_tilted, "projected street labels include perspective road tilt");
-        std::vector<rt::ScreenSegment> segs;
-        rli.project_road_highlight(labels[0].name_idx, st_cam, vp, ground, segs);
-        bool segs_finite = !segs.empty();
-        for (const auto& s : segs) {
-            if (!std::isfinite(s.x0) || !std::isfinite(s.y0) || !std::isfinite(s.x1) || !std::isfinite(s.y1)) {
-                segs_finite = false;
-                break;
-            }
-        }
-        require(segs_finite, "projected road highlight segments non-empty and finite");
-
-        // Test road-texture tile queries & screen-space terrain raymarch picking
-        std::vector<rt::TileRoadLabel> tlabels;
-        rli.query_tile_road_labels(14.6f, 9.9f, 17.6f, 12.9f, 2048, 1.0f, 0.0f, 24u, tlabels);
-        require(!tlabels.empty(), "tile road labels populated for Ring 0");
+        // Test live world-space road highlight decal query & world-XZ road picking
         std::vector<rt::ScreenSegment> thl;
         float half_w_px = 0.0f;
-        rli.query_tile_road_highlight(tlabels[0].name_idx, 14.6f, 9.9f, 17.6f, 12.9f, 2048, thl, half_w_px);
+        rli.query_tile_road_highlight(nr.primary_name_idx, 14.6f, 9.9f, 17.6f, 12.9f, 2048, thl, half_w_px);
         require(!thl.empty() && half_w_px >= 2.5f, "tile road highlight populated");
-        rt::OrbitCamera pick_cam{};
-        pick_cam.target = {16.1f, 0.05f, 11.4f};
-        pick_cam.yaw = 0.0f; pick_cam.pitch = 0.65f; pick_cam.distance = 0.8f; pick_cam.fov_deg = 45.0f;
-        const uint32_t picked = rli.pick_road_at_screen_pos(640.0f, 360.0f, pick_cam, vp, ground);
-        require(picked != UINT32_MAX, "screen-space raymarch picks road near target");
+        const uint32_t picked = rli.pick_road_at_world_xz(16.1f, 11.4f, 0.8f);
+        require(picked != UINT32_MAX, "world-XZ road pick hits road near Daan");
 
-        std::printf("[test] Nav overlay OK (names=%zu anchors=%zu lines=%zu labels=%zu hl_segs=%zu tile_lbl=%zu picked=%u near='%.*s' %.0fm)\n",
+        std::printf("[test] Nav overlay OK (names=%zu anchors=%zu lines=%zu thl=%zu picked=%u near='%.*s' %.0fm)\n",
                     rli.name_count(), rli.anchor_count(), rli.line_count(),
-                    labels.size(), segs.size(), tlabels.size(), picked,
+                    thl.size(), picked,
                     static_cast<int>(nr.primary.size()), nr.primary.data(),
                     static_cast<double>(nr.primary_dist_m));
 
@@ -1023,18 +992,16 @@ int main() {
                                           {road_pt.x, 0.5f, road_pt.z - 1.0f}, 1));
         occ2.rebuild_acceleration(true);
 
-        rt::OrbitCamera oc_cam{};
-        oc_cam.target = {road_pt.x - 0.01f, 0.0f, road_pt.z};
-        oc_cam.yaw = 0.0f; oc_cam.pitch = 1.45f; oc_cam.distance = 2.0f; oc_cam.fov_deg = 45.0f;
         const auto h_unocc = occ2.raycast_primary({road_pt.x - 0.01f, 2.0f, road_pt.z}, {0.0f, -1.0f, 0.0f});
         const auto h_occ = occ2.raycast_primary({road_pt.x + 0.01f, 2.0f, road_pt.z}, {0.0f, -1.0f, 0.0f});
         require(h_unocc.hit && h_unocc.is_tri && h_unocc.mat_idx == 0, "unobstructed ray hits road ground");
         require(h_occ.hit && h_occ.is_tri && h_occ.mat_idx == 1, "obstructed ray hits occluding building");
-        require(rli.pick_road_at_screen_pos(640.0f, 360.0f, oc_cam, vp, ground, &occ2) != UINT32_MAX,
-                "unobstructed pick returns road");
-        oc_cam.target = {road_pt.x + 0.01f, 0.0f, road_pt.z};
-        require(rli.pick_road_at_screen_pos(640.0f, 360.0f, oc_cam, vp, ground, &occ2) == UINT32_MAX,
-                "obstructed pick returns UINT32_MAX");
+        const auto hp_unocc = rt::resolve_hover_pick(h_unocc.hit, h_unocc.mat_idx == 0, h_unocc.is_inst, h_unocc.obj_id,
+                                                     h_unocc.pos.x, h_unocc.pos.z, h_unocc.t, nullptr, &rli, nullptr);
+        const auto hp_occ = rt::resolve_hover_pick(h_occ.hit, h_occ.mat_idx == 0, h_occ.is_inst, h_occ.obj_id,
+                                                   h_occ.pos.x, h_occ.pos.z, h_occ.t, nullptr, &rli, nullptr);
+        require(hp_unocc.road_nid != UINT32_MAX, "unobstructed pick returns road");
+        require(hp_occ.road_nid == UINT32_MAX, "obstructed pick returns UINT32_MAX");
 
         // Verify Wasm split tri_geom_cache + tri_shade_cache path (triangles cleared)
         occ2.tri_geom_cache.resize(occ2.triangles.size());
@@ -1237,33 +1204,17 @@ int main() {
             require(places.center_of(hits[0], cx, cz, cr) && cr > 0.0f, "PlaceIndex center_of valid");
             const uint32_t picked = places.pick_at_world_xz(cx, cz, 0.25f);
             require(picked != UINT32_MAX, "PlaceIndex pick_at_world_xz hits searched record");
-            // Verify Taipei 101 hero landmark lookup & 8-float resolve_hover_building_obb() (AABB fallback + blueprint OBB)
+            // Verify Taipei 101 hero landmark lookup via live resolve_hover_pick()
             std::vector<uint32_t> lm_hits;
             require(places.search("Taipei 101", lm_hits, 4u) > 0u,
                     "PlaceIndex search finds Taipei 101 hero landmark");
-            float obb8[8]{};
-            require(rt::resolve_hover_building_obb(nullptr, places, lm_hits[0], cx, cz, obb8) &&
-                        obb8[2] > 0.0f && obb8[3] > 0.0f &&
-                        std::fabs(std::hypot(obb8[4], obb8[5]) - 1.0f) < 1e-4f &&
-                        obb8[7] <= obb8[6],
-                    "resolve_hover_building_obb AABB fallback valid");
-            rt::Scene mock_sc;
-            mock_sc.blueprint = std::make_shared<rt::SceneBlueprint>();
-            rt::ProcBuildingDesc mb{};
-            mb.y_base = 0.05f;
-            mb.y_top = 0.42f;
-            mb.poly_xz = {{cx - 0.10f, cz - 0.15f}, {cx + 0.10f, cz - 0.15f},
-                          {cx + 0.10f, cz + 0.15f}, {cx - 0.10f, cz + 0.15f}};
-            rt::compute_building_obb_and_center(mb);
-            mock_sc.blueprint->buildings.push_back(mb);
-            float bp_obb8[8]{};
-            require(rt::resolve_hover_building_obb(&mock_sc, places, picked, cx, cz, bp_obb8) &&
-                        std::min(bp_obb8[2], bp_obb8[3]) >= 0.08f &&
-                        std::max(bp_obb8[2], bp_obb8[3]) >= 0.12f &&
-                        std::fabs(std::hypot(bp_obb8[4], bp_obb8[5]) - 1.0f) < 1e-4f &&
-                        std::fabs(bp_obb8[6] - 0.05f) < 1e-4f &&
-                        std::fabs(bp_obb8[7] - 0.42f) < 1e-4f,
-                    "resolve_hover_building_obb blueprint OBB path valid");
+            float lcx = 0.0f, lcz = 0.0f, lcr = 0.0f;
+            require(places.center_of(lm_hits[0], lcx, lcz, lcr), "Taipei 101 center valid");
+            const auto lm_hp = rt::resolve_hover_pick(true, false, false, 0u, lcx, lcz, 1.0f, nullptr, nullptr, &places);
+            require(lm_hp.bld_enabled && lm_hp.bld_obj_id == 0u && lm_hp.obb[2] > 0.0f && lm_hp.obb[3] > 0.0f &&
+                        std::fabs(std::hypot(lm_hp.obb[4], lm_hp.obb[5]) - 1.0f) < 1e-4f &&
+                        lm_hp.obb[7] <= lm_hp.obb[6],
+                    "resolve_hover_pick landmark AABB fallback valid");
             // Determinism: exact-inside pick beats closer-outside store bonus & returns identical id across calls
             const uint32_t pick_a = places.pick_at_world_xz(cx, cz, 0.25f);
             const uint32_t pick_b = places.pick_at_world_xz(cx, cz, 0.25f);

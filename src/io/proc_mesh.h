@@ -130,6 +130,9 @@ void generate_proc_station(Scene& scene, const ProcStationDesc& desc, ProcBlasCa
 void generate_proc_station_lod(Scene& scene, const ProcStationDesc& desc, ProcBlasCache& cache, int lod);
 
 // Extrudes a building footprint at LOD 0 (exact + roof/crown), LOD 1 (exact tall / OBB short), or LOD 2/3 (OBB prism).
+// Why: Stamps obj_id (i+1 in rebuild_scene_from_blueprint) into GpuTriangle::mat_pad.y for exact per-building hover isolation.
+// Depends on: GpuTriangle::mat_pad.y (src/scene/scene.h).
+// Used by: rebuild_scene_from_blueprint (src/io/proc_mesh.cpp) -> raycast_primary / GLSL / WGSL shaders; tests/test_cpu_tracer.cpp.
 void generate_proc_building(std::vector<GpuTriangle>& out, const ProcBuildingDesc& b, int lod, uint32_t obj_id = 0u);
 
 // Synthesizes a watertight camera-adaptive warped terrain grid directly from RTG1 DEM bytes.

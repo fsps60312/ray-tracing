@@ -185,9 +185,7 @@ async function main() {
     const anchorCount = ex.rt_nav_load_json(lp, lb.length);
     const navLoadMs = performance.now() - tn0;
     ex.rt_free(lp);
-    const lineCount = ex.rt_nav_line_count();
     assert(anchorCount > 10000, `Expected >10000 nav anchors, got ${anchorCount}`);
-    assert(lineCount > 5000, `Expected >5000 nav highlight ways, got ${lineCount}`);
 
     const qPtr = ex.rt_alloc(12 * 8);
     ex.rt_nav_query_pose(0.0, 0.5, -1.0, 0.0, 0.0, 1.0, 45.0, 1, qPtr);
@@ -205,42 +203,23 @@ async function main() {
     assert(pName.length > 0, "Nearest road primary name must be non-empty UTF-8");
     ex.rt_free(qPtr);
 
-    const nLbl = ex.rt_nav_project_labels(16.1, 0.25, 11.4, -0.5, 0.06, 1.2, 45.0, 25.0, 0, 0, 1280, 720, 12);
-    assert(nLbl > 0, `Expected projected street labels > 0, got ${nLbl}`);
-    const lblArr = new Float32Array(ex.memory.buffer, ex.rt_nav_labels_ptr(), nLbl * 5);
-    let anyTilted = false;
-    for (let i = 0; i < nLbl; i++) {
-      if (Math.abs(lblArr[i * 5 + 4]) > 1.0) { anyTilted = true; break; }
-    }
-    assert(anyTilted, "Expected at least one tilted street label (>1 deg)");
-
-    const firstNid = lblArr[0] >>> 0;
-    const nSegs = ex.rt_nav_project_highlight(firstNid, 16.1, 0.25, 11.4, -0.5, 0.06, 1.2, 45.0, 0, 0, 1280, 720);
-    assert(nSegs > 0, `Expected highlight segments > 0, got ${nSegs}`);
-    const segArr = new Float32Array(ex.memory.buffer, ex.rt_nav_hl_ptr(), nSegs * 4);
-    for (let i = 0; i < segArr.length; i++) {
-      assert(Number.isFinite(segArr[i]), `Non-finite highlight coordinate at ${i}`);
-    }
-
-    // Tile-space road labels, highlight segments, and screen-space road picking
-    const nTileLbl = ex.rt_nav_tile_labels(14.6, 9.9, 17.6, 12.9, 2048, 1.0, 0.0, 24);
-    assert(nTileLbl > 0, `Expected tile road labels > 0, got ${nTileLbl}`);
-    const tlArr = new Float32Array(ex.memory.buffer, ex.rt_nav_tile_labels_ptr(), nTileLbl * 6);
+    // Live world-space road highlight decals + SSOT hover-pick resolver
     const hwPtr = ex.rt_alloc(4);
-    const nTileHl = ex.rt_nav_tile_highlight(tlArr[0] >>> 0, 14.6, 9.9, 17.6, 12.9, 2048, hwPtr);
+    const nTileHl = ex.rt_nav_tile_highlight(pNid >>> 0, 14.6, 9.9, 17.6, 12.9, 2048, hwPtr);
     const hwPx = new Float32Array(ex.memory.buffer, hwPtr, 1)[0];
     ex.rt_free(hwPtr);
     assert(nTileHl > 0 && hwPx >= 2.5, `Expected tile highlight segs > 0 & hwPx >= 2.5, got ${nTileHl} / ${hwPx}`);
-    const pickedNid = ex.rt_nav_pick_road(640, 360, 16.1, 0.05, 11.4, 0.0, 0.65, 0.8, 45.0, 0, 0, 1280, 720);
-    assert(pickedNid >= 0, `Expected rt_nav_pick_road to hit road near Daan, got ${pickedNid}`);
+
+    const outPtr = ex.rt_alloc(13 * 4);
+    const hitRoad = ex.rt_nav_resolve_hover_pick(1, 1, 0, 0, 16.1, 11.4, 0.8, 0, outPtr);
+    const hpRoad = new Float32Array(ex.memory.buffer, outPtr, 13);
+    const pickedNid = Math.round(hpRoad[0]);
+    ex.rt_free(outPtr);
+    assert(hitRoad === 1 && pickedNid >= 0, `Expected rt_nav_resolve_hover_pick road hit near Daan, got ${pickedNid}`);
 
     report.nav = {
       loadMs: Number(navLoadMs.toFixed(1)),
       anchors: anchorCount,
-      lines: lineCount,
-      projectedLabels: nLbl,
-      highlightSegs: nSegs,
-      tileLabels: nTileLbl,
       tileHlSegs: nTileHl,
       pickedNid,
       near: pName,
@@ -276,16 +255,14 @@ async function main() {
     const hitX = cv[0], hitZ = cv[1];
     ex.rt_free(cp);
     assert(pickPid >= 0, `Expected rt_nav_pick_place_xz hit, got ${pickPid}`);
-    if (typeof ex.rt_nav_place_obb === "function") {
-      const op = ex.rt_alloc(32);
-      const okObb = ex.rt_nav_place_obb(0, pickPid >>> 0, hitX, hitZ, op);
-      const ov = new Float32Array(ex.memory.buffer, op, 8);
-      const hx = ov[2], hz = ov[3], ca = ov[4], sa = ov[5];
-      ex.rt_free(op);
-      assert(okObb === 1, `Expected rt_nav_place_obb == 1, got ${okObb}`);
-      assert(hx > 0 && hz > 0, `Expected positive OBB half-extents, got ${hx}, ${hz}`);
-      assert(Math.abs(Math.hypot(ca, sa) - 1.0) < 1e-4, `Expected unit rotation, got ${ca}, ${sa}`);
-    }
+    const op = ex.rt_alloc(13 * 4);
+    const okPick = ex.rt_nav_resolve_hover_pick(1, 0, 0, 0, hitX, hitZ, 1.0, 0, op);
+    const hp = new Float32Array(ex.memory.buffer, op, 13);
+    const pidOut = Math.round(hp[1]), bldEn = hp[2], hx = hp[7], hz = hp[8], ca = hp[9], sa = hp[10];
+    ex.rt_free(op);
+    assert(okPick === 1 && pidOut >= 0 && bldEn === 1, `Expected rt_nav_resolve_hover_pick building hit, got ${okPick}/${pidOut}/${bldEn}`);
+    assert(hx > 0 && hz > 0, `Expected positive OBB half-extents, got ${hx}, ${hz}`);
+    assert(Math.abs(Math.hypot(ca, sa) - 1.0) < 1e-4, `Expected unit rotation, got ${ca}, ${sa}`);
     report.places = { loadMs: Number(pLoadMs.toFixed(1)), count: pCount, sampleAddr: aName, sampleStore: sName };
   }
 
@@ -365,7 +342,7 @@ async function main() {
     console.log(`[test_wasm] OK compile=${report.compileInitMs}ms initMem=${report.initMemMB}MB imports=${report.imports.length} exports=${report.exportCount} camErr=${report.cameraRoundTripMaxErr}`);
     if (report.nav) {
       const n = report.nav;
-      console.log(`[test_wasm] NAV load=${n.loadMs}ms anchors=${n.anchors} lines=${n.lines} labels=${n.projectedLabels} hlSegs=${n.highlightSegs} near='${n.near}'`);
+      console.log(`[test_wasm] NAV load=${n.loadMs}ms anchors=${n.anchors} tileHlSegs=${n.tileHlSegs} pickedNid=${n.pickedNid} near='${n.near}'`);
     }
     if (report.places) {
       const p = report.places;

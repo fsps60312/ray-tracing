@@ -967,6 +967,26 @@ fn ray_hover_obb(ro: vec3<f32>, rd: vec3<f32>, extra_y_hi: f32, pad_min: f32) ->
   if (tmax <= 0.0) { return vec3<f32>(0.0, 0.0, 0.0); }
   return vec3<f32>(1.0, tmin, tmax);
 }
+// Why: Single predicate classifying traced pixels for both Mode A (exact procedural building ID)
+//      and Mode B (non-blueprint hero landmark fallback), so sky/ground/other buildings always vote negative.
+// Depends on: depth_buf [depth_bits, obj_id], d.hover_bld_* uniforms.
+// Used by: in_hover_bld() (parity with src/tracer/shader_sources.h).
+fn is_traced_in_hover(cx: u32, cy: u32, db: u32, oid: u32, target_oid: u32) -> bool {
+  if (target_oid > 0u) {
+    return oid == target_oid;
+  }
+  if ((db & 1u) != 0u || oid != 0u) { return false; }
+  let hit_t = bitcast<f32>(db & 0xFFFFFFFEu);
+  if (hit_t >= 1e15) { return false; } // sky NEVER belongs to a hovered landmark
+  let wp = d.cam_o.xyz + cam_ray_dir(cx, cy) * hit_t;
+  let d_xz = wp.xz - d.hover_bld_box.xy;
+  let lx = d_xz.x * d.hover_bld_rot.x + d_xz.y * d.hover_bld_rot.y;
+  let lz = -d_xz.x * d.hover_bld_rot.y + d_xz.y * d.hover_bld_rot.x;
+  let pad = d.hover_bld_rot.z;
+  if (abs(lx) > d.hover_bld_box.z + pad || abs(lz) > d.hover_bld_box.w + pad) { return false; }
+  if (d.hover_bld_y.y > d.hover_bld_y.x && (wp.y < d.hover_bld_y.x - 0.02 || wp.y > d.hover_bld_y.y + 0.04)) { return false; }
+  return true;
+}
 fn in_hover_bld(qx: i32, qy: i32) -> bool {
   let iw = i32(d.w) - 1;
   let ih = i32(d.h) - 1;
@@ -976,69 +996,34 @@ fn in_hover_bld(qx: i32, qy: i32) -> bool {
   let db = dp.x;
   let oid = dp.y;
   let target_oid = d.decal_flags.z;
-  let ro = d.cam_o.xyz;
-  let rd = cam_ray_dir(cx, cy);
-  if (target_oid > 0u) {
-    // Mode A: exact per-building triangle ID membership (zero bleed onto shrubs, trees, cars, courtyards, or neighbors).
-    if (db != 0x7F800000u) {
-      return oid == target_oid;
-    }
-    if (d.hover_bld_box.z > 0.0) {
-      let rh = ray_hover_obb(ro, rd, 0.25, 0.015);
-      if (rh.x < 0.5) { return false; }
-    }
-    let icx = i32(cx); let icy = i32(cy);
-    var score = 0.0;
-    for (var dy = -2; dy <= 2; dy++) {
-      let sy = u32(clamp(icy + dy, 0, ih));
-      let row = sy * d.w;
-      for (var dx = -2; dx <= 2; dx++) {
-        if ((dx == 0 && dy == 0) || (abs(dx) + abs(dy) > 3)) { continue; }
-        let nb = depth_buf[row + u32(clamp(icx + dx, 0, iw))];
-        if (nb.x == 0x7F800000u) { continue; }
-        let wt = 1.0 / f32(dx * dx + dy * dy);
-        score += select(-wt, wt, nb.y == target_oid);
-      }
-    }
-    return score > 0.0;
-  }
-  // Mode B: non-blueprint hero landmark fallback (tight OBB, never bleeds onto ground or ID'd procedural buildings).
   if (db != 0x7F800000u) {
-    if ((db & 1u) != 0u || oid != 0u) { return false; }
-    let hit_t = bitcast<f32>(db & 0xFFFFFFFEu);
-    if (hit_t >= 1e15) { return false; }
-    let wp = ro + rd * hit_t;
-    let d_xz = wp.xz - d.hover_bld_box.xy;
-    let lx = d_xz.x * d.hover_bld_rot.x + d_xz.y * d.hover_bld_rot.y;
-    let lz = -d_xz.x * d.hover_bld_rot.y + d_xz.y * d.hover_bld_rot.x;
-    let pad = d.hover_bld_rot.z;
-    if (abs(lx) > d.hover_bld_box.z + pad || abs(lz) > d.hover_bld_box.w + pad) { return false; }
-    if (d.hover_bld_y.y > d.hover_bld_y.x && (wp.y < d.hover_bld_y.x - 0.02 || wp.y > d.hover_bld_y.y + 0.04)) { return false; }
-    return true;
+    return is_traced_in_hover(cx, cy, db, oid, target_oid);
   }
-  let rh = ray_hover_obb(ro, rd, 0.04, 0.0);
-  if (rh.x < 0.5) { return false; }
-  let t_enter = rh.y;
+  // Why: Unified neighbor vote for untraced sparse pixels in BOTH Mode A and Mode B prevents
+  //      the 600 m landmark OBB from lighting up empty sky (sky neighbors vote negative).
+  if (d.hover_bld_box.z > 0.0) {
+    let ro = d.cam_o.xyz;
+    let rd = cam_ray_dir(cx, cy);
+    let extra_y = select(0.04, 0.25, target_oid > 0u);
+    let pad_min = select(0.0, 0.015, target_oid > 0u);
+    let rh = ray_hover_obb(ro, rd, extra_y, pad_min);
+    if (rh.x < 0.5) { return false; }
+  }
   let icx = i32(cx); let icy = i32(cy);
+  var score = 0.0;
   for (var dy = -2; dy <= 2; dy++) {
     let sy = u32(clamp(icy + dy, 0, ih));
     let row = sy * d.w;
     for (var dx = -2; dx <= 2; dx++) {
-      if (dx == 0 && dy == 0) { continue; }
-      if (abs(dx) + abs(dy) > 3) { continue; }
-      let nb = depth_buf[row + u32(clamp(icx + dx, 0, iw))];
+      if ((dx == 0 && dy == 0) || (abs(dx) + abs(dy) > 3)) { continue; }
+      let sx = u32(clamp(icx + dx, 0, iw));
+      let nb = depth_buf[row + sx];
       if (nb.x == 0x7F800000u) { continue; }
-      let nbt = bitcast<f32>(nb.x & 0xFFFFFFFEu);
-      if ((nb.x & 1u) != 0u) {
-        if (nbt < t_enter - 0.005) { return false; }
-      } else if (nb.y != 0u) {
-        if (nbt < t_enter - 0.005) { return false; }
-      } else if (nbt < t_enter - 0.025) {
-        return false;
-      }
+      let wt = 1.0 / f32(dx * dx + dy * dy);
+      score += select(-wt, wt, is_traced_in_hover(sx, sy, nb.x, nb.y, target_oid));
     }
   }
-  return true;
+  return score > 0.0;
 }
 @fragment fn fs(@builtin(position) p: vec4<f32>) -> @location(0) vec4<f32> {
   let px = min(u32(max(p.x, 0.0)), d.w - 1u);
@@ -1237,6 +1222,9 @@ fn in_hover_bld(qx: i32, qy: i32) -> bool {
       device.createBuffer({ size: totalPx * 16, usage: GPUBufferUsage.STORAGE }),
       device.createBuffer({ size: totalPx * 16, usage: GPUBufferUsage.STORAGE })
     ];
+    // Why: Interleaved [depth_bits, obj_id] stays within WebGPU baseline maxStorageBuffersPerShaderStage=8 (no 9th buffer).
+    // Depends on: tri_shade.mp.y stamped by src/io/proc_mesh.cpp.
+    // Used by: WGSL_COMPUTE, WGSL_SPARSE_CLEAR, WGSL_SPARSE_REPROJECT, WGSL_DISP.
     const depthBuf = [
       device.createBuffer({ size: totalPx * 8, usage: GPUBufferUsage.STORAGE }),
       device.createBuffer({ size: totalPx * 8, usage: GPUBufferUsage.STORAGE })

@@ -35,12 +35,6 @@ static rt::RoadLabelIndex g_nav_roads;
 static rt::PlaceIndex g_nav_places;
 static std::vector<uint32_t> g_nav_search_ids;
 static rt::NavDemGrid g_nav_dem;
-static std::vector<rt::ProjectedRoadLabel> g_nav_labels_tmp;
-static std::vector<float> g_nav_labels_buf;
-static std::vector<rt::ScreenSegment> g_nav_hl_tmp;
-static std::vector<float> g_nav_hl_buf;
-static std::vector<rt::TileRoadLabel> g_nav_tile_labels_tmp;
-static std::vector<float> g_nav_tile_labels_buf;
 static std::vector<rt::ScreenSegment> g_nav_tile_hl_tmp;
 static std::vector<float> g_nav_tile_hl_buf;
 static rt::StreetSignCache g_nav_sign_cache;
@@ -690,11 +684,6 @@ uint32_t rt_nav_anchor_count() {
     return static_cast<uint32_t>(g_nav_roads.anchor_count());
 }
 
-RT_EXPORT(rt_nav_line_count)
-uint32_t rt_nav_line_count() {
-    return static_cast<uint32_t>(g_nav_roads.line_count());
-}
-
 RT_EXPORT(rt_nav_name_primary_ptr)
 const char* rt_nav_name_primary_ptr(uint32_t nid) {
     const auto& ns = g_nav_roads.names();
@@ -756,88 +745,10 @@ void rt_nav_query_pose(float tx, float ty, float tz,
     }
 }
 
-RT_EXPORT(rt_nav_project_labels)
-int32_t rt_nav_project_labels(float tx, float ty, float tz,
-                              float yaw, float pitch, float dist, float fov,
-                              float alt_m,
-                              float vp_left, float vp_top, float vp_w, float vp_h,
-                              int32_t max_labels) {
-    if (!g_nav_roads.loaded() || max_labels <= 0) {
-        g_nav_labels_buf.clear();
-        return 0;
-    }
-    rt::OrbitCamera cam{};
-    cam.target = {tx, ty, tz};
-    cam.yaw = yaw;
-    cam.pitch = pitch;
-    cam.distance = dist;
-    cam.fov_deg = fov;
-    rt::NavViewport vp{};
-    vp.left = vp_left;
-    vp.top = vp_top;
-    vp.width = vp_w;
-    vp.height = vp_h;
-    vp.min_sep_x = 118.0f;
-    vp.min_sep_y = 28.0f;
-    vp.max_labels = static_cast<size_t>(max_labels);
-    const rt::NavGroundSampler ground{nullptr, &g_nav_dem};
-    g_nav_roads.project_road_labels(cam, alt_m, vp, ground, g_nav_labels_tmp);
-    g_nav_labels_buf.resize(g_nav_labels_tmp.size() * 5u);
-    constexpr float kRadToDeg = 180.0f / 3.14159265358979323846f;
-    for (size_t i = 0u; i < g_nav_labels_tmp.size(); ++i) {
-        const auto& l = g_nav_labels_tmp[i];
-        g_nav_labels_buf[i * 5u + 0u] = static_cast<float>(l.name_idx);
-        g_nav_labels_buf[i * 5u + 1u] = static_cast<float>(l.hw_class);
-        g_nav_labels_buf[i * 5u + 2u] = l.sx;
-        g_nav_labels_buf[i * 5u + 3u] = l.sy;
-        g_nav_labels_buf[i * 5u + 4u] = l.angle_rad * kRadToDeg;
-    }
-    return static_cast<int32_t>(g_nav_labels_tmp.size());
-}
-
-RT_EXPORT(rt_nav_labels_ptr)
-const float* rt_nav_labels_ptr() {
-    return g_nav_labels_buf.empty() ? nullptr : g_nav_labels_buf.data();
-}
-
-RT_EXPORT(rt_nav_project_highlight)
-int32_t rt_nav_project_highlight(uint32_t nid,
-                                 float tx, float ty, float tz,
-                                 float yaw, float pitch, float dist, float fov,
-                                 float vp_left, float vp_top, float vp_w, float vp_h) {
-    if (!g_nav_roads.loaded()) {
-        g_nav_hl_buf.clear();
-        return 0;
-    }
-    rt::OrbitCamera cam{};
-    cam.target = {tx, ty, tz};
-    cam.yaw = yaw;
-    cam.pitch = pitch;
-    cam.distance = dist;
-    cam.fov_deg = fov;
-    rt::NavViewport vp{};
-    vp.left = vp_left;
-    vp.top = vp_top;
-    vp.width = vp_w;
-    vp.height = vp_h;
-    const rt::NavGroundSampler ground{nullptr, &g_nav_dem};
-    g_nav_roads.project_road_highlight(nid, cam, vp, ground, g_nav_hl_tmp);
-    g_nav_hl_buf.resize(g_nav_hl_tmp.size() * 4u);
-    for (size_t i = 0u; i < g_nav_hl_tmp.size(); ++i) {
-        const auto& s = g_nav_hl_tmp[i];
-        g_nav_hl_buf[i * 4u + 0u] = s.x0;
-        g_nav_hl_buf[i * 4u + 1u] = s.y0;
-        g_nav_hl_buf[i * 4u + 2u] = s.x1;
-        g_nav_hl_buf[i * 4u + 3u] = s.y1;
-    }
-    return static_cast<int32_t>(g_nav_hl_tmp.size());
-}
-
-RT_EXPORT(rt_nav_hl_ptr)
-const float* rt_nav_hl_ptr() {
-    return g_nav_hl_buf.empty() ? nullptr : g_nav_hl_buf.data();
-}
-
+// Why: Single source of truth for Web ray picking; returns primary hit world pos, material class,
+//      building obj_id (0 for non-buildings/instanced props), and is_inst flag.
+// Depends on: Scene::raycast_primary (src/scene/scene.cpp).
+// Used by: web/src/wasm_bridge.js (pickRay).
 RT_EXPORT(rt_scene_pick_ray)
 int32_t rt_scene_pick_ray(int32_t handle,
                           float sx, float sy,
@@ -882,62 +793,6 @@ int32_t rt_scene_pick_ray(int32_t handle,
         out7[6] = rh.is_inst ? 1.0f : 0.0f;
     }
     return is_ground ? 1 : 2;
-}
-
-RT_EXPORT(rt_nav_pick_road_xz)
-int32_t rt_nav_pick_road_xz(float wx, float wz, float hit_t) {
-    if (!g_nav_roads.loaded()) return -1;
-    const uint32_t nid = g_nav_roads.pick_road_at_world_xz(wx, wz, hit_t);
-    return (nid == UINT32_MAX) ? -1 : static_cast<int32_t>(nid);
-}
-
-RT_EXPORT(rt_nav_pick_road)
-int32_t rt_nav_pick_road(float sx, float sy,
-                         float tx, float ty, float tz,
-                         float yaw, float pitch, float dist, float fov,
-                         float vp_left, float vp_top, float vp_w, float vp_h) {
-    if (!g_nav_roads.loaded()) return -1;
-    rt::OrbitCamera cam{};
-    cam.target = {tx, ty, tz};
-    cam.yaw = yaw;
-    cam.pitch = pitch;
-    cam.distance = dist;
-    cam.fov_deg = fov;
-    rt::NavViewport vp{};
-    vp.left = vp_left;
-    vp.top = vp_top;
-    vp.width = vp_w;
-    vp.height = vp_h;
-    const rt::NavGroundSampler ground{nullptr, &g_nav_dem};
-    const uint32_t nid = g_nav_roads.pick_road_at_screen_pos(sx, sy, cam, vp, ground);
-    return (nid == UINT32_MAX) ? -1 : static_cast<int32_t>(nid);
-}
-
-RT_EXPORT(rt_nav_tile_labels)
-int32_t rt_nav_tile_labels(float wx0, float wz0, float wx1, float wz1,
-                           int32_t tex_res, float cam_rx, float cam_rz, int32_t max_labels) {
-    if (!g_nav_roads.loaded() || max_labels <= 0) {
-        g_nav_tile_labels_buf.clear();
-        return 0;
-    }
-    g_nav_roads.query_tile_road_labels(wx0, wz0, wx1, wz1, tex_res, cam_rx, cam_rz,
-                                       static_cast<size_t>(max_labels), g_nav_tile_labels_tmp);
-    g_nav_tile_labels_buf.resize(g_nav_tile_labels_tmp.size() * 6u);
-    for (size_t i = 0u; i < g_nav_tile_labels_tmp.size(); ++i) {
-        const auto& l = g_nav_tile_labels_tmp[i];
-        g_nav_tile_labels_buf[i * 6u + 0u] = static_cast<float>(l.name_idx);
-        g_nav_tile_labels_buf[i * 6u + 1u] = static_cast<float>(l.hw_class);
-        g_nav_tile_labels_buf[i * 6u + 2u] = l.px;
-        g_nav_tile_labels_buf[i * 6u + 3u] = l.py;
-        g_nav_tile_labels_buf[i * 6u + 4u] = l.angle_rad;
-        g_nav_tile_labels_buf[i * 6u + 5u] = l.font_px;
-    }
-    return static_cast<int32_t>(g_nav_tile_labels_tmp.size());
-}
-
-RT_EXPORT(rt_nav_tile_labels_ptr)
-const float* rt_nav_tile_labels_ptr() {
-    return g_nav_tile_labels_buf.empty() ? nullptr : g_nav_tile_labels_buf.data();
 }
 
 RT_EXPORT(rt_nav_tile_highlight)
@@ -1028,11 +883,6 @@ int32_t rt_nav_load_places(const uint8_t* ptr, uint32_t len) {
     return static_cast<int32_t>(g_nav_places.count());
 }
 
-RT_EXPORT(rt_nav_place_count)
-uint32_t rt_nav_place_count() {
-    return static_cast<uint32_t>(g_nav_places.count());
-}
-
 RT_EXPORT(rt_nav_pick_place_xz)
 int32_t rt_nav_pick_place_xz(float wx, float wz, float max_dist_w) {
     if (!g_nav_places.loaded()) return -1;
@@ -1073,6 +923,9 @@ int32_t rt_nav_place_center(uint32_t id, float* out3) {
     return 1;
 }
 
+// Why: O(1) lookup of a hovered building's oriented bounding box from its exact obj_id (avoids linear polygon scan).
+// Depends on: rt::get_blueprint_building_obb (src/ui/nav_overlay.cpp).
+// Used by: web/src/wasm_bridge.js (pickRay).
 RT_EXPORT(rt_scene_building_obb_by_id)
 int32_t rt_scene_building_obb_by_id(int32_t handle, uint32_t obj_id, float* out8) {
     if (!out8 || obj_id == 0u) return 0;
@@ -1081,14 +934,9 @@ int32_t rt_scene_building_obb_by_id(int32_t handle, uint32_t obj_id, float* out8
     return rt::get_blueprint_building_obb(&slot->scene, obj_id, out8) ? 1 : 0;
 }
 
-RT_EXPORT(rt_scene_pick_building_obb)
-int32_t rt_scene_pick_building_obb(int32_t handle, float hit_x, float hit_z, float* out8) {
-    if (!out8) return 0;
-    const WasmSceneSlot* slot = get_scene_slot(handle);
-    if (!slot) return 0;
-    return rt::find_blueprint_building_obb(&slot->scene, hit_x, hit_z, out8) ? 1 : 0;
-}
-
+// Why: Single-source-of-truth hover-pick classifier shared with C++ desktop (src/main.cpp).
+// Depends on: rt::resolve_hover_pick (src/ui/nav_overlay.cpp), g_nav_roads, g_nav_places.
+// Used by: web/src/overlay.js (rtPickRoadAtClientPos).
 RT_EXPORT(rt_nav_resolve_hover_pick)
 int32_t rt_nav_resolve_hover_pick(int32_t hit, int32_t is_ground, int32_t is_inst,
                                   uint32_t obj_id, float hit_x, float hit_z, float hit_t,
@@ -1106,14 +954,6 @@ int32_t rt_nav_resolve_hover_pick(int32_t hit, int32_t is_ground, int32_t is_ins
         for (int i = 0; i < 8; ++i) out13[5 + i] = hp.obb[i];
     }
     return (hp.road_nid != UINT32_MAX || hp.place_id != UINT32_MAX) ? 1 : 0;
-}
-
-RT_EXPORT(rt_nav_place_obb)
-int32_t rt_nav_place_obb(int32_t handle, uint32_t place_id, float hit_x, float hit_z, float* out8) {
-    if (!out8 || !g_nav_places.loaded()) return 0;
-    const WasmSceneSlot* slot = (handle > 0) ? get_scene_slot(handle) : nullptr;
-    const rt::Scene* sc = slot ? &slot->scene : nullptr;
-    return rt::resolve_hover_building_obb(sc, g_nav_places, place_id, hit_x, hit_z, out8) ? 1 : 0;
 }
 
 RT_EXPORT(rt_nav_search_places)

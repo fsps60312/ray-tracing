@@ -51,6 +51,9 @@ struct alignas(16) GpuTriangle {
     Vec4 n0_v1;   // xyz = n0, w = v1
     Vec4 n1_u2;   // xyz = n1, w = u2
     Vec4 n2_v2;   // xyz = n2, w = v2
+    // Why: Stores per-building ID in unused padding float with 0 B struct growth so hover highlight never spills onto props/neighbors.
+    // Depends on: src/io/proc_mesh.cpp (generate_proc_building stamps i+1; terrain/sweeps/instanced props stay 0).
+    // Used by: src/scene/scene.cpp (raycast_primary), src/tracer/shader_sources.h, web/src/backend_webgpu.js.
     Vec4 mat_pad; // x = float(material_index), y = float(obj_id) (0=non-building, 1..N=building id), zw = unused
 };
 static_assert(std::is_trivially_copyable_v<GpuTriangle>);
@@ -156,6 +159,9 @@ struct LodStats {
     size_t inst_culled = 0;
 };
 
+// Why: Primary hit metadata distinguishing static procedural buildings (obj_id > 0) from instanced props (is_inst = true).
+// Depends on: GpuTriangle::mat_pad.y stamped in src/io/proc_mesh.cpp.
+// Used by: src/main.cpp, src/wasm/wasm_api.cpp (rt_scene_pick_ray), tests/test_cpu_tracer.cpp.
 struct SceneRayHit {
     bool hit = false;
     bool is_tri = false;
@@ -230,6 +236,9 @@ struct Scene {
     std::array<GroundDetailRing, kDetailRingCount> detail_rings{};
     std::array<SurfaceDecalRing, kDetailRingCount> decal_rings{};
     bool decals_enabled = false;
+    // Why: Active building hover highlight state (display-shader only; zero path-tracer accumulation reset).
+    // Depends on: rt::resolve_hover_pick (src/ui/nav_overlay.cpp) in src/main.cpp.
+    // Used by: src/tracer/gpu_tracer.cpp -> src/gfx/gfx_gl.cpp -> src/tracer/shader_sources.h.
     Vec4 hover_bld_box{0.0f, 0.0f, 0.0f, 0.0f}; // cx, cz, hx, hz in world units
     Vec4 hover_bld_rot{1.0f, 0.0f, 0.010f, 0.0f}; // cos_a, sin_a, pad, unused
     Vec4 hover_bld_y{0.0f, 0.0f, 0.0f, 0.0f};     // y_base, y_top (y_top <= y_base => unconstrained Y)
