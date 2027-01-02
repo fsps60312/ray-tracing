@@ -844,8 +844,11 @@ int32_t rt_scene_pick_ray(int32_t handle,
                           float tx, float ty, float tz,
                           float yaw, float pitch, float dist, float fov,
                           float vp_left, float vp_top, float vp_w, float vp_h,
-                          float* out5) {
-    if (out5) { out5[0] = 0.0f; out5[1] = 0.0f; out5[2] = 0.0f; out5[3] = 0.0f; out5[4] = 0.0f; }
+                          float* out7) {
+    if (out7) {
+        out7[0] = 0.0f; out7[1] = 0.0f; out7[2] = 0.0f; out7[3] = 0.0f;
+        out7[4] = 0.0f; out7[5] = 0.0f; out7[6] = 0.0f;
+    }
     auto* slot = get_scene_slot(handle);
     if (!slot || vp_w <= 1.0f || vp_h <= 1.0f) return 0;
     const float u = (sx - vp_left) / vp_w;
@@ -869,12 +872,14 @@ int32_t rt_scene_pick_ray(int32_t handle,
         return 0;
     }
     const bool is_ground = (slot->scene.ground_mat_index < 0 || rh.mat_idx == slot->scene.ground_mat_index);
-    if (out5) {
-        out5[0] = is_ground ? 1.0f : -1.0f;
-        out5[1] = rh.pos.x;
-        out5[2] = rh.pos.y;
-        out5[3] = rh.pos.z;
-        out5[4] = rh.t;
+    if (out7) {
+        out7[0] = is_ground ? 1.0f : -1.0f;
+        out7[1] = rh.pos.x;
+        out7[2] = rh.pos.y;
+        out7[3] = rh.pos.z;
+        out7[4] = rh.t;
+        out7[5] = static_cast<float>(rh.obj_id);
+        out7[6] = rh.is_inst ? 1.0f : 0.0f;
     }
     return is_ground ? 1 : 2;
 }
@@ -1068,12 +1073,39 @@ int32_t rt_nav_place_center(uint32_t id, float* out3) {
     return 1;
 }
 
+RT_EXPORT(rt_scene_building_obb_by_id)
+int32_t rt_scene_building_obb_by_id(int32_t handle, uint32_t obj_id, float* out8) {
+    if (!out8 || obj_id == 0u) return 0;
+    const WasmSceneSlot* slot = get_scene_slot(handle);
+    if (!slot) return 0;
+    return rt::get_blueprint_building_obb(&slot->scene, obj_id, out8) ? 1 : 0;
+}
+
 RT_EXPORT(rt_scene_pick_building_obb)
 int32_t rt_scene_pick_building_obb(int32_t handle, float hit_x, float hit_z, float* out8) {
     if (!out8) return 0;
     const WasmSceneSlot* slot = get_scene_slot(handle);
     if (!slot) return 0;
     return rt::find_blueprint_building_obb(&slot->scene, hit_x, hit_z, out8) ? 1 : 0;
+}
+
+RT_EXPORT(rt_nav_resolve_hover_pick)
+int32_t rt_nav_resolve_hover_pick(int32_t hit, int32_t is_ground, int32_t is_inst,
+                                  uint32_t obj_id, float hit_x, float hit_z, float hit_t,
+                                  const float* opt_obb8, float* out13) {
+    const rt::HoverPickResult hp = rt::resolve_hover_pick(
+        hit != 0, is_ground != 0, is_inst != 0, obj_id, hit_x, hit_z, hit_t, opt_obb8,
+        g_nav_roads.loaded() ? &g_nav_roads : nullptr,
+        g_nav_places.loaded() ? &g_nav_places : nullptr);
+    if (out13) {
+        out13[0] = (hp.road_nid == UINT32_MAX) ? -1.0f : static_cast<float>(hp.road_nid);
+        out13[1] = (hp.place_id == UINT32_MAX) ? -1.0f : static_cast<float>(hp.place_id);
+        out13[2] = hp.bld_enabled ? 1.0f : 0.0f;
+        out13[3] = static_cast<float>(hp.bld_obj_id);
+        out13[4] = hp.pad;
+        for (int i = 0; i < 8; ++i) out13[5 + i] = hp.obb[i];
+    }
+    return (hp.road_nid != UINT32_MAX || hp.place_id != UINT32_MAX) ? 1 : 0;
 }
 
 RT_EXPORT(rt_nav_place_obb)

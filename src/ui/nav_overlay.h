@@ -292,6 +292,10 @@ private:
 // Shared C++23 & Wasm SSOT: resolves the 3D oriented bounding box
 // (cx, cz, hx, hz, cos_a, sin_a, y_base, y_top) of a hovered building/place
 // for flicker-free, zero-reset 3D silhouette highlighting.
+bool get_blueprint_building_obb(const Scene* scene,
+                                uint32_t obj_id,
+                                float out8[8]) noexcept;
+
 bool find_blueprint_building_obb(const Scene* scene,
                                  float hit_x,
                                  float hit_z,
@@ -303,6 +307,27 @@ bool resolve_hover_building_obb(const Scene* scene,
                                 float hit_x,
                                 float hit_z,
                                 float out8[8]) noexcept;
+
+// Single-source-of-truth hover picking shared by C++ desktop and Web/Wasm.
+struct HoverPickResult {
+    uint32_t road_nid = UINT32_MAX;
+    uint32_t place_id = UINT32_MAX;
+    uint32_t bld_obj_id = 0u;
+    bool bld_enabled = false;
+    float obb[8]{};
+    float pad = 0.015f;
+};
+
+HoverPickResult resolve_hover_pick(bool hit,
+                                   bool is_ground,
+                                   bool is_inst,
+                                   uint32_t obj_id,
+                                   float hit_x,
+                                   float hit_z,
+                                   float hit_t,
+                                   const float* opt_obb8,
+                                   const RoadLabelIndex* roads,
+                                   const PlaceIndex* places) noexcept;
 
 #if !defined(RT_NAV_NO_UI) && !defined(__wasm__)
 bool update_road_texture_overlay(Scene& scene,

@@ -51,7 +51,7 @@ struct alignas(16) GpuTriangle {
     Vec4 n0_v1;   // xyz = n0, w = v1
     Vec4 n1_u2;   // xyz = n1, w = u2
     Vec4 n2_v2;   // xyz = n2, w = v2
-    Vec4 mat_pad; // x = float(material_index), yzw = unused
+    Vec4 mat_pad; // x = float(material_index), y = float(obj_id) (0=non-building, 1..N=building id), zw = unused
 };
 static_assert(std::is_trivially_copyable_v<GpuTriangle>);
 static_assert(std::is_standard_layout_v<GpuTriangle>);
@@ -159,10 +159,12 @@ struct LodStats {
 struct SceneRayHit {
     bool hit = false;
     bool is_tri = false;
+    bool is_inst = false;
     float t = 1e30f;
     Vec3 pos{};
     Vec3 normal{0.0f, 1.0f, 0.0f};
     int mat_idx = -1;
+    uint32_t obj_id = 0u;
 };
 
 struct Scene {
@@ -232,6 +234,7 @@ struct Scene {
     Vec4 hover_bld_rot{1.0f, 0.0f, 0.010f, 0.0f}; // cos_a, sin_a, pad, unused
     Vec4 hover_bld_y{0.0f, 0.0f, 0.0f, 0.0f};     // y_base, y_top (y_top <= y_base => unconstrained Y)
     bool hover_bld_enabled = false;
+    uint32_t hover_bld_obj_id = 0u;
     int detail_mat_index = -1;
     int detail_lod_tier = -1;     // finest active ring 0..2, or 3 = global-only
     int detail_res_current = 0;   // resolution of finest active ring

@@ -1929,6 +1929,15 @@ static bool write_proc_building_obb(const ProcBuildingDesc& b, float out8[8]) no
     return true;
 }
 
+bool get_blueprint_building_obb(const Scene* scene,
+                                uint32_t obj_id,
+                                float out8[8]) noexcept {
+    if (!out8 || scene == nullptr || scene->blueprint == nullptr || obj_id == 0u) return false;
+    const size_t bi = static_cast<size_t>(obj_id - 1u);
+    if (bi >= scene->blueprint->buildings.size()) return false;
+    return write_proc_building_obb(scene->blueprint->buildings[bi], out8);
+}
+
 bool find_blueprint_building_obb(const Scene* scene,
                                  float hit_x,
                                  float hit_z,
@@ -1974,6 +1983,53 @@ bool resolve_hover_building_obb(const Scene* scene,
     out8[6] = 0.0f;
     out8[7] = 0.0f;
     return true;
+}
+
+HoverPickResult resolve_hover_pick(bool hit,
+                                   bool is_ground,
+                                   bool is_inst,
+                                   uint32_t obj_id,
+                                   float hit_x,
+                                   float hit_z,
+                                   float hit_t,
+                                   const float* opt_obb8,
+                                   const RoadLabelIndex* roads,
+                                   const PlaceIndex* places) noexcept {
+    HoverPickResult res{};
+    if (!hit) return res;
+    if (is_ground) {
+        if (roads != nullptr && roads->loaded()) {
+            res.road_nid = roads->pick_road_at_world_xz(hit_x, hit_z, hit_t);
+        }
+        return res;
+    }
+    if (is_inst || places == nullptr || !places->loaded()) return res;
+
+    if (obj_id > 0u) {
+        // Standalone procedural building hit: exact per-building ID highlighting.
+        uint32_t pid = places->pick_at_world_xz(hit_x, hit_z, 0.06f);
+        if (pid == UINT32_MAX && opt_obb8 != nullptr) {
+            pid = places->pick_at_world_xz(opt_obb8[0], opt_obb8[1], 0.04f);
+        }
+        if (pid == UINT32_MAX) return res;
+        res.place_id = pid;
+        res.bld_obj_id = obj_id;
+        res.bld_enabled = true;
+        res.pad = 0.015f;
+        if (opt_obb8 != nullptr) {
+            for (int i = 0; i < 8; ++i) res.obb[i] = opt_obb8[i];
+        }
+        return res;
+    }
+
+    // Static non-blueprint mesh (e.g., hero landmark): strict inside-footprint pick.
+    const uint32_t pid = places->pick_at_world_xz(hit_x, hit_z, 0.001f);
+    if (pid == UINT32_MAX) return res;
+    res.place_id = pid;
+    res.bld_obj_id = 0u;
+    res.pad = 0.002f;
+    res.bld_enabled = resolve_hover_building_obb(nullptr, *places, pid, hit_x, hit_z, res.obb);
+    return res;
 }
 
 #if !defined(RT_NAV_NO_UI) && !defined(__wasm__)

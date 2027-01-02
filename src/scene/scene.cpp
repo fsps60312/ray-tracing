@@ -683,10 +683,12 @@ SceneRayHit Scene::raycast_primary(const Vec3& ro, const Vec3& rd,
                                        : triangles[static_cast<size_t>(best_tri)].mat_pad;
         res.hit = true;
         res.is_tri = true;
+        res.is_inst = best_is_inst;
         res.t = best_t;
         res.pos = ro + rd * best_t;
         res.normal = n;
         res.mat_idx = (best_is_inst && best_mat_ov >= 0) ? best_mat_ov : static_cast<int>(mat_p.x + 0.5f);
+        res.obj_id = (!best_is_inst && mat_p.y > 0.5f) ? static_cast<uint32_t>(mat_p.y + 0.5f) : 0u;
     } else if (best_sphere >= 0) {
         const Vec3 hit_p = ro + rd * best_t;
         Vec3 n = normalize(hit_p - spheres[static_cast<size_t>(best_sphere)].center_radius.xyz());

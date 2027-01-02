@@ -1278,6 +1278,123 @@ int main() {
         }
     }
 
+    // 25. Exact per-building obj_id stamping, raycast isolation from instanced props, and O(1) OBB lookup
+    {
+        auto make_bld = [](float x0, float x1, float z0, float z1, float y_top) {
+            rt::ProcBuildingDesc b{};
+            b.y_base = 0.0f;
+            b.y_top = y_top;
+            b.wall_mat = 0;
+            b.roof_mat = 0;
+            b.flags = 1u;
+            b.poly_xz = {{x0, z0}, {x1, z0}, {x1, z1}, {x0, z1}};
+            rt::compute_building_obb_and_center(b);
+            return b;
+        };
+        const rt::ProcBuildingDesc b1 = make_bld(-0.20f, 0.20f, -0.20f, 0.20f, 0.40f);
+        for (int lod = 0; lod <= 2; ++lod) {
+            std::vector<rt::GpuTriangle> tris;
+            rt::generate_proc_building(tris, b1, lod, 42u);
+            require(!tris.empty(), "generate_proc_building emits triangles");
+            for (const auto& t : tris) {
+                require(static_cast<uint32_t>(t.mat_pad.y + 0.5f) == 42u,
+                        "generate_proc_building stamps obj_id at all LODs");
+            }
+        }
+
+        rt::Scene sc;
+        sc.materials.resize(1);
+        sc.materials[0].albedo_type = {0.7f, 0.7f, 0.7f, 0.0f};
+        sc.blueprint = std::make_shared<rt::SceneBlueprint>();
+        sc.blueprint->buildings.push_back(b1);
+        sc.blueprint->buildings.push_back(make_bld(0.24f, 0.64f, -0.20f, 0.20f, 0.35f));
+
+        // Place an instanced prop (e.g. shrub/planter) directly in front of building 1 at z = 0.28
+        rt::Scene::BlasMesh prop{};
+        const rt::Vec3 p0{-0.08f, 0.0f, -0.05f}, p1{0.08f, 0.0f, -0.05f}, p2{0.08f, 0.16f, -0.05f}, p3{-0.08f, 0.16f, -0.05f};
+        const rt::Vec3 e1a = p1 - p0, e2a = p2 - p0, na = rt::normalize(rt::cross(e1a, e2a));
+        const rt::Vec3 e1b = p2 - p0, e2b = p3 - p0, nb = rt::normalize(rt::cross(e1b, e2b));
+        prop.triangles.push_back({{p0.x, p0.y, p0.z, 0.0f}, {e1a.x, e1a.y, e1a.z, 0.0f}, {e2a.x, e2a.y, e2a.z, 0.0f},
+                                  {na.x, na.y, na.z, 0.0f}, {na.x, na.y, na.z, 0.0f}, {na.x, na.y, na.z, 0.0f},
+                                  {0.0f, 99.0f, 0.0f, 0.0f}}); // even if BLAS mat_pad.y were nonzero, instanced MUST report obj_id=0
+        prop.triangles.push_back({{p0.x, p0.y, p0.z, 0.0f}, {e1b.x, e1b.y, e1b.z, 0.0f}, {e2b.x, e2b.y, e2b.z, 0.0f},
+                                  {nb.x, nb.y, nb.z, 0.0f}, {nb.x, nb.y, nb.z, 0.0f}, {nb.x, nb.y, nb.z, 0.0f},
+                                  {0.0f, 99.0f, 0.0f, 0.0f}});
+        prop.bmin = {-0.08f, 0.0f, -0.06f};
+        prop.bmax = {0.08f, 0.16f, 0.06f};
+        sc.blueprint->base_blas_meshes.push_back(prop);
+        sc.blueprint->prop_instances.push_back({0, {0.0f, 0.0f, 0.28f}, 1.0f, 0.0f, -1});
+
+        sc.camera.target = {0.0f, 0.15f, 0.0f};
+        sc.camera.yaw = 0.0f;
+        sc.camera.pitch = 0.0f;
+        sc.camera.distance = 2.0f;
+        sc.rebuild_adaptive_lod(200000);
+
+        auto verify_ray_ids = [&](const char* mode) {
+            const auto h_b1 = sc.raycast_primary({0.0f, 0.30f, 1.0f}, {0.0f, 0.0f, -1.0f});
+            require(h_b1.hit && h_b1.is_tri && !h_b1.is_inst && h_b1.obj_id == 1u, mode);
+            const auto h_b2 = sc.raycast_primary({0.44f, 0.20f, 1.0f}, {0.0f, 0.0f, -1.0f});
+            require(h_b2.hit && h_b2.is_tri && !h_b2.is_inst && h_b2.obj_id == 2u, mode);
+            const auto h_prop = sc.raycast_primary({0.0f, 0.08f, 1.0f}, {0.0f, 0.0f, -1.0f});
+            require(h_prop.hit && h_prop.is_tri && h_prop.is_inst && h_prop.obj_id == 0u, mode);
+        };
+        verify_ray_ids("interleaved raycast obj_id isolation");
+
+        sc.tri_geom_cache.resize(sc.triangles.size());
+        sc.tri_shade_cache.resize(sc.triangles.size());
+        for (size_t i = 0u; i < sc.triangles.size(); ++i) {
+            const auto& t = sc.triangles[i];
+            sc.tri_geom_cache[i] = {t.v0_u0, t.e1_v0, t.e2_u1};
+            sc.tri_shade_cache[i] = {t.n0_v1, t.n1_u2, t.n2_v2, t.mat_pad};
+        }
+        sc.triangles.clear();
+        verify_ray_ids("split tri_geom_cache/tri_shade_cache raycast obj_id isolation");
+
+        float obb8[8]{};
+        require(!rt::get_blueprint_building_obb(&sc, 0u, obb8), "obj_id 0 returns false");
+        require(!rt::get_blueprint_building_obb(&sc, 99u, obb8), "out-of-range obj_id returns false");
+        require(rt::get_blueprint_building_obb(&sc, 2u, obb8) &&
+                    std::fabs(obb8[0] - 0.44f) < 1e-3f &&
+                    std::fabs(obb8[1] - 0.0f) < 1e-3f &&
+                    std::fabs(obb8[7] - 0.35f) < 1e-3f,
+                "get_blueprint_building_obb returns exact OBB for obj_id 2");
+
+        // Verify SSOT resolve_hover_pick() across all 4 cases (miss, ground, prop, building, landmark)
+        rt::RoadLabelIndex mock_roads;
+        rt::PlaceIndex places;
+        if (places.load_default_taipei()) {
+            std::vector<uint32_t> lm_hits;
+            require(places.search("Taipei 101", lm_hits, 2u) > 0u, "find Taipei 101 for resolve_hover_pick");
+            float lcx = 0.0f, lcz = 0.0f, lcr = 0.0f;
+            require(places.center_of(lm_hits[0], lcx, lcz, lcr), "Taipei 101 center valid");
+
+            const auto r_miss = rt::resolve_hover_pick(false, false, false, 0u, lcx, lcz, 1.0f, nullptr, &mock_roads, &places);
+            require(!r_miss.bld_enabled && r_miss.place_id == UINT32_MAX && r_miss.road_nid == UINT32_MAX,
+                    "resolve_hover_pick miss clears all");
+
+            const auto r_inst = rt::resolve_hover_pick(true, false, true, 0u, lcx, lcz, 1.0f, nullptr, &mock_roads, &places);
+            require(!r_inst.bld_enabled && r_inst.place_id == UINT32_MAX,
+                    "resolve_hover_pick ignores instanced props");
+
+            const auto r_gnd = rt::resolve_hover_pick(true, true, false, 0u, lcx, lcz, 1.0f, nullptr, &mock_roads, &places);
+            require(!r_gnd.bld_enabled && r_gnd.place_id == UINT32_MAX,
+                    "resolve_hover_pick ground never highlights building");
+
+            const float mock_obb[8]{lcx, lcz, 0.2f, 0.2f, 1.0f, 0.0f, 0.0f, 0.5f};
+            const auto r_bld = rt::resolve_hover_pick(true, false, false, 77u, lcx, lcz, 1.0f, mock_obb, &mock_roads, &places);
+            require(r_bld.bld_enabled && r_bld.bld_obj_id == 77u && r_bld.place_id != UINT32_MAX &&
+                        std::fabs(r_bld.pad - 0.015f) < 1e-5f,
+                    "resolve_hover_pick standalone building uses exact obj_id");
+
+            const auto r_lm = rt::resolve_hover_pick(true, false, false, 0u, lcx, lcz, 1.0f, nullptr, &mock_roads, &places);
+            require(r_lm.bld_enabled && r_lm.bld_obj_id == 0u && r_lm.place_id != UINT32_MAX &&
+                        std::fabs(r_lm.pad - 0.002f) < 1e-5f,
+                    "resolve_hover_pick static landmark uses tight fallback");
+        }
+        std::printf("[test] Building obj_id isolation, O(1) OBB lookup & resolve_hover_pick OK\n");
+    }
+
     std::printf("ALL TESTS PASSED\n");
     return 0;
 }

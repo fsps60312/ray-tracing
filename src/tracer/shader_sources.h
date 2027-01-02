@@ -466,9 +466,11 @@ bool is_occluded(vec3 ro, vec3 rd) {
 }
 float g_first_hit_t = 1e20;
 bool g_first_hit_is_decal = false;
+uint g_first_hit_obj_id = 0u;
 vec3 trace_ray(vec3 ro, vec3 rd, inout uint rng) {
     g_first_hit_t = 1e20;
     g_first_hit_is_decal = false;
+    g_first_hit_obj_id = 0u;
     vec3 throughput = vec3(1.0);
     vec3 radiance = vec3(0.0);
     bool allow_sun_disc = true;
@@ -487,6 +489,7 @@ vec3 trace_ray(vec3 ro, vec3 rd, inout uint rng) {
         float best_cy = 1.0;
         float best_sy = 0.0;
         int best_mat_ov = -1;
+        uint hit_obj_id = 0u;
         vec3 hit_pos = vec3(0.0);
         vec3 hit_n = vec3(0.0, 1.0, 0.0);
         vec2 hit_uv = vec2(0.0);
@@ -772,6 +775,7 @@ vec3 trace_ray(vec3 ro, vec3 rd, inout uint rng) {
             }
             out_n = normalize(out_n);
             hit_idx = (best_is_inst && best_mat_ov >= 0) ? best_mat_ov : int(mat_p.x + 0.5);
+            hit_obj_id = (!best_is_inst && mat_p.y > 0.5) ? uint(mat_p.y + 0.5) : 0u;
             hit_pos = ro + rd * best_t;
             front = dot(rd, out_n) < 0.0;
             hit_n = front ? out_n : -out_n;
@@ -783,6 +787,7 @@ vec3 trace_ray(vec3 ro, vec3 rd, inout uint rng) {
         if (bounce == 0) {
             g_first_hit_t = (best_t < 1e29) ? best_t : 1e20;
             g_first_hit_is_decal = is_tri && u_detail_mat >= 0 && hit_idx == u_detail_mat && best_t < 1e15;
+            g_first_hit_obj_id = (is_tri && best_t < 1e15) ? hit_obj_id : 0u;
         }
 
         if (hit_idx < 0) {
@@ -1060,6 +1065,7 @@ layout(std430, binding = 6) writeonly buffer SparseAccumBuf {
     uint accum_px[];
 };
 layout(r32ui, binding = 0) writeonly uniform uimage2D u_depth;
+layout(r32ui, binding = 1) writeonly uniform uimage2D u_obj_id;
 uniform int u_width;
 uniform int u_height;
 void main() {
@@ -1071,6 +1077,7 @@ void main() {
     accum_px[base + 2u] = 0u;
     accum_px[base + 3u] = 0u;
     imageStore(u_depth, px, uvec4(0x7F800000u, 0u, 0u, 0u));
+    imageStore(u_obj_id, px, uvec4(0u, 0u, 0u, 0u));
 }
 )";
 }
@@ -1085,7 +1092,9 @@ layout(std430, binding = 7) buffer CurAccumBuf {
     uint cur_accum[];
 };
 uniform usampler2D u_prev_depth;
+uniform usampler2D u_prev_obj_id;
 layout(r32ui, binding = 0) uniform uimage2D u_cur_depth;
+layout(r32ui, binding = 1) writeonly uniform uimage2D u_cur_obj_id;
 uniform int u_width;
 uniform int u_height;
 uniform int u_frame_seed;
@@ -1118,6 +1127,7 @@ void main() {
 
     uint d_bits = texelFetch(u_prev_depth, prev_px, 0).r;
     if (d_bits == 0x7F800000u) return;
+    uint prev_oid = texelFetch(u_prev_obj_id, prev_px, 0).r;
     bool is_decal = (d_bits & 1u) != 0u;
     float d = uintBitsToFloat(d_bits & 0xFFFFFFFEu);
 
@@ -1162,7 +1172,9 @@ void main() {
     uint new_d_bits = (is_sky ? floatBitsToUint(1e20) : floatBitsToUint(new_d)) & 0xFFFFFFFEu;
     if (is_decal && !is_sky) new_d_bits |= 1u;
     uint old_d_bits = imageAtomicMin(u_cur_depth, new_px, new_d_bits);
-    if (new_d_bits > old_d_bits || !keep_color) return;
+    if (new_d_bits > old_d_bits) return;
+    imageStore(u_cur_obj_id, new_px, uvec4(prev_oid, 0u, 0u, 0u));
+    if (!keep_color) return;
 
     float inv_cnt = 1.0 / float(cnt);
     uint nr = uint(float(pv.x) * inv_cnt + 0.5);
@@ -1183,6 +1195,7 @@ void main() {
     s += "#version 430 core\n"
          "layout(local_size_x = 8, local_size_y = 8) in;\n"
          "layout(r32ui, binding = 0) uniform uimage2D u_depth_out;\n"
+         "layout(r32ui, binding = 1) writeonly uniform uimage2D u_obj_id_out;\n"
          "layout(std430, binding = 6) buffer SparseAccumBuf {\n"
          "    uint accum_px[];\n"
          "};\n"
@@ -1210,7 +1223,10 @@ void main() {
                      ivec2(0), ivec2(u_width - 1, u_height - 1));
     uint d_packed = (floatBitsToUint(g_first_hit_t) & 0xFFFFFFFEu) |
                     ((g_first_hit_is_decal && g_first_hit_t < 1e15) ? 1u : 0u);
-    imageAtomicMin(u_depth_out, px, d_packed);
+    uint old_d = imageAtomicMin(u_depth_out, px, d_packed);
+    if (d_packed <= old_d) {
+        imageStore(u_obj_id_out, px, uvec4(g_first_hit_obj_id, 0u, 0u, 0u));
+    }
     uint base = uint(px.y * u_width + px.x) * 4u;
     atomicAdd(accum_px[base + 0u], uint(clamp(col.r, 0.0, 20.0) * 4096.0 + 0.5));
     atomicAdd(accum_px[base + 1u], uint(clamp(col.g, 0.0, 20.0) * 4096.0 + 0.5));
@@ -1418,6 +1434,7 @@ void main() {
                     "};\n"
                     "uniform sampler2D u_coarse;\n"
                     "uniform usampler2D u_depth;\n"
+                    "uniform usampler2D u_obj_id;\n"
                     "uniform sampler2D u_decal_tex0;\n"
                     "uniform sampler2D u_decal_tex1;\n"
                     "uniform sampler2D u_decal_tex2;\n"
@@ -1430,6 +1447,7 @@ void main() {
                     "uniform vec4 u_cam_up;\n"
                     "uniform int u_decal_enabled;\n"
                     "uniform int u_hover_bld_enabled;\n"
+                    "uniform int u_hover_bld_obj_id;\n"
                     "uniform vec4 u_hover_bld_box;\n"
                     "uniform vec4 u_hover_bld_rot;\n"
                     "uniform vec4 u_hover_bld_y;\n"
@@ -1447,15 +1465,15 @@ void main() {
                      u_cam_right.xyz * (ndc.x * hw) +
                      u_cam_up.xyz * (ndc.y * hh));
 }
-bool ray_hover_obb(vec3 ro, vec3 rd, out float t_enter, out float t_exit) {
+bool ray_hover_obb(vec3 ro, vec3 rd, float extra_y_hi, float pad_min, out float t_enter, out float t_exit) {
     vec2 rel = ro.xz - u_hover_bld_box.xy;
     float ca = u_hover_bld_rot.x;
     float sa = u_hover_bld_rot.y;
-    float pad = u_hover_bld_rot.z;
+    float pad = max(u_hover_bld_rot.z, pad_min);
     vec3 lo = vec3(rel.x * ca + rel.y * sa, ro.y, -rel.x * sa + rel.y * ca);
-    vec3 ld = vec3(rd.x * ca + rd.y * sa, rd.y, -rd.x * sa + rd.y * ca);
+    vec3 ld = vec3(rd.x * ca + rd.z * sa, rd.y, -rd.x * sa + rd.z * ca);
     float y_lo = (u_hover_bld_y.y > u_hover_bld_y.x) ? (u_hover_bld_y.x - 0.02) : -0.2;
-    float y_hi = (u_hover_bld_y.y > u_hover_bld_y.x) ? (u_hover_bld_y.y + 0.04) : 6.0;
+    float y_hi = (u_hover_bld_y.y > u_hover_bld_y.x) ? (u_hover_bld_y.y + extra_y_hi) : 6.0;
     vec3 bmin = vec3(-(u_hover_bld_box.z + pad), y_lo, -(u_hover_bld_box.w + pad));
     vec3 bmax = vec3( (u_hover_bld_box.z + pad), y_hi,  (u_hover_bld_box.w + pad));
     float tmin = 0.0;
@@ -1483,11 +1501,39 @@ bool ray_hover_obb(vec3 ro, vec3 rd, out float t_enter, out float t_exit) {
 }
 bool in_hover_bld(ivec2 q) {
     ivec2 cq = clamp(q, ivec2(0), ivec2(u_width - 1, u_height - 1));
+    uint db = texelFetch(u_depth, cq, 0).r;
+    uint oid = texelFetch(u_obj_id, cq, 0).r;
+    uint target_oid = (u_hover_bld_obj_id > 0) ? uint(u_hover_bld_obj_id) : 0u;
     vec3 ro = u_cam_origin_fov.xyz;
     vec3 rd = cam_ray_dir(cq);
-    uint db = texelFetch(u_depth, cq, 0).r;
+    if (target_oid > 0u) {
+        // Mode A: exact per-building triangle ID membership (zero bleed onto shrubs, trees, cars, courtyards, or neighbors).
+        if (db != 0x7F800000u) {
+            return oid == target_oid;
+        }
+        if (u_hover_bld_box.z > 0.0) {
+            float t_enter = 0.0;
+            float t_exit = 0.0;
+            if (!ray_hover_obb(ro, rd, 0.25, 0.015, t_enter, t_exit)) return false;
+        }
+        float score = 0.0;
+        for (int dy = -2; dy <= 2; ++dy) {
+            int sy = clamp(cq.y + dy, 0, u_height - 1);
+            for (int dx = -2; dx <= 2; ++dx) {
+                if ((dx == 0 && dy == 0) || (abs(dx) + abs(dy) > 3)) continue;
+                ivec2 sq = ivec2(clamp(cq.x + dx, 0, u_width - 1), sy);
+                uint nb = texelFetch(u_depth, sq, 0).r;
+                if (nb == 0x7F800000u) continue;
+                uint n_oid = texelFetch(u_obj_id, sq, 0).r;
+                float wt = 1.0 / float(dx * dx + dy * dy);
+                score += (n_oid == target_oid) ? wt : -wt;
+            }
+        }
+        return score > 0.0;
+    }
+    // Mode B: non-blueprint hero landmark fallback (tight OBB, never bleeds onto ground or ID'd procedural buildings).
     if (db != 0x7F800000u) {
-        if ((db & 1u) != 0u) return false;
+        if ((db & 1u) != 0u || oid != 0u) return false;
         float hit_t = uintBitsToFloat(db & 0xFFFFFFFEu);
         if (hit_t >= 1e15) return false;
         vec3 wp = ro + rd * hit_t;
@@ -1501,17 +1547,20 @@ bool in_hover_bld(ivec2 q) {
     }
     float t_enter = 0.0;
     float t_exit = 0.0;
-    if (!ray_hover_obb(ro, rd, t_enter, t_exit)) return false;
+    if (!ray_hover_obb(ro, rd, 0.04, 0.0, t_enter, t_exit)) return false;
     for (int dy = -2; dy <= 2; ++dy) {
         int sy = clamp(cq.y + dy, 0, u_height - 1);
         for (int dx = -2; dx <= 2; ++dx) {
             if (dx == 0 && dy == 0) continue;
             if (abs(dx) + abs(dy) > 3) continue;
-            int sx = clamp(cq.x + dx, 0, u_width - 1);
-            uint nb = texelFetch(u_depth, ivec2(sx, sy), 0).r;
+            ivec2 sq = ivec2(clamp(cq.x + dx, 0, u_width - 1), sy);
+            uint nb = texelFetch(u_depth, sq, 0).r;
             if (nb == 0x7F800000u) continue;
+            uint n_oid = texelFetch(u_obj_id, sq, 0).r;
             float nbt = uintBitsToFloat(nb & 0xFFFFFFFEu);
             if ((nb & 1u) != 0u) {
+                if (nbt < t_enter - 0.005) return false;
+            } else if (n_oid != 0u) {
                 if (nbt < t_enter - 0.005) return false;
             } else if (nbt < t_enter - 0.025) {
                 return false;

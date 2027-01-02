@@ -550,13 +550,15 @@ void gfx_dispatch_compute(const GpuProgram& prog,
 void gfx_dispatch_sparse_clear(const GpuProgram& prog,
                                const GpuBuffer& sparse_ssbo,
                                const GpuTexture& depth_tex,
+                               const GpuTexture& obj_id_tex,
                                int width,
                                int height) {
-    if (!prog || !sparse_ssbo || !depth_tex || width <= 0 || height <= 0) return;
+    if (!prog || !sparse_ssbo || !depth_tex || !obj_id_tex || width <= 0 || height <= 0) return;
     const GLuint pid = prog.id();
     rt_gl::glUseProgram(pid);
     rt_gl::glBindBufferBase(GL_SHADER_STORAGE_BUFFER, 6, sparse_ssbo.id());
     rt_gl::glBindImageTexture(0, depth_tex.id(), 0, GL_FALSE, 0, GL_WRITE_ONLY, GL_R32UI);
+    rt_gl::glBindImageTexture(1, obj_id_tex.id(), 0, GL_FALSE, 0, GL_WRITE_ONLY, GL_R32UI);
     rt_gl::glUniform1i(rt_gl::glGetUniformLocation(pid, "u_width"), width);
     rt_gl::glUniform1i(rt_gl::glGetUniformLocation(pid, "u_height"), height);
     const auto gx = static_cast<GLuint>((width + 7) / 8);
@@ -571,13 +573,15 @@ void gfx_dispatch_sparse_reproject(const GpuProgram& prog,
                                    const GpuBuffer& cur_ssbo,
                                    const GpuTexture& prev_depth_tex,
                                    const GpuTexture& cur_depth_tex,
+                                   const GpuTexture& prev_obj_id_tex,
+                                   const GpuTexture& cur_obj_id_tex,
                                    const GpuCamera& prev_cam,
                                    const GpuCamera& cur_cam,
                                    int width,
                                    int height,
                                    int frame_seed) {
     if (!prog || !prev_ssbo || !cur_ssbo || !prev_depth_tex || !cur_depth_tex ||
-        width <= 0 || height <= 0) {
+        !prev_obj_id_tex || !cur_obj_id_tex || width <= 0 || height <= 0) {
         return;
     }
     const GLuint pid = prog.id();
@@ -587,7 +591,11 @@ void gfx_dispatch_sparse_reproject(const GpuProgram& prog,
     rt_gl::glActiveTexture(GL_TEXTURE0);
     glBindTexture(GL_TEXTURE_2D, prev_depth_tex.id());
     rt_gl::glUniform1i(rt_gl::glGetUniformLocation(pid, "u_prev_depth"), 0);
+    rt_gl::glActiveTexture(GL_TEXTURE1);
+    glBindTexture(GL_TEXTURE_2D, prev_obj_id_tex.id());
+    rt_gl::glUniform1i(rt_gl::glGetUniformLocation(pid, "u_prev_obj_id"), 1);
     rt_gl::glBindImageTexture(0, cur_depth_tex.id(), 0, GL_FALSE, 0, GL_READ_WRITE, GL_R32UI);
+    rt_gl::glBindImageTexture(1, cur_obj_id_tex.id(), 0, GL_FALSE, 0, GL_WRITE_ONLY, GL_R32UI);
 
     rt_gl::glUniform1i(rt_gl::glGetUniformLocation(pid, "u_width"), width);
     rt_gl::glUniform1i(rt_gl::glGetUniformLocation(pid, "u_height"), height);
@@ -621,6 +629,7 @@ void gfx_dispatch_sparse_reproject(const GpuProgram& prog,
 void gfx_dispatch_sparse_scatter(const GpuProgram& prog,
                                  const GpuBuffer& sparse_ssbo,
                                  const GpuTexture& depth_tex,
+                                 const GpuTexture& obj_id_tex,
                                  const GpuBuffer& sphere_ssbo,
                                  int sphere_count,
                                  const GpuBuffer& tri_ssbo,
@@ -646,13 +655,14 @@ void gfx_dispatch_sparse_scatter(const GpuProgram& prog,
                                  const Vec4& sun_dir_haze,
                                  float sun_direct,
                                  int dyn_bvh_root) {
-    if (!prog || !sparse_ssbo || !depth_tex || !sphere_ssbo || !tri_ssbo || !tri_shade_ssbo || !bvh_ssbo || !mat_ssbo || !inst_ssbo || !tex_atlas ||
+    if (!prog || !sparse_ssbo || !depth_tex || !obj_id_tex || !sphere_ssbo || !tri_ssbo || !tri_shade_ssbo || !bvh_ssbo || !mat_ssbo || !inst_ssbo || !tex_atlas ||
         width <= 0 || height <= 0 || grid_w <= 0 || grid_h <= 0) {
         return;
     }
     const GLuint pid = prog.id();
     rt_gl::glUseProgram(pid);
     rt_gl::glBindImageTexture(0, depth_tex.id(), 0, GL_FALSE, 0, GL_READ_WRITE, GL_R32UI);
+    rt_gl::glBindImageTexture(1, obj_id_tex.id(), 0, GL_FALSE, 0, GL_WRITE_ONLY, GL_R32UI);
     rt_gl::glBindBufferBase(GL_SHADER_STORAGE_BUFFER, 1, sphere_ssbo.id());
     rt_gl::glBindBufferBase(GL_SHADER_STORAGE_BUFFER, 2, tri_ssbo.id());
     rt_gl::glBindBufferBase(GL_SHADER_STORAGE_BUFFER, 3, bvh_ssbo.id());
@@ -833,7 +843,9 @@ void gfx_blit_sparse_tonemapped(GfxContext& ctx,
                                 const Vec4* hover_bld_box,
                                 const Vec4* hover_bld_rot,
                                 const Vec4* hover_bld_y,
-                                bool hover_bld_enabled) {
+                                bool hover_bld_enabled,
+                                const GpuTexture* obj_id_tex,
+                                uint32_t hover_bld_obj_id) {
     if (!present_prog || !sparse_ssbo || src_w <= 0 || src_h <= 0 ||
         fb_width <= 0 || fb_height <= 0) {
         return;
@@ -852,6 +864,9 @@ void gfx_blit_sparse_tonemapped(GfxContext& ctx,
     rt_gl::glActiveTexture(GL_TEXTURE1);
     glBindTexture(GL_TEXTURE_2D, (depth_tex && *depth_tex) ? depth_tex->id() : 0u);
     rt_gl::glUniform1i(rt_gl::glGetUniformLocation(pid, "u_depth"), 1);
+    rt_gl::glActiveTexture(static_cast<GLenum>(GL_TEXTURE0 + 5));
+    glBindTexture(GL_TEXTURE_2D, (obj_id_tex && *obj_id_tex) ? obj_id_tex->id() : 0u);
+    rt_gl::glUniform1i(rt_gl::glGetUniformLocation(pid, "u_obj_id"), 5);
 
     static constexpr const char* kDecalTexUniforms[3] = {"u_decal_tex0", "u_decal_tex1", "u_decal_tex2"};
     static constexpr const char* kDecalRectUniforms[3] = {"u_decal_rect0", "u_decal_rect1", "u_decal_rect2"};
@@ -867,14 +882,19 @@ void gfx_blit_sparse_tonemapped(GfxContext& ctx,
 
     const bool use_decals = decal_enabled && depth_tex && *depth_tex && cam != nullptr;
     rt_gl::glUniform1i(rt_gl::glGetUniformLocation(pid, "u_decal_enabled"), use_decals ? 1 : 0);
-    const bool use_hb = hover_bld_enabled && hover_bld_box != nullptr && hover_bld_rot != nullptr &&
+    const bool use_hb = hover_bld_enabled && obj_id_tex != nullptr && *obj_id_tex &&
+                          (hover_bld_obj_id > 0u || (hover_bld_box != nullptr && hover_bld_rot != nullptr)) &&
                           depth_tex && *depth_tex && cam != nullptr;
     rt_gl::glUniform1i(rt_gl::glGetUniformLocation(pid, "u_hover_bld_enabled"), use_hb ? 1 : 0);
+    rt_gl::glUniform1i(rt_gl::glGetUniformLocation(pid, "u_hover_bld_obj_id"),
+                       use_hb ? static_cast<int>(hover_bld_obj_id) : 0);
     if (use_hb) {
+        const Vec4 hbb = hover_bld_box ? *hover_bld_box : Vec4{0.0f, 0.0f, 0.0f, 0.0f};
+        const Vec4 hbr = hover_bld_rot ? *hover_bld_rot : Vec4{1.0f, 0.0f, 0.015f, 0.0f};
         rt_gl::glUniform4f(rt_gl::glGetUniformLocation(pid, "u_hover_bld_box"),
-                           hover_bld_box->x, hover_bld_box->y, hover_bld_box->z, hover_bld_box->w);
+                           hbb.x, hbb.y, hbb.z, hbb.w);
         rt_gl::glUniform4f(rt_gl::glGetUniformLocation(pid, "u_hover_bld_rot"),
-                           hover_bld_rot->x, hover_bld_rot->y, hover_bld_rot->z, hover_bld_rot->w);
+                           hbr.x, hbr.y, hbr.z, hbr.w);
         const Vec4 hby = hover_bld_y ? *hover_bld_y : Vec4{0.0f, 0.0f, 0.0f, 0.0f};
         rt_gl::glUniform4f(rt_gl::glGetUniformLocation(pid, "u_hover_bld_y"),
                            hby.x, hby.y, hby.z, hby.w);

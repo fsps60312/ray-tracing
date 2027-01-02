@@ -7,6 +7,22 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.40.3] - 2027-01-02
+
+### Fixed
+- **Exact per-building `obj_id` hover highlighting (zero spillover onto props or neighbors):**
+  - Stamped each procedural building's standalone ID (`i + 1`) into the already-unused `GpuTriangle::mat_pad.y` slot (`src/io/proc_mesh.{h,cpp}`, **0 B** GPU struct growth; terrain, viaducts, and all instanced props stay `0`).
+  - Returned `is_inst` and `obj_id` from `Scene::raycast_primary()` (`src/scene/scene.{h,cpp}`) across both interleaved and split BVH caches, forcing instanced BLAS props to `obj_id = 0`.
+  - Stored per-pixel `obj_id` alongside depth with 100% reprojection retention: interleaved `[depth_bits, obj_id]` inside the existing WebGPU `depthBuf` (`totalPx * 8 B`, staying at the 8-storage-buffer baseline limit) and `R32UI` `obj_id_tex` on OpenGL 4.3 (`src/gfx/gfx.{h}`, `src/gfx/gfx_gl.cpp`, `src/tracer/gpu_tracer.cpp`, `src/tracer/shader_sources.h`).
+  - Switched display-shader `in_hover_bld()` to exact `oid == target_oid` membership for procedural buildings with a minimal signed-score `[-2..2]` neighbor fill for untraced sparse pixels (eliminating spillover onto overlapping tree crowns, shrubs, streetlights, cars, courtyards, and neighboring buildings), plus a tight landmark-only fallback that never bleeds onto ground or procedural buildings.
+  - Fixed GLSL `ray_hover_obb()` typo (`rd.y * sa` -> `rd.z * sa`).
+
+### Changed
+- **KISS / Wasm SSOT hover-picking deduplication:**
+  - Added single-source-of-truth `resolve_hover_pick()` (`src/ui/nav_overlay.{h,cpp}`, exported as `rt_nav_resolve_hover_pick` in `src/wasm/wasm_api.cpp`) and O(1) `get_blueprint_building_obb()` (`rt_scene_building_obb_by_id`), removing duplicated picking decision trees from `src/main.cpp` and `web/src/overlay.js` and the redundant non-ID fallback from `web/src/wasm_bridge.js`.
+  - Recorded the KISS/modular/consistent standing principle in `AGENTS.md` and `.agents/skills/maintain-docs-and-skills/SKILL.md`.
+  - Extended Test 25 in `tests/test_cpu_tracer.cpp` and added `hoverBldObjId > 0` assertion in `tools/bench_web.mjs`.
+
 ## [0.40.2] - 2027-01-02
 
 ### Fixed

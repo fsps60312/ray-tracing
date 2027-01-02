@@ -383,6 +383,7 @@ function buildBodyHarness(mode, cfg) {
         decalsEnabled: window.__rtRoadTexStats ? window.__rtRoadTexStats.decalsEnabled : null,
         hoveredPlaceId: window.__rtRoadTexStats ? window.__rtRoadTexStats.hoveredPlaceId : -99,
         hoverBldEnabled: window.__rtRoadTexStats ? window.__rtRoadTexStats.hoverBldEnabled : null,
+        hoverBldObjId: window.__rtRoadTexStats ? window.__rtRoadTexStats.hoverBldObjId : 0,
       };
       if (occludedCheckBefore.hoveredNid !== -1 || occludedCheckBefore.decalsEnabled !== false) {
         throw new Error("Building hover MUST NOT highlight obstructed road: " + JSON.stringify(occludedCheckBefore));
@@ -394,6 +395,9 @@ function buildBodyHarness(mode, cfg) {
       if (occludedCheckBefore.hoveredPlaceId >= 0) {
         if (occludedCheckBefore.hoverBldEnabled !== true) {
           throw new Error("Building hover MUST enable 3D building highlight: " + JSON.stringify(occludedCheckBefore));
+        }
+        if (!(occludedCheckBefore.hoverBldObjId > 0)) {
+          throw new Error("Procedural building hover MUST use exact hoverBldObjId > 0: " + JSON.stringify(occludedCheckBefore));
         }
         if (curDuringBld !== curBeforeHover) {
           throw new Error("Current location MUST stay unchanged during building hover: " + JSON.stringify({ curBeforeHover, curDuringBld }));

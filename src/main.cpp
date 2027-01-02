@@ -1254,40 +1254,34 @@ int main(int argc, char** argv) {
                                               scene.camera.right() * ((u * 2.0f - 1.0f) * half_w) +
                                               scene.camera.up() * ((1.0f - v * 2.0f) * half_h));
                     const SceneRayHit rh = scene.raycast_primary(ro, rd);
-                    if (rh.hit && rh.is_tri) {
-                        const bool is_ground = (scene.ground_mat_index < 0 || rh.mat_idx == scene.ground_mat_index);
-                        if (is_ground && road_labels.loaded()) {
-                            hovered_nid = road_labels.pick_road_at_world_xz(rh.pos.x, rh.pos.z, rh.t);
-                        } else if (!is_ground && place_index.loaded()) {
-                            hovered_place_id = place_index.pick_at_world_xz(rh.pos.x, rh.pos.z, 0.06f);
-                            if (hovered_place_id != UINT32_MAX) {
-                                float obb8[8]{};
-                                if (resolve_hover_building_obb(&scene, place_index, hovered_place_id,
-                                                               rh.pos.x, rh.pos.z, obb8)) {
-                                    scene.hover_bld_box = {obb8[0], obb8[1], obb8[2], obb8[3]};
-                                    scene.hover_bld_rot = {obb8[4], obb8[5], 0.010f, 0.0f};
-                                    scene.hover_bld_y = {obb8[6], obb8[7], 0.0f, 0.0f};
-                                    scene.hover_bld_enabled = true;
-                                } else {
-                                    scene.hover_bld_enabled = false;
-                                }
-                            } else {
-                                scene.hover_bld_enabled = false;
-                            }
-                        } else {
-                            scene.hover_bld_enabled = false;
-                        }
-                    } else {
-                        scene.hover_bld_enabled = false;
+                    float obb8[8]{};
+                    const bool has_obb = (rh.hit && rh.is_tri && rh.obj_id > 0u) &&
+                                         get_blueprint_building_obb(&scene, rh.obj_id, obb8);
+                    const bool is_ground = rh.hit && rh.is_tri &&
+                                           (scene.ground_mat_index < 0 || rh.mat_idx == scene.ground_mat_index);
+                    const HoverPickResult hp = resolve_hover_pick(
+                        rh.hit && rh.is_tri, is_ground, rh.is_inst, rh.obj_id,
+                        rh.pos.x, rh.pos.z, rh.t, has_obb ? obb8 : nullptr,
+                        &road_labels, &place_index);
+                    hovered_nid = hp.road_nid;
+                    hovered_place_id = hp.place_id;
+                    scene.hover_bld_enabled = hp.bld_enabled;
+                    scene.hover_bld_obj_id = hp.bld_obj_id;
+                    if (hp.bld_enabled) {
+                        scene.hover_bld_box = {hp.obb[0], hp.obb[1], hp.obb[2], hp.obb[3]};
+                        scene.hover_bld_rot = {hp.obb[4], hp.obb[5], hp.pad, 0.0f};
+                        scene.hover_bld_y = {hp.obb[6], hp.obb[7], 0.0f, 0.0f};
                     }
                 } else {
                     scene.hover_bld_enabled = false;
+                    scene.hover_bld_obj_id = 0u;
                 }
                 if (road_labels.loaded()) {
                     (void)update_road_texture_overlay(scene, road_labels, show_nav_overlay, hovered_nid);
                 }
             } else {
                 scene.hover_bld_enabled = false;
+                scene.hover_bld_obj_id = 0u;
             }
             if (show_nav_overlay) {
                 const std::string_view disp_name = custom_scene_path.empty()

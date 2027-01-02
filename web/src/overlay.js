@@ -42,6 +42,7 @@
       decalsEnabled: false,
       hoveredPlaceId: -1,
       hoverBldEnabled: false,
+      hoverBldObjId: 0,
       assignedSignCount: 0,
       signSlotsUsed: 0
     };
@@ -355,10 +356,11 @@
   function rtClearHoveredRoad() {
     rtPickSeq++;
     rtPendingPickClient = null;
-    if (rtHoveredRoadNid !== -1 || rtHoveredPlaceId !== -1 || state.hoverBldEnabled) {
+    if (rtHoveredRoadNid !== -1 || rtHoveredPlaceId !== -1 || state.hoverBldEnabled || state.hoverBldObjId !== 0) {
       rtHoveredRoadNid = -1;
       rtHoveredPlaceId = -1;
       state.hoverBldEnabled = false;
+      state.hoverBldObjId = 0;
       state.hoverBldBox = [0, 0, 0, 0];
       state.hoverBldRot = [1, 0, 0.010, 0];
       state.hoverBldY = [0, 0, 0, 0];
@@ -366,6 +368,7 @@
         window.__rtRoadTexStats.hoveredNid = -1;
         window.__rtRoadTexStats.hoveredPlaceId = -1;
         window.__rtRoadTexStats.hoverBldEnabled = false;
+        window.__rtRoadTexStats.hoverBldObjId = 0;
       }
       rtSyncRoadTextureOverlay(true, true);
     }
@@ -515,46 +518,37 @@
       rtPickInFlight = true;
       wasmPickRay(state, sx, sy, rect).then((res) => {
         if (seq !== rtPickSeq || !state.overlayEnabled) return;
-        let nid = (res && res.isGround)
-          ? rtWasmExports.rt_nav_pick_road_xz(res.x, res.z, res.t)
-          : -1;
-        let pid = (nid < 0 && res && res.hit && !res.isGround && rtPlacesLoadState === "ready" && rtWasmExports.rt_nav_pick_place_xz)
-          ? rtWasmExports.rt_nav_pick_place_xz(res.x, res.z, 0.06)
-          : -1;
-        // Strict single-owner mutual exclusion: every pixel owns at most one road OR one building.
-        if (nid >= 0) {
-          pid = -1;
-          state.hoverBldEnabled = false;
-        } else if (pid >= 0) {
-          nid = -1;
+        let nid = -1;
+        let pid = -1;
+        const hasObb = !!(res && res.obb && res.obb.length >= 8);
+        const obbPtr = hasObb ? rtNavPosePtr : 0;
+        if (hasObb) new Float32Array(rtWasmExports.memory.buffer, obbPtr, 8).set(res.obb);
+        const outPtr = rtNavPosePtr + 32; // 32 B input + 52 B output fits inside 96 B scratch
+        rtWasmExports.rt_nav_resolve_hover_pick(
+          res && res.hit ? 1 : 0,
+          res && res.isGround ? 1 : 0,
+          res && res.isInst ? 1 : 0,
+          res ? (res.objId >>> 0) : 0,
+          res ? res.x : 0, res ? res.z : 0, res ? res.t : 0,
+          obbPtr, outPtr
+        );
+        const hp = new Float32Array(rtWasmExports.memory.buffer, outPtr, 13);
+        nid = Math.round(hp[0]);
+        pid = Math.round(hp[1]);
+        const bldEnabled = hp[2] > 0.5;
+        state.hoverBldEnabled = bldEnabled;
+        state.hoverBldObjId = Math.round(hp[3]) >>> 0;
+        if (bldEnabled) {
           state.decalsEnabled = false;
-          if (res && res.obb && res.obb.length >= 8) {
-            state.hoverBldBox = [res.obb[0], res.obb[1], res.obb[2], res.obb[3]];
-            state.hoverBldRot = [res.obb[4], res.obb[5], 0.010, 0];
-            state.hoverBldY = [res.obb[6], res.obb[7], 0, 0];
-            state.hoverBldEnabled = true;
-          } else if (rtWasmExports.rt_nav_place_obb) {
-            const out8Ptr = rtNavPosePtr; // reuse scratch buffer (96 bytes >= 32 bytes)
-            const ok = rtWasmExports.rt_nav_place_obb(0, pid >>> 0, res.x, res.z, out8Ptr);
-            if (ok) {
-              const obb = new Float32Array(rtWasmExports.memory.buffer, out8Ptr, 8);
-              state.hoverBldBox = [obb[0], obb[1], obb[2], obb[3]];
-              state.hoverBldRot = [obb[4], obb[5], 0.010, 0];
-              state.hoverBldY = [obb[6], obb[7], 0, 0];
-              state.hoverBldEnabled = true;
-            } else {
-              state.hoverBldEnabled = false;
-            }
-          } else {
-            state.hoverBldEnabled = false;
-          }
-        } else {
-          state.hoverBldEnabled = false;
+          state.hoverBldBox = [hp[5], hp[6], hp[7], hp[8]];
+          state.hoverBldRot = [hp[9], hp[10], hp[4], 0];
+          state.hoverBldY = [hp[11], hp[12], 0, 0];
         }
         if (typeof window !== "undefined" && window.__rtRoadTexStats) {
           window.__rtRoadTexStats.lastPickMs = Number((performance.now() - t0).toFixed(2));
           window.__rtRoadTexStats.hoveredPlaceId = pid;
           window.__rtRoadTexStats.hoverBldEnabled = !!state.hoverBldEnabled;
+          window.__rtRoadTexStats.hoverBldObjId = state.hoverBldObjId >>> 0;
         }
         const changed = (nid !== rtHoveredRoadNid) || (pid !== rtHoveredPlaceId);
         if (changed) {

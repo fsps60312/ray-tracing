@@ -265,19 +265,23 @@
           return;
         }
         if (cmd === "pickRay") {
-          const p = ex.rt_alloc(20);
+          const p = ex.rt_alloc(28);
           const ok = ex.rt_scene_pick_ray(
             msg.handle | 0, msg.sx, msg.sy,
             msg.tx, msg.ty, msg.tz, msg.yaw, msg.pitch, msg.dist, msg.fov,
             msg.vpLeft, msg.vpTop, msg.vpW, msg.vpH, p
           );
-          const out = new Float32Array(ex.memory.buffer, p, 5);
-          const res = { hit: ok > 0, isGround: ok === 1 && out[0] > 0.5, x: out[1], y: out[2], z: out[3], t: out[4], obb: null };
+          const out = new Float32Array(ex.memory.buffer, p, 7);
+          const res = {
+            hit: ok > 0, isGround: ok === 1 && out[0] > 0.5,
+            x: out[1], y: out[2], z: out[3], t: out[4],
+            objId: Math.round(out[5]) >>> 0, isInst: out[6] > 0.5, obb: null
+          };
           ex.rt_free(p);
-          if (ok === 2 && ex.rt_scene_pick_building_obb) {
+          if (ok === 2 && res.objId > 0 && ex.rt_scene_building_obb_by_id) {
             const op = ex.rt_alloc(32);
             if (op) {
-              if (ex.rt_scene_pick_building_obb(msg.handle | 0, res.x, res.z, op)) {
+              if (ex.rt_scene_building_obb_by_id(msg.handle | 0, res.objId >>> 0, op)) {
                 const ov = new Float32Array(ex.memory.buffer, op, 8);
                 res.obb = [ov[0], ov[1], ov[2], ov[3], ov[4], ov[5], ov[6], ov[7]];
               }
@@ -549,19 +553,23 @@
       };
     }
     if (cmd === "pickRay") {
-      const p = ex.rt_alloc(20);
+      const p = ex.rt_alloc(28);
       const ok = ex.rt_scene_pick_ray(
         msg.handle | 0, msg.sx, msg.sy,
         msg.tx, msg.ty, msg.tz, msg.yaw, msg.pitch, msg.dist, msg.fov,
         msg.vpLeft, msg.vpTop, msg.vpW, msg.vpH, p
       );
-      const out = new Float32Array(ex.memory.buffer, p, 5);
-      const res = { hit: ok > 0, isGround: ok === 1 && out[0] > 0.5, x: out[1], y: out[2], z: out[3], t: out[4], obb: null };
+      const out = new Float32Array(ex.memory.buffer, p, 7);
+      const res = {
+        hit: ok > 0, isGround: ok === 1 && out[0] > 0.5,
+        x: out[1], y: out[2], z: out[3], t: out[4],
+        objId: Math.round(out[5]) >>> 0, isInst: out[6] > 0.5, obb: null
+      };
       ex.rt_free(p);
-      if (ok === 2 && ex.rt_scene_pick_building_obb) {
+      if (ok === 2 && res.objId > 0 && ex.rt_scene_building_obb_by_id) {
         const op = ex.rt_alloc(32);
         if (op) {
-          if (ex.rt_scene_pick_building_obb(msg.handle | 0, res.x, res.z, op)) {
+          if (ex.rt_scene_building_obb_by_id(msg.handle | 0, res.objId >>> 0, op)) {
             const ov = new Float32Array(ex.memory.buffer, op, 8);
             res.obb = [ov[0], ov[1], ov[2], ov[3], ov[4], ov[5], ov[6], ov[7]];
           }
@@ -775,7 +783,7 @@
   }
 
   function wasmPickRay(st, sx, sy, rect) {
-    if (!st.wasmHandle) return Promise.resolve({ hit: false, isGround: false, x: 0, y: 0, z: 0, t: 0 });
+    if (!st.wasmHandle) return Promise.resolve({ hit: false, isGround: false, x: 0, y: 0, z: 0, t: 0, objId: 0, isInst: false, obb: null });
     return wasmDispatchScene("pickRay", {
       handle: st.wasmHandle,
       sx, sy,

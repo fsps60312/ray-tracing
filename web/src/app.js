@@ -90,6 +90,7 @@
     decalRings: createEmptyDecalRings(),
     decalsEnabled: false,
     hoverBldEnabled: false,
+    hoverBldObjId: 0,
     hoverBldBox: [0, 0, 0, 0],
     hoverBldRot: [1, 0, 0.010, 0],
     hoverBldY: [0, 0, 0, 0],
@@ -402,6 +403,7 @@
     state.decalRings = createEmptyDecalRings();
     state.decalsEnabled = false;
     state.hoverBldEnabled = false;
+    state.hoverBldObjId = 0;
     state.hoverBldBox = [0, 0, 0, 0];
     state.hoverBldRot = [1, 0, 0.010, 0];
     state.hoverBldY = [0, 0, 0, 0];

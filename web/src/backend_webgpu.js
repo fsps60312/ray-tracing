@@ -302,6 +302,7 @@ fn main(@builtin(global_invocation_id) gid: vec3<u32>) {
   var allow_sun = true;
   var first_hit_t = 1e20;
   var first_hit_is_decal = false;
+  var first_hit_obj_id = 0u;
   let sun_dir_n = normalize(u.sun_haze.xyz);
   let sun_col = eval_sun_col(sun_dir_n);
   let max_b = i32(u.misc.x);
@@ -309,6 +310,7 @@ fn main(@builtin(global_invocation_id) gid: vec3<u32>) {
     var best_t = 1e30; var is_tri = false; var idx = -1;
     var best_ti = -1; var best_u = 0.0; var best_v = 0.0;
     var best_is_inst = false; var best_cy = 1.0; var best_sy = 0.0; var best_mat_ov = -1;
+    var hit_obj_id = 0u;
     var hp = vec3<f32>(0.0); var hn = vec3<f32>(0.0,1.0,0.0); var huv = vec2<f32>(0.0); var front = true;
     for (var i = 0u; i < u.dims.z; i++) {
       let c = spheres[i].cr.xyz; let r = spheres[i].cr.w;
@@ -506,6 +508,7 @@ fn main(@builtin(global_invocation_id) gid: vec3<u32>) {
       }
       on = normalize(on);
       idx = select(i32(ts.mp.x + 0.5), best_mat_ov, best_is_inst && best_mat_ov >= 0);
+      hit_obj_id = select(0u, u32(ts.mp.y + 0.5), !best_is_inst && ts.mp.y > 0.5);
       hp = ro + rd * best_t;
       front = dot(rd, on) < 0.0;
       hn = select(-on, on, front);
@@ -515,6 +518,7 @@ fn main(@builtin(global_invocation_id) gid: vec3<u32>) {
       first_hit_t = select(1e20, best_t, best_t < 1e29);
       let dm0 = i32(u.counts.w) - 1;
       first_hit_is_decal = is_tri && dm0 >= 0 && idx == dm0 && best_t < 1e15;
+      first_hit_obj_id = select(0u, hit_obj_id, is_tri && best_t < 1e15);
     }
     if (idx < 0) { rad += tp * sky(rd, u.misc.y, sun_dir_n, u.misc.z, allow_sun); break; }
     if (u.sun_haze.w > 0.0) {
@@ -632,7 +636,10 @@ fn main(@builtin(global_invocation_id) gid: vec3<u32>) {
   let base = pi * 4u;
   let d_packed = (bitcast<u32>(first_hit_t) & 0xFFFFFFFEu) | select(0u, 1u, first_hit_is_decal);
   if (sparse) {
-    atomicMin(&depth_buf[pi], d_packed);
+    let old_d = atomicMin(&depth_buf[pi * 2u], d_packed);
+    if (d_packed <= old_d) {
+      atomicStore(&depth_buf[pi * 2u + 1u], first_hit_obj_id);
+    }
     atomicAdd(&accum[base + 0u], qr);
     atomicAdd(&accum[base + 1u], qg);
     atomicAdd(&accum[base + 2u], qb);
@@ -642,7 +649,8 @@ fn main(@builtin(global_invocation_id) gid: vec3<u32>) {
     atomicStore(&accum[base + 1u], qg);
     atomicStore(&accum[base + 2u], qb);
     atomicStore(&accum[base + 3u], 1u);
-    atomicStore(&depth_buf[pi], d_packed);
+    atomicStore(&depth_buf[pi * 2u], d_packed);
+    atomicStore(&depth_buf[pi * 2u + 1u], first_hit_obj_id);
   } else {
     atomicAdd(&accum[base + 0u], qr);
     atomicAdd(&accum[base + 1u], qg);
@@ -666,7 +674,8 @@ fn main(@builtin(global_invocation_id) gid: vec3<u32>) {
   accum_px[base + 1u] = 0u;
   accum_px[base + 2u] = 0u;
   accum_px[base + 3u] = 0u;
-  depth_buf[pi] = 0x7F800000u;
+  depth_buf[pi * 2u + 0u] = 0x7F800000u;
+  depth_buf[pi * 2u + 1u] = 0u;
 }
 `;
 
@@ -678,7 +687,7 @@ struct RU {
 };
 @group(0) @binding(0) var<uniform> r : RU;
 @group(0) @binding(1) var<storage, read> prev_accum : array<vec4<u32>>;
-@group(0) @binding(2) var<storage, read> prev_depth : array<u32>;
+@group(0) @binding(2) var<storage, read> prev_depth : array<vec2<u32>>;
 @group(0) @binding(3) var<storage, read_write> cur_accum : array<atomic<u32>>;
 @group(0) @binding(4) var<storage, read_write> cur_depth : array<atomic<u32>>;
 fn rt_hash_u32(v: u32) -> u32 {
@@ -696,7 +705,9 @@ fn main(@builtin(global_invocation_id) gid: vec3<u32>) {
   let pv = prev_accum[pi];
   let cnt = pv.w;
   if (cnt == 0u) { return; }
-  let d_bits = prev_depth[pi];
+  let pd = prev_depth[pi];
+  let d_bits = pd.x;
+  let prev_oid = pd.y;
   if (d_bits == 0x7F800000u) { return; }
   // Retain ~75% of previous color history to age out stale shading, while keeping 100% of reprojected depth.
   let hh = rt_hash_u32((gid.x * 1973u) ^ (gid.y * 9277u) ^ (r.dims.z * 26699u));
@@ -734,8 +745,10 @@ fn main(@builtin(global_invocation_id) gid: vec3<u32>) {
   if (nx >= w || ny >= h) { return; }
   let new_d_bits = (bitcast<u32>(select(new_d, 1e20, is_sky)) & 0xFFFFFFFEu) | select(0u, 1u, is_decal && !is_sky);
   let npi = ny * w + nx;
-  let old_d_bits = atomicMin(&cur_depth[npi], new_d_bits);
-  if (new_d_bits > old_d_bits || !keep_color) { return; }
+  let old_d_bits = atomicMin(&cur_depth[npi * 2u], new_d_bits);
+  if (new_d_bits > old_d_bits) { return; }
+  atomicStore(&cur_depth[npi * 2u + 1u], prev_oid);
+  if (!keep_color) { return; }
   let inv_c = 1.0 / f32(cnt);
   let dst = npi * 4u;
   atomicStore(&cur_accum[dst + 0u], u32(f32(pv.x) * inv_c + 0.5));
@@ -916,7 +929,7 @@ struct DU {
 @group(0) @binding(1) var<storage, read> accum_px : array<vec4<u32>>;
 @group(0) @binding(2) var coarse_tex : texture_2d<f32>;
 @group(0) @binding(3) var samp : sampler;
-@group(0) @binding(4) var<storage, read> depth_buf : array<u32>;
+@group(0) @binding(4) var<storage, read> depth_buf : array<vec2<u32>>;
 @group(0) @binding(5) var decal_tex0 : texture_2d<f32>;
 @group(0) @binding(6) var decal_tex1 : texture_2d<f32>;
 @group(0) @binding(7) var decal_tex2 : texture_2d<f32>;
@@ -931,16 +944,16 @@ fn cam_ray_dir(cx: u32, cy: u32) -> vec3<f32> {
   let hw = hh * d.cam_f.w;
   return normalize(d.cam_f.xyz + d.cam_r.xyz * (ndc.x * hw) + d.cam_u.xyz * (ndc.y * hh));
 }
-fn ray_hover_obb(ro: vec3<f32>, rd: vec3<f32>) -> vec3<f32> {
+fn ray_hover_obb(ro: vec3<f32>, rd: vec3<f32>, extra_y_hi: f32, pad_min: f32) -> vec3<f32> {
   let rel = ro.xz - d.hover_bld_box.xy;
   let ca = d.hover_bld_rot.x;
   let sa = d.hover_bld_rot.y;
-  let pad = d.hover_bld_rot.z;
+  let pad = max(d.hover_bld_rot.z, pad_min);
   let lo = vec3<f32>(rel.x * ca + rel.y * sa, ro.y, -rel.x * sa + rel.y * ca);
   let ld = vec3<f32>(rd.x * ca + rd.z * sa, rd.y, -rd.x * sa + rd.z * ca);
   let has_y = d.hover_bld_y.y > d.hover_bld_y.x;
   let y_lo = select(-0.2, d.hover_bld_y.x - 0.02, has_y);
-  let y_hi = select(6.0, d.hover_bld_y.y + 0.04, has_y);
+  let y_hi = select(6.0, d.hover_bld_y.y + extra_y_hi, has_y);
   let bmin = vec3<f32>(-(d.hover_bld_box.z + pad), y_lo, -(d.hover_bld_box.w + pad));
   let bmax = vec3<f32>( (d.hover_bld_box.z + pad), y_hi,  (d.hover_bld_box.w + pad));
   var tmin = 0.0;
@@ -959,11 +972,39 @@ fn in_hover_bld(qx: i32, qy: i32) -> bool {
   let ih = i32(d.h) - 1;
   let cx = u32(clamp(qx, 0, iw));
   let cy = u32(clamp(qy, 0, ih));
+  let dp = depth_buf[cy * d.w + cx];
+  let db = dp.x;
+  let oid = dp.y;
+  let target_oid = d.decal_flags.z;
   let ro = d.cam_o.xyz;
   let rd = cam_ray_dir(cx, cy);
-  let db = depth_buf[cy * d.w + cx];
+  if (target_oid > 0u) {
+    // Mode A: exact per-building triangle ID membership (zero bleed onto shrubs, trees, cars, courtyards, or neighbors).
+    if (db != 0x7F800000u) {
+      return oid == target_oid;
+    }
+    if (d.hover_bld_box.z > 0.0) {
+      let rh = ray_hover_obb(ro, rd, 0.25, 0.015);
+      if (rh.x < 0.5) { return false; }
+    }
+    let icx = i32(cx); let icy = i32(cy);
+    var score = 0.0;
+    for (var dy = -2; dy <= 2; dy++) {
+      let sy = u32(clamp(icy + dy, 0, ih));
+      let row = sy * d.w;
+      for (var dx = -2; dx <= 2; dx++) {
+        if ((dx == 0 && dy == 0) || (abs(dx) + abs(dy) > 3)) { continue; }
+        let nb = depth_buf[row + u32(clamp(icx + dx, 0, iw))];
+        if (nb.x == 0x7F800000u) { continue; }
+        let wt = 1.0 / f32(dx * dx + dy * dy);
+        score += select(-wt, wt, nb.y == target_oid);
+      }
+    }
+    return score > 0.0;
+  }
+  // Mode B: non-blueprint hero landmark fallback (tight OBB, never bleeds onto ground or ID'd procedural buildings).
   if (db != 0x7F800000u) {
-    if ((db & 1u) != 0u) { return false; }
+    if ((db & 1u) != 0u || oid != 0u) { return false; }
     let hit_t = bitcast<f32>(db & 0xFFFFFFFEu);
     if (hit_t >= 1e15) { return false; }
     let wp = ro + rd * hit_t;
@@ -975,7 +1016,7 @@ fn in_hover_bld(qx: i32, qy: i32) -> bool {
     if (d.hover_bld_y.y > d.hover_bld_y.x && (wp.y < d.hover_bld_y.x - 0.02 || wp.y > d.hover_bld_y.y + 0.04)) { return false; }
     return true;
   }
-  let rh = ray_hover_obb(ro, rd);
+  let rh = ray_hover_obb(ro, rd, 0.04, 0.0);
   if (rh.x < 0.5) { return false; }
   let t_enter = rh.y;
   let icx = i32(cx); let icy = i32(cy);
@@ -986,9 +1027,11 @@ fn in_hover_bld(qx: i32, qy: i32) -> bool {
       if (dx == 0 && dy == 0) { continue; }
       if (abs(dx) + abs(dy) > 3) { continue; }
       let nb = depth_buf[row + u32(clamp(icx + dx, 0, iw))];
-      if (nb == 0x7F800000u) { continue; }
-      let nbt = bitcast<f32>(nb & 0xFFFFFFFEu);
-      if ((nb & 1u) != 0u) {
+      if (nb.x == 0x7F800000u) { continue; }
+      let nbt = bitcast<f32>(nb.x & 0xFFFFFFFEu);
+      if ((nb.x & 1u) != 0u) {
+        if (nbt < t_enter - 0.005) { return false; }
+      } else if (nb.y != 0u) {
         if (nbt < t_enter - 0.005) { return false; }
       } else if (nbt < t_enter - 0.025) {
         return false;
@@ -1060,7 +1103,7 @@ fn in_hover_bld(qx: i32, qy: i32) -> bool {
   if (d.decal_flags.x != 0u) {
     let ro = d.cam_o.xyz;
     let rd = cam_ray_dir(px, py);
-    let db = depth_buf[py * d.w + px];
+    let db = depth_buf[py * d.w + px].x;
     var has_wp = false;
     var wp = vec3<f32>(0.0);
     if (db != 0x7F800000u) {
@@ -1080,7 +1123,7 @@ fn in_hover_bld(qx: i32, qy: i32) -> bool {
         for (var dx = -1; dx <= 1; dx++) {
           if (dx == 0 && dy == 0) { continue; }
           let sx = u32(clamp(ix + dx, 0, iw));
-          let nb = depth_buf[row + sx];
+          let nb = depth_buf[row + sx].x;
           if (nb == 0x7F800000u) { continue; }
           let nbt = bitcast<f32>(nb & 0xFFFFFFFEu);
           if ((nb & 1u) != 0u) {
@@ -1098,7 +1141,7 @@ fn in_hover_bld(qx: i32, qy: i32) -> bool {
         for (var ti = 0u; ti < 16u; ti++) {
           let sx = u32(clamp(ix + taps[ti].x, 0, iw));
           let sy = u32(clamp(iy + taps[ti].y, 0, ih));
-          let nb = depth_buf[sy * d.w + sx];
+          let nb = depth_buf[sy * d.w + sx].x;
           if (nb == 0x7F800000u) { continue; }
           let nbt = bitcast<f32>(nb & 0xFFFFFFFEu);
           if ((nb & 1u) != 0u) {
@@ -1195,8 +1238,8 @@ fn in_hover_bld(qx: i32, qy: i32) -> bool {
       device.createBuffer({ size: totalPx * 16, usage: GPUBufferUsage.STORAGE })
     ];
     const depthBuf = [
-      device.createBuffer({ size: totalPx * 4, usage: GPUBufferUsage.STORAGE }),
-      device.createBuffer({ size: totalPx * 4, usage: GPUBufferUsage.STORAGE })
+      device.createBuffer({ size: totalPx * 8, usage: GPUBufferUsage.STORAGE }),
+      device.createBuffer({ size: totalPx * 8, usage: GPUBufferUsage.STORAGE })
     ];
     const samp = device.createSampler({ magFilter: "linear", minFilter: "linear" });
     const pyrSamp = device.createSampler({
@@ -1696,7 +1739,8 @@ fn in_hover_bld(qx: i32, qy: i32) -> bool {
         }
         dU[32] = state.decalsEnabled ? 1 : 0;
         dU[33] = state.hoverBldEnabled ? 1 : 0;
-        dU[34] = 0; dU[35] = 0;
+        dU[34] = (state.hoverBldObjId >>> 0) || 0;
+        dU[35] = 0;
         const hb = state.hoverBldBox || [0, 0, 0, 0];
         const hr = state.hoverBldRot || [1, 0, 0.010, 0];
         const hy = state.hoverBldY || [0, 0, 0, 0];

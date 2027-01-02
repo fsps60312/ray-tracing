@@ -10,7 +10,7 @@ Zero-dependency **C++23** GPU/CPU path tracer (OpenGL 4.3 compute + pure-C++ deb
 5. **Proactive safe commits:** When safe and `make check` passes, commit and push to `origin/main` proactively.
 6. **Proactive SemVer bumps:** Bump `VERSION` via `tools/bump_version.py <patch|minor|major>`, update `CHANGELOG.md`/docs, tag `vX.Y.Z`, and push on milestones/fixes.
 7. **Measure every stage:** Log wall-clock timing for build/pack/render stages and inspect slow outliers.
-8. **Deduplicate via Wasm SSOT:** When C++ and Web share non-trivial logic (loaders, geometry, math, spatial/nav), implement once in C++23 and expose via `src/wasm/wasm_api.cpp` instead of duplicating in JS.
+8. **KISS, modular & Wasm SSOT:** Keep logic consistent, modular, and simple; put C++/Web shared logic in C++23 via `src/wasm/wasm_api.cpp`.
 
 ## Key Paths
 - `VERSION` / `src/version.h` / `CHANGELOG.md` — SemVer 2.0.0 (`tools/bump_version.py`).

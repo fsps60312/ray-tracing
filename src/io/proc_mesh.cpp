@@ -1181,11 +1181,20 @@ void compute_sweep_bounds(ProcSweepDesc& s) {
     s.bound_r = 0.5f * std::hypot(mxx - mnx, mxz - mnz) + s.width * 0.5f;
 }
 
-void generate_proc_building(std::vector<GpuTriangle>& out, const ProcBuildingDesc& b, int lod) {
+void generate_proc_building(std::vector<GpuTriangle>& out, const ProcBuildingDesc& b, int lod, uint32_t obj_id) {
     const float h = b.y_top - b.y_base;
     if (h <= 0.005f) return;
+    const size_t start_idx = out.size();
+    const float obj_id_f = static_cast<float>(obj_id);
+    auto stamp_obj_id = [&]() noexcept {
+        if (obj_id == 0u) return;
+        for (size_t k = start_idx; k < out.size(); ++k) {
+            out[k].mat_pad.y = obj_id_f;
+        }
+    };
     if (lod >= 2 || (lod == 1 && h < 0.24f) || b.poly_xz.size() < 3u) {
         emit_obb_prism(out, b);
+        stamp_obj_id();
         return;
     }
     const auto& pts = b.poly_xz;
@@ -1351,6 +1360,7 @@ void generate_proc_building(std::vector<GpuTriangle>& out, const ProcBuildingDes
             emit_quad(out, b.roof_mat, {c0.x, yt, c0.y}, {c1.x, yt, c1.y}, {c2.x, yt, c2.y}, {c3.x, yt, c3.y}, {0, 0}, {su, 0}, {su, sw}, {0, sw});
         }
     }
+    stamp_obj_id();
 }
 
 void generate_proc_sweep_lod(Scene& scene, const ProcSweepDesc& desc, int lod) {
@@ -1744,7 +1754,7 @@ void rebuild_scene_from_blueprint(Scene& scene, int tri_budget) {
             out.reserve((b1 - b0) * 12u);
             for (size_t i = b0; i < b1; ++i) {
                 if (bld_lods[i] >= 0) {
-                    generate_proc_building(out, bp.buildings[i], bld_lods[i]);
+                    generate_proc_building(out, bp.buildings[i], bld_lods[i], static_cast<uint32_t>(i + 1u));
                 }
             }
         };

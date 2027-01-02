@@ -140,6 +140,7 @@ void gfx_dispatch_compute(const GpuProgram& prog,
 void gfx_dispatch_sparse_clear(const GpuProgram& prog,
                                const GpuBuffer& sparse_ssbo,
                                const GpuTexture& depth_tex,
+                               const GpuTexture& obj_id_tex,
                                int width,
                                int height);
 
@@ -148,6 +149,8 @@ void gfx_dispatch_sparse_reproject(const GpuProgram& prog,
                                    const GpuBuffer& cur_ssbo,
                                    const GpuTexture& prev_depth_tex,
                                    const GpuTexture& cur_depth_tex,
+                                   const GpuTexture& prev_obj_id_tex,
+                                   const GpuTexture& cur_obj_id_tex,
                                    const GpuCamera& prev_cam,
                                    const GpuCamera& cur_cam,
                                    int width,
@@ -157,6 +160,7 @@ void gfx_dispatch_sparse_reproject(const GpuProgram& prog,
 void gfx_dispatch_sparse_scatter(const GpuProgram& prog,
                                  const GpuBuffer& sparse_ssbo,
                                  const GpuTexture& depth_tex,
+                                 const GpuTexture& obj_id_tex,
                                  const GpuBuffer& sphere_ssbo,
                                  int sphere_count,
                                  const GpuBuffer& tri_ssbo,
@@ -234,7 +238,9 @@ void gfx_blit_sparse_tonemapped(GfxContext& ctx,
                                 const Vec4* hover_bld_box = nullptr,
                                 const Vec4* hover_bld_rot = nullptr,
                                 const Vec4* hover_bld_y = nullptr,
-                                bool hover_bld_enabled = false);
+                                bool hover_bld_enabled = false,
+                                const GpuTexture* obj_id_tex = nullptr,
+                                uint32_t hover_bld_obj_id = 0u);
 
 void gfx_init_ui_font(GfxContext& ctx, std::span<const uint8_t> alpha_pixels, int w, int h);
 void gfx_draw_ui(GfxContext& ctx, std::span<const UiVertex> verts, int fb_width, int fb_height);
