@@ -50,6 +50,12 @@ class BuildingFootprint:
     osm_building_tag: str = ""
     floor_count: int = 0
     has_basement: bool = False
+    osm_id: int = 0
+    is_building_part: bool = False
+    relation_id: int = 0
+    relation_role: str = ""
+    name: str = ""
+    shop_tag: str = ""
 
 
 _NUM_RE = re.compile(r"([+-]?\d+(?:\.\d+)?)")
@@ -274,6 +280,26 @@ def load_osm_buildings(path: pathlib.Path, default_height_m: float) -> list[Buil
             way_nodes[el["id"]] = el["nodes"]
 
     out: list[BuildingFootprint] = []
+    # Map member ways/relations that belong to building relations (outline / part roles)
+    way_rel_info: dict[int, tuple[int, str]] = {}
+    for el in elements:
+        if el.get("type") != "relation":
+            continue
+        rtags = el.get("tags") or {}
+        rt = str(rtags.get("type", "")).lower()
+        roles = {str(m.get("role", "")).lower() for m in el.get("members", [])}
+        if rt != "building" and "part" not in roles and "outline" not in roles:
+            continue
+        rid = int(el.get("id", 0))
+        for m in el.get("members", []):
+            if m.get("type") == "way":
+                role = str(m.get("role", "")).lower()
+                if role in ("outline", "part", "outer"):
+                    ref = int(m.get("ref", 0))
+                    # Prefer explicit 'outline'/'part' over generic 'outer'
+                    if ref not in way_rel_info or role in ("outline", "part"):
+                        way_rel_info[ref] = (rid, role)
+
     for el in elements:
         tags = el.get("tags")
         if not tags:
@@ -283,6 +309,7 @@ def load_osm_buildings(path: pathlib.Path, default_height_m: float) -> list[Buil
         if _is_underground_building(tags):
             continue
         et = el.get("type")
+        el_id = int(el.get("id", 0))
         pts: list[tuple[float, float]] = []
         if et == "way":
             geom = el.get("geometry")
@@ -300,8 +327,14 @@ def load_osm_buildings(path: pathlib.Path, default_height_m: float) -> list[Buil
         h, min_h, has_exp_h, has_exp_lv, lv_int = parse_height_m_detailed(tags, est_h)
         roof_shape = str(tags.get("roof:shape", "flat")).lower()
         btag = str(tags.get("building", "")).lower().strip()
+        is_part = ("building:part" in tags) and ("building" not in tags)
         civic_role = classify_civic_role(tags)
         has_exp_kind = bool((btag and btag != "yes") or civic_role)
+        rel_id, rel_role = way_rel_info.get(el_id, (0, "")) if et == "way" else (0, "")
+        if et == "relation" and str(tags.get("type", "")).lower() == "building":
+            rel_id, rel_role = el_id, "outline"
+        shop_tag = str(tags.get("shop", "")).lower().strip()
+        b_name = str(tags.get("name:zh") or tags.get("name") or tags.get("name:en") or "").strip()
         out.append(
             BuildingFootprint(
                 poly_xz=pts,
@@ -317,6 +350,12 @@ def load_osm_buildings(path: pathlib.Path, default_height_m: float) -> list[Buil
                 has_explicit_kind=has_exp_kind,
                 osm_building_tag=btag,
                 floor_count=lv_int,
+                osm_id=el_id,
+                is_building_part=is_part,
+                relation_id=rel_id,
+                relation_role=rel_role,
+                name=b_name,
+                shop_tag=shop_tag,
             )
         )
     return out

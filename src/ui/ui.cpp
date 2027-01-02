@@ -1,7 +1,9 @@
 #include "ui/ui.h"
 #include "math/math.h"
 #include "ui/font8x8.h"
+#include "ui/ttf_font.h"
 
+#include <algorithm>
 #include <cmath>
 #include <cstdarg>
 #include <cstdio>
@@ -9,6 +11,129 @@
 #include <string>
 
 namespace rt {
+namespace {
+
+constexpr int kUiAtlasSize = 1024;
+constexpr float kInvUiAtlas = 1.0f / static_cast<float>(kUiAtlasSize);
+constexpr float kSolidUV = 1022.0f / static_cast<float>(kUiAtlasSize);
+constexpr int kAsciiCellStep = 10; // 1-px transparent padding around 8x8 glyphs prevents GL_LINEAR bleed
+constexpr int kShelfStartY = 80;
+constexpr int kShelfMaxY = 1016;
+
+void fill_base_ui_atlas(std::vector<uint8_t>& out) {
+    out.assign(static_cast<size_t>(kUiAtlasSize) * static_cast<size_t>(kUiAtlasSize), 0u);
+    for (size_t i = 0u; i < kFont8x8.size(); ++i) {
+        const size_t gx = (i % 16u) * static_cast<size_t>(kAsciiCellStep) + 1u;
+        const size_t gy = (i / 16u) * static_cast<size_t>(kAsciiCellStep) + 1u;
+        for (size_t row = 0u; row < 8u; ++row) {
+            const uint8_t bits = kFont8x8[i][row];
+            for (size_t col = 0u; col < 8u; ++col) {
+                if ((bits & (0x80u >> col)) != 0u) {
+                    out[(gy + row) * static_cast<size_t>(kUiAtlasSize) + (gx + col)] = 255u;
+                }
+            }
+        }
+    }
+    for (int y = kUiAtlasSize - 4; y < kUiAtlasSize; ++y) {
+        for (int x = kUiAtlasSize - 4; x < kUiAtlasSize; ++x) {
+            out[static_cast<size_t>(y) * static_cast<size_t>(kUiAtlasSize) + static_cast<size_t>(x)] = 255u;
+        }
+    }
+}
+
+[[nodiscard]] int scale_to_ttf_px(float scale) noexcept {
+    return std::clamp(static_cast<int>(std::lround(11.5f * scale)), 12, 36);
+}
+
+} // namespace
+
+void UiGlyphAtlas::reset(GfxContext& gfx) {
+    std::vector<uint8_t> atlas;
+    fill_base_ui_atlas(atlas);
+    gfx_init_ui_font(gfx, std::span<const uint8_t>{atlas}, kUiAtlasSize, kUiAtlasSize);
+    cache_.clear();
+    pending_.clear();
+    shelf_x_ = 2;
+    shelf_y_ = kShelfStartY;
+    shelf_row_h_ = 0;
+    reset_pending_ = false;
+}
+
+const UiCachedGlyph& UiGlyphAtlas::get_or_cache(uint32_t cp, int px_h) {
+    const uint64_t key = (static_cast<uint64_t>(cp) << 16u) | static_cast<uint64_t>(px_h);
+    if (const auto it = cache_.find(key); it != cache_.end()) {
+        return it->second;
+    }
+    const TtfFont& font = TtfFont::shared_cjk();
+    UiCachedGlyph entry{};
+    TtfFont::GlyphBitmap bmp;
+    if (font.loaded() && font.rasterize_glyph(cp, static_cast<float>(px_h), bmp)) {
+        entry.advance = bmp.advance;
+        if (bmp.w > 0 && bmp.h > 0 && bmp.w < kUiAtlasSize - 8 && bmp.h < kShelfMaxY - kShelfStartY) {
+            const int pw = bmp.w + 2;
+            const int ph = bmp.h + 2;
+            if (shelf_x_ + pw >= kUiAtlasSize - 2) {
+                shelf_x_ = 2;
+                shelf_y_ += shelf_row_h_;
+                shelf_row_h_ = 0;
+            }
+            if (shelf_y_ + ph >= kShelfMaxY) {
+                // Full shelf reset — rare, keeps memory strictly bounded to 1 MB R8
+                cache_.clear();
+                pending_.clear();
+                shelf_x_ = 2;
+                shelf_y_ = kShelfStartY;
+                shelf_row_h_ = 0;
+                reset_pending_ = true;
+            }
+            const int ox = shelf_x_ + 1;
+            const int oy = shelf_y_ + 1;
+            shelf_x_ += pw;
+            shelf_row_h_ = std::max(shelf_row_h_, ph);
+
+            UiGlyphUpload up{};
+            up.x = ox - 1;
+            up.y = oy - 1;
+            up.w = pw;
+            up.h = ph;
+            up.alpha.assign(static_cast<size_t>(pw) * static_cast<size_t>(ph), 0u);
+            for (int row = 0; row < bmp.h; ++row) {
+                const size_t src = static_cast<size_t>(row) * static_cast<size_t>(bmp.w);
+                const size_t dst = static_cast<size_t>(row + 1) * static_cast<size_t>(pw) + 1u;
+                std::copy_n(bmp.alpha.data() + src, static_cast<size_t>(bmp.w), up.alpha.data() + dst);
+            }
+            pending_.push_back(std::move(up));
+
+            entry.u0 = static_cast<float>(ox) * kInvUiAtlas;
+            entry.v0 = static_cast<float>(oy) * kInvUiAtlas;
+            entry.u1 = static_cast<float>(ox + bmp.w) * kInvUiAtlas;
+            entry.v1 = static_cast<float>(oy + bmp.h) * kInvUiAtlas;
+            entry.w = static_cast<float>(bmp.w);
+            entry.h = static_cast<float>(bmp.h);
+            entry.bearing_x = static_cast<float>(bmp.bearing_x);
+            entry.bearing_y = static_cast<float>(bmp.bearing_y);
+            entry.has_bitmap = true;
+        }
+    } else {
+        entry.advance = static_cast<float>(px_h) * 0.55f;
+    }
+    return cache_.emplace(key, entry).first->second;
+}
+
+void UiGlyphAtlas::flush_to_gpu(GfxContext& gfx) {
+    if (reset_pending_) {
+        std::vector<uint8_t> atlas;
+        fill_base_ui_atlas(atlas);
+        gfx_init_ui_font(gfx, std::span<const uint8_t>{atlas}, kUiAtlasSize, kUiAtlasSize);
+        reset_pending_ = false;
+    }
+    if (!pending_.empty()) {
+        for (const auto& up : pending_) {
+            gfx_update_ui_font_region(gfx, up.x, up.y, up.w, up.h, std::span<const uint8_t>{up.alpha});
+        }
+        pending_.clear();
+    }
+}
 
 [[nodiscard]] static constexpr uint32_t fnv1a_hash(std::string_view str) noexcept {
     uint32_t h = 2166136261u;
@@ -39,16 +164,43 @@ static void push_quad(UiContext& ui, float x, float y, float w, float h,
 
 static void draw_rect(UiContext& ui, float x, float y, float w, float h,
                       float r, float g, float b, float a) {
-    constexpr float kSolidUV = 127.5f / static_cast<float>(kFontAtlasSize);
     push_quad(ui, x, y, w, h, kSolidUV, kSolidUV, kSolidUV, kSolidUV, r, g, b, a);
+}
+
+static void draw_text_utf8(UiContext& ui, std::string_view text, float x, float y,
+                           float scale, float r, float g, float b, float a = 1.0f) {
+    const int px_h = scale_to_ttf_px(scale);
+    float pen_x = x;
+    float base_y = y + static_cast<float>(px_h) * 0.86f;
+    size_t pos = 0u;
+    while (pos < text.size()) {
+        const uint32_t cp = decode_utf8(text, pos);
+        if (cp == '\n') {
+            pen_x = x;
+            base_y += static_cast<float>(px_h) + 4.0f;
+            continue;
+        }
+        const UiCachedGlyph& g_info = ui.glyph_atlas.get_or_cache(cp, px_h);
+        if (g_info.has_bitmap) {
+            const float gx = std::round(pen_x) + g_info.bearing_x;
+            const float gy = std::round(base_y) - g_info.bearing_y;
+            push_quad(ui, gx, gy, g_info.w, g_info.h,
+                      g_info.u0, g_info.v0, g_info.u1, g_info.v1,
+                      r, g, b, a);
+        }
+        pen_x += g_info.advance;
+    }
 }
 
 static void draw_text(UiContext& ui, std::string_view text, float x, float y,
                       float scale, float r, float g, float b, float a = 1.0f) {
+    if (has_non_ascii_utf8(text) && TtfFont::shared_cjk().loaded()) {
+        draw_text_utf8(ui, text, x, y, scale, r, g, b, a);
+        return;
+    }
     float cx = x;
     float cy = y;
     const float glyph_size = 8.0f * scale;
-    constexpr float kInvAtlas = 1.0f / static_cast<float>(kFontAtlasSize);
 
     for (const char ch : text) {
         if (ch == '\n') {
@@ -61,12 +213,12 @@ static void draw_text(UiContext& ui, std::string_view text, float x, float y,
             idx = 0;
         }
         if (idx > 0) {
-            const float gx = static_cast<float>((idx % 16) * 8);
-            const float gy = static_cast<float>((idx / 16) * 8);
-            const float u0 = gx * kInvAtlas;
-            const float v0 = gy * kInvAtlas;
-            const float u1 = (gx + 8.0f) * kInvAtlas;
-            const float v1 = (gy + 8.0f) * kInvAtlas;
+            const float gx = static_cast<float>((idx % 16) * kAsciiCellStep + 1);
+            const float gy = static_cast<float>((idx / 16) * kAsciiCellStep + 1);
+            const float u0 = gx * kInvUiAtlas;
+            const float v0 = gy * kInvUiAtlas;
+            const float u1 = (gx + 8.0f) * kInvUiAtlas;
+            const float v1 = (gy + 8.0f) * kInvUiAtlas;
             push_quad(ui, cx, cy, glyph_size, glyph_size, u0, v0, u1, v1, r, g, b, a);
         }
         cx += glyph_size;
@@ -74,8 +226,7 @@ static void draw_text(UiContext& ui, std::string_view text, float x, float y,
 }
 
 void ui_init(UiContext& ui, GfxContext& gfx) {
-    static constexpr auto kAtlas = build_font_atlas();
-    gfx_init_ui_font(gfx, std::span<const uint8_t>{kAtlas}, kFontAtlasSize, kFontAtlasSize);
+    ui.glyph_atlas.reset(gfx);
     ui.verts.reserve(8192);
     ui.text_scale = 1.5f;
 }
@@ -104,6 +255,7 @@ void ui_end(UiContext& ui, GfxContext& gfx, int fb_width, int fb_height) {
         }
     }
     ui.prev_wants_mouse = over_panel || (ui.active_id != 0);
+    ui.glyph_atlas.flush_to_gpu(gfx);
     gfx_draw_ui(gfx, std::span<const UiVertex>{ui.verts}, fb_width, fb_height);
 }
 
@@ -331,7 +483,6 @@ void ui_draw_rect(UiContext& ui, float x, float y, float w, float h,
 
 void ui_draw_tri(UiContext& ui, float x0, float y0, float x1, float y1, float x2, float y2,
                  float r, float g, float b, float a) {
-    constexpr float kSolidUV = 127.5f / static_cast<float>(kFontAtlasSize);
     ui.verts.push_back({x0, y0, kSolidUV, kSolidUV, r, g, b, a});
     ui.verts.push_back({x1, y1, kSolidUV, kSolidUV, r, g, b, a});
     ui.verts.push_back({x2, y2, kSolidUV, kSolidUV, r, g, b, a});
@@ -346,7 +497,6 @@ void ui_draw_line(UiContext& ui, float x0, float y0, float x1, float y1, float t
     const float hw = thickness * 0.5f;
     const float nx = (-dy / len) * hw;
     const float ny = (dx / len) * hw;
-    constexpr float kSolidUV = 127.5f / static_cast<float>(kFontAtlasSize);
     const std::array<UiVertex, 6> v = {{
         {x0 + nx, y0 + ny, kSolidUV, kSolidUV, r, g, b, a},
         {x1 + nx, y1 + ny, kSolidUV, kSolidUV, r, g, b, a},
@@ -361,6 +511,13 @@ void ui_draw_line(UiContext& ui, float x0, float y0, float x1, float y1, float t
 void ui_draw_text(UiContext& ui, std::string_view text, float x, float y,
                   float scale, float r, float g, float b, float a) {
     draw_text(ui, text, x, y, scale, r, g, b, a);
+}
+
+float ui_measure_text(std::string_view text, float scale) {
+    if (has_non_ascii_utf8(text) && TtfFont::shared_cjk().loaded()) {
+        return TtfFont::shared_cjk().measure_text_width(text, static_cast<float>(scale_to_ttf_px(scale)));
+    }
+    return static_cast<float>(text.size()) * 8.0f * scale;
 }
 
 void ui_draw_badge(UiContext& ui, float cx, float bottom_y, std::string_view text, float scale) {
@@ -411,7 +568,6 @@ void ui_draw_badge_rotated(UiContext& ui, float cx, float cy, std::string_view t
         ui.verts.insert(ui.verts.end(), v.begin(), v.end());
     };
 
-    constexpr float kSolidUV = 127.5f / static_cast<float>(kFontAtlasSize);
     const float bg_r = highlighted ? 0.14f : 0.05f;
     const float bg_g = highlighted ? 0.10f : 0.06f;
     const float bg_b = highlighted ? 0.03f : 0.09f;
@@ -428,7 +584,6 @@ void ui_draw_badge_rotated(UiContext& ui, float cx, float cy, std::string_view t
     push_rot_quad(-hw, -hh, -hw + bt, hh, kSolidUV, kSolidUV, kSolidUV, kSolidUV, bd_r, bd_g, bd_b, bd_a);
     push_rot_quad(hw - bt, -hh, hw, hh, kSolidUV, kSolidUV, kSolidUV, kSolidUV, bd_r, bd_g, bd_b, bd_a);
 
-    constexpr float kInvAtlas = 1.0f / static_cast<float>(kFontAtlasSize);
     float lx = -hw + pad_x;
     const float ly = -hh + pad_y;
     const float tr = highlighted ? 1.0f : 0.96f;
@@ -438,11 +593,11 @@ void ui_draw_badge_rotated(UiContext& ui, float cx, float cy, std::string_view t
         int idx = static_cast<int>(ch) - 32;
         if (idx < 0 || idx >= static_cast<int>(kFont8x8.size())) idx = 0;
         if (idx > 0) {
-            const float gx = static_cast<float>((idx % 16) * 8);
-            const float gy = static_cast<float>((idx / 16) * 8);
+            const float gx = static_cast<float>((idx % 16) * kAsciiCellStep + 1);
+            const float gy = static_cast<float>((idx / 16) * kAsciiCellStep + 1);
             push_rot_quad(lx, ly, lx + gw, ly + gw,
-                          gx * kInvAtlas, gy * kInvAtlas,
-                          (gx + 8.0f) * kInvAtlas, (gy + 8.0f) * kInvAtlas,
+                          gx * kInvUiAtlas, gy * kInvUiAtlas,
+                          (gx + 8.0f) * kInvUiAtlas, (gy + 8.0f) * kInvUiAtlas,
                           tr, tg, tb, 1.0f);
         }
         lx += gw;

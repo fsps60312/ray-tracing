@@ -5,6 +5,7 @@
 
 #include <cstdint>
 #include <string_view>
+#include <unordered_map>
 #include <vector>
 
 namespace rt {
@@ -13,9 +14,50 @@ struct UiRect {
     float x, y, w, h;
 };
 
+struct UiCachedGlyph {
+    float u0 = 0.0f, v0 = 0.0f, u1 = 0.0f, v1 = 0.0f;
+    float w = 0.0f, h = 0.0f;
+    float bearing_x = 0.0f, bearing_y = 0.0f;
+    float advance = 0.0f;
+    bool has_bitmap = false;
+};
+
+struct UiGlyphUpload {
+    int x = 0, y = 0, w = 0, h = 0;
+    std::vector<uint8_t> alpha;
+};
+
+// Encapsulated dynamic 1024x1024 R8 glyph shelf cache (ASCII 8x8 at y<64; UTF-8 CJK at y>=80).
+// Why: Keeps shelf cursor & pending GPU upload invariants uncorruptible by external callers.
+// Depends on: TtfFont::shared_cjk() (src/ui/ttf_font.h), gfx_update_ui_font_region (src/gfx/gfx.h).
+// Used by: src/ui/ui.cpp (ui_init, draw_text_utf8, ui_end).
+class UiGlyphAtlas {
+public:
+    UiGlyphAtlas() = default;
+    UiGlyphAtlas(const UiGlyphAtlas&) = delete;
+    UiGlyphAtlas& operator=(const UiGlyphAtlas&) = delete;
+
+    void reset(GfxContext& gfx);
+    [[nodiscard]] const UiCachedGlyph& get_or_cache(uint32_t cp, int px_h);
+    void flush_to_gpu(GfxContext& gfx);
+
+private:
+    std::unordered_map<uint64_t, UiCachedGlyph> cache_;
+    std::vector<UiGlyphUpload> pending_;
+    int shelf_x_ = 2;
+    int shelf_y_ = 80;
+    int shelf_row_h_ = 0;
+    bool reset_pending_ = false;
+};
+
 struct UiContext {
+    UiContext() = default;
+    UiContext(const UiContext&) = delete;
+    UiContext& operator=(const UiContext&) = delete;
+
     std::vector<UiVertex> verts;
     std::vector<UiRect> panel_rects;
+    UiGlyphAtlas glyph_atlas;
 
     float mouse_x = 0.0f;
     float mouse_y = 0.0f;
@@ -61,6 +103,7 @@ void ui_draw_line(UiContext& ui, float x0, float y0, float x1, float y1, float t
                   float r, float g, float b, float a);
 void ui_draw_text(UiContext& ui, std::string_view text, float x, float y,
                   float scale, float r, float g, float b, float a = 1.0f);
+[[nodiscard]] float ui_measure_text(std::string_view text, float scale);
 void ui_draw_badge(UiContext& ui, float cx, float bottom_y, std::string_view text, float scale = 1.25f);
 void ui_draw_badge_rotated(UiContext& ui, float cx, float cy, std::string_view text,
                            float angle_rad, float scale = 1.25f, bool highlighted = false);

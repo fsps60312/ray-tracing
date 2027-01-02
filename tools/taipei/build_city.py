@@ -52,6 +52,7 @@ from tools.taipei.loaders import (
     load_osm_underpasses,
 )
 from tools.taipei.brands import BrandPOI, load_osm_brands
+from tools.taipei.building_overlap import resolve_building_overlaps
 from tools.taipei.materials import generate_taipei_materials
 from tools.taipei.prop_library import generate_prop_library
 from tools.taipei.road_network import build_city_arterial_roads_obj, build_road_graph
@@ -905,7 +906,15 @@ def _build_district_worker(args: tuple[str, str, str]) -> tuple[str, int, int, i
             continue
         filtered.append(b)
 
+    filtered, ov_stats = resolve_building_overlaps(filtered)
     cal_stats = calibrate_buildings(filtered, _SHARED_CAL_PRIORS)
+    cal_stats["ov_in"] = ov_stats["input"]
+    cal_stats["ov_out"] = ov_stats["output"]
+    cal_stats["ov_comps"] = ov_stats["components"]
+    cal_stats["ov_replaced"] = ov_stats["outlines_replaced_by_parts"]
+    cal_stats["ov_dups"] = ov_stats["duplicates_dropped"]
+    cal_stats["ov_stack"] = ov_stats["towers_stacked"]
+    cal_stats["ov_micro"] = ov_stats["micro_separated"]
 
     infill_cap = 320 if profile == "showcase" else 3000
     infill = [
@@ -998,6 +1007,9 @@ def _build_new_taipei_rim(out_dir: pathlib.Path, terrain: TerrainSampler, profil
         if area_w < 0.0010 or (b.height_m >= 12.0 and eff_w < 0.022) or (b.height_m < 8.0 and area_w < 0.0014):
             continue
         filtered.append(b)
+
+    filtered, rim_ov = resolve_building_overlaps(filtered)
+    print(f"[taipei] New Taipei rim overlaps resolved: {rim_ov}")
 
     if profile == "showcase" and len(filtered) > 1200:
         filtered.sort(key=lambda b: (b.height_m >= 24.0, abs(int(round(b.center_xz[0] * 7919.0 + b.center_xz[1] * 104729.0))) % 999983), reverse=True)
@@ -1192,8 +1204,9 @@ def main(argv: list[str] | None = None) -> int:
     civic_places = load_osm_civic_places(OSM_DIR)
     from tools.taipei.addresses import CSV_PATH as ADDR_CSV_PATH, load_building_calibration_priors
     cal_priors = load_building_calibration_priors(ADDR_CSV_PATH, osm_brands, civic_places)
+    all_osm_blds, ctx_ov_stats = resolve_building_overlaps(all_osm_blds)
     ctx_cal_stats = calibrate_buildings(all_osm_blds, cal_priors)
-    print(f"[taipei] Chained-brand OSM POIs loaded: {len(osm_brands)} | civic_places={len(civic_places)} | ctx_cal={ctx_cal_stats}")
+    print(f"[taipei] Chained-brand OSM POIs loaded: {len(osm_brands)} | civic_places={len(civic_places)} | ctx_ov={ctx_ov_stats} | ctx_cal={ctx_cal_stats}")
     s_tris, s_inst, cam_hints = build_street_detail_obj(
         out_dir, _ROOT / "assets" / "props", terrain, 255, 255, TERRAIN_X0, TERRAIN_X1, TERRAIN_Z0, TERRAIN_Z1,
         roads=roads, aprons=upgraded_aprons, all_buildings=all_osm_blds, profile=args.profile, config_path=street_cfg,

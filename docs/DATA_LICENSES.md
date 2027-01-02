@@ -44,6 +44,10 @@ Do **NOT** commit, import, scrape, or trace any of the following:
 * **Used in:** `data/taipei/osm/taipei_civic_places.json` (gitignored, `1,985` raw elements → `1,734` deduplicated Christian churches, underground parking ramps, and multi-storey parking garages) — drives `civic_church_facade.obj` & `underground_parking_entry.obj` placement, building roof/facade calibration, and `assets/taipei/taipei_places.bin` overlay labels.
 * **Attribution:** **© OpenStreetMap contributors** (**ODbL v1.0**).
 
+### 6. Embedded Fonts for Traditional Chinese HUD, Street Signs & Mall Signage
+* **Droid Sans Fallback** (`DroidSansFallbackFull.ttf`, subsetted to Taipei glyphs into `src/ui/embedded_cjk_ttf.h` via `tools/build_cjk_font.py`): Copyright © 2006–2010 Google Corp., licensed under **Apache License 2.0**.
+* **DejaVu Sans** (`DejaVuSans.ttf`, ASCII & Latin/punctuation subset rescaled to UPEM=256): licensed under the **Bitstream Vera / DejaVu Fonts License** (permissive redistribution permitted).
+
 ---
 
 ## Taiwan Architectural & Trademark Policy

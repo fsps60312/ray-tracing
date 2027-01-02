@@ -243,6 +243,7 @@ void gfx_blit_sparse_tonemapped(GfxContext& ctx,
                                 uint32_t hover_bld_obj_id = 0u);
 
 void gfx_init_ui_font(GfxContext& ctx, std::span<const uint8_t> alpha_pixels, int w, int h);
+void gfx_update_ui_font_region(GfxContext& ctx, int x, int y, int w, int h, std::span<const uint8_t> alpha_pixels);
 void gfx_draw_ui(GfxContext& ctx, std::span<const UiVertex> verts, int fb_width, int fb_height);
 
 } // namespace rt

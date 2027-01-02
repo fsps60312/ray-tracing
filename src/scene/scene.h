@@ -4,6 +4,7 @@
 #include "math/math.h"
 
 #include <array>
+#include <cstddef>
 #include <cstdint>
 #include <memory>
 #include <optional>
@@ -79,6 +80,15 @@ struct alignas(16) GpuTriShade {
 };
 static_assert(std::is_trivially_copyable_v<GpuTriShade>);
 static_assert(sizeof(GpuTriShade) == 64, "GpuTriShade must be 64 bytes");
+static_assert(sizeof(GpuTriangle) == sizeof(GpuTriGeom) + sizeof(GpuTriShade),
+              "GpuTriangle must split cleanly into GpuTriGeom + GpuTriShade");
+static_assert(offsetof(GpuTriangle, v0_u0) == offsetof(GpuTriGeom, v0_u0));
+static_assert(offsetof(GpuTriangle, e1_v0) == offsetof(GpuTriGeom, e1_v0));
+static_assert(offsetof(GpuTriangle, e2_u1) == offsetof(GpuTriGeom, e2_u1));
+static_assert(offsetof(GpuTriangle, n0_v1) == sizeof(GpuTriGeom) + offsetof(GpuTriShade, n0_v1));
+static_assert(offsetof(GpuTriangle, n1_u2) == sizeof(GpuTriGeom) + offsetof(GpuTriShade, n1_u2));
+static_assert(offsetof(GpuTriangle, n2_v2) == sizeof(GpuTriGeom) + offsetof(GpuTriShade, n2_v2));
+static_assert(offsetof(GpuTriangle, mat_pad) == sizeof(GpuTriGeom) + offsetof(GpuTriShade, mat_pad));
 
 struct alignas(16) GpuBvhNode {
     Vec4 bmin_left;  // xyz = aabb min, w = float(left_child or tri_offset / inst_offset)

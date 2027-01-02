@@ -20,9 +20,10 @@ if str(_ROOT) not in sys.path:
     sys.path.insert(0, str(_ROOT))
 
 from tools.png_util import write_png_rgb
+from tools.build_cjk_font import rasterize_ttf_text_rgb
 
 ATLAS_W = 1024
-ATLAS_H = 768
+ATLAS_H = 1024
 CELL = 128
 TILE_PAD = 4
 
@@ -79,6 +80,12 @@ PROP_RECT_TILES: dict[str, tuple[int, int, int, int]] = {
     "parking_underground_fascia": (768, 640, 256, 64),
     "civic_church_fascia": (0, 704, 256, 64),
     "taipei_doorplate_green": (256, 704, 128, 64),
+    # Row y=768..1024: gigantic commercial mall signs & backlit directory boards (real TTF CJK+EN)
+    "mall_sign_crown_gold": (0, 768, 512, 128),
+    "mall_sign_crown_red": (0, 896, 512, 128),
+    "mall_sign_vertical_led": (512, 768, 128, 256),
+    "mall_directory_totem": (640, 768, 192, 256),
+    "commercial_directory_board": (832, 768, 192, 256),
 }
 
 
@@ -999,6 +1006,99 @@ def _draw_taipei_doorplate_green() -> _TileCanvas:
     return tc
 
 
+def _draw_mall_sign_crown_gold() -> _TileCanvas:
+    tc = _TileCanvas(512, 128, (14, 22, 38))
+    # Champagne gold architectural border trim
+    tc.fill_rect(4.0, 4.0, 508.0, 124.0, (218, 180, 96))
+    tc.fill_rect(10.0, 10.0, 502.0, 118.0, (16, 26, 44))
+    tc.fill_rect(20.0, 82.0, 492.0, 85.0, (218, 180, 96))
+    # Left geometric diamond emblem
+    tc.fill_tri(56.0, 24.0, 84.0, 52.0, 56.0, 80.0, (226, 190, 108))
+    tc.fill_tri(56.0, 24.0, 28.0, 52.0, 56.0, 80.0, (186, 148, 72))
+    tc.fill_tri(56.0, 36.0, 72.0, 52.0, 56.0, 68.0, (16, 26, 44))
+    rasterize_ttf_text_rgb(tc.buf, tc.w, tc.h, "百貨商場 · 旗艦館", 282.0, 68.0, 44.0, (250, 228, 168), align="center")
+    rasterize_ttf_text_rgb(tc.buf, tc.w, tc.h, "SHOPPING MALL & PLAZA", 256.0, 110.0, 19.0, (232, 236, 244), align="center")
+    return tc
+
+
+def _draw_mall_sign_crown_red() -> _TileCanvas:
+    tc = _TileCanvas(512, 128, (152, 20, 28))
+    tc.fill_rect(4.0, 4.0, 508.0, 124.0, (246, 230, 198))
+    tc.fill_rect(9.0, 9.0, 503.0, 119.0, (164, 24, 34))
+    tc.fill_rect(18.0, 84.0, 494.0, 87.0, (248, 214, 134))
+    rasterize_ttf_text_rgb(tc.buf, tc.w, tc.h, "時尚百貨廣場", 256.0, 69.0, 50.0, (255, 250, 238), align="center")
+    rasterize_ttf_text_rgb(tc.buf, tc.w, tc.h, "DEPARTMENT STORE · 美食 · 影城", 256.0, 111.0, 18.0, (252, 224, 152), align="center")
+    return tc
+
+
+def _draw_mall_sign_vertical_led() -> _TileCanvas:
+    tc = _TileCanvas(128, 256, (18, 26, 46))
+    tc.fill_rect(4.0, 4.0, 124.0, 252.0, (242, 186, 62))
+    tc.fill_rect(9.0, 9.0, 119.0, 247.0, (20, 32, 56))
+    chars = ("百", "貨", "廣", "場", "影", "城", "美", "食")
+    tc.fill_rect(22.0, 126.5, 106.0, 129.5, (242, 186, 62))
+    for idx, ch in enumerate(chars):
+        cy = (32.0 + idx * 27.0) if idx < 4 else (154.0 + (idx - 4) * 27.0)
+        col = (255, 244, 206) if idx < 4 else (255, 198, 72)
+        rasterize_ttf_text_rgb(tc.buf, tc.w, tc.h, ch, 64.0, cy, 22.0, col, align="center")
+    return tc
+
+
+def _draw_mall_directory_totem() -> _TileCanvas:
+    tc = _TileCanvas(192, 256, (20, 28, 42))
+    tc.fill_rect(4.0, 4.0, 188.0, 252.0, (198, 168, 98))
+    tc.fill_rect(8.0, 8.0, 184.0, 248.0, (24, 34, 52))
+    # Header banner
+    tc.fill_rect(8.0, 8.0, 184.0, 48.0, (168, 28, 36))
+    rasterize_ttf_text_rgb(tc.buf, tc.w, tc.h, "商場導覽", 96.0, 30.0, 20.0, (255, 252, 242), align="center")
+    rasterize_ttf_text_rgb(tc.buf, tc.w, tc.h, "FLOOR DIRECTORY", 96.0, 43.5, 10.5, (252, 224, 158), align="center")
+    rows = (
+        ("RF", "景觀餐廳"),
+        ("8F", "電影院"),
+        ("5F", "生活書店"),
+        ("3F", "時尚服飾"),
+        ("1F", "國際名品"),
+        ("B1", "美食廣場"),
+        ("B2", "地下停車"),
+    )
+    for i, (fl, label) in enumerate(rows):
+        ry = 58.0 + i * 26.5
+        if i > 0:
+            tc.fill_rect(16.0, ry - 4.0, 176.0, ry - 3.0, (66, 82, 108))
+        tc.fill_rect(16.0, ry + 1.0, 48.0, ry + 19.0, (214, 176, 94) if i % 2 == 0 else (56, 86, 134))
+        rasterize_ttf_text_rgb(tc.buf, tc.w, tc.h, fl, 32.0, ry + 15.0, 12.0, (18, 24, 36) if i % 2 == 0 else (248, 250, 255), align="center")
+        rasterize_ttf_text_rgb(tc.buf, tc.w, tc.h, label, 58.0, ry + 16.0, 14.5, (242, 246, 252), align="left")
+    tc.fill_rect(14.0, 240.0, 178.0, 244.0, (218, 180, 96))
+    return tc
+
+
+def _draw_commercial_directory_board() -> _TileCanvas:
+    tc = _TileCanvas(192, 256, (30, 38, 48))
+    tc.fill_rect(4.0, 4.0, 188.0, 252.0, (176, 188, 202))
+    tc.fill_rect(8.0, 8.0, 184.0, 248.0, (34, 44, 58))
+    tc.fill_rect(8.0, 8.0, 184.0, 48.0, (24, 58, 98))
+    rasterize_ttf_text_rgb(tc.buf, tc.w, tc.h, "大樓導覽", 96.0, 30.0, 20.0, (248, 252, 255), align="center")
+    rasterize_ttf_text_rgb(tc.buf, tc.w, tc.h, "TENANT DIRECTORY", 96.0, 43.5, 10.5, (186, 214, 244), align="center")
+    rows = (
+        ("12F", "企業總部"),
+        ("9F", "科技顧問"),
+        ("6F", "法律事務"),
+        ("3F", "金融中心"),
+        ("1F", "迎賓大廳"),
+        ("B1", "商業設施"),
+        ("P", "訪客停車"),
+    )
+    for i, (fl, label) in enumerate(rows):
+        ry = 58.0 + i * 26.5
+        if i > 0:
+            tc.fill_rect(16.0, ry - 4.0, 176.0, ry - 3.0, (78, 94, 114))
+        tc.fill_rect(16.0, ry + 1.0, 50.0, ry + 19.0, (54, 102, 162))
+        rasterize_ttf_text_rgb(tc.buf, tc.w, tc.h, fl, 33.0, ry + 15.0, 11.5, (248, 252, 255), align="center")
+        rasterize_ttf_text_rgb(tc.buf, tc.w, tc.h, label, 60.0, ry + 16.0, 14.5, (238, 244, 252), align="left")
+    tc.fill_rect(14.0, 240.0, 178.0, 244.0, (124, 168, 218))
+    return tc
+
+
 def generate_prop_atlas(out_dir: pathlib.Path) -> pathlib.Path:
     """Render and write assets/props/prop_atlas.png (1024x768 RGB PNG)."""
     builders = {
@@ -1044,6 +1144,11 @@ def generate_prop_atlas(out_dir: pathlib.Path) -> pathlib.Path:
         "parking_underground_fascia": _draw_parking_underground_fascia,
         "civic_church_fascia": _draw_civic_church_fascia,
         "taipei_doorplate_green": _draw_taipei_doorplate_green,
+        "mall_sign_crown_gold": _draw_mall_sign_crown_gold,
+        "mall_sign_crown_red": _draw_mall_sign_crown_red,
+        "mall_sign_vertical_led": _draw_mall_sign_vertical_led,
+        "mall_directory_totem": _draw_mall_directory_totem,
+        "commercial_directory_board": _draw_commercial_directory_board,
     }
     atlas = bytearray(ATLAS_W * ATLAS_H * 3)
     for name, (col, row, cw, ch) in PROP_TILES.items():

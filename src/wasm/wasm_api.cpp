@@ -931,7 +931,10 @@ int32_t rt_scene_building_obb_by_id(int32_t handle, uint32_t obj_id, float* out8
     if (!out8 || obj_id == 0u) return 0;
     const WasmSceneSlot* slot = get_scene_slot(handle);
     if (!slot) return 0;
-    return rt::get_blueprint_building_obb(&slot->scene, obj_id, out8) ? 1 : 0;
+    rt::BuildingObb obb{};
+    if (!rt::get_blueprint_building_obb(&slot->scene, obj_id, obb)) return 0;
+    for (size_t i = 0u; i < obb.size(); ++i) out8[i] = obb[i];
+    return 1;
 }
 
 // Why: Single-source-of-truth hover-pick classifier shared with C++ desktop (src/main.cpp).
@@ -941,8 +944,21 @@ RT_EXPORT(rt_nav_resolve_hover_pick)
 int32_t rt_nav_resolve_hover_pick(int32_t hit, int32_t is_ground, int32_t is_inst,
                                   uint32_t obj_id, float hit_x, float hit_z, float hit_t,
                                   const float* opt_obb8, float* out13) {
+    rt::BuildingObb in_obb{};
+    if (opt_obb8) {
+        for (size_t i = 0u; i < in_obb.size(); ++i) in_obb[i] = opt_obb8[i];
+    }
     const rt::HoverPickResult hp = rt::resolve_hover_pick(
-        hit != 0, is_ground != 0, is_inst != 0, obj_id, hit_x, hit_z, hit_t, opt_obb8,
+        rt::HoverPickInput{
+            .hit = hit != 0,
+            .is_ground = is_ground != 0,
+            .is_inst = is_inst != 0,
+            .obj_id = obj_id,
+            .hit_x = hit_x,
+            .hit_z = hit_z,
+            .hit_t = hit_t,
+            .opt_obb = opt_obb8 ? &in_obb : nullptr,
+        },
         g_nav_roads.loaded() ? &g_nav_roads : nullptr,
         g_nav_places.loaded() ? &g_nav_places : nullptr);
     if (out13) {
@@ -951,7 +967,7 @@ int32_t rt_nav_resolve_hover_pick(int32_t hit, int32_t is_ground, int32_t is_ins
         out13[2] = hp.bld_enabled ? 1.0f : 0.0f;
         out13[3] = static_cast<float>(hp.bld_obj_id);
         out13[4] = hp.pad;
-        for (int i = 0; i < 8; ++i) out13[5 + i] = hp.obb[i];
+        for (size_t i = 0u; i < hp.obb.size(); ++i) out13[5u + i] = hp.obb[i];
     }
     return (hp.road_nid != UINT32_MAX || hp.place_id != UINT32_MAX) ? 1 : 0;
 }

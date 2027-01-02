@@ -404,3 +404,10 @@ Ke 1.15 1.15 1.15
 map_Kd prop_atlas.png
 map_Ke prop_atlas.png
 illum 2
+
+newmtl prop_atlas_lightbox
+Kd 1.0 1.0 1.0
+Ke 0.32 0.32 0.32
+map_Kd prop_atlas.png
+map_Ke prop_atlas.png
+illum 2

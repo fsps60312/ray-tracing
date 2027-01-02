@@ -3,19 +3,10 @@
 #include "io/ground_gen.h"
 #include "io/proc_mesh.h"
 #ifndef __wasm__
-#include "ui/font8x8.h"
+#include "ui/ttf_font.h"
 #endif
 #if !defined(RT_NAV_NO_UI) && !defined(__wasm__)
 #include "ui/ui.h"
-#endif
-#if !defined(__wasm__) && defined(_WIN32)
-#ifndef WIN32_LEAN_AND_MEAN
-#define WIN32_LEAN_AND_MEAN
-#endif
-#ifndef NOMINMAX
-#define NOMINMAX
-#endif
-#include <windows.h>
 #endif
 
 #include <algorithm>
@@ -1004,152 +995,40 @@ void fill_sign_base_rgba(uint8_t* dst, int w, int h, bool is_cantilever) noexcep
     }
 }
 
-#ifdef _WIN32
-std::wstring utf8_to_wide(std::string_view s) {
-    if (s.empty()) return {};
-    const int n = MultiByteToWideChar(CP_UTF8, 0, s.data(), static_cast<int>(s.size()), nullptr, 0);
-    if (n <= 0) return {};
-    std::wstring w(static_cast<size_t>(n), L'\0');
-    MultiByteToWideChar(CP_UTF8, 0, s.data(), static_cast<int>(s.size()), w.data(), n);
-    return w;
-}
-
-void draw_sign_tile_gdi(uint8_t* dst, const std::string& zh_utf8, const std::string& en_ascii, bool is_cantilever) {
+// Why: Unified cross-platform Traditional Chinese + English street-sign renderer using embedded TTF.
+// Depends on: TtfFont::shared_cjk() (src/ui/ttf_font.h).
+// Used by: rasterize_street_sign_slots() (both Linux and Windows, zero OS font dependency).
+void draw_sign_tile_ttf(uint8_t* dst, const std::string& zh_utf8, const std::string& en_ascii, bool is_cantilever) {
     constexpr int W = kSignSlotW;
     constexpr int H = kSignSlotH;
-    BITMAPINFO bmi{};
-    bmi.bmiHeader.biSize = sizeof(BITMAPINFOHEADER);
-    bmi.bmiHeader.biWidth = W;
-    bmi.bmiHeader.biHeight = -H; // top-down
-    bmi.bmiHeader.biPlanes = 1;
-    bmi.bmiHeader.biBitCount = 32;
-    bmi.bmiHeader.biCompression = BI_RGB;
+    fill_sign_base_rgba(dst, W, H, is_cantilever);
+    const TtfFont& font = TtfFont::shared_cjk();
+    if (!font.loaded()) return;
 
-    HDC hdc = CreateCompatibleDC(nullptr);
-    void* bits = nullptr;
-    HBITMAP bmp = hdc ? CreateDIBSection(hdc, &bmi, DIB_RGB_COLORS, &bits, nullptr, 0) : nullptr;
-    if (!hdc || !bmp || !bits) {
-        if (bmp) DeleteObject(bmp);
-        if (hdc) DeleteDC(hdc);
-        fill_sign_base_rgba(dst, W, H, is_cantilever);
-        return;
-    }
-    HGDIOBJ old_bmp = SelectObject(hdc, bmp);
-
-    // Emerald green background (#006B46)
-    RECT rc{0, 0, W, H};
-    HBRUSH bg_br = CreateSolidBrush(RGB(0, 107, 70));
-    FillRect(hdc, &rc, bg_br);
-    DeleteObject(bg_br);
-
-    // Rounded white inner border
-    HPEN bpen = CreatePen(PS_SOLID, 3, RGB(246, 248, 247));
-    HGDIOBJ old_pen = SelectObject(hdc, bpen);
-    HGDIOBJ old_br = SelectObject(hdc, GetStockObject(NULL_BRUSH));
-    RoundRect(hdc, 4, 4, W - 4, H - 4, 8, 8);
-    SelectObject(hdc, old_br);
-    SelectObject(hdc, old_pen);
-    DeleteObject(bpen);
-
-    if (is_cantilever) {
-        HBRUSH arr_br = CreateSolidBrush(RGB(240, 247, 244));
-        HPEN arr_pen = CreatePen(PS_NULL, 0, RGB(240, 247, 244));
-        old_br = SelectObject(hdc, arr_br);
-        old_pen = SelectObject(hdc, arr_pen);
-        const POINT left_tri[3] = {{10, 32}, {21, 22}, {21, 42}};
-        const POINT right_tri[3] = {{W - 10, 32}, {W - 21, 22}, {W - 21, 42}};
-        Polygon(hdc, left_tri, 3);
-        Polygon(hdc, right_tri, 3);
-        SelectObject(hdc, old_br);
-        SelectObject(hdc, old_pen);
-        DeleteObject(arr_br);
-        DeleteObject(arr_pen);
-    }
-
-    SetBkMode(hdc, TRANSPARENT);
-    SetTextColor(hdc, RGB(255, 255, 255));
-    const int max_tw = is_cantilever ? (W - 54) : (W - 24);
-
-    const std::wstring zh_w = utf8_to_wide(zh_utf8);
-    const std::wstring en_w = utf8_to_wide(en_ascii);
-
-    auto draw_fitted_line = [&](const std::wstring& text, const wchar_t* face, int weight,
-                                int start_h, int min_h, int center_y) {
+    const float max_tw = static_cast<float>(is_cantilever ? (W - 54) : (W - 24));
+    auto draw_fitted_line = [&](std::string_view text, float start_px, float min_px, float center_y) {
         if (text.empty()) return;
-        HFONT fnt = nullptr;
-        SIZE sz{};
-        for (int fh = start_h; fh >= min_h; fh -= 2) {
-            fnt = CreateFontW(-fh, 0, 0, 0, weight, FALSE, FALSE, FALSE, DEFAULT_CHARSET,
-                              OUT_DEFAULT_PRECIS, CLIP_DEFAULT_PRECIS, ANTIALIASED_QUALITY,
-                              DEFAULT_PITCH | FF_SWISS, face);
-            if (!fnt) continue;
-            HGDIOBJ of = SelectObject(hdc, fnt);
-            GetTextExtentPoint32W(hdc, text.c_str(), static_cast<int>(text.size()), &sz);
-            if (sz.cx <= max_tw || fh <= min_h) {
-                const int tx = (W - sz.cx) / 2;
-                const int ty = center_y - sz.cy / 2;
-                TextOutW(hdc, tx, ty, text.c_str(), static_cast<int>(text.size()));
-                SelectObject(hdc, of);
-                DeleteObject(fnt);
-                return;
-            }
-            SelectObject(hdc, of);
-            DeleteObject(fnt);
+        float px = start_px;
+        float tw = font.measure_text_width(text, px);
+        while (tw > max_tw && px > min_px) {
+            px -= 1.0f;
+            tw = font.measure_text_width(text, px);
         }
+        const float tx = (static_cast<float>(W) - tw) * 0.5f;
+        const float base_y = center_y + px * 0.36f;
+        font.blit_text_rgba(dst, W, H, text, tx, base_y, px, 255u, 255u, 255u, 255u);
     };
 
-    if (!zh_w.empty() && !en_w.empty()) {
-        draw_fitted_line(zh_w, L"Microsoft JhengHei", FW_BOLD, 28, 16, 23);
-        draw_fitted_line(en_w, L"Segoe UI", FW_SEMIBOLD, 15, 10, 47);
-    } else if (!zh_w.empty()) {
-        draw_fitted_line(zh_w, L"Microsoft JhengHei", FW_BOLD, 30, 16, 32);
+    if (!zh_utf8.empty() && !en_ascii.empty()) {
+        draw_fitted_line(zh_utf8, 25.0f, 13.0f, 22.5f);
+        draw_fitted_line(en_ascii, 13.0f, 8.5f, 47.0f);
+    } else if (!zh_utf8.empty()) {
+        draw_fitted_line(zh_utf8, 27.0f, 14.0f, 32.0f);
     } else {
-        draw_fitted_line(en_w, L"Segoe UI", FW_BOLD, 20, 11, 32);
-    }
-
-    const auto* src = static_cast<const uint8_t*>(bits);
-    for (int i = 0; i < W * H; ++i) {
-        dst[i * 4 + 0] = src[i * 4 + 2]; // R <- B
-        dst[i * 4 + 1] = src[i * 4 + 1]; // G
-        dst[i * 4 + 2] = src[i * 4 + 0]; // B <- R
-        dst[i * 4 + 3] = 255u;
-    }
-    SelectObject(hdc, old_bmp);
-    DeleteObject(bmp);
-    DeleteDC(hdc);
-}
-#else
-void draw_text_8x8_centered(uint8_t* dst, int w, int h, std::string_view text, int cy, int max_w, int max_px) noexcept {
-    if (text.empty()) return;
-    const int n = static_cast<int>(text.size());
-    int scale = std::max(1, max_px / 8);
-    while (scale > 1 && n * 8 * scale > max_w) --scale;
-    const int cw = 8 * scale;
-    const int total_w = n * cw;
-    const int x0 = (w - total_w) / 2;
-    const int y0 = cy - (8 * scale) / 2;
-    for (int i = 0; i < n; ++i) {
-        const int idx = static_cast<int>(text[static_cast<size_t>(i)]) - 32;
-        if (idx <= 0 || idx >= static_cast<int>(kFont8x8.size())) continue;
-        for (int gy = 0; gy < 8; ++gy) {
-            const uint8_t row = kFont8x8[static_cast<size_t>(idx)][static_cast<size_t>(gy)];
-            for (int gx = 0; gx < 8; ++gx) {
-                if (((row >> (7 - gx)) & 1u) == 0u) continue;
-                for (int sy = 0; sy < scale; ++sy) {
-                    const int py = y0 + gy * scale + sy;
-                    if (py < 6 || py >= h - 6) continue;
-                    for (int sx = 0; sx < scale; ++sx) {
-                        const int px = x0 + i * cw + gx * scale + sx;
-                        if (px < 6 || px >= w - 6) continue;
-                        const size_t o = (static_cast<size_t>(py) * static_cast<size_t>(w) + static_cast<size_t>(px)) * 4u;
-                        dst[o + 0u] = 255u; dst[o + 1u] = 255u; dst[o + 2u] = 255u; dst[o + 3u] = 255u;
-                    }
-                }
-            }
-        }
+        draw_fitted_line(en_ascii.empty() ? std::string_view("Taipei City") : std::string_view(en_ascii),
+                         18.0f, 10.0f, 32.0f);
     }
 }
-#endif
 
 } // namespace
 
@@ -1171,14 +1050,7 @@ void rasterize_street_sign_slots(Scene& scene,
             zh = is_all_ascii_sv(rn.primary) ? std::string{} : rn.primary;
             en = abbreviate_taipei_road_en(pick_ascii_road_label(rn));
         }
-#ifdef _WIN32
-        draw_sign_tile_gdi(tile.data(), zh, en, j.is_cantilever);
-#else
-        fill_sign_base_rgba(tile.data(), kSignSlotW, kSignSlotH, j.is_cantilever);
-        const int max_w = j.is_cantilever ? (kSignSlotW - 56) : (kSignSlotW - 22);
-        const std::string line = en.empty() ? std::string("Taipei City") : en;
-        draw_text_8x8_centered(tile.data(), kSignSlotW, kSignSlotH, line, kSignSlotH / 2, max_w, 16);
-#endif
+        draw_sign_tile_ttf(tile.data(), zh, en, j.is_cantilever);
         const int col = j.slot % cols;
         const int row = j.slot / cols;
         const int dst_x = col * kSignSlotW;
@@ -1537,7 +1409,7 @@ size_t PlaceIndex::search(std::string_view query, std::vector<uint32_t>& out_ids
     return out_ids.size();
 }
 
-static bool write_proc_building_obb(const ProcBuildingDesc& b, float out8[8]) noexcept {
+static bool write_proc_building_obb(const ProcBuildingDesc& b, BuildingObb& out) noexcept {
     const Vec2& p0 = b.obb_xz[0];
     const Vec2& p1 = b.obb_xz[1];
     const Vec2& p3 = b.obb_xz[3];
@@ -1546,77 +1418,70 @@ static bool write_proc_building_obb(const ProcBuildingDesc& b, float out8[8]) no
     const float len0 = std::hypot(e0x, e0z);
     const float len1 = std::hypot(e1x, e1z);
     if (len0 <= 1e-4f || len1 <= 1e-4f) return false;
-    out8[0] = 0.25f * (b.obb_xz[0].x + b.obb_xz[1].x + b.obb_xz[2].x + b.obb_xz[3].x);
-    out8[1] = 0.25f * (b.obb_xz[0].y + b.obb_xz[1].y + b.obb_xz[2].y + b.obb_xz[3].y);
-    out8[2] = std::max(0.03f, 0.5f * len0);
-    out8[3] = std::max(0.03f, 0.5f * len1);
-    out8[4] = e0x / len0;
-    out8[5] = e0z / len0;
-    out8[6] = b.y_base;
-    out8[7] = b.y_top;
+    out[0] = 0.25f * (b.obb_xz[0].x + b.obb_xz[1].x + b.obb_xz[2].x + b.obb_xz[3].x);
+    out[1] = 0.25f * (b.obb_xz[0].y + b.obb_xz[1].y + b.obb_xz[2].y + b.obb_xz[3].y);
+    out[2] = std::max(0.03f, 0.5f * len0);
+    out[3] = std::max(0.03f, 0.5f * len1);
+    out[4] = e0x / len0;
+    out[5] = e0z / len0;
+    out[6] = b.y_base;
+    out[7] = b.y_top;
     return true;
 }
 
-static bool write_place_aabb_obb(const PlaceEntry& pe, float out8[8]) noexcept {
-    out8[0] = 0.5f * (pe.x0 + pe.x1);
-    out8[1] = 0.5f * (pe.z0 + pe.z1);
-    out8[2] = std::max(0.04f, 0.5f * (pe.x1 - pe.x0));
-    out8[3] = std::max(0.04f, 0.5f * (pe.z1 - pe.z0));
-    out8[4] = 1.0f;
-    out8[5] = 0.0f;
-    out8[6] = 0.0f;
-    out8[7] = 0.0f;
+static bool write_place_aabb_obb(const PlaceEntry& pe, BuildingObb& out) noexcept {
+    out[0] = 0.5f * (pe.x0 + pe.x1);
+    out[1] = 0.5f * (pe.z0 + pe.z1);
+    out[2] = std::max(0.04f, 0.5f * (pe.x1 - pe.x0));
+    out[3] = std::max(0.04f, 0.5f * (pe.z1 - pe.z0));
+    out[4] = 1.0f;
+    out[5] = 0.0f;
+    out[6] = 0.0f;
+    out[7] = 0.0f;
     return true;
 }
 
 bool get_blueprint_building_obb(const Scene* scene,
                                 uint32_t obj_id,
-                                float out8[8]) noexcept {
-    if (!out8 || scene == nullptr || scene->blueprint == nullptr || obj_id == 0u) return false;
+                                BuildingObb& out) noexcept {
+    if (scene == nullptr || scene->blueprint == nullptr || obj_id == 0u) return false;
     const size_t bi = static_cast<size_t>(obj_id - 1u);
     if (bi >= scene->blueprint->buildings.size()) return false;
-    return write_proc_building_obb(scene->blueprint->buildings[bi], out8);
+    return write_proc_building_obb(scene->blueprint->buildings[bi], out);
 }
 
-HoverPickResult resolve_hover_pick(bool hit,
-                                   bool is_ground,
-                                   bool is_inst,
-                                   uint32_t obj_id,
-                                   float hit_x,
-                                   float hit_z,
-                                   float hit_t,
-                                   const float* opt_obb8,
+HoverPickResult resolve_hover_pick(const HoverPickInput& in,
                                    const RoadLabelIndex* roads,
                                    const PlaceIndex* places) noexcept {
     HoverPickResult res{};
-    if (!hit) return res;
-    if (is_ground) {
+    if (!in.hit) return res;
+    if (in.is_ground) {
         if (roads != nullptr && roads->loaded()) {
-            res.road_nid = roads->pick_road_at_world_xz(hit_x, hit_z, hit_t);
+            res.road_nid = roads->pick_road_at_world_xz(in.hit_x, in.hit_z, in.hit_t);
         }
         return res;
     }
-    if (is_inst || places == nullptr || !places->loaded()) return res;
+    if (in.is_inst || places == nullptr || !places->loaded()) return res;
 
-    if (obj_id > 0u) {
+    if (in.obj_id > 0u) {
         // Standalone procedural building hit: exact per-building ID highlighting.
-        uint32_t pid = places->pick_at_world_xz(hit_x, hit_z, 0.06f);
-        if (pid == UINT32_MAX && opt_obb8 != nullptr) {
-            pid = places->pick_at_world_xz(opt_obb8[0], opt_obb8[1], 0.04f);
+        uint32_t pid = places->pick_at_world_xz(in.hit_x, in.hit_z, 0.06f);
+        if (pid == UINT32_MAX && in.opt_obb != nullptr) {
+            pid = places->pick_at_world_xz((*in.opt_obb)[0], (*in.opt_obb)[1], 0.04f);
         }
         if (pid == UINT32_MAX) return res;
         res.place_id = pid;
-        res.bld_obj_id = obj_id;
+        res.bld_obj_id = in.obj_id;
         res.bld_enabled = true;
         res.pad = 0.015f;
-        if (opt_obb8 != nullptr) {
-            for (int i = 0; i < 8; ++i) res.obb[i] = opt_obb8[i];
+        if (in.opt_obb != nullptr) {
+            res.obb = *in.opt_obb;
         }
         return res;
     }
 
     // Static non-blueprint mesh (e.g., hero landmark): strict inside-footprint pick.
-    const uint32_t pid = places->pick_at_world_xz(hit_x, hit_z, 0.001f);
+    const uint32_t pid = places->pick_at_world_xz(in.hit_x, in.hit_z, 0.001f);
     if (pid == UINT32_MAX) return res;
     const PlaceEntry* pe = places->entry(pid);
     if (pe == nullptr) return res;
@@ -1765,66 +1630,84 @@ void draw_nav_overlay(UiContext& ui,
         near_pid = places->pick_at_world_xz(eye.x, eye.z, 0.35f);
     }
 
-    std::string cur_line;
-    if (is_taipei && roads != nullptr && roads->loaded()) {
-        const auto& names = roads->names();
-        const NearestRoadResult nr = roads->find_nearest(eye.x, eye.z);
-        if (nr.found) {
-            const std::string p_ascii = (nr.primary_name_idx < names.size())
-                                            ? pick_ascii_road_label(names[nr.primary_name_idx])
-                                            : normalize_ascii_punctuation(nr.primary);
-            char buf[160]{};
-            if (nr.has_cross) {
-                const std::string c_ascii = (nr.cross_name_idx < names.size())
-                                                ? pick_ascii_road_label(names[nr.cross_name_idx])
-                                                : normalize_ascii_punctuation(nr.cross);
-                std::snprintf(buf, sizeof(buf), "Cur: %s x %s (%.0fm)",
-                              p_ascii.c_str(), c_ascii.c_str(),
-                              static_cast<double>(nr.primary_dist_m));
-            } else {
-                std::snprintf(buf, sizeof(buf), "Cur: %s (%.0fm)",
-                              p_ascii.c_str(),
-                              static_cast<double>(nr.primary_dist_m));
-            }
-            cur_line = truncate_ascii(buf, 42u);
-        } else {
-            cur_line = "Cur: Taipei City";
+    const TtfFont& cjk = TtfFont::shared_cjk();
+    constexpr float kCardW = 504.0f;
+    constexpr float kTextMaxW = kCardW - 84.0f;
+    auto fit_utf8 = [&](std::string_view s, float scale) -> std::string {
+        if (cjk.loaded() && has_non_ascii_utf8(s)) {
+            return cjk.truncate_utf8_width(s, 11.5f * scale, kTextMaxW);
         }
-    } else {
-        cur_line = truncate_ascii(scene_name, 42u);
-    }
+        return truncate_ascii(s, 44u);
+    };
 
-    std::string hov_loc_line;
-    std::string hov_name_line;
-    if (is_taipei && hovered_place_id != UINT32_MAX && places != nullptr &&
-        places->loaded() && !places->ascii_of(hovered_place_id).empty()) {
-        const std::string_view asc = places->ascii_of(hovered_place_id);
-        const bool has_name = !places->store_of(hovered_place_id).empty();
-        const size_t sep = asc.find(" | ");
-        if (sep != std::string_view::npos) {
-            hov_name_line = truncate_ascii("Hover Name: " + std::string(asc.substr(0u, sep)), 42u);
-            hov_loc_line = truncate_ascii("Hover Loc: " + std::string(asc.substr(sep + 3u)), 42u);
-        } else if (has_name) {
-            hov_name_line = truncate_ascii("Hover Name: " + std::string(asc), 42u);
-        } else {
-            hov_loc_line = truncate_ascii("Hover Loc: " + std::string(asc), 42u);
+    // Immediately-invoked lambdas keep temporary road/place query buffers out of the draw block scope.
+    const std::string cur_line = [&]() -> std::string {
+        if (is_taipei && roads != nullptr && roads->loaded()) {
+            const auto& names = roads->names();
+            const NearestRoadResult nr = roads->find_nearest(eye.x, eye.z);
+            if (nr.found) {
+                const std::string_view p_lbl = (nr.primary_name_idx < names.size() && !names[nr.primary_name_idx].primary.empty())
+                                                   ? std::string_view(names[nr.primary_name_idx].primary)
+                                                   : std::string_view(nr.primary);
+                char dist_buf[32]{};
+                std::snprintf(dist_buf, sizeof(dist_buf), " (%.0fm)", static_cast<double>(nr.primary_dist_m));
+                std::string raw_cur = "Cur: ";
+                raw_cur.append(p_lbl);
+                if (nr.has_cross) {
+                    const std::string_view c_lbl = (nr.cross_name_idx < names.size() && !names[nr.cross_name_idx].primary.empty())
+                                                       ? std::string_view(names[nr.cross_name_idx].primary)
+                                                       : std::string_view(nr.cross);
+                    raw_cur += " x ";
+                    raw_cur.append(c_lbl);
+                }
+                raw_cur += dist_buf;
+                return fit_utf8(raw_cur, 1.18f);
+            }
+            return "Cur: 臺北市 (Taipei City)";
         }
-    } else if (is_taipei && roads != nullptr && roads->loaded() &&
-               hovered_nid != UINT32_MAX && hovered_nid < roads->names().size()) {
-        hov_loc_line = truncate_ascii(
-            "Hover Loc: " + abbreviate_taipei_road_en(pick_ascii_road_label(roads->names()[hovered_nid])), 42u);
-    }
+        return fit_utf8(scene_name, 1.18f);
+    }();
+
+    struct HoverLines {
+        std::string loc;
+        std::string name;
+    };
+    const HoverLines hov = [&]() -> HoverLines {
+        HoverLines out{};
+        if (is_taipei && hovered_place_id != UINT32_MAX && places != nullptr && places->loaded()) {
+            const std::string_view addr = places->addr_of(hovered_place_id);
+            const std::string_view store = places->store_of(hovered_place_id);
+            const std::string_view asc = places->ascii_of(hovered_place_id);
+            if (!addr.empty()) out.loc = fit_utf8("Hover Loc: " + std::string(addr), 1.16f);
+            if (!store.empty()) out.name = fit_utf8("Hover Name: " + std::string(store), 1.16f);
+            if (out.loc.empty() && out.name.empty() && !asc.empty()) {
+                out.loc = fit_utf8("Hover Loc: " + std::string(asc), 1.16f);
+            }
+        } else if (is_taipei && roads != nullptr && roads->loaded() &&
+                   hovered_nid != UINT32_MAX && hovered_nid < roads->names().size()) {
+            const auto& rn = roads->names()[hovered_nid];
+            std::string rl = "Hover Loc: ";
+            rl += !rn.primary.empty() ? rn.primary : rn.secondary;
+            if (!rn.secondary.empty() && rn.secondary != rn.primary) {
+                rl += " / ";
+                rl += abbreviate_taipei_road_en(rn.secondary);
+            }
+            out.loc = fit_utf8(rl, 1.16f);
+        }
+        return out;
+    }();
+    const std::string& hov_loc_line = hov.loc;
+    const std::string& hov_name_line = hov.name;
 
     const bool show_near_line = (hov_loc_line.empty() && hov_name_line.empty() &&
                                  is_taipei && places != nullptr && near_pid != UINT32_MAX &&
-                                 !places->ascii_of(near_pid).empty());
+                                 (!places->store_of(near_pid).empty() || !places->addr_of(near_pid).empty()));
     int extra_lines = 0;
     if (!hov_loc_line.empty()) ++extra_lines;
     if (!hov_name_line.empty()) ++extra_lines;
     if (show_near_line) ++extra_lines;
 
     // Top-right glassmorphic HUD card geometry (road names & hover highlight live directly in shaders!)
-    constexpr float kCardW = 472.0f;
     const float card_h = 78.0f + static_cast<float>(extra_lines) * 19.0f;
     const float card_x = std::max(left_panel_right_x + 12.0f, static_cast<float>(fb_width) - kCardW - 16.0f);
     constexpr float kCardY = 16.0f;
@@ -1868,7 +1751,19 @@ void draw_nav_overlay(UiContext& ui,
         ry += 19.0f;
     }
     if (show_near_line) {
-        const std::string near_line = truncate_ascii("Near: " + std::string(places->ascii_of(near_pid)), 42u);
+        const std::string_view n_store = places->store_of(near_pid);
+        const std::string_view n_addr = places->addr_of(near_pid);
+        std::string near_raw = "Near: ";
+        if (!n_store.empty()) {
+            near_raw.append(n_store);
+            if (!n_addr.empty()) {
+                near_raw += " · ";
+                near_raw.append(n_addr);
+            }
+        } else {
+            near_raw.append(n_addr);
+        }
+        const std::string near_line = fit_utf8(near_raw, 1.14f);
         ui_draw_text(ui, near_line, tx, ry, 1.14f, 0.52f, 0.94f, 0.68f);
     }
 }

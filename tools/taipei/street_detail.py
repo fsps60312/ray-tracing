@@ -2065,6 +2065,113 @@ def build_street_detail_obj(
                     placed_here += 1
                     corridor_facades += 1
 
+        # 2b. Gigantic commercial crown signs, giant vertical LED blades & entrance directory boards
+        #     for shopping malls / department stores and large commercial/office towers.
+        mall_crown_signs = 0
+        mega_vert_signs = 0
+        directory_boards = 0
+        max_mega_sites = 420 if profile == "showcase" else 1600
+        mega_sites = 0
+        mega_order: list[tuple[int, float, bool, int]] = []
+        for idx, bb in enumerate(all_buildings):
+            if idx in civic_building_ids or len(bb.poly_xz) < 3 or bb.height_m < 14.0 or bb.height_m > 95.0:
+                continue
+            area_m2 = abs(signed_area_2d(bb.poly_xz)) * 10000.0
+            is_mall = (
+                bb.shop_tag in ("mall", "department_store")
+                or bb.osm_building_tag in ("mall", "department_store")
+                or any(kw in bb.name for kw in ("百貨", "商場", "購物", "廣場", "SOGO", "三越", "微風", "統一時代", "遠東"))
+            )
+            is_big_comm = bb.kind in ("commercial", "tower") and area_m2 >= 650.0 and bb.height_m >= 16.0
+            if is_mall or is_big_comm:
+                mega_order.append((0 if is_mall else 1, -area_m2, is_mall, idx))
+        mega_order.sort()
+        for _, neg_area, is_mall, bi in mega_order:
+            if mega_sites >= max_mega_sites:
+                break
+            b = all_buildings[bi]
+            bx_c, bz_c = b.center_xz
+            segs = corridor_grid.get((int(math.floor(bx_c / corr_cell)), int(math.floor(bz_c / corr_cell))))
+            if not segs:
+                continue
+            poly = b.poly_xz
+            n_p = len(poly)
+            best_edge = None
+            best_score = -1.0
+            for ei in range(n_p):
+                p0x, p0z = poly[ei]
+                p1x, p1z = poly[(ei + 1) % n_p]
+                ex, ez = p1x - p0x, p1z - p0z
+                elen = math.hypot(ex, ez)
+                if elen < 0.14 or elen > 1.40:
+                    continue
+                fx_e, fz_e = ex / elen, ez / elen
+                nx_e, nz_e = fz_e, -fx_e
+                emx, emz = 0.5 * (p0x + p1x), 0.5 * (p0z + p1z)
+                if (emx - bx_c) * nx_e + (emz - bz_c) * nz_e < 0.0:
+                    nx_e, nz_e = -nx_e, -nz_e
+                best_dot = -1.0
+                for ax, az, sdx, sdz, inv_l2, hw_r in segs:
+                    t = ((emx - ax) * sdx + (emz - az) * sdz) * inv_l2
+                    t = 0.0 if t < 0.0 else (1.0 if t > 1.0 else t)
+                    rx_q = (ax + t * sdx) - emx
+                    rz_q = (az + t * sdz) - emz
+                    d2 = rx_q * rx_q + rz_q * rz_q
+                    lim = hw_r + 0.30
+                    if 1e-8 < d2 < lim * lim:
+                        dot = (rx_q * nx_e + rz_q * nz_e) / math.sqrt(d2)
+                        if dot > best_dot:
+                            best_dot = dot
+                if best_dot > 0.35:
+                    sc = elen * best_dot
+                    if sc > best_score:
+                        best_score = sc
+                        best_edge = (p0x, p0z, p1x, p1z, emx, emz, fx_e, fz_e, nx_e, nz_e, elen)
+            if best_edge is None:
+                continue
+            p0x, p0z, p1x, p1z, emx, emz, fx_e, fz_e, nx_e, nz_e, elen = best_edge
+            f_rot = _rot_neg_z(nx_e, nz_e)
+            by0 = mesh_y(emx, emz) + meters_to_world(b.min_height_m)
+            bh_w = meters_to_world(b.height_m - b.min_height_m)
+            did_any = False
+
+            # 1) Gigantic horizontal crown fascia sign near upper facade (scaled cleanly to wall length)
+            if 16.0 <= b.height_m <= 85.0 and not cam_blocked(emx + nx_e * 0.015, emz + nz_e * 0.015, 0.03):
+                crown_sc = max(0.75, min(1.85, (elen * 0.62) / 0.12))
+                crown_y = by0 + bh_w - 0.022 - 0.015 * crown_sc
+                if crown_y > by0 + 0.075:
+                    c_prop = "mall_crown_sign_red.obj" if (is_mall and (bi & 1) == 0) else "mall_crown_sign_gold.obj"
+                    place(c_prop, emx + nx_e * 0.0060, crown_y, emz + nz_e * 0.0060, rot_y=f_rot, scale=crown_sc)
+                    mall_crown_signs += 1
+                    did_any = True
+
+            # 2) Giant vertical illuminated LED blade near primary corner
+            if b.height_m >= 22.0 and elen >= 0.12:
+                vx = p0x + fx_e * min(0.028, elen * 0.14) + nx_e * 0.0135
+                vz = p0z + fz_e * min(0.028, elen * 0.14) + nz_e * 0.0135
+                if not cam_blocked(vx, vz, 0.03):
+                    v_sc = max(0.9, min(1.65, (bh_w * 0.52) / 0.105))
+                    vy = by0 + 0.055
+                    if vy + 0.105 * v_sc <= by0 + bh_w + 0.02:
+                        place("mall_vertical_sign_mega.obj", vx, vy, vz, rot_y=f_rot, scale=v_sc)
+                        mega_vert_signs += 1
+                        did_any = True
+
+            # 3) Backlit entrance directory board / monolith on sidewalk plaza outside front edge
+            dx_d = emx + nx_e * 0.030 + fx_e * min(0.038, elen * 0.22)
+            dz_d = emz + nz_e * 0.030 + fz_e * min(0.038, elen * 0.22)
+            if (not cam_blocked(dx_d, dz_d, 0.028) and not inside_building(dx_d, dz_d)
+                    and not in_any_carriageway(dx_d, dz_d, 0.014) and not hits_solid(dx_d, dz_d, 0.018)):
+                d_prop = "mall_directory_totem.obj" if is_mall else "commercial_directory_board.obj"
+                place(d_prop, dx_d, mesh_y(dx_d, dz_d), dz_d, rot_y=f_rot)
+                add_solid(dx_d, dz_d, 0.018)
+                directory_boards += 1
+                did_any = True
+
+            if did_any:
+                mega_sites += 1
+        print(f"[street_detail] mega_commercial: sites={mega_sites}, crown_signs={mall_crown_signs}, vert_blades={mega_vert_signs}, directory_boards={directory_boards}")
+
     # 3. Deterministic stainless rooftop water tanks & commercial HVAC units across all 12 districts
     tanks_added = 0
     hvacs_added = 0

@@ -7,6 +7,38 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.41.0] - 2027-01-02
+
+### Added
+- **Embedded Traditional Chinese TrueType font & zero-dep C++23 parser/rasterizer (`tools/build_cjk_font.py`, `src/ui/embedded_cjk_ttf.h`, `src/ui/ttf_font.{h,cpp}`):**
+  - Subsetted **2,113 Taipei codepoints / 4,217 glyphs** (`370.8 KB` raw, **`201.4 KB` zlib**; Droid Sans Fallback Apache-2.0 + DejaVu Sans rescaled to UPEM=256) into `src/ui/embedded_cjk_ttf.h` covering 100% of `taipei_places.bin` & `road_labels.json` plus ASCII/punctuation and commercial signage characters.
+  - Built a pure C++23 TrueType SFNT parser (`cmap` format 4/12, 16/32-bit `loca`, simple & recursive compound `glyf`), UTF-8 decoder/width truncator, and 4×-supersampled scanline rasterizer (excluded from `WASM_SRCS` → **0 B** Web/Wasm overhead).
+  - Added unit test #26 in `tests/test_cpu_tracer.cpp` and documented font attributions in `docs/DATA_LICENSES.md`.
+- **Dynamic UTF-8 desktop HUD & unified cross-platform 3D street signs (`src/gfx/gfx.{h}`, `src/gfx/gfx_gl.cpp`, `src/ui/ui.{h,cpp}`, `src/ui/nav_overlay.cpp`):**
+  - Upgraded the desktop UI texture to a `1024×1024` R8 `GL_LINEAR` atlas with padded `8×8` ASCII cells and a dynamic CJK shelf cache (`gfx_update_ui_font_region()`).
+  - `draw_nav_overlay()` now renders real Traditional Chinese UTF-8 (`Cur:`, `Hover Loc:`, `Hover Name:`, `Near:`), eliminating all `3,231` blank Chinese-only buildings and `507` blank pure-Chinese roads (and `2,577` bare-digit alleys) on desktop.
+  - Replaced Win32 GDI & Linux 8×8 ASCII street-sign rasterizers with one unified cross-platform `draw_sign_tile_ttf()` path (`#include <windows.h>` pruned from `nav_overlay.cpp`).
+- **Connected-tree search building overlap resolver (`tools/taipei/building_overlap.py`, `tools/taipei/loaders.py`, `tools/taipei/build_city.py`, `src/io/proc_mesh.cpp`):**
+  - Propagates OSM `building` relation `outline`/`part` roles, `name`, and `shop_tag` metadata.
+  - Builds a spatial overlap graph & containment forest per connected component, runs bottom-up tree DP with exact branch-and-bound sibling MWIS, propagates parent metadata to kept parts, stacks taller sub-towers above podiums (`min_height_m`), and applies parity-staggered `4/9 cm` wall insets + `6 cm` roof staggers as a safety net.
+  - Reduced full 12-district Taipei RTP1 overlaps dramatically: `shared_wall_same_dir` **`44,383 → 118` (-99.73%)**, `overlap_center` **`13,435 → 1,141` (-91.51%)**, `same_roof_y` **`889 → 32` (-96.40%)**.
+  - Added collinearity retry in `triangulate_ccw_xz()` and trimmed LOD0 cornice/spandrel projections (`kProj=0.0010f`, `kMProj=0.0009f`) in `src/io/proc_mesh.cpp`.
+- **Gigantic commercial mall signage & backlit entrance directory boards (`tools/taipei/prop_textures.py`, `tools/taipei/prop_library.py`, `tools/taipei/street_detail.py`):**
+  - Expanded `assets/props/prop_atlas.png` to `1024×1024` with 5 crisp TTF Traditional Chinese + English tiles (`百貨商場 · 旗艦館`, `時尚百貨廣場`, vertical LED blade `百/貨/廣/場/影/城/美/食`, `商場導覽 FLOOR DIRECTORY`, `大樓導覽 TENANT DIRECTORY`).
+  - Added `prop_atlas_lightbox` and 5 low-poly props (`100 → 105` units, `16,840` unique tris): `mall_crown_sign_gold.obj`, `mall_crown_sign_red.obj`, `mall_vertical_sign_mega.obj`, `mall_directory_totem.obj`, and `commercial_directory_board.obj`.
+  - Placed city-wide (`full`: **`1,395` sites**, `1,327` crown signs, `1,293` vertical LED blades, `565` directory boards; `assets/taipei/taipei_city.rtp` **`14.95 MB`** compressed, `assets/taipei/taipei_city.rtb` **`19.48 MB`**).
+
+### Changed
+- **Compile-time architectural guards (`AGENTS.md`, `maintain-docs-and-skills/SKILL.md`, `Makefile`, `src/scene/scene.h`, `src/ui/*`, `src/main.cpp`, `src/wasm/wasm_api.cpp`, `tools/build_cjk_font.py`):**
+  - Codified Standing Principle **10. Guard by architecture** (fail compile on rule violations).
+  - Added `#ifdef __wasm__` → `#error` boundary guards in `src/ui/ttf_font.h`, `src/ui/embedded_cjk_ttf.h`, and `tools/build_cjk_font.py` so desktop-only font data can never link into `rt_core.wasm`.
+  - Added `offsetof` & split-size `static_assert` parity checks across `GpuTriangle`, `GpuTriGeom`, and `GpuTriShade` in `src/scene/scene.h`.
+  - Replaced adjacent-boolean hover-pick parameters with typed `BuildingObb` (`std::array<float, 8>`) and `HoverPickInput` designated-initializer structs (`[[nodiscard]]`), and restricted temporary query buffers in `draw_nav_overlay()` via IIFE lambdas.
+  - Deleted copy ctor/assignment on `TtfFont` and `UiContext`, encapsulated glyph-atlas shelf invariants inside private-member `class UiGlyphAtlas`, and added `-Werror=switch` to `COMMON_FLAGS`, `SAN_FLAGS`, and `WASM_FLAGS`.
+
+### Fixed
+- **Web hover-card unhover sync (`web/src/overlay.js`):** called `updateNavOverlay(true)` inside `rtClearHoveredRoad()` so hover text clears immediately on unhover.
+
 ## [0.40.4] - 2027-01-02
 
 ### Fixed

@@ -1253,14 +1253,22 @@ int main(int argc, char** argv) {
                                               scene.camera.right() * ((u * 2.0f - 1.0f) * half_w) +
                                               scene.camera.up() * ((1.0f - v * 2.0f) * half_h));
                     const SceneRayHit rh = scene.raycast_primary(ro, rd);
-                    float obb8[8]{};
+                    BuildingObb obb{};
                     const bool has_obb = (rh.hit && rh.is_tri && rh.obj_id > 0u) &&
-                                         get_blueprint_building_obb(&scene, rh.obj_id, obb8);
+                                         get_blueprint_building_obb(&scene, rh.obj_id, obb);
                     const bool is_ground = rh.hit && rh.is_tri &&
                                            (scene.ground_mat_index < 0 || rh.mat_idx == scene.ground_mat_index);
                     const HoverPickResult hp = resolve_hover_pick(
-                        rh.hit && rh.is_tri, is_ground, rh.is_inst, rh.obj_id,
-                        rh.pos.x, rh.pos.z, rh.t, has_obb ? obb8 : nullptr,
+                        HoverPickInput{
+                            .hit = rh.hit && rh.is_tri,
+                            .is_ground = is_ground,
+                            .is_inst = rh.is_inst,
+                            .obj_id = rh.obj_id,
+                            .hit_x = rh.pos.x,
+                            .hit_z = rh.pos.z,
+                            .hit_t = rh.t,
+                            .opt_obb = has_obb ? &obb : nullptr,
+                        },
                         &road_labels, &place_index);
                     hovered_nid = hp.road_nid;
                     hovered_place_id = hp.place_id;

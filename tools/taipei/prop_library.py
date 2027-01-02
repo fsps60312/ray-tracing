@@ -839,6 +839,13 @@ Ke 1.15 1.15 1.15
 map_Kd prop_atlas.png
 map_Ke prop_atlas.png
 illum 2
+
+newmtl prop_atlas_lightbox
+Kd 1.0 1.0 1.0
+Ke 0.32 0.32 0.32
+map_Kd prop_atlas.png
+map_Ke prop_atlas.png
+illum 2
 """
     (out_dir / "props.mtl").write_text(mtl, encoding="utf-8")
 
@@ -2775,6 +2782,61 @@ def _gen_doorplate_taipei_green(out_dir: pathlib.Path) -> int:
     return ob.write(out_dir / "doorplate_taipei_green.obj", "Taipei emerald-green enamel wall doorplate (0.48x0.24 m, -Z)")
 
 
+def _gen_mall_crown_sign(out_dir: pathlib.Path, fname: str, tile: str, desc: str) -> int:
+    """Gigantic backlit shopping-mall / commercial crown sign (12.0 m x 3.0 m x 0.55 m, faces -Z)."""
+    ob = _new_ob()
+    u0, v0, u1, v1 = prop_tile_uv(tile)
+    hx, hy = 0.0600, 0.0150
+    _add_box_bounds(ob, "prop_frame_dark", -hx - 0.0012, hx + 0.0012, -hy - 0.0012, hy + 0.0012, -0.0022, 0.0033)
+    # Recessed mounting brackets connecting sign to facade at z=0.0033
+    for bx in (-0.042, 0.0, 0.042):
+        _add_box_bounds(ob, "prop_galvanized", bx - 0.0018, bx + 0.0018, -hy * 0.7, hy * 0.7, 0.0033, 0.0068)
+    # Front backlit panel pushed 1.5 mm ahead of dark bezel to eliminate z-fighting
+    ob.add_quad("prop_atlas_lightbox", (hx, -hy, -0.0037), (-hx, -hy, -0.0037),
+                (-hx, hy, -0.0037), (hx, hy, -0.0037),
+                (u0, v0), (u1, v0), (u1, v1), (u0, v1), normal=(0, 0, -1))
+    return ob.write(out_dir / fname, desc)
+
+
+def _gen_mall_vertical_sign_mega(out_dir: pathlib.Path) -> int:
+    """Giant double-sided commercial vertical LED blade (2.2 m wide x 10.5 m tall, projects -Z)."""
+    ob = _new_ob()
+    u0, v0, u1, v1 = prop_tile_uv("mall_sign_vertical_led")
+    hx, y0, y1, z_tip = 0.00225, 0.0, 0.1050, -0.0220
+    _add_box_bounds(ob, "prop_frame_dark", -hx, hx, y0, y1, z_tip, 0.0)
+    # Dual galvanized steel cantilever wall brackets
+    for by in (0.018, 0.087):
+        _add_box_bounds(ob, "prop_galvanized", -0.0016, 0.0016, by - 0.0014, by + 0.0014, 0.0, 0.0135)
+    # +X side (screen-right is -Z)
+    ob.add_quad("prop_atlas_lightbox",
+                (hx + 0.0012, y0 + 0.0012, -0.0012), (hx + 0.0012, y0 + 0.0012, z_tip + 0.0012),
+                (hx + 0.0012, y1 - 0.0012, z_tip + 0.0012), (hx + 0.0012, y1 - 0.0012, -0.0012),
+                (u0, v0), (u1, v0), (u1, v1), (u0, v1), normal=(1, 0, 0))
+    # -X side (screen-right is +Z)
+    ob.add_quad("prop_atlas_lightbox",
+                (-hx - 0.0012, y0 + 0.0012, z_tip + 0.0012), (-hx - 0.0012, y0 + 0.0012, -0.0012),
+                (-hx - 0.0012, y1 - 0.0012, -0.0012), (-hx - 0.0012, y1 - 0.0012, z_tip + 0.0012),
+                (u0, v0), (u1, v0), (u1, v1), (u0, v1), normal=(-1, 0, 0))
+    return ob.write(out_dir / "mall_vertical_sign_mega.obj", "Giant double-sided commercial vertical LED blade (2.2x10.5 m, -Z)")
+
+
+def _gen_directory_totem(out_dir: pathlib.Path, fname: str, tile: str, hx: float, y_bot: float, y_top: float, hz: float, plinth_mat: str, desc: str) -> int:
+    """Double-sided backlit entrance directory monolith / tenant board (faces -Z and +Z)."""
+    ob = _new_ob()
+    u0, v0, u1, v1 = prop_tile_uv(tile)
+    _add_box_bounds(ob, plinth_mat, -hx - 0.0012, hx + 0.0012, 0.0, y_bot, -hz - 0.0014, hz + 0.0014)
+    _add_box_bounds(ob, "prop_frame_dark", -hx, hx, y_bot, y_top, -hz, hz)
+    zf = -hz - 0.0012
+    zb = hz + 0.0012
+    ob.add_quad("prop_atlas_lightbox", (hx - 0.0005, y_bot + 0.0008, zf), (-hx + 0.0005, y_bot + 0.0008, zf),
+                (-hx + 0.0005, y_top - 0.0008, zf), (hx - 0.0005, y_top - 0.0008, zf),
+                (u0, v0), (u1, v0), (u1, v1), (u0, v1), normal=(0, 0, -1))
+    ob.add_quad("prop_atlas_lightbox", (-hx + 0.0005, y_bot + 0.0008, zb), (hx - 0.0005, y_bot + 0.0008, zb),
+                (hx - 0.0005, y_top - 0.0008, zb), (-hx + 0.0005, y_top - 0.0008, zb),
+                (u0, v0), (u1, v0), (u1, v1), (u0, v1), normal=(0, 0, 1))
+    return ob.write(out_dir / fname, desc)
+
+
 def generate_prop_library(out_dir: pathlib.Path) -> dict[str, int]:
     """Generate all reusable street-prop units + 4 composite assemblies and return {filename: tri_count}."""
     out_dir.mkdir(parents=True, exist_ok=True)
@@ -2877,6 +2939,11 @@ def generate_prop_library(out_dir: pathlib.Path) -> dict[str, int]:
         ("underground_parking_entry.obj", _gen_underground_parking_entry),
         ("civic_church_facade.obj", _gen_civic_church_facade),
         ("doorplate_taipei_green.obj", _gen_doorplate_taipei_green),
+        ("mall_crown_sign_gold.obj", lambda d: _gen_mall_crown_sign(d, "mall_crown_sign_gold.obj", "mall_sign_crown_gold", "Gigantic gold-trimmed shopping mall crown sign (12x3 m, -Z)")),
+        ("mall_crown_sign_red.obj", lambda d: _gen_mall_crown_sign(d, "mall_crown_sign_red.obj", "mall_sign_crown_red", "Gigantic crimson department store crown sign (12x3 m, -Z)")),
+        ("mall_vertical_sign_mega.obj", _gen_mall_vertical_sign_mega),
+        ("mall_directory_totem.obj", lambda d: _gen_directory_totem(d, "mall_directory_totem.obj", "mall_directory_totem", 0.00725, 0.0032, 0.0285, 0.0014, "prop_concrete", "Backlit shopping mall floor directory monolith (1.45x2.85 m)")),
+        ("commercial_directory_board.obj", lambda d: _gen_directory_totem(d, "commercial_directory_board.obj", "commercial_directory_board", 0.00675, 0.0032, 0.0265, 0.0012, "prop_curb_dark", "Commercial tower tenant directory board (1.35x2.65 m)")),
     )
     stats: dict[str, int] = {}
     for fname, fn in generators:

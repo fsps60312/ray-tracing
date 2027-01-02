@@ -370,6 +370,7 @@
         window.__rtRoadTexStats.hoverBldObjId = 0;
       }
       rtSyncRoadTextureOverlay(true, true);
+      updateNavOverlay(true);
     }
   }
 

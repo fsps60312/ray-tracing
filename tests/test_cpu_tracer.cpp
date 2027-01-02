@@ -16,6 +16,7 @@
 #include "tracer/adaptive_budget.h"
 #include "tracer/tracer.h"
 #include "ui/nav_overlay.h"
+#include "ui/ttf_font.h"
 #include "ui/font8x8.h"
 
 #include <array>
@@ -996,10 +997,28 @@ int main() {
         const auto h_occ = occ2.raycast_primary({road_pt.x + 0.01f, 2.0f, road_pt.z}, {0.0f, -1.0f, 0.0f});
         require(h_unocc.hit && h_unocc.is_tri && h_unocc.mat_idx == 0, "unobstructed ray hits road ground");
         require(h_occ.hit && h_occ.is_tri && h_occ.mat_idx == 1, "obstructed ray hits occluding building");
-        const auto hp_unocc = rt::resolve_hover_pick(h_unocc.hit, h_unocc.mat_idx == 0, h_unocc.is_inst, h_unocc.obj_id,
-                                                     h_unocc.pos.x, h_unocc.pos.z, h_unocc.t, nullptr, &rli, nullptr);
-        const auto hp_occ = rt::resolve_hover_pick(h_occ.hit, h_occ.mat_idx == 0, h_occ.is_inst, h_occ.obj_id,
-                                                   h_occ.pos.x, h_occ.pos.z, h_occ.t, nullptr, &rli, nullptr);
+        const auto hp_unocc = rt::resolve_hover_pick(
+            rt::HoverPickInput{
+                .hit = h_unocc.hit,
+                .is_ground = (h_unocc.mat_idx == 0),
+                .is_inst = h_unocc.is_inst,
+                .obj_id = h_unocc.obj_id,
+                .hit_x = h_unocc.pos.x,
+                .hit_z = h_unocc.pos.z,
+                .hit_t = h_unocc.t,
+            },
+            &rli, nullptr);
+        const auto hp_occ = rt::resolve_hover_pick(
+            rt::HoverPickInput{
+                .hit = h_occ.hit,
+                .is_ground = (h_occ.mat_idx == 0),
+                .is_inst = h_occ.is_inst,
+                .obj_id = h_occ.obj_id,
+                .hit_x = h_occ.pos.x,
+                .hit_z = h_occ.pos.z,
+                .hit_t = h_occ.t,
+            },
+            &rli, nullptr);
         require(hp_unocc.road_nid != UINT32_MAX, "unobstructed pick returns road");
         require(hp_occ.road_nid == UINT32_MAX, "obstructed pick returns UINT32_MAX");
 
@@ -1210,7 +1229,8 @@ int main() {
                     "PlaceIndex search finds Taipei 101 hero landmark");
             float lcx = 0.0f, lcz = 0.0f, lcr = 0.0f;
             require(places.center_of(lm_hits[0], lcx, lcz, lcr), "Taipei 101 center valid");
-            const auto lm_hp = rt::resolve_hover_pick(true, false, false, 0u, lcx, lcz, 1.0f, nullptr, nullptr, &places);
+            const auto lm_hp = rt::resolve_hover_pick(
+                rt::HoverPickInput{.hit = true, .hit_x = lcx, .hit_z = lcz, .hit_t = 1.0f}, nullptr, &places);
             require(lm_hp.bld_enabled && lm_hp.bld_obj_id == 0u && lm_hp.obb[2] > 0.0f && lm_hp.obb[3] > 0.0f &&
                         std::fabs(std::hypot(lm_hp.obb[4], lm_hp.obb[5]) - 1.0f) < 1e-4f &&
                         lm_hp.obb[7] <= lm_hp.obb[6],
@@ -1302,7 +1322,7 @@ int main() {
         sc.triangles.clear();
         verify_ray_ids("split tri_geom_cache/tri_shade_cache raycast obj_id isolation");
 
-        float obb8[8]{};
+        rt::BuildingObb obb8{};
         require(!rt::get_blueprint_building_obb(&sc, 0u, obb8), "obj_id 0 returns false");
         require(!rt::get_blueprint_building_obb(&sc, 99u, obb8), "out-of-range obj_id returns false");
         require(rt::get_blueprint_building_obb(&sc, 2u, obb8) &&
@@ -1320,30 +1340,76 @@ int main() {
             float lcx = 0.0f, lcz = 0.0f, lcr = 0.0f;
             require(places.center_of(lm_hits[0], lcx, lcz, lcr), "Taipei 101 center valid");
 
-            const auto r_miss = rt::resolve_hover_pick(false, false, false, 0u, lcx, lcz, 1.0f, nullptr, &mock_roads, &places);
+            const auto r_miss = rt::resolve_hover_pick(
+                rt::HoverPickInput{.hit = false, .hit_x = lcx, .hit_z = lcz, .hit_t = 1.0f}, &mock_roads, &places);
             require(!r_miss.bld_enabled && r_miss.place_id == UINT32_MAX && r_miss.road_nid == UINT32_MAX,
                     "resolve_hover_pick miss clears all");
 
-            const auto r_inst = rt::resolve_hover_pick(true, false, true, 0u, lcx, lcz, 1.0f, nullptr, &mock_roads, &places);
+            const auto r_inst = rt::resolve_hover_pick(
+                rt::HoverPickInput{.hit = true, .is_inst = true, .hit_x = lcx, .hit_z = lcz, .hit_t = 1.0f}, &mock_roads, &places);
             require(!r_inst.bld_enabled && r_inst.place_id == UINT32_MAX,
                     "resolve_hover_pick ignores instanced props");
 
-            const auto r_gnd = rt::resolve_hover_pick(true, true, false, 0u, lcx, lcz, 1.0f, nullptr, &mock_roads, &places);
+            const auto r_gnd = rt::resolve_hover_pick(
+                rt::HoverPickInput{.hit = true, .is_ground = true, .hit_x = lcx, .hit_z = lcz, .hit_t = 1.0f}, &mock_roads, &places);
             require(!r_gnd.bld_enabled && r_gnd.place_id == UINT32_MAX,
                     "resolve_hover_pick ground never highlights building");
 
-            const float mock_obb[8]{lcx, lcz, 0.2f, 0.2f, 1.0f, 0.0f, 0.0f, 0.5f};
-            const auto r_bld = rt::resolve_hover_pick(true, false, false, 77u, lcx, lcz, 1.0f, mock_obb, &mock_roads, &places);
+            const rt::BuildingObb mock_obb{lcx, lcz, 0.2f, 0.2f, 1.0f, 0.0f, 0.0f, 0.5f};
+            const auto r_bld = rt::resolve_hover_pick(
+                rt::HoverPickInput{.hit = true, .obj_id = 77u, .hit_x = lcx, .hit_z = lcz, .hit_t = 1.0f, .opt_obb = &mock_obb},
+                &mock_roads, &places);
             require(r_bld.bld_enabled && r_bld.bld_obj_id == 77u && r_bld.place_id != UINT32_MAX &&
                         std::fabs(r_bld.pad - 0.015f) < 1e-5f,
                     "resolve_hover_pick standalone building uses exact obj_id");
 
-            const auto r_lm = rt::resolve_hover_pick(true, false, false, 0u, lcx, lcz, 1.0f, nullptr, &mock_roads, &places);
+            const auto r_lm = rt::resolve_hover_pick(
+                rt::HoverPickInput{.hit = true, .hit_x = lcx, .hit_z = lcz, .hit_t = 1.0f}, &mock_roads, &places);
             require(r_lm.bld_enabled && r_lm.bld_obj_id == 0u && r_lm.place_id != UINT32_MAX &&
                         std::fabs(r_lm.pad - 0.002f) < 1e-5f,
                     "resolve_hover_pick static landmark uses tight fallback");
         }
         std::printf("[test] Building obj_id isolation, O(1) OBB lookup & resolve_hover_pick OK\n");
+    }
+
+    // 26. Embedded Traditional Chinese TrueType parser & rasterizer + cross-platform street signs
+    {
+        const rt::TtfFont& cjk = rt::TtfFont::shared_cjk();
+        require(cjk.loaded(), "embedded CJK TrueType font loads cleanly");
+        require(cjk.upem() == 256u, "embedded CJK font UPEM is 256");
+
+        const char* samples[] = {"A", "1", "臺", "北", "忠", "孝", "東", "路", "站", "·"};
+        for (const char* s : samples) {
+            size_t pos = 0u;
+            const uint32_t cp = rt::decode_utf8(s, pos);
+            require(cjk.lookup_glyph(cp) != 0u, "CJK cmap resolves sample glyph");
+            rt::TtfFont::GlyphBitmap bmp;
+            require(cjk.rasterize_glyph(cp, 24.0f, bmp) && bmp.w > 0 && bmp.h > 0,
+                    "CJK rasterizer produces non-empty bitmap");
+            int nonzero = 0;
+            for (const uint8_t a : bmp.alpha) {
+                if (a > 16u) ++nonzero;
+            }
+            require(nonzero >= (cp >= 0x4E00u ? 30 : 4), "CJK glyph bitmap has visible alpha coverage");
+        }
+
+        // Verify pure-Chinese road label blits bright white pixels onto emerald green sign tile
+        std::array<uint8_t, 256u * 64u * 4u> tile{};
+        for (size_t i = 0u; i < 256u * 64u; ++i) {
+            tile[i * 4u + 0u] = 0u;
+            tile[i * 4u + 1u] = 107u;
+            tile[i * 4u + 2u] = 70u;
+            tile[i * 4u + 3u] = 255u;
+        }
+        cjk.blit_text_rgba(tile.data(), 256, 64, "忠孝東路四段", 32.0f, 36.0f, 24.0f, 255u, 255u, 255u, 255u);
+        int white_px = 0;
+        for (size_t i = 0u; i < 256u * 64u; ++i) {
+            if (tile[i * 4u + 0u] > 180u && tile[i * 4u + 1u] > 180u && tile[i * 4u + 2u] > 180u) ++white_px;
+        }
+        require(white_px > 200, "Traditional Chinese text blits cleanly onto street-sign tile");
+        const std::string trunc = cjk.truncate_utf8_width("台北捷運北投機廠行政大樓訓練中心", 14.0f, 96.0f);
+        require(trunc.size() >= 3u && trunc.substr(trunc.size() - 3u) == "...", "UTF-8 truncation appends ellipsis safely");
+        std::printf("[test] Embedded CJK TrueType parser & rasterizer OK (white_px=%d)\n", white_px);
     }
 
     std::printf("ALL TESTS PASSED\n");

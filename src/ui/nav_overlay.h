@@ -236,32 +236,39 @@ private:
 };
 
 // Shared C++23 & Wasm SSOT for hover picking and O(1) blueprint building OBB lookup.
-// Why: Keeps desktop (main.cpp) and Web (overlay.js via wasm_api.cpp) picking identical without JS duplication.
+// Why: Keeps desktop (main.cpp) and Web (overlay.js via wasm_api.cpp) picking identical without JS duplication,
+//      using strongly-typed structs/arrays to make adjacent-boolean argument mixups a compile error.
 // Depends on: Scene::blueprint (ProcBuildingDesc::obb_xz), RoadLabelIndex, PlaceIndex.
 // Used by: src/main.cpp, src/wasm/wasm_api.cpp (rt_scene_building_obb_by_id, rt_nav_resolve_hover_pick), tests/test_cpu_tracer.cpp.
-bool get_blueprint_building_obb(const Scene* scene,
-                                uint32_t obj_id,
-                                float out8[8]) noexcept;
+using BuildingObb = std::array<float, 8>;
+
+[[nodiscard]] bool get_blueprint_building_obb(const Scene* scene,
+                                              uint32_t obj_id,
+                                              BuildingObb& out) noexcept;
+
+struct HoverPickInput {
+    bool hit = false;
+    bool is_ground = false;
+    bool is_inst = false;
+    uint32_t obj_id = 0u;
+    float hit_x = 0.0f;
+    float hit_z = 0.0f;
+    float hit_t = 0.0f;
+    const BuildingObb* opt_obb = nullptr;
+};
 
 struct HoverPickResult {
     uint32_t road_nid = UINT32_MAX;
     uint32_t place_id = UINT32_MAX;
     uint32_t bld_obj_id = 0u;
     bool bld_enabled = false;
-    float obb[8]{};
+    BuildingObb obb{};
     float pad = 0.015f;
 };
 
-HoverPickResult resolve_hover_pick(bool hit,
-                                   bool is_ground,
-                                   bool is_inst,
-                                   uint32_t obj_id,
-                                   float hit_x,
-                                   float hit_z,
-                                   float hit_t,
-                                   const float* opt_obb8,
-                                   const RoadLabelIndex* roads,
-                                   const PlaceIndex* places) noexcept;
+[[nodiscard]] HoverPickResult resolve_hover_pick(const HoverPickInput& in,
+                                                 const RoadLabelIndex* roads,
+                                                 const PlaceIndex* places) noexcept;
 
 #if !defined(RT_NAV_NO_UI) && !defined(__wasm__)
 bool update_road_texture_overlay(Scene& scene,

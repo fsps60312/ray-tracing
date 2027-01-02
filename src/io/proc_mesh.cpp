@@ -951,39 +951,46 @@ void triangulate_ccw_xz(const std::vector<Vec2>& pts, std::vector<int>& out_tris
     }
     std::vector<int> idx(static_cast<size_t>(n));
     for (int i = 0; i < n; ++i) idx[static_cast<size_t>(i)] = i;
-    int guard = n * n + 8;
-    while (idx.size() > 3u && guard-- > 0) {
-        const size_t m = idx.size();
-        bool clipped = false;
-        for (size_t i = 0u; i < m; ++i) {
-            const int ia = idx[(i + m - 1u) % m];
-            const int ib = idx[i];
-            const int ic = idx[(i + 1u) % m];
-            const Vec2& a = pts[static_cast<size_t>(ia)];
-            const Vec2& b = pts[static_cast<size_t>(ib)];
-            const Vec2& c = pts[static_cast<size_t>(ic)];
-            // CCW in +Y-up XZ (signed_area < 0) means ear cross (b-a)x(c-a) < 0
-            const float cross_z = (b.x - a.x) * (c.y - a.y) - (b.y - a.y) * (c.x - a.x);
-            if (cross_z >= -1e-9f) continue;
-            bool inside = false;
-            for (size_t j = 0u; j < m; ++j) {
-                const int id = idx[j];
-                if (id == ia || id == ib || id == ic) continue;
-                if (pt_in_tri_xz(pts[static_cast<size_t>(id)], a, b, c)) {
-                    inside = true;
+    auto run_ear_clip = [&](float cross_tol) {
+        int guard = n * n + 8;
+        while (idx.size() > 3u && guard-- > 0) {
+            const size_t m = idx.size();
+            bool clipped = false;
+            for (size_t i = 0u; i < m; ++i) {
+                const int ia = idx[(i + m - 1u) % m];
+                const int ib = idx[i];
+                const int ic = idx[(i + 1u) % m];
+                const Vec2& a = pts[static_cast<size_t>(ia)];
+                const Vec2& b = pts[static_cast<size_t>(ib)];
+                const Vec2& c = pts[static_cast<size_t>(ic)];
+                // CCW in +Y-up XZ (signed_area < 0) means ear cross (b-a)x(c-a) < 0
+                const float cross_z = (b.x - a.x) * (c.y - a.y) - (b.y - a.y) * (c.x - a.x);
+                if (cross_z >= cross_tol) continue;
+                bool inside = false;
+                for (size_t j = 0u; j < m; ++j) {
+                    const int id = idx[j];
+                    if (id == ia || id == ib || id == ic) continue;
+                    if (pt_in_tri_xz(pts[static_cast<size_t>(id)], a, b, c)) {
+                        inside = true;
+                        break;
+                    }
+                }
+                if (!inside) {
+                    out_tris.push_back(ia);
+                    out_tris.push_back(ib);
+                    out_tris.push_back(ic);
+                    idx.erase(idx.begin() + static_cast<ptrdiff_t>(i));
+                    clipped = true;
                     break;
                 }
             }
-            if (!inside) {
-                out_tris.push_back(ia);
-                out_tris.push_back(ib);
-                out_tris.push_back(ic);
-                idx.erase(idx.begin() + static_cast<ptrdiff_t>(i));
-                clipped = true;
-                break;
-            }
+            if (!clipped) break;
         }
-        if (!clipped) break;
+    };
+    run_ear_clip(-1e-9f);
+    if (idx.size() > 3u) {
+        // Retry with relaxed collinearity tolerance before falling back to fan (prevents self-overlapping concave roofs)
+        run_ear_clip(1e-6f);
     }
     if (idx.size() == 3u) {
         out_tris.push_back(idx[0]);
@@ -1276,7 +1283,7 @@ void generate_proc_building(std::vector<GpuTriangle>& out, const ProcBuildingDes
     if (lod == 0 && h >= 0.075f && n >= 3u) {
         const float cy0 = b.y_base + 0.0405f;
         const float cy1 = cy0 + 0.0026f;
-        constexpr float kProj = 0.0020f;
+        constexpr float kProj = 0.0010f;
         for (size_t i = 0u; i < n; ++i) {
             const Vec2& a = pts[i];
             const Vec2& c = pts[(i + 1u) % n];
@@ -1301,7 +1308,7 @@ void generate_proc_building(std::vector<GpuTriangle>& out, const ProcBuildingDes
     if (lod == 0 && h >= 0.48f && n >= 3u) {
         const float my0 = b.y_base + h * 0.55f;
         const float my1 = my0 + 0.0075f;
-        constexpr float kMProj = 0.0014f;
+        constexpr float kMProj = 0.0009f;
         for (size_t i = 0u; i < n; ++i) {
             const Vec2& a = pts[i];
             const Vec2& c = pts[(i + 1u) % n];

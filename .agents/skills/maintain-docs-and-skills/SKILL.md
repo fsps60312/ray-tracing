@@ -19,6 +19,13 @@ description: >-
    - `Depends on:` referer → referee + why
    - `Used by:` referee ← referer + why
    Prune orphaned C++ code, Wasm exports, JS helpers, DOM nodes, CSS rules, and dead tests in the same change once their reason to exist no longer holds (archive deprecated visual assets under `render/deprecated-images/` or `render/deprecated-videos/`). `tools/check_docs.py` enforces zero unreferenced `RT_EXPORT(...)` entries in `src/wasm/wasm_api.cpp`.
+7. **Guard invariants at compile time:** Prefer architectural compile-fail enforcement over runtime comments or conventions:
+   - Dedicated typed parameter structs (e.g., `HoverPickInput`) and fixed-size types (`BuildingObb`) instead of adjacent ambiguous booleans or raw pointers.
+   - Platform boundary `#ifdef __wasm__` → `#error` guards so desktop-only heavy assets never silently link into `rt_core.wasm`.
+   - `static_assert` `sizeof`/`alignof`/`offsetof` parity checks across GPU/CPU shared structs.
+   - Non-copyable (`= delete`) heavy/stateful types and encapsulated private internal state (e.g., `UiGlyphAtlas`, `TtfFont`).
+   - Immediately-invoked lambdas (`const auto x = [&] { ... }();`) to restrict temporary identifier scope.
+   - Strict compiler enforcement (`-Werror=return-type`, `-Werror=switch`, `-Wshadow`, `-Wconversion`, `-Wsign-conversion`).
 
 ## Checklist When Adding a Folder or Discovering a Pitfall
 1. Add a concise `README.md` (10–25 lines) with:
