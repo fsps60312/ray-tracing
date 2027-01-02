@@ -109,7 +109,7 @@ fn is_occluded(ro: vec3<f32>, rd: vec3<f32>) -> bool {
     }
   }
   let tlas_root = i32(u.counts.z) - 1;
-  let has_static = (u.counts.x > 0u && tlas_root != 0);
+  let has_static = (u.counts.x > 0u && tlas_root != 0 && bvh[0].bmin_l.x <= bvh[0].bmax_c.x);
   let has_tlas = (tlas_root >= 0 && u32(tlas_root) < u.counts.x);
   let has_dyn = (u.dyn.x > 0u && u.dyn.x < u.counts.x);
   if (!has_static && !has_tlas && !has_dyn) { return false; }
@@ -324,7 +324,7 @@ fn main(@builtin(global_invocation_id) gid: vec3<u32>) {
       }
     }
     let tlas_r = i32(u.counts.z) - 1;
-    let has_static = (u.counts.x > 0u && tlas_r != 0);
+    let has_static = (u.counts.x > 0u && tlas_r != 0 && bvh[0].bmin_l.x <= bvh[0].bmax_c.x);
     let has_tlas = (tlas_r >= 0 && u32(tlas_r) < u.counts.x);
     let has_dyn = (u.dyn.x > 0u && u.dyn.x < u.counts.x);
     if (has_static || has_tlas || has_dyn) {
@@ -508,7 +508,8 @@ fn main(@builtin(global_invocation_id) gid: vec3<u32>) {
       }
       on = normalize(on);
       idx = select(i32(ts.mp.x + 0.5), best_mat_ov, best_is_inst && best_mat_ov >= 0);
-      hit_obj_id = select(0u, u32(ts.mp.y + 0.5), !best_is_inst && ts.mp.y > 0.5);
+      let raw_oid = select(0u, u32(ts.mp.y + 0.5), ts.mp.y > 0.5);
+      hit_obj_id = select(0u, raw_oid, !best_is_inst || raw_oid >= 262144u);
       hp = ro + rd * best_t;
       front = dot(rd, on) < 0.0;
       hn = select(-on, on, front);

@@ -3,6 +3,7 @@
 #include "io/ground_gen.h"
 #include "io/hero_loader.h"
 #include "io/proc_mesh.h"
+#include "io/world_tile.h"
 #ifndef __wasm__
 #include "ui/ttf_font.h"
 #endif
@@ -304,6 +305,9 @@ float NavDemGrid::sample_y(float x, float z) const noexcept {
 }
 
 float NavGroundSampler::sample_y(float x, float z) const noexcept {
+    if (!rtg_tiles.empty()) {
+        return sample_rtg_tiles_dem_m(rtg_tiles, x, z) * 0.01f;
+    }
     if (rtg != nullptr) {
         const auto& d = *rtg;
         if (d.hdr.dem_nx >= 2u && d.hdr.dem_nz >= 2u && d.hdr.x1 > d.hdr.x0 && d.hdr.z1 > d.hdr.z0) {
@@ -328,12 +332,9 @@ float NavGroundSampler::sample_y(float x, float z) const noexcept {
     return 0.05f;
 }
 
-GeoLatLon world_xz_to_wgs84(float x, float z) noexcept {
-    double origin_e = 0.0;
-    double origin_n = 0.0;
-    get_taipei_origin_en(origin_e, origin_n);
-    const double easting = origin_e + static_cast<double>(x) * kMetersPerUnit;
-    const double northing = origin_n - static_cast<double>(z) * kMetersPerUnit;
+namespace {
+
+[[nodiscard]] GeoLatLon twd97_en_to_wgs84(double easting, double northing) noexcept {
     const double dx = easting - kTwdFe;
     const double m = northing / kTwdK0;
     const double s1 = std::sqrt(1.0 - kTwdE2);
@@ -372,6 +373,44 @@ GeoLatLon world_xz_to_wgs84(float x, float z) noexcept {
         d - (1.0 + 2.0 * t1 + c1) * d3 / 6.0
         + (5.0 - 2.0 * c1 + 28.0 * t1 - 3.0 * c1 * c1 + 8.0 * kTwdEp2 + 24.0 * t1 * t1) * d5 / 120.0) / cp;
     return GeoLatLon{lat * 180.0 / kPiD, lon * 180.0 / kPiD};
+}
+
+} // namespace
+
+GeoLatLon world_xz_to_wgs84(float x, float z) noexcept {
+    double origin_e = 0.0;
+    double origin_n = 0.0;
+    get_taipei_origin_en(origin_e, origin_n);
+    return twd97_en_to_wgs84(
+        origin_e + static_cast<double>(x) * kMetersPerUnit,
+        origin_n - static_cast<double>(z) * kMetersPerUnit);
+}
+
+GeoLatLon world_pos_to_wgs84(const WorldPos& wp) noexcept {
+    double origin_e = 0.0;
+    double origin_n = 0.0;
+    get_taipei_origin_en(origin_e, origin_n);
+    const double easting = origin_e
+        + static_cast<double>(wp.tile.tx) * static_cast<double>(kWorldTileSizeMeters)
+        + static_cast<double>(wp.local.x) * kMetersPerUnit;
+    const double northing = origin_n
+        - static_cast<double>(wp.tile.tz) * static_cast<double>(kWorldTileSizeMeters)
+        - static_cast<double>(wp.local.z) * kMetersPerUnit;
+    return twd97_en_to_wgs84(easting, northing);
+}
+
+WorldPos wgs84_to_world_pos(double lat_deg, double lon_deg, float y_world) noexcept {
+    double oe = 0.0, on = 0.0, e = 0.0, n = 0.0;
+    get_taipei_origin_en(oe, on);
+    wgs84_to_twd97(lat_deg, lon_deg, e, n);
+    const double dx_m = e - oe;
+    const double dz_m = -(n - on);
+    const double tile_m = static_cast<double>(kWorldTileSizeMeters);
+    const int32_t tx = static_cast<int32_t>(std::floor((dx_m + 0.5 * tile_m) / tile_m));
+    const int32_t tz = static_cast<int32_t>(std::floor((dz_m + 0.5 * tile_m) / tile_m));
+    const float lx = static_cast<float>((dx_m - static_cast<double>(tx) * tile_m) / kMetersPerUnit);
+    const float lz = static_cast<float>((dz_m - static_cast<double>(tz) * tile_m) / kMetersPerUnit);
+    return WorldPos::make_normalized(TileCoord{tx, tz}, Vec3{lx, y_world, lz});
 }
 
 int compute_cardinal_index(float heading_deg) noexcept {
@@ -1448,8 +1487,13 @@ static bool write_place_aabb_obb(const PlaceEntry& pe, BuildingObb& out) noexcep
 bool get_blueprint_building_obb(const Scene* scene,
                                 uint32_t obj_id,
                                 BuildingObb& out) noexcept {
-    if (scene == nullptr || scene->blueprint == nullptr || obj_id == 0u) return false;
-    if (obj_id >= kHeroObjIdBase) {
+    if (scene == nullptr || obj_id == 0u) return false;
+    if (is_tiled_building_obj_id(obj_id)) {
+        return (scene->world_tiles != nullptr) &&
+               scene->world_tiles->get_tiled_building_obb(scene->origin_tile, obj_id, out);
+    }
+    if (scene->blueprint == nullptr) return false;
+    if (is_hero_obj_id(obj_id)) {
         const uint32_t hid = obj_id - kHeroObjIdBase;
         for (const auto& h : scene->blueprint->heroes) {
             if (h.hero_id != hid) continue;
@@ -1492,7 +1536,7 @@ HoverPickResult resolve_hover_pick(const HoverPickInput& in,
         }
         return res;
     }
-    if ((in.is_inst && in.obj_id < kHeroObjIdBase) || places == nullptr || !places->loaded()) return res;
+    if ((in.is_inst && !is_instanced_building_or_hero_obj_id(in.obj_id)) || places == nullptr || !places->loaded()) return res;
 
     if (in.obj_id > 0u) {
         // Standalone procedural building hit: exact per-building ID highlighting.
@@ -1760,7 +1804,7 @@ void draw_nav_overlay(UiContext& ui, const NavOverlayDesc& desc) {
 
     char line2[128]{};
     if (is_taipei) {
-        const GeoLatLon ll = world_xz_to_wgs84(eye.x, eye.z);
+        const GeoLatLon ll = world_pos_to_wgs84(scene.camera.world_position(scene.origin_tile));
         std::snprintf(line2, sizeof(line2), "%.5fN %.5fE Alt %.0fm",
                       ll.lat, ll.lon, static_cast<double>(alt_m));
     } else {

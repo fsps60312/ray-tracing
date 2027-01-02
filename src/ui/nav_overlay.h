@@ -14,6 +14,7 @@ namespace rt {
 
 struct UiContext;
 struct RtgDecoded;
+struct RtgTileSlice;
 
 struct GeoLatLon {
     double lat = 0.0;
@@ -42,6 +43,7 @@ struct NavDemGrid {
 struct NavGroundSampler {
     const RtgDecoded* rtg = nullptr;
     const NavDemGrid* grid = nullptr;
+    std::span<const RtgTileSlice> rtg_tiles{};
 
     [[nodiscard]] float sample_y(float x, float z) const noexcept;
 };
@@ -71,6 +73,8 @@ struct ScreenSegment {
 };
 
 [[nodiscard]] GeoLatLon world_xz_to_wgs84(float x, float z) noexcept;
+[[nodiscard]] GeoLatLon world_pos_to_wgs84(const WorldPos& wp) noexcept;
+[[nodiscard]] WorldPos wgs84_to_world_pos(double lat_deg, double lon_deg, float y_world = 0.0f) noexcept;
 [[nodiscard]] int compute_cardinal_index(float heading_deg) noexcept;
 [[nodiscard]] CameraHeading compute_camera_heading(const OrbitCamera& cam) noexcept;
 [[nodiscard]] std::string normalize_ascii_punctuation(std::string_view s);

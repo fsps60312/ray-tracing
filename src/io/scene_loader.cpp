@@ -4,6 +4,7 @@
 #include "io/proc_mesh.h"
 #include "io/rtb_loader.h"
 #include "io/rtp_loader.h"
+#include "io/world_tile.h"
 
 #include <algorithm>
 #include <cerrno>
@@ -727,8 +728,11 @@ std::optional<Scene> load_scene_from_file(const std::filesystem::path& path,
     if (ext == ".rtp") {
         return load_rtp_file(resolved, out_error, ground_res, 1850000, build_initial_lod);
     }
+    if (ext == ".rtw") {
+        return load_world_scene_from_rtw_file(resolved, out_error, std::clamp(ground_res, 256, 1024));
+    }
     if (out_error) {
-        *out_error = "Unsupported scene format '" + ext + "' (expected .obj, .scene, .rtb, or .rtp)";
+        *out_error = "Unsupported scene format '" + ext + "' (expected .obj, .scene, .rtb, .rtp, or .rtw)";
     }
     return std::nullopt;
 }

@@ -261,7 +261,7 @@ bool is_occluded(vec3 ro, vec3 rd) {
             }
         }
     }
-    bool has_static = (u_bvh_node_count > 0 && u_tlas_root != 0);
+    bool has_static = (u_bvh_node_count > 0 && u_tlas_root != 0 && rt_bvh_min_l(0).x <= rt_bvh_max_c(0).x);
     bool has_tlas = (u_tlas_root >= 0 && u_tlas_root < u_bvh_node_count);
     bool has_dyn = (u_dyn_bvh_root > 0 && u_dyn_bvh_root < u_bvh_node_count);
     if (!has_static && !has_tlas && !has_dyn) return false;
@@ -530,7 +530,7 @@ vec3 trace_ray(vec3 ro, vec3 rd, inout uint rng) {
             }
         }
 
-        bool has_static = (u_bvh_node_count > 0 && u_tlas_root != 0);
+        bool has_static = (u_bvh_node_count > 0 && u_tlas_root != 0 && rt_bvh_min_l(0).x <= rt_bvh_max_c(0).x);
         bool has_tlas = (u_tlas_root >= 0 && u_tlas_root < u_bvh_node_count);
         bool has_dyn = (u_dyn_bvh_root > 0 && u_dyn_bvh_root < u_bvh_node_count);
         if (has_static || has_tlas || has_dyn) {
@@ -782,7 +782,8 @@ vec3 trace_ray(vec3 ro, vec3 rd, inout uint rng) {
             }
             out_n = normalize(out_n);
             hit_idx = (best_is_inst && best_mat_ov >= 0) ? best_mat_ov : int(mat_p.x + 0.5);
-            hit_obj_id = (!best_is_inst && mat_p.y > 0.5) ? uint(mat_p.y + 0.5) : 0u;
+            uint raw_oid = (mat_p.y > 0.5) ? uint(mat_p.y + 0.5) : 0u;
+            hit_obj_id = (!best_is_inst || raw_oid >= 262144u) ? raw_oid : 0u;
             hit_pos = ro + rd * best_t;
             front = dot(rd, out_n) < 0.0;
             hit_n = front ? out_n : -out_n;

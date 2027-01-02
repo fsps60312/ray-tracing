@@ -102,6 +102,14 @@ void OrbitCamera::move_target(float forward_amt, float right_amt, float up_amt) 
     target += forward() * forward_amt + right() * right_amt + up() * up_amt;
 }
 
+WorldPos OrbitCamera::world_target(TileCoord origin) const noexcept {
+    return WorldPos::make_normalized(origin, target);
+}
+
+WorldPos OrbitCamera::world_position(TileCoord origin) const noexcept {
+    return WorldPos::make_normalized(origin, position());
+}
+
 GpuCamera OrbitCamera::compute_gpu_camera(float aspect) const noexcept {
     return GpuCamera{
         .origin_fov = Vec4(position(), fov_deg),
@@ -109,6 +117,49 @@ GpuCamera OrbitCamera::compute_gpu_camera(float aspect) const noexcept {
         .right_pad = Vec4(right(), 0.0f),
         .up_pad = Vec4(up(), 0.0f),
     };
+}
+
+bool Scene::rebase_floating_origin() noexcept {
+    const WorldPos wt = camera.world_target(origin_tile);
+    if (wt.tile == origin_tile) return false;
+    const TileCoord delta = wt.tile - origin_tile;
+    const float shift_x = static_cast<float>(delta.tx) * kWorldTileSizeWorld;
+    const float shift_z = static_cast<float>(delta.tz) * kWorldTileSizeWorld;
+    origin_tile = wt.tile;
+    camera.target = wt.local;
+    if (std::fabs(lod_center_xz.x) < 1e8f) {
+        lod_center_xz.x -= shift_x;
+        lod_center_xz.y -= shift_z;
+    }
+    if (std::fabs(lod_eye_pos.x) < 1e8f) {
+        lod_eye_pos.x -= shift_x;
+        lod_eye_pos.z -= shift_z;
+    }
+    for (auto& ring : detail_rings) {
+        if (std::fabs(ring.center_xz.x) < 1e8f) {
+            ring.center_xz.x -= shift_x;
+            ring.center_xz.y -= shift_z;
+        }
+        if (ring.uv_rect.z > 0.0f) {
+            ring.world_rect.x -= shift_x;
+            ring.world_rect.y -= shift_z;
+            ring.world_rect.z -= shift_x;
+            ring.world_rect.w -= shift_z;
+        }
+    }
+    for (auto& d : decal_rings) {
+        if (d.world_rect.z > d.world_rect.x) {
+            d.world_rect.x -= shift_x;
+            d.world_rect.y -= shift_z;
+            d.world_rect.z -= shift_x;
+            d.world_rect.w -= shift_z;
+        }
+    }
+    if (hover_bld_enabled) {
+        hover_bld_box.x -= shift_x;
+        hover_bld_box.y -= shift_z;
+    }
+    return true;
 }
 
 void Scene::sync_material_params() noexcept {
@@ -236,6 +287,15 @@ void Scene::rebuild_acceleration(bool consume_staging) {
     sign_cantilever_blas_root = -1;
     sign_pole_blas_root = -1;
     if (!pending_instances.empty() && !blas_meshes.empty()) {
+        // Why: All tracers (CPU, GLSL, WGSL, raycast_primary) treat bvh_nodes[0] as the static BVH root
+        //      whenever tlas_root > 0. For pure-TLAS scenes (e.g., tiled worlds without static macro triangles),
+        //      reserve bvh_nodes[0] as an empty inverted-AABB sentinel so BLAS #0 is never ghost-traced at (0,0,0).
+        if (bvh_nodes.empty()) {
+            bvh_nodes.push_back(GpuBvhNode{
+                .bmin_left = Vec4(1e30f, 1e30f, 1e30f, 0.0f),
+                .bmax_count = Vec4(-1e30f, -1e30f, -1e30f, 0.0f),
+            });
+        }
         const size_t nblas = blas_meshes.size();
         std::vector<std::vector<GpuBvhNode>> blas_node_lists(nblas);
         // Only build local BVHs for BLAS meshes lacking a prebuilt cache (e.g. dynamic pillars/stations).
@@ -464,7 +524,8 @@ SceneRayHit Scene::raycast_primary(const Vec3& ro, const Vec3& rd,
     const bool use_split = triangles.empty() && !tri_geom_cache.empty() &&
                            tri_shade_cache.size() == tri_geom_cache.size();
     const size_t ntris = use_split ? tri_geom_cache.size() : triangles.size();
-    const bool has_static = !bvh_nodes.empty() && tlas_root != 0 && ntris > 0u;
+    const bool has_static = !bvh_nodes.empty() && tlas_root != 0 && ntris > 0u &&
+                            (bvh_nodes[0].bmin_left.x <= bvh_nodes[0].bmax_count.x);
     const bool has_tlas = tlas_root >= 0 &&
                           static_cast<size_t>(tlas_root) < bvh_nodes.size() &&
                           !instances.empty() && ntris > 0u;
@@ -703,9 +764,10 @@ SceneRayHit Scene::raycast_primary(const Vec3& ro, const Vec3& rd,
         res.pos = ro + rd * best_t;
         res.normal = n;
         res.mat_idx = (best_is_inst && best_mat_ov >= 0) ? best_mat_ov : static_cast<int>(mat_p.x + 0.5f);
-        // Generic instanced props MUST report obj_id=0; only instanced hero BLASes (>= kHeroObjIdBase) carry an obj_id.
+        // Generic instanced props MUST report obj_id=0; instanced world-tile BLASes (slots 1..25)
+        // and hero BLASes (slot 30) carry packed obj_ids >= kTileObjIdBase.
         const uint32_t raw_oid = (mat_p.y > 0.5f) ? static_cast<uint32_t>(mat_p.y + 0.5f) : 0u;
-        res.obj_id = (!best_is_inst || raw_oid >= kHeroObjIdBase) ? raw_oid : 0u;
+        res.obj_id = (!best_is_inst || is_instanced_building_or_hero_obj_id(raw_oid)) ? raw_oid : 0u;
     } else if (best_sphere >= 0) {
         const Vec3 hit_p = ro + rd * best_t;
         Vec3 n = normalize(hit_p - spheres[static_cast<size_t>(best_sphere)].center_radius.xyz());

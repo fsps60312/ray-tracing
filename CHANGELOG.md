@@ -7,6 +7,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.50.0] - 2027-01-02
+
+### Added
+- **Large-World Tiled Streaming Architecture — Phases 1–3 (`docs/LARGE_WORLD_ARCHITECTURE.md`, `src/math/world_pos.h`, `src/scene/obj_id.h`, `src/io/{bin_io,lru_cache}.h`, `src/io/world_tile.{h,cpp}`, `src/io/ground_gen.{h,cpp}`, `src/scene/scene.{h,cpp}`, `src/ui/nav_overlay.{h,cpp}`, `src/io/scene_loader.cpp`, `tests/test_cpu_tracer.cpp`):**
+  - **Phase 1 — Floating-Origin `(int32_t, float32)` Coordinates:** Added strongly-typed `TileCoord` (`2 km` TWD97/TM2 grid) and `WorldPos` (`local ∈ [-10, +10)` = **55 bits of uniform precision**, `< 0.1 mm` across `±4.29 trillion km`, zero `double` shader/Wasm math, compile-time non-convertible to/from raw `Vec3`), `Scene::origin_tile` & `Scene::rebase_floating_origin()`, `OrbitCamera::world_target()`/`world_position()`, and exact integer-tile `world_pos_to_wgs84()`/`wgs84_to_world_pos()`.
+  - **Phase 2 — `RTW1` Manifest, `RTT1` `2 km` Tiles, Per-Tile Cached BLAS & Instant TLAS:** Added SSOT `BinReader`/`BinWriter` (`bin_io.h`), `BoundedLruCache` (`lru_cache.h`, shared by `HeroStreamCache` & `WorldTileCache`), `obj_id.h` 23-bit bit-packing (`< 2^23` so `uint(mat_p.y + 0.5)` never rounds odd IDs up in GLSL/WGSL/C++; slots `1..25` for active `5×5` tiles, slot `30` for heroes), graded `5×5` active window planner (`<= 4` `Lod0`, rest `3×3` `Lod1`, outer `5×5` `Lod2`), strictly 1 cached BLAS/tile with `0`-BLAS-rebuild intra-tile TLAS refit, and pure-TLAS empty-root sentinel guard across CPU, GLSL, WGSL, and `raycast_primary`.
+  - **Phase 3 — Unified Multi-Tile `RTG1` Stitching & Tiled Nav/HUD:** Added `RtgTileSlice`, `sample_rtg_tiles_dem_m()`, and `rasterize_rtg_decoded_multi()` (feeding `1..4` overlapping `2 km` tiles into one shared `pre_juncs` / `strip_owner` / `compute_road_lane_layout()` pass with `0.02/255` mean diff vs monolithic `RTG1` across tile seams), `NavGroundSampler::rtg_tiles`, `WorldTileCache` cross-tile road/place/OBB queries, `.rtw` scene loading in `load_scene_from_file()`, and unit tests `#34`–`#36`.
+
 ## [0.49.2] - 2027-01-02
 
 ### Changed

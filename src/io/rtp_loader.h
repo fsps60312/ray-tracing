@@ -1,5 +1,6 @@
 #pragma once
 
+#include "io/bin_io.h"
 #include "scene/scene.h"
 
 #include <cstdint>
@@ -53,6 +54,31 @@ struct RtpHeader {
 };
 static_assert(std::is_trivially_copyable_v<RtpHeader>);
 static_assert(sizeof(RtpHeader) == 144, "RtpHeader must be 144 bytes");
+
+// Shared POD counts header for serializing/deserializing a SceneBlueprint body
+// across both monolithic RTP1 and 2 km RTT1 world-tile "BLUE" chunks (SSOT).
+struct RtpBlueprintCounts {
+    uint32_t base_tri_count = 0u;
+    uint32_t base_blas_count = 0u;
+    uint32_t prop_inst_count = 0u;
+    uint32_t building_count = 0u;
+    uint32_t sweep_count = 0u;
+    uint32_t pillar_count = 0u;
+    uint32_t station_count = 0u;
+    uint32_t reserved = 0u;
+};
+static_assert(std::is_trivially_copyable_v<RtpBlueprintCounts>);
+static_assert(sizeof(RtpBlueprintCounts) == 32, "RtpBlueprintCounts wire size must remain 32 bytes");
+
+[[nodiscard]] bool read_rtp_blueprint_body(BinReader& r,
+                                           const RtpBlueprintCounts& counts,
+                                           SceneBlueprint& bp,
+                                           std::string* out_error = nullptr,
+                                           bool allow_external_blas_idx = false);
+
+#ifndef __wasm__
+void write_rtp_blueprint_body(BinWriter& pw, const SceneBlueprint& bp);
+#endif
 
 [[nodiscard]] std::optional<Scene> load_rtp_bytes(std::span<const uint8_t> bytes,
                                                   std::string* out_error = nullptr,

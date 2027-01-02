@@ -2,6 +2,7 @@
 
 #include "io/png_loader.h"
 #include "math/math.h"
+#include "math/world_pos.h"
 
 #include <array>
 #include <cstddef>
@@ -141,12 +142,16 @@ struct OrbitCamera {
     [[nodiscard]] Vec3 right() const noexcept;
     [[nodiscard]] Vec3 up() const noexcept;
     [[nodiscard]] Vec3 position() const noexcept;
+    [[nodiscard]] WorldPos world_target(TileCoord origin) const noexcept;
+    [[nodiscard]] WorldPos world_position(TileCoord origin) const noexcept;
     [[nodiscard]] GpuCamera compute_gpu_camera(float aspect) const noexcept;
 };
 
 struct SceneBlueprint;
 struct RtgDecoded;
 class HeroStreamCache;
+struct WorldManifest;
+class WorldTileCache;
 
 struct GroundDetailRequest {
     int tier = 3;          // 0=street(280m), 1=mid(900m), 2=district(2.8km), 3=disable(global)
@@ -290,6 +295,12 @@ struct Scene {
     // Depends on: HeroStreamCache (src/io/hero_loader.h).
     // Used by: src/io/proc_mesh.cpp, src/scene/async_updater.cpp, src/wasm/wasm_api.cpp, src/main.cpp.
     std::shared_ptr<HeroStreamCache> hero_cache;
+    // Optional large-world tiled streaming manifest ("RTW1") and bounded LRU 2 km tile cache ("RTT1").
+    // Why: Enables island/planet-scale worlds with O(1) active RAM & < 5 ms TLAS-only moves.
+    // Depends on: WorldManifest / WorldTileCache (src/io/world_tile.h).
+    // Used by: src/io/world_tile.cpp, src/ui/nav_overlay.cpp, tools/render_cli.cpp.
+    std::shared_ptr<WorldManifest> world_manifest;
+    std::shared_ptr<WorldTileCache> world_tiles;
     // Optional pre-split hot/cold GPU triangle buffers produced off-thread by AsyncSceneUpdater
     std::vector<GpuTriGeom> tri_geom_cache;
     std::vector<GpuTriShade> tri_shade_cache;
@@ -299,6 +310,13 @@ struct Scene {
     Vec2 lod_fwd_xz{0.0f, -1.0f};
     int tri_budget = 1850000;
 
+    // Floating-origin integer tile anchor (2 km x 2 km per tile; {0,0} = Taipei Main Station).
+    // Why: Keeps camera/BVH/shader local float32 coordinates bounded in [-10, +10) (< 0.1 mm precision)
+    //      across whole-Taiwan / planet-scale worlds without double-precision shader math.
+    // Depends on: TileCoord / WorldPos (src/math/world_pos.h).
+    // Used by: Scene::rebase_floating_origin(), OrbitCamera::world_target()/world_position(),
+    //          src/ui/nav_overlay.{h,cpp}, docs/LARGE_WORLD_ARCHITECTURE.md.
+    TileCoord origin_tile{};
     OrbitCamera camera;
     float sky_intensity = 1.0f;
     float metal_roughness = 0.08f;
@@ -319,6 +337,7 @@ struct Scene {
     std::vector<GpuMaterial> dyn_materials;
     bool dyn_dirty = false;
 
+    [[nodiscard]] bool rebase_floating_origin() noexcept;
     void sync_material_params() noexcept;
     void pack_texture_atlas();
     void rebuild_acceleration(bool consume_staging = true);

@@ -1,31 +1,22 @@
 #pragma once
 
+#include "io/lru_cache.h"
 #include "math/math.h"
+#include "scene/obj_id.h"
 #include "scene/scene.h"
 
 #include <cstddef>
 #include <cstdint>
 #ifndef __wasm__
 #include <filesystem>
-#include <mutex>
 #endif
 #include <optional>
 #include <span>
 #include <string>
 #include <string_view>
-#include <unordered_map>
 #include <vector>
 
 namespace rt {
-
-// Base obj_id offset stamped into GpuTriangle::mat_pad.y for hero building BLAS triangles.
-// Why: Keeps hero IDs strictly disjoint from OSM building IDs (1..~200k) and well under the
-//      exact float32 integer limit (2^24 = 16,777,216) with 0 B GPU struct overhead.
-// Depends on: Scene::raycast_primary (src/scene/scene.cpp), get_blueprint_building_obb (src/ui/nav_overlay.cpp).
-// Used by: src/io/hero_loader.cpp, src/io/proc_mesh.cpp, src/ui/nav_overlay.cpp, tests/test_cpu_tracer.cpp.
-inline constexpr uint32_t kHeroObjIdBase = 1000000u;
-inline constexpr uint32_t kMaxHeroId = 65535u;
-static_assert(kHeroObjIdBase + kMaxHeroId < (1u << 24), "Hero obj_id must stay exact in float32");
 
 // Compact on-demand hero model binary header ("RTH1" v1).
 // Why: Quantized indexed vertices + optional prebuilt local BLAS BVH cut per-hero transfer ~15-25x
@@ -114,7 +105,7 @@ public:
     static constexpr size_t kDefaultMaxBytes = 48u * 1024u * 1024u;
 #endif
 
-    explicit HeroStreamCache(size_t max_bytes = kDefaultMaxBytes) noexcept : max_bytes_(max_bytes) {}
+    explicit HeroStreamCache(size_t max_bytes = kDefaultMaxBytes) noexcept : cache_(max_bytes) {}
     HeroStreamCache(const HeroStreamCache&) = delete;
     HeroStreamCache& operator=(const HeroStreamCache&) = delete;
 
@@ -135,21 +126,7 @@ public:
                                      Scene::BlasMesh& out_mesh);
 
 private:
-    struct Entry {
-        HeroAsset asset;
-        size_t bytes = 0u;
-        uint64_t last_tick = 0u;
-    };
-
-    void evict_to_budget_locked(size_t incoming_bytes);
-
-#ifndef __wasm__
-    mutable std::mutex mtx_;
-#endif
-    size_t max_bytes_ = kDefaultMaxBytes;
-    size_t used_bytes_ = 0u;
-    uint64_t tick_ = 0u;
-    std::unordered_map<uint32_t, Entry> entries_;
+    BoundedLruCache<uint32_t, HeroAsset> cache_;
 };
 
 [[nodiscard]] std::optional<HeroAsset> load_rth_bytes(std::span<const uint8_t> bytes,

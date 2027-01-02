@@ -55,7 +55,8 @@ WASM_SRCS := \
 	src/io/proc_mesh.cpp \
 	src/io/proc_building_concave.cpp \
 	src/io/rtb_loader.cpp \
-	src/io/rtp_loader.cpp
+	src/io/rtp_loader.cpp \
+	src/io/world_tile.cpp
 
 SCENE_IO_SRCS := \
 	src/scene/scene.cpp \
@@ -72,6 +73,7 @@ SCENE_IO_SRCS := \
 	src/io/proc_building_concave.cpp \
 	src/io/rtb_loader.cpp \
 	src/io/rtp_loader.cpp \
+	src/io/world_tile.cpp \
 	src/io/scene_loader.cpp
 
 CORE_SRCS := \
@@ -90,7 +92,7 @@ WIN_SRCS := $(CORE_SRCS) src/platform/platform_win32.cpp
 LINUX_SRCS := $(CORE_SRCS) src/platform/platform_linux.cpp
 TEST_SRCS := tests/test_cpu_tracer.cpp src/ui/ttf_font.cpp src/scene/console_cmd.cpp $(PHYSICS_SRCS) $(SCENE_IO_SRCS) src/tracer/cpu_tracer.cpp
 RENDER_CLI_SRCS := tools/render_cli.cpp tools/render_egl.cpp src/ui/ttf_font.cpp $(SCENE_IO_SRCS) src/tracer/cpu_tracer.cpp
-PACK_RTB_SRCS := tools/pack_rtb.cpp $(SCENE_IO_SRCS)
+PACK_RTB_SRCS := tools/pack_rtb.cpp src/ui/ttf_font.cpp $(SCENE_IO_SRCS)
 
 LINUX_OBJS := $(patsubst %.cpp,$(OBJ_LINUX)/%.o,$(LINUX_SRCS))
 TEST_OBJS := $(patsubst %.cpp,$(OBJ_LINUX)/%.o,$(TEST_SRCS))
@@ -250,10 +252,10 @@ $(OBJ_WIN_CLI)/tests/nav_overlay_noui.o: src/ui/nav_overlay.cpp
 	@mkdir -p $(dir $@)
 	$(WIN_CXX) $(COMMON_FLAGS) -g -DRT_NAV_NO_UI -c $< -o $@
 
-build/pack_rtb: $(PACK_RTB_OBJS)
+build/pack_rtb: $(PACK_RTB_OBJS) $(OBJ_LINUX)/tests/nav_overlay_noui.o
 	@mkdir -p $(dir $@)
 	@echo "[pack_rtb] Linking $@..."
-	$(CXX_LINUX) $(PACK_RTB_OBJS) -o $@ -lm -pthread
+	$(CXX_LINUX) $(PACK_RTB_OBJS) $(OBJ_LINUX)/tests/nav_overlay_noui.o -o $@ -lm -pthread
 
 build/rt_core.wasm: $(WASM_OBJS)
 	@mkdir -p $(dir $@)

@@ -6,6 +6,7 @@
 #include "io/rtb_loader.h"
 #include "io/rtp_loader.h"
 #include "io/scene_loader.h"
+#include "io/world_tile.h"
 #include "math/math.h"
 #include "physics/rigid_body_3d.h"
 #include "physics/scene_collider.h"
@@ -2356,6 +2357,424 @@ int main(int argc, char** argv) {
                     "Coarse T2 LOD preserves green center median on 6-lane boulevard");
         }
         std::printf("[test] Ground LOD lane-count parity (T0 Fine/Draft, T1 Fine, T2 Fine) OK\n");
+    });
+
+    run_case("world_pos_floating_origin", [&]() {
+        // 34. Phase 1 Large-World Floating-Origin Coordinates: (int32_t tx, tz) + local float32
+        //     55-bit uniform precision (< 0.1 mm at Kenting 370 km AND at 1,000,000 km), exact
+        //     integer tile rebasing, and TWD97/WGS84 island-wide round-trip accuracy.
+        const WorldPos wp_pos = WorldPos::make_normalized(TileCoord{0, 0}, Vec3{35.0f, 0.25f, -31.5f});
+        require(wp_pos.tile == TileCoord{2, -2} &&
+                std::fabs(wp_pos.local.x - (-5.0f)) < 1e-5f &&
+                std::fabs(wp_pos.local.z - 8.5f) < 1e-5f &&
+                std::fabs(wp_pos.local.y - 0.25f) < 1e-5f,
+                "WorldPos::make_normalized carries multi-tile positive/negative overflow cleanly");
+
+        // Legacy Taipei world round-trip
+        const Vec3 taipei_101_w{48.12f, 5.08f, 15.34f};
+        const WorldPos wp_101 = WorldPos::from_legacy_world(taipei_101_w);
+        const Vec3 back_101 = wp_101.to_legacy_world();
+        require(length(back_101 - taipei_101_w) < 1e-4f, "from_legacy_world/to_legacy_world exact round-trip");
+
+        // Extreme-distance precision proof: 15 cm curb step (0.0015 world units) at Kenting (~370 km, tz=+185)
+        // AND at 1,000,000 km (tx=500000) stays accurate to < 0.01 mm (1e-7 world units)!
+        const WorldPos kenting_a = WorldPos::make_normalized(TileCoord{-40, 185}, Vec3{3.25f, 0.10f, -4.50f});
+        const WorldPos kenting_b = kenting_a.shifted(Vec3{0.0015f, 0.0015f, 0.0f});
+        const Vec3 d_kenting = kenting_a.delta_to(kenting_b);
+        require(std::fabs(d_kenting.x - 0.0015f) < 1e-6f && std::fabs(d_kenting.y - 0.0015f) < 1e-6f,
+                "15 cm curb preserved to < 0.1 mm at Kenting (370 km south of Taipei)");
+
+        const WorldPos deep_a = WorldPos::make_normalized(TileCoord{500000, -500000}, Vec3{1.0f, 0.0f, -2.0f});
+        const WorldPos deep_b = deep_a.shifted(Vec3{0.0015f, 0.0f, 0.0f});
+        const Vec3 d_deep = deep_a.delta_to(deep_b);
+        require(std::fabs(d_deep.x - 0.0015f) < 1e-6f,
+                "15 cm curb preserved to < 0.1 mm at 1,000,000 km (55-bit uniform precision)");
+
+        // Island-wide WGS84 <-> WorldPos round-trip (Kaohsiung 85 Sky Tower & Kenting Lighthouse)
+        const WorldPos wp_kh85 = wgs84_to_world_pos(22.61157, 120.30026, 3.48f);
+        const GeoLatLon ll_kh85 = world_pos_to_wgs84(wp_kh85);
+        require(std::fabs(ll_kh85.lat - 22.61157) < 1e-5 && std::fabs(ll_kh85.lon - 120.30026) < 1e-5,
+                "Kaohsiung 85 Sky Tower WGS84 <-> WorldPos round-trip accurate to < 1 m");
+
+        const WorldPos wp_kenting = wgs84_to_world_pos(21.90220, 120.85200, 0.50f);
+        const GeoLatLon ll_kenting = world_pos_to_wgs84(wp_kenting);
+        require(std::fabs(ll_kenting.lat - 21.90220) < 1e-5 && std::fabs(ll_kenting.lon - 120.85200) < 1e-5,
+                "Eluanbi / Kenting WGS84 <-> WorldPos round-trip accurate to < 1 m");
+
+        // Scene::rebase_floating_origin() snaps origin_tile and preserves global WorldPos of camera target & eye
+        Scene fs{};
+        fs.origin_tile = TileCoord{-60, 135};
+        fs.camera.target = {27.3f, 0.42f, -43.8f};
+        fs.camera.yaw = 0.6f;
+        fs.camera.pitch = 0.25f;
+        fs.camera.distance = 3.5f;
+        const WorldPos before_tgt = fs.camera.world_target(fs.origin_tile);
+        const WorldPos before_eye = fs.camera.world_position(fs.origin_tile);
+        require(fs.rebase_floating_origin(), "Scene::rebase_floating_origin triggers when target leaves [-10, +10)");
+        require(!fs.rebase_floating_origin(), "Scene::rebase_floating_origin is idempotent once normalized");
+        require(std::fabs(fs.camera.target.x) <= kWorldTileHalfWorld &&
+                std::fabs(fs.camera.target.z) <= kWorldTileHalfWorld,
+                "Rebased camera target stays strictly inside [-10, +10) of active origin_tile");
+        const WorldPos after_tgt = fs.camera.world_target(fs.origin_tile);
+        const WorldPos after_eye = fs.camera.world_position(fs.origin_tile);
+        require(length(before_tgt.delta_to(after_tgt)) < 1e-5f &&
+                length(before_eye.delta_to(after_eye)) < 1e-5f,
+                "Floating-origin rebasing preserves exact global camera target & eye position");
+
+        std::printf("[test] Large-world (int32+float32) WorldPos, 55-bit precision & floating-origin rebasing OK\n");
+    });
+
+    run_case("world_tile_streaming_and_tlas", [&]() {
+        // 35. Phase 2 Large-World Tiled Streaming ("RTW1" + "RTT1"):
+        //     Packed 24-bit obj_id non-overlap, WorldTileCache LRU & slot reuse, disk round-trip,
+        //     per-tile cached BLAS + 0-BLAS-rebuild intra-tile TLAS refit, and floating-origin rebase.
+        for (uint32_t s = 1u; s <= kMaxActiveTileSlots; ++s) {
+            const uint32_t pid = pack_tile_obj_id(s, 12345u);
+            require(is_tiled_building_obj_id(pid) && !is_hero_obj_id(pid),
+                    "Tiled obj_id stays strictly disjoint from hero obj_id");
+            require(unpack_obj_id_slot(pid) == s && unpack_obj_id_local(pid) == 12345u,
+                    "Tiled obj_id unpacks exact slot and local building ID");
+            require(static_cast<uint32_t>(static_cast<float>(pid) + 0.5f) == pid,
+                    "Packed tiled obj_id survives exact float32 round-trip");
+        }
+        require(world_tile_filename(TileCoord{-3, 17}) == "-3_17.rtt",
+                "Safe integer-only tile filename formatting");
+
+        auto make_rtg_blob = [](float x0, float x1, float z0, float z1,
+                                auto height_fn_m,
+                                const std::vector<std::pair<float, float>>& road_pts,
+                                float road_w_m) -> std::vector<uint8_t> {
+            constexpr uint32_t kN = 17u;
+            RtgHeader hdr{};
+            std::memcpy(hdr.magic, "RTG1", 4);
+            hdr.version = 1u;
+            hdr.flags = 0u;
+            hdr.x0 = x0; hdr.x1 = x1; hdr.z0 = z0; hdr.z1 = z1;
+            hdr.dem_nx = kN; hdr.dem_nz = kN;
+            hdr.road_count = road_pts.size() >= 2u ? 1u : 0u;
+            hdr.total_points = static_cast<uint32_t>(road_pts.size());
+            BinWriter pw;
+            for (uint32_t j = 0u; j < kN; ++j) {
+                const float fz = static_cast<float>(j) / static_cast<float>(kN - 1u);
+                const float wz = z0 + (z1 - z0) * fz;
+                for (uint32_t i = 0u; i < kN; ++i) {
+                    const float fx = static_cast<float>(i) / static_cast<float>(kN - 1u);
+                    const float wx = x0 + (x1 - x0) * fx;
+                    const uint16_t dm = static_cast<uint16_t>(std::clamp(std::lround(height_fn_m(wx, wz) * 10.0f), 0l, 65535l));
+                    pw.write_pod(dm);
+                }
+            }
+            if (hdr.road_count == 1u) {
+                RtgRoad rd{0u, static_cast<uint16_t>(road_pts.size()), 4u, 0u, road_w_m};
+                pw.write_pod(rd);
+            }
+            for (const auto& pt : road_pts) {
+                const float fx = clampf((pt.first - x0) / (x1 - x0), 0.0f, 1.0f);
+                const float fz = clampf((pt.second - z0) / (z1 - z0), 0.0f, 1.0f);
+                const uint16_t qx = static_cast<uint16_t>(std::lround(fx * 65535.0f));
+                const uint16_t qz = static_cast<uint16_t>(std::lround(fz * 65535.0f));
+                pw.write_pod(qx);
+                pw.write_pod(qz);
+            }
+            hdr.payload_raw_size = static_cast<uint32_t>(pw.data.size());
+            BinWriter full;
+            full.write_pod(hdr);
+            full.write_raw(pw.data.data(), pw.data.size());
+            return full.data;
+        };
+
+        auto make_rtpl_blob = [](float cx, float cz, std::string_view addr, std::string_view store) -> std::vector<uint8_t> {
+            std::vector<uint8_t> pool;
+            pool.push_back(0u); // offset 0 = empty string
+            auto add_str = [&](std::string_view s) -> uint32_t {
+                if (s.empty()) return 0u;
+                const uint32_t off = static_cast<uint32_t>(pool.size());
+                pool.insert(pool.end(), s.begin(), s.end());
+                pool.push_back(0u);
+                return off;
+            };
+            const uint32_t aoff = add_str(addr);
+            const uint32_t soff = add_str(store);
+            const uint32_t uoff = add_str(addr);
+            struct DiskRtplHdr { char magic[4]; uint32_t ver, count, flags; };
+            struct DiskRtplRec { float x0, z0, x1, z1; uint32_t a, s, u; };
+            const uint32_t psz = static_cast<uint32_t>(pool.size());
+            BinWriter full;
+            full.write_pod(DiskRtplHdr{{'R', 'T', 'P', 'L'}, 1u, 1u, 0u});
+            full.write_pod(DiskRtplRec{cx - 0.15f, cz - 0.15f, cx + 0.15f, cz + 0.15f, aoff, soff, uoff});
+            full.write_pod(psz);
+            full.write_raw(pool.data(), pool.size());
+            return full.data;
+        };
+
+        // Write synthetic 2x2 tiled world to /tmp/rt_test_world_p2
+        const std::filesystem::path dir = "/tmp/rt_test_world_p2";
+        const std::filesystem::path tdir = dir / "tiles";
+        std::error_code ec;
+        std::filesystem::remove_all(dir, ec);
+        std::filesystem::create_directories(tdir, ec);
+
+        WorldManifest man{};
+        man.tile_size_world = kWorldTileSizeWorld;
+        man.default_origin = TileCoord{0, 0};
+        man.ground_mat_index = 0;
+        man.atlas_width = 4;
+        man.atlas_height = 4;
+        man.atlas_rgba.assign(4u * 4u * 4u, 220u);
+        man.defaults.cam_target[0] = 0.0f; man.defaults.cam_target[1] = 0.3f; man.defaults.cam_target[2] = 0.0f;
+        man.defaults.cam_yaw = 0.4f; man.defaults.cam_pitch = 0.35f; man.defaults.cam_distance = 5.0f; man.defaults.cam_fov = 45.0f;
+        man.defaults.sky_intensity = 1.0f; man.defaults.metal_roughness = 0.08f;
+        man.defaults.sun_dir[0] = -0.45f; man.defaults.sun_dir[1] = 0.72f; man.defaults.sun_dir[2] = 0.52f;
+        man.defaults.sun_direct = 2.0f;
+        man.defaults.macro_bounds[0] = -10.0f; man.defaults.macro_bounds[1] = 30.0f;
+        man.defaults.macro_bounds[2] = -10.0f; man.defaults.macro_bounds[3] = 30.0f;
+
+        // Material 0 = textured ground, Material 1 = warm concrete wall, Material 2 = roof
+        man.materials.push_back(GpuMaterial{
+            .albedo_type = {1.0f, 1.0f, 1.0f, 0.0f},
+            .params = {0.9f, 1.5f, 0.0f, 1.0f},
+            .tex_rect = {0.0f, 0.0f, 1.0f, 1.0f},
+            .emissive_rect = {0.0f, 0.0f, 0.0f, 0.0f},
+        });
+        man.materials.push_back(GpuMaterial{
+            .albedo_type = {0.72f, 0.68f, 0.64f, 0.0f},
+            .params = {0.8f, 1.5f, 0.0f, 0.0f},
+            .tex_rect = {0.0f, 0.0f, 0.0f, 0.0f},
+            .emissive_rect = {0.0f, 0.0f, 0.0f, 0.0f},
+        });
+        man.materials.push_back(GpuMaterial{
+            .albedo_type = {0.42f, 0.45f, 0.50f, 0.0f},
+            .params = {0.8f, 1.5f, 0.0f, 0.0f},
+            .tex_rect = {0.0f, 0.0f, 0.0f, 0.0f},
+            .emissive_rect = {0.0f, 0.0f, 0.0f, 0.0f},
+        });
+
+        for (int32_t tz = 0; tz <= 1; ++tz) {
+            for (int32_t tx = 0; tx <= 1; ++tx) {
+                WorldTileAsset tile{};
+                tile.coord = {tx, tz};
+                tile.blueprint = std::make_shared<SceneBlueprint>();
+                ProcBuildingDesc b{};
+                b.poly_xz = {{-0.5f, -0.5f}, {0.5f, -0.5f}, {0.5f, 0.5f}, {-0.5f, 0.5f}};
+                b.y_base = 0.0f;
+                b.y_top = 0.8f + 0.2f * static_cast<float>(tx + tz);
+                b.wall_mat = 1;
+                b.roof_mat = 2;
+                compute_building_obb_and_center(b);
+                tile.blueprint->buildings.push_back(std::move(b));
+
+                const float gx_off = static_cast<float>(tx) * kWorldTileSizeWorld;
+                const float gz_off = static_cast<float>(tz) * kWorldTileSizeWorld;
+                tile.rtg_raw_bytes = make_rtg_blob(
+                    -10.0f, 10.0f, -10.0f, 10.0f,
+                    [gx_off, gz_off](float lx, float lz) {
+                        return 10.0f + 0.2f * (gx_off + lx) + 0.1f * (gz_off + lz);
+                    },
+                    {{-10.0f, 2.0f}, {10.0f, 2.0f}},
+                    16.0f);
+                const std::string addr = "Tile " + std::to_string(tx) + "_" + std::to_string(tz) + " No.1";
+                tile.rtpl_raw_bytes = make_rtpl_blob(0.0f, 0.0f, addr, "Tower " + std::to_string(tx * 2 + tz));
+                tile.roads_json = R"({"version":2,"names":[["Zhongxiao E Rd","Zhongxiao E Rd"]],"anchors":[0,4,0,200,100,0]})";
+
+                std::string werr;
+                const auto tpath = tdir / world_tile_filename(tile.coord);
+                require(write_rtt_raw(tpath, tile, &werr), "write_rtt_raw succeeds");
+                man.tiles[tile.coord] = RtwTileEntry{
+                    tx, tz,
+                    kRtwTileFlagBlue | kRtwTileFlagRtg | kRtwTileFlagRtpl | kRtwTileFlagRdnm,
+                    static_cast<uint32_t>(std::filesystem::file_size(tpath, ec)),
+                    1u, 0u,
+                };
+            }
+        }
+
+        const auto rtw_path = dir / "world.rtw";
+        std::string err;
+        require(write_rtw_raw(rtw_path, man, &err), "write_rtw_raw succeeds");
+
+        auto sc_opt = load_world_scene_from_rtw_file(rtw_path, &err, 512);
+        require(sc_opt.has_value(), "load_world_scene_from_rtw_file loads 2x2 tiled world cleanly");
+        Scene& sc = *sc_opt;
+        require(sc.world_manifest != nullptr && sc.world_tiles != nullptr, "Scene holds manifest and tile cache");
+        require(sc.world_tiles->count() == 4u, "All 4 active tiles streamed into WorldTileCache");
+        require(sc.tlas_root >= 0 && !sc.instances.empty(), "Tiled world builds valid TLAS over per-tile BLASes");
+
+        // Verify raycast hits tile (0,0)'s building and returns a packed tiled obj_id + exact OBB
+        const SceneRayHit hit0 = sc.raycast_primary(Vec3{0.1f, 3.0f, 0.15f}, Vec3{0.0f, -1.0f, 0.0f});
+        require(hit0.hit && hit0.is_inst && is_tiled_building_obj_id(hit0.obj_id),
+                "Primary raycast into tile (0,0) returns packed tiled building obj_id");
+        BuildingObb obb0{};
+        require(get_blueprint_building_obb(&sc, hit0.obj_id, obb0) &&
+                std::fabs(obb0[0]) < 0.05f && std::fabs(obb0[1]) < 0.05f,
+                "get_blueprint_building_obb resolves tiled building OBB at origin (0,0)");
+
+        // Intra-tile move: ZERO BLAS rebuilds (TLAS-only refit!)
+        sc.camera.target = {0.4f, 0.3f, -0.3f};
+        const WorldAssembleStats st_intra = assemble_world_tiles_into_scene(sc, *sc.world_manifest, *sc.world_tiles);
+        require(!st_intra.rebased && st_intra.blas_rebuilt == 0u && st_intra.active_tiles == 4u,
+                "Intra-tile movement triggers 0 tile BLAS rebuilds (TLAS-only refit)");
+
+        // Cross tile boundary into tile (1, 0): origin_tile rebases from (0,0) -> (1,0), building (1,0) now sits at local (0,0)!
+        sc.camera.target = {20.2f, 0.3f, 0.1f};
+        const WorldAssembleStats st_cross = assemble_world_tiles_into_scene(sc, *sc.world_manifest, *sc.world_tiles);
+        require(st_cross.rebased && sc.origin_tile == TileCoord{1, 0},
+                "Crossing +20 world units rebases Scene::origin_tile to (1,0)");
+        require(std::fabs(sc.camera.target.x - 0.2f) < 1e-4f,
+                "Rebased camera target stays inside [-10, +10)");
+        const SceneRayHit hit1 = sc.raycast_primary(Vec3{0.0f, 3.0f, 0.0f}, Vec3{0.0f, -1.0f, 0.0f});
+        require(hit1.hit && is_tiled_building_obj_id(hit1.obj_id) && hit1.obj_id != hit0.obj_id,
+                "After rebasing to (1,0), ray at local (0,0) hits tile (1,0) building with distinct packed obj_id");
+        BuildingObb obb1{};
+        require(get_blueprint_building_obb(&sc, hit1.obj_id, obb1) &&
+                std::fabs(obb1[0]) < 0.05f && std::fabs(obb1[1]) < 0.05f,
+                "get_blueprint_building_obb shifts tile (1,0) building to local (0,0) after rebase");
+
+        // Verify WorldTileCache LRU eviction & slot recycling under tight byte budget
+        WorldTileCache tiny_cache(128u * 1024u);
+        for (int32_t k = 0; k < 30; ++k) {
+            auto a = std::make_shared<WorldTileAsset>();
+            a->coord = {k, 0};
+            a->rtg_raw_bytes.assign(2048u, 7u);
+            require(tiny_cache.insert(a), "WorldTileCache inserts and recycles slots cleanly across 30 tiles");
+        }
+        require(tiny_cache.count() <= kMaxActiveTileSlots && tiny_cache.used_bytes() <= tiny_cache.max_bytes(),
+                "WorldTileCache respects 25-slot and byte budget caps");
+
+        // Negative corrupt-input guards: invalid uncompressed atlas dims & oversized material_count rejected safely
+        {
+            RtwHeader bad_hdr{};
+            std::memcpy(bad_hdr.magic, "RTW1", 4);
+            bad_hdr.version = kRtwVersion;
+            bad_hdr.tile_size_world = 20.0f;
+            bad_hdr.atlas_width = 99999u;
+            bad_hdr.atlas_height = 99999u;
+            bad_hdr.atlas_png_size = 16u;
+            bad_hdr.payload_raw_size = sizeof(RtwDefaults);
+            BinWriter bw;
+            bw.write_pod(bad_hdr);
+            bw.data.resize(bw.data.size() + 16u + sizeof(RtwDefaults), 0u);
+            std::string berr;
+            require(!load_rtw_bytes(bw.data, &berr).has_value(),
+                    "load_rtw_bytes rejects corrupt uncompressed atlas dimensions");
+
+            bad_hdr.atlas_width = 2u; bad_hdr.atlas_height = 2u;
+            bad_hdr.material_count = 50000u; // exceeds remaining payload
+            BinWriter bw2;
+            bw2.write_pod(bad_hdr);
+            bw2.data.resize(bw2.data.size() + 16u + sizeof(RtwDefaults), 0u);
+            require(!load_rtw_bytes(bw2.data, &berr).has_value(),
+                    "load_rtw_bytes rejects oversized material_count before resize");
+        }
+
+        std::filesystem::remove_all(dir, ec);
+        std::printf("[test] Large-world RTW1/RTT1 streaming, cached BLAS, 0-rebuild TLAS & rebase OK\n");
+    });
+
+    run_case("multitile_rtg_stitching_and_hud", [&]() {
+        // 36. Phase 3 Multi-Tile RTG1 Stitching & Tiled Nav/HUD Parity:
+        //     Verifies seamless DEM elevation, unified 4-lane road rasterization across the
+        //     tx=0 | tx=1 boundary (x = +10.0), NavGroundSampler::rtg_tiles, and tiled road/place queries.
+        auto build_tile_rtg = [](float x0, float x1, float z0, float z1,
+                                 float gx_off,
+                                 const std::vector<std::pair<float, float>>& road_pts) {
+            constexpr uint32_t kN = 33u;
+            auto d = std::make_shared<RtgDecoded>();
+            std::memcpy(d->hdr.magic, "RTG1", 4);
+            d->hdr.version = 1u;
+            d->hdr.x0 = x0; d->hdr.x1 = x1; d->hdr.z0 = z0; d->hdr.z1 = z1;
+            d->hdr.dem_nx = kN; d->hdr.dem_nz = kN;
+            d->hdr.road_count = 1u;
+            d->hdr.total_points = static_cast<uint32_t>(road_pts.size());
+            d->dem_dm.resize(kN * kN);
+            for (uint32_t j = 0u; j < kN; ++j) {
+                for (uint32_t i = 0u; i < kN; ++i) {
+                    const float fx = static_cast<float>(i) / static_cast<float>(kN - 1u);
+                    const float lx = x0 + (x1 - x0) * fx;
+                    const float gx = gx_off + lx;
+                    // Smooth ramp across the seam (gx in [-10..+30])
+                    const float h_m = 20.0f + 0.5f * (gx + 10.0f);
+                    d->dem_dm[j * kN + i] = static_cast<uint16_t>(std::lround(h_m * 10.0f));
+                }
+            }
+            d->roads.push_back(RtgRoad{0u, static_cast<uint16_t>(road_pts.size()), 4u, 0u, 16.0f});
+            for (const auto& pt : road_pts) {
+                const float fx = clampf((pt.first - x0) / (x1 - x0), 0.0f, 1.0f);
+                const float fz = clampf((pt.second - z0) / (z1 - z0), 0.0f, 1.0f);
+                d->pts_q.push_back(static_cast<uint16_t>(std::lround(fx * 65535.0f)));
+                d->pts_q.push_back(static_cast<uint16_t>(std::lround(fz * 65535.0f)));
+            }
+            return d;
+        };
+
+        auto t0 = build_tile_rtg(-10.0f, 10.0f, -10.0f, 10.0f, 0.0f, {{5.0f, 0.0f}, {10.0f, 0.0f}});
+        auto t1 = build_tile_rtg(-10.0f, 10.0f, -10.0f, 10.0f, 20.0f, {{-10.0f, 0.0f}, {-5.0f, 0.0f}});
+        auto mono = build_tile_rtg(-10.0f, 30.0f, -10.0f, 10.0f, 0.0f, {{5.0f, 0.0f}, {15.0f, 0.0f}});
+
+        // Rasterize a 512x512 T0 patch straddling the tile seam x = +10.0 (x in [8.5, 11.5], z in [-1.5, 1.5])
+        const std::array<RtgTileSlice, 2> slices = {{
+            {t0.get(), 0.0f, 0.0f},
+            {t1.get(), 20.0f, 0.0f},
+        }};
+        auto img_multi = rasterize_rtg_decoded_multi(slices, 512, 8.5f, 11.5f, -1.5f, 1.5f);
+        auto img_mono = rasterize_rtg_decoded(*mono, 512, 8.5f, 11.5f, -1.5f, 1.5f);
+        require(img_multi.has_value() && img_mono.has_value(), "Multi-tile and monolithic seam patches rasterize");
+
+        // Compare pixel columns immediately left (px=250) and right (px=262) of the x=+10.0 seam (px=256)
+        // AND compare multi-tile raster against monolithic raster across the entire seam band!
+        double seam_diff_sum = 0.0;
+        double mono_diff_sum = 0.0;
+        size_t count = 0u;
+        for (int py = 128; py < 384; ++py) {
+            const size_t oL = (static_cast<size_t>(py) * 512u + 250u) * 4u;
+            const size_t oR = (static_cast<size_t>(py) * 512u + 262u) * 4u;
+            for (size_t c = 0u; c < 3u; ++c) {
+                seam_diff_sum += std::fabs(static_cast<double>(img_multi->pixels[oL + c]) -
+                                           static_cast<double>(img_multi->pixels[oR + c]));
+            }
+            for (int px = 220; px < 292; ++px) {
+                const size_t o = (static_cast<size_t>(py) * 512u + static_cast<size_t>(px)) * 4u;
+                for (size_t c = 0u; c < 3u; ++c) {
+                    mono_diff_sum += std::fabs(static_cast<double>(img_multi->pixels[o + c]) -
+                                               static_cast<double>(img_mono->pixels[o + c]));
+                }
+                ++count;
+            }
+        }
+        const double mean_seam_jump = seam_diff_sum / (256.0 * 3.0);
+        const double mean_mono_diff = mono_diff_sum / (static_cast<double>(count) * 3.0);
+        require(mean_seam_jump < 6.0, "Zero visible jump across 2 km tile seam at x = +10.0");
+        require(mean_mono_diff < 8.0, "Multi-tile unified RTG1 matches monolithic RTG1 across seam");
+
+        // Verify continuous NavGroundSampler::rtg_tiles height across seam
+        NavGroundSampler sampler{};
+        sampler.rtg_tiles = slices;
+        const float h_left = sampler.sample_y(9.99f, 0.0f);
+        const float h_right = sampler.sample_y(10.01f, 0.0f);
+        require(std::fabs(h_left - h_right) < 0.002f && std::fabs(h_left - 0.30f) < 0.005f,
+                "NavGroundSampler::rtg_tiles samples continuous DEM elevation across tile boundary");
+
+        // Verify tiled road & place lookup across seam via WorldTileCache
+        WorldTileCache cache{};
+        auto a0 = std::make_shared<WorldTileAsset>();
+        a0->coord = {0, 0}; a0->rtg = t0;
+        a0->roads = std::make_shared<RoadLabelIndex>();
+        require(a0->roads->load_from_json(R"({"version":2,"names":[["Ren'ai Rd","Ren'ai Rd"]],"anchors":[0,4,950,0,100,0]})", true),
+                "Tile (0,0) road index loads");
+        auto a1 = std::make_shared<WorldTileAsset>();
+        a1->coord = {1, 0}; a1->rtg = t1;
+        a1->roads = std::make_shared<RoadLabelIndex>();
+        require(a1->roads->load_from_json(R"({"version":2,"names":[["Keelung Rd","Keelung Rd"]],"anchors":[0,4,-950,0,100,0]})", true),
+                "Tile (1,0) road index loads");
+        require(cache.insert(a0) && cache.insert(a1), "Cache inserts seam tile pair");
+
+        const auto nr_left = cache.find_nearest_road(TileCoord{0, 0}, 9.6f, 0.0f);
+        const auto nr_right = cache.find_nearest_road(TileCoord{0, 0}, 10.4f, 0.0f);
+        require(nr_left.found && nr_left.primary == "Ren'ai Rd" &&
+                nr_right.found && nr_right.primary == "Keelung Rd",
+                "WorldTileCache::find_nearest_road transitions seamlessly across tile boundary");
+
+        std::printf("[test] Multi-tile RTG1 stitching (seam_jump=%.2f, mono_diff=%.2f) & tiled HUD OK\n",
+                    mean_seam_jump, mean_mono_diff);
     });
 
     if (matched_cases == 0) {

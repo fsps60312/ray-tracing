@@ -802,29 +802,102 @@ std::shared_ptr<const RtgDecoded> decode_rtg_bytes(std::span<const uint8_t> byte
     return out;
 }
 
-std::optional<ImageRgba8> rasterize_rtg_decoded(const RtgDecoded& decoded,
-                                                int resolution,
-                                                float sub_x0,
-                                                float sub_x1,
-                                                float sub_z0,
-                                                float sub_z1,
-                                                std::string* out_error,
-                                                unsigned int max_threads) {
-    const RtgHeader& hdr = decoded.hdr;
-    if (hdr.dem_nx < 2u || hdr.dem_nz < 2u || hdr.x1 <= hdr.x0 || hdr.z1 <= hdr.z0) {
-        if (out_error) *out_error = "Invalid decoded RTG header";
+float sample_rtg_dem_m(const RtgDecoded& rtg, float local_x, float local_z) noexcept {
+    const RtgHeader& hdr = rtg.hdr;
+    if (hdr.dem_nx < 2u || hdr.dem_nz < 2u || hdr.x1 <= hdr.x0 || hdr.z1 <= hdr.z0 || rtg.dem_dm.empty()) {
+        return 0.0f;
+    }
+    const int dnx = static_cast<int>(hdr.dem_nx);
+    const int dnz = static_cast<int>(hdr.dem_nz);
+    const float fx = clamp01((local_x - hdr.x0) / (hdr.x1 - hdr.x0));
+    const float fz = clamp01((local_z - hdr.z0) / (hdr.z1 - hdr.z0));
+    const float gx = fx * static_cast<float>(dnx - 1);
+    const float gz = fz * static_cast<float>(dnz - 1);
+    const int i0 = std::clamp(static_cast<int>(std::floor(gx)), 0, dnx - 2);
+    const int j0 = std::clamp(static_cast<int>(std::floor(gz)), 0, dnz - 2);
+    const float tx = gx - static_cast<float>(i0);
+    const float tz = gz - static_cast<float>(j0);
+    const auto& dem = rtg.dem_dm;
+    const float h00 = static_cast<float>(dem[static_cast<size_t>(j0 * dnx + i0)]) * 0.1f;
+    const float h10 = static_cast<float>(dem[static_cast<size_t>(j0 * dnx + i0 + 1)]) * 0.1f;
+    const float h01 = static_cast<float>(dem[static_cast<size_t>((j0 + 1) * dnx + i0)]) * 0.1f;
+    const float h11 = static_cast<float>(dem[static_cast<size_t>((j0 + 1) * dnx + i0 + 1)]) * 0.1f;
+    return (h00 * (1.0f - tx) + h10 * tx) * (1.0f - tz) +
+           (h01 * (1.0f - tx) + h11 * tx) * tz;
+}
+
+float sample_rtg_tiles_dem_m(std::span<const RtgTileSlice> tiles, float wx, float wz) noexcept {
+    const RtgTileSlice* best = nullptr;
+    float best_d2 = std::numeric_limits<float>::max();
+    for (const auto& sl : tiles) {
+        if (sl.rtg == nullptr) continue;
+        const RtgHeader& h = sl.rtg->hdr;
+        if (h.dem_nx < 2u || h.dem_nz < 2u || h.x1 <= h.x0 || h.z1 <= h.z0) continue;
+        const float lx = wx - sl.offset_x;
+        const float lz = wz - sl.offset_z;
+        if (lx >= h.x0 && lx <= h.x1 && lz >= h.z0 && lz <= h.z1) {
+            return sample_rtg_dem_m(*sl.rtg, lx, lz);
+        }
+        const float cx = std::clamp(lx, h.x0, h.x1);
+        const float cz = std::clamp(lz, h.z0, h.z1);
+        const float d2 = (lx - cx) * (lx - cx) + (lz - cz) * (lz - cz);
+        if (d2 < best_d2) {
+            best_d2 = d2;
+            best = &sl;
+        }
+    }
+    return best ? sample_rtg_dem_m(*best->rtg, wx - best->offset_x, wz - best->offset_z) : 0.0f;
+}
+
+std::optional<ImageRgba8> rasterize_rtg_decoded_multi(std::span<const RtgTileSlice> tiles_in,
+                                                      int resolution,
+                                                      float sub_x0,
+                                                      float sub_x1,
+                                                      float sub_z0,
+                                                      float sub_z1,
+                                                      std::string* out_error,
+                                                      unsigned int max_threads) {
+    struct ValidTile {
+        const RtgDecoded* rtg;
+        float ox, oz;
+        float x0, x1, z0, z1;
+        float q_to_wx, q_to_wz;
+        float step_w;
+    };
+    std::vector<ValidTile> tiles;
+    tiles.reserve(tiles_in.size());
+    float union_x0 = 1e30f, union_x1 = -1e30f, union_z0 = 1e30f, union_z1 = -1e30f;
+    float min_step_w = 1e30f;
+    for (const auto& sl : tiles_in) {
+        if (sl.rtg == nullptr) continue;
+        const RtgHeader& h = sl.rtg->hdr;
+        if (h.dem_nx < 2u || h.dem_nz < 2u || h.x1 <= h.x0 || h.z1 <= h.z0) continue;
+        const float sx = h.x1 - h.x0;
+        const float sz_h = h.z1 - h.z0;
+        const float st = std::min(sx / static_cast<float>(h.dem_nx - 1u),
+                                  sz_h / static_cast<float>(h.dem_nz - 1u));
+        min_step_w = std::min(min_step_w, st);
+        const float tx0 = h.x0 + sl.offset_x;
+        const float tx1 = h.x1 + sl.offset_x;
+        const float tz0 = h.z0 + sl.offset_z;
+        const float tz1 = h.z1 + sl.offset_z;
+        union_x0 = std::min(union_x0, tx0);
+        union_x1 = std::max(union_x1, tx1);
+        union_z0 = std::min(union_z0, tz0);
+        union_z1 = std::max(union_z1, tz1);
+        tiles.push_back(ValidTile{
+            sl.rtg, sl.offset_x, sl.offset_z, tx0, tx1, tz0, tz1,
+            sx / 65535.0f, sz_h / 65535.0f, st,
+        });
+    }
+    if (tiles.empty()) {
+        if (out_error) *out_error = "No valid decoded RTG tiles provided";
         return std::nullopt;
     }
     if (sub_x1 <= sub_x0 || sub_z1 <= sub_z0) {
-        sub_x0 = hdr.x0; sub_x1 = hdr.x1;
-        sub_z0 = hdr.z0; sub_z1 = hdr.z1;
+        sub_x0 = union_x0; sub_x1 = union_x1;
+        sub_z0 = union_z0; sub_z1 = union_z1;
     }
-
-    const auto& dem_dm = decoded.dem_dm;
-    const auto& parks = decoded.parks;
-    const auto& rivers = decoded.rivers;
-    const auto& roads = decoded.roads;
-    const auto& pts_q = decoded.pts_q;
 
     const int sz = std::clamp(resolution, 256, 4096);
     ImageRgba8 img{};
@@ -833,10 +906,6 @@ std::optional<ImageRgba8> rasterize_rtg_decoded(const RtgDecoded& decoded,
     img.pixels.assign(static_cast<size_t>(sz) * static_cast<size_t>(sz) * 4u, 255u);
     uint8_t* rgba = img.pixels.data();
 
-    const int dnx = static_cast<int>(hdr.dem_nx);
-    const int dnz = static_cast<int>(hdr.dem_nz);
-    const float hdr_span_x = hdr.x1 - hdr.x0;
-    const float hdr_span_z = hdr.z1 - hdr.z0;
     const float sub_span_x = sub_x1 - sub_x0;
     const float sub_span_z = sub_z1 - sub_z0;
     const float px_per_world_x = static_cast<float>(sz) / sub_span_x;
@@ -851,29 +920,21 @@ std::optional<ImageRgba8> rasterize_rtg_decoded(const RtgDecoded& decoded,
     const bool med_street_mode = (px_per_meter >= 0.90f);
     const bool street_mode = fine_street_mode || med_street_mode;
     const int min_road_cls = (px_per_meter >= 0.90f) ? 0 : ((px_per_meter >= 0.35f) ? 1 : 2);
-    const float eps = 1.0f / static_cast<float>(std::max(dnx, dnz) - 1);
-    const float q_to_wx = hdr_span_x / 65535.0f;
-    const float q_to_wz = hdr_span_z / 65535.0f;
+    const float dem_eps_w = std::max(min_step_w, 1e-4f);
 
-    auto sample_h_m = [&](float fx, float fz) noexcept -> float {
-        const float gx = clamp01(fx) * static_cast<float>(dnx - 1);
-        const float gz = clamp01(fz) * static_cast<float>(dnz - 1);
-        const int i0 = std::clamp(static_cast<int>(std::floor(gx)), 0, dnx - 2);
-        const int j0 = std::clamp(static_cast<int>(std::floor(gz)), 0, dnz - 2);
-        const float tx = gx - static_cast<float>(i0);
-        const float tz = gz - static_cast<float>(j0);
-        const float h00 = static_cast<float>(dem_dm[static_cast<size_t>(j0 * dnx + i0)]) * 0.1f;
-        const float h10 = static_cast<float>(dem_dm[static_cast<size_t>(j0 * dnx + i0 + 1)]) * 0.1f;
-        const float h01 = static_cast<float>(dem_dm[static_cast<size_t>((j0 + 1) * dnx + i0)]) * 0.1f;
-        const float h11 = static_cast<float>(dem_dm[static_cast<size_t>((j0 + 1) * dnx + i0 + 1)]) * 0.1f;
-        return (h00 * (1.0f - tx) + h10 * tx) * (1.0f - tz) +
-               (h01 * (1.0f - tx) + h11 * tx) * tz;
+    auto sample_h_m_world = [&](float wx, float wz) noexcept -> float {
+        if (tiles.size() == 1u) {
+            return sample_rtg_dem_m(*tiles[0].rtg, wx - tiles[0].ox, wz - tiles[0].oz);
+        }
+        return sample_rtg_tiles_dem_m(tiles_in, wx, wz);
     };
 
-    auto get_world = [&](uint32_t idx) noexcept -> std::pair<float, float> {
+    auto get_world = [&](size_t ti, uint32_t idx) noexcept -> std::pair<float, float> {
+        const auto& vt = tiles[ti];
+        const auto& pts_q = vt.rtg->pts_q;
         return {
-            hdr.x0 + static_cast<float>(pts_q[static_cast<size_t>(idx) * 2u + 0u]) * q_to_wx,
-            hdr.z0 + static_cast<float>(pts_q[static_cast<size_t>(idx) * 2u + 1u]) * q_to_wz,
+            vt.x0 + static_cast<float>(pts_q[static_cast<size_t>(idx) * 2u + 0u]) * vt.q_to_wx,
+            vt.z0 + static_cast<float>(pts_q[static_cast<size_t>(idx) * 2u + 1u]) * vt.q_to_wz,
         };
     };
     auto world_to_px = [&](float wx, float wz) noexcept -> std::pair<float, float> {
@@ -900,18 +961,21 @@ std::optional<ImageRgba8> rasterize_rtg_decoded(const RtgDecoded& decoded,
         };
     };
 
-    // Pre-cull visible primitives once before parallelizing horizontal strips [y0, y1)
+    // Pre-cull visible primitives once across all overlapping tiles before parallelizing horizontal strips
     bool has_osm_bikeways = false;
-    for (const auto& rd : roads) {
-        if (rd.hw_class == 8u) {
-            has_osm_bikeways = true;
-            break;
+    for (const auto& vt : tiles) {
+        for (const auto& rd : vt.rtg->roads) {
+            if (rd.hw_class == 8u) {
+                has_osm_bikeways = true;
+                break;
+            }
         }
+        if (has_osm_bikeways) break;
     }
 
     struct VisRiverSeg { float x0, y0, x1, y1, half_px; int py0, py1; };
     struct VisBikeSeg { float x0, y0, x1, y1; int py0, py1; };
-    struct VisPark { uint32_t pt_offset, pt_count; int y0i, y1i; };
+    struct VisPark { size_t tile_idx; uint32_t pt_offset, pt_count; int y0i, y1i; };
     struct VisRoadSeg {
         float x0, y0, x1, y1;
         float half_w_m, half_px, sw_m;
@@ -923,81 +987,89 @@ std::optional<ImageRgba8> rasterize_rtg_decoded(const RtgDecoded& decoded,
 
     std::vector<VisRiverSeg> vis_rivers;
     std::vector<VisBikeSeg> vis_fallback_bikes;
-    for (const auto& rv : rivers) {
-        if (static_cast<uint64_t>(rv.pt_offset) + rv.pt_count > hdr.total_points || rv.pt_count < 2u) continue;
-        const float pad_w = rv.half_width + 0.70f;
-        const float half_px = (rv.half_width + 0.55f) * px_per_world_x;
-        const float pad_px = half_px + 1.0f;
-        for (uint32_t i = 0u; i + 1u < rv.pt_count; ++i) {
-            const auto [ax, az] = get_world(rv.pt_offset + i);
-            const auto [bx, bz] = get_world(rv.pt_offset + i + 1u);
-            if (!seg_in_view(ax, az, bx, bz, pad_w)) continue;
-            const auto [x0, y0] = world_to_px(ax, az);
-            const auto [x1, y1] = world_to_px(bx, bz);
-            const int py0 = std::max(0, static_cast<int>(std::floor(std::min(y0, y1) - pad_px)));
-            const int py1 = std::min(sz - 1, static_cast<int>(std::ceil(std::max(y0, y1) + pad_px)));
-            if (py0 <= py1) vis_rivers.push_back(VisRiverSeg{x0, y0, x1, y1, half_px, py0, py1});
-        }
-        if (!has_osm_bikeways) {
-            const float bike_off_w = rv.half_width + 0.48f;
-            const float bike_hw = std::max(0.75f, 0.019f * px_per_world_x);
-            std::vector<std::pair<float, float>> rpts;
-            rpts.reserve(rv.pt_count);
-            for (uint32_t i = 0u; i < rv.pt_count; ++i) rpts.push_back(get_world(rv.pt_offset + i));
-            std::vector<std::pair<float, float>> miter(rv.pt_count, {1.0f, 0.0f});
-            for (uint32_t i = 0u; i < rv.pt_count; ++i) {
-                auto seg_n = [&](uint32_t k) -> std::pair<float, float> {
-                    const float dx = rpts[k + 1u].first - rpts[k].first;
-                    const float dz = rpts[k + 1u].second - rpts[k].second;
-                    const float l = std::hypot(dx, dz);
-                    return (l > 1e-6f) ? std::make_pair(-dz / l, dx / l) : std::make_pair(1.0f, 0.0f);
-                };
-                if (i == 0u) miter[i] = seg_n(0u);
-                else if (i + 1u == rv.pt_count) miter[i] = seg_n(rv.pt_count - 2u);
-                else {
-                    const auto n0 = seg_n(i - 1u);
-                    const auto n1 = seg_n(i);
-                    const float bx = n0.first + n1.first;
-                    const float bz = n0.second + n1.second;
-                    const float bl = std::hypot(bx, bz);
-                    if (bl < 1e-4f) miter[i] = n1;
+    for (size_t ti = 0u; ti < tiles.size(); ++ti) {
+        const auto& vt = tiles[ti];
+        const auto& hdr = vt.rtg->hdr;
+        for (const auto& rv : vt.rtg->rivers) {
+            if (static_cast<uint64_t>(rv.pt_offset) + rv.pt_count > hdr.total_points || rv.pt_count < 2u) continue;
+            const float pad_w = rv.half_width + 0.70f;
+            const float half_px = (rv.half_width + 0.55f) * px_per_world_x;
+            const float pad_px = half_px + 1.0f;
+            for (uint32_t i = 0u; i + 1u < rv.pt_count; ++i) {
+                const auto [ax, az] = get_world(ti, rv.pt_offset + i);
+                const auto [bx, bz] = get_world(ti, rv.pt_offset + i + 1u);
+                if (!seg_in_view(ax, az, bx, bz, pad_w)) continue;
+                const auto [x0, y0] = world_to_px(ax, az);
+                const auto [x1, y1] = world_to_px(bx, bz);
+                const int py0 = std::max(0, static_cast<int>(std::floor(std::min(y0, y1) - pad_px)));
+                const int py1 = std::min(sz - 1, static_cast<int>(std::ceil(std::max(y0, y1) + pad_px)));
+                if (py0 <= py1) vis_rivers.push_back(VisRiverSeg{x0, y0, x1, y1, half_px, py0, py1});
+            }
+            if (!has_osm_bikeways) {
+                const float bike_off_w = rv.half_width + 0.48f;
+                const float bike_hw = std::max(0.75f, 0.019f * px_per_world_x);
+                std::vector<std::pair<float, float>> rpts;
+                rpts.reserve(rv.pt_count);
+                for (uint32_t i = 0u; i < rv.pt_count; ++i) rpts.push_back(get_world(ti, rv.pt_offset + i));
+                std::vector<std::pair<float, float>> miter(rv.pt_count, {1.0f, 0.0f});
+                for (uint32_t i = 0u; i < rv.pt_count; ++i) {
+                    auto seg_n = [&](uint32_t k) -> std::pair<float, float> {
+                        const float dx = rpts[k + 1u].first - rpts[k].first;
+                        const float dz = rpts[k + 1u].second - rpts[k].second;
+                        const float l = std::hypot(dx, dz);
+                        return (l > 1e-6f) ? std::make_pair(-dz / l, dx / l) : std::make_pair(1.0f, 0.0f);
+                    };
+                    if (i == 0u) miter[i] = seg_n(0u);
+                    else if (i + 1u == rv.pt_count) miter[i] = seg_n(rv.pt_count - 2u);
                     else {
-                        const float mx = bx / bl, mz = bz / bl;
-                        const float sc = std::min(1.8f, 1.0f / std::max(0.55f, mx * n1.first + mz * n1.second));
-                        miter[i] = {mx * sc, mz * sc};
+                        const auto n0 = seg_n(i - 1u);
+                        const auto n1 = seg_n(i);
+                        const float bx = n0.first + n1.first;
+                        const float bz = n0.second + n1.second;
+                        const float bl = std::hypot(bx, bz);
+                        if (bl < 1e-4f) miter[i] = n1;
+                        else {
+                            const float mx = bx / bl, mz = bz / bl;
+                            const float sc = std::min(1.8f, 1.0f / std::max(0.55f, mx * n1.first + mz * n1.second));
+                            miter[i] = {mx * sc, mz * sc};
+                        }
                     }
                 }
-            }
-            for (const float side : {-1.0f, 1.0f}) {
-                for (uint32_t i = 0u; i + 1u < rv.pt_count; ++i) {
-                    const float ax = rpts[i].first + miter[i].first * bike_off_w * side;
-                    const float az = rpts[i].second + miter[i].second * bike_off_w * side;
-                    const float bx = rpts[i + 1u].first + miter[i + 1u].first * bike_off_w * side;
-                    const float bz = rpts[i + 1u].second + miter[i + 1u].second * bike_off_w * side;
-                    if (!seg_in_view(ax, az, bx, bz, 0.25f)) continue;
-                    const auto [x0, y0] = world_to_px(ax, az);
-                    const auto [x1, y1] = world_to_px(bx, bz);
-                    const int py0 = std::max(0, static_cast<int>(std::floor(std::min(y0, y1) - bike_hw - 1.0f)));
-                    const int py1 = std::min(sz - 1, static_cast<int>(std::ceil(std::max(y0, y1) + bike_hw + 1.0f)));
-                    if (py0 <= py1) vis_fallback_bikes.push_back(VisBikeSeg{x0, y0, x1, y1, py0, py1});
+                for (const float side : {-1.0f, 1.0f}) {
+                    for (uint32_t i = 0u; i + 1u < rv.pt_count; ++i) {
+                        const float ax = rpts[i].first + miter[i].first * bike_off_w * side;
+                        const float az = rpts[i].second + miter[i].second * bike_off_w * side;
+                        const float bx = rpts[i + 1u].first + miter[i + 1u].first * bike_off_w * side;
+                        const float bz = rpts[i + 1u].second + miter[i + 1u].second * bike_off_w * side;
+                        if (!seg_in_view(ax, az, bx, bz, 0.25f)) continue;
+                        const auto [x0, y0] = world_to_px(ax, az);
+                        const auto [x1, y1] = world_to_px(bx, bz);
+                        const int py0 = std::max(0, static_cast<int>(std::floor(std::min(y0, y1) - bike_hw - 1.0f)));
+                        const int py1 = std::min(sz - 1, static_cast<int>(std::ceil(std::max(y0, y1) + bike_hw + 1.0f)));
+                        if (py0 <= py1) vis_fallback_bikes.push_back(VisBikeSeg{x0, y0, x1, y1, py0, py1});
+                    }
                 }
             }
         }
     }
 
     std::vector<VisPark> vis_parks;
-    for (const auto& pk : parks) {
-        if (static_cast<uint64_t>(pk.pt_offset) + pk.pt_count > hdr.total_points || pk.pt_count < 3u) continue;
-        float min_wx = 1e9f, max_wx = -1e9f, min_wz = 1e9f, max_wz = -1e9f;
-        for (uint32_t i = 0u; i < pk.pt_count; ++i) {
-            const auto [wx, wz] = get_world(pk.pt_offset + i);
-            min_wx = std::min(min_wx, wx); max_wx = std::max(max_wx, wx);
-            min_wz = std::min(min_wz, wz); max_wz = std::max(max_wz, wz);
+    for (size_t ti = 0u; ti < tiles.size(); ++ti) {
+        const auto& vt = tiles[ti];
+        const auto& hdr = vt.rtg->hdr;
+        for (const auto& pk : vt.rtg->parks) {
+            if (static_cast<uint64_t>(pk.pt_offset) + pk.pt_count > hdr.total_points || pk.pt_count < 3u) continue;
+            float min_wx = 1e9f, max_wx = -1e9f, min_wz = 1e9f, max_wz = -1e9f;
+            for (uint32_t i = 0u; i < pk.pt_count; ++i) {
+                const auto [wx, wz] = get_world(ti, pk.pt_offset + i);
+                min_wx = std::min(min_wx, wx); max_wx = std::max(max_wx, wx);
+                min_wz = std::min(min_wz, wz); max_wz = std::max(max_wz, wz);
+            }
+            if (max_wx < sub_x0 || min_wx > sub_x1 || max_wz < sub_z0 || min_wz > sub_z1) continue;
+            const int y0i = std::max(0, static_cast<int>(std::floor(world_to_px(min_wx, min_wz).second)));
+            const int y1i = std::min(sz - 1, static_cast<int>(std::ceil(world_to_px(max_wx, max_wz).second)));
+            if (y0i <= y1i) vis_parks.push_back(VisPark{ti, pk.pt_offset, pk.pt_count, y0i, y1i});
         }
-        if (max_wx < sub_x0 || min_wx > sub_x1 || max_wz < sub_z0 || min_wz > sub_z1) continue;
-        const int y0i = std::max(0, static_cast<int>(std::floor(world_to_px(min_wx, min_wz).second)));
-        const int y1i = std::min(sz - 1, static_cast<int>(std::ceil(world_to_px(max_wx, max_wz).second)));
-        if (y0i <= y1i) vis_parks.push_back(VisPark{pk.pt_offset, pk.pt_count, y0i, y1i});
     }
 
     // Adaptive 2D centripetal Catmull-Rom smoother for curved ground roads & bikeways.
@@ -1072,67 +1144,72 @@ std::optional<ImageRgba8> rasterize_rtg_decoded(const RtgDecoded& decoded,
 
     std::array<std::vector<VisRoadSeg>, 9> vis_roads_by_cls;
     std::vector<std::pair<float, float>> raw_rpts, smooth_rpts;
-    for (size_t rd_idx = 0u; rd_idx < roads.size(); ++rd_idx) {
-        const auto& rd = roads[rd_idx];
-        const uint8_t cls = rd.hw_class;
-        if (cls > 8u) continue;
-        if (cls < 7u && static_cast<int>(cls) < min_road_cls) continue;
-        if (street_mode && cls <= 6u && (rd.flags & 1u) != 0u) continue;
-        if (static_cast<uint64_t>(rd.pt_offset) + rd.pt_count > hdr.total_points || rd.pt_count < 2u) continue;
-        const float half_w_m = (cls == 8u)
-            ? (((rd.flags & 8u) == 0u) ? std::clamp(rd.width_m * 0.5f, 1.75f, 2.4f)
-                                       : std::clamp(rd.width_m * 0.5f, 1.25f, 2.0f))
-            : std::max(cls <= 1u ? 2.2f : 2.5f, rd.width_m * 0.5f);
-        const float sw_m = (cls >= 4u) ? 3.4f : (cls == 3u ? 2.4f : (cls == 2u ? 1.8f : 1.5f));
-        const float pad_w = (cls == 7u) ? 2.6f : (half_w_m + (fine_street_mode && cls >= 1u && cls <= 5u ? sw_m : 0.0f) + 2.0f) * 0.01f;
-        const float min_hw = (cls <= 1u) ? 0.38f : ((cls == 8u) ? 0.45f : 0.55f);
-        const float half_px = std::max(min_hw, half_w_m * px_per_meter);
-        const float max_pad_px = (cls == 7u)
-            ? (170.0f * px_per_meter + 2.0f)
-            : (half_px + (fine_street_mode && cls >= 1u && cls <= 5u ? sw_m * px_per_meter : 2.0f) + 2.0f);
-        const uint16_t my_id = static_cast<uint16_t>((rd_idx % 65534u) + 1u);
-        auto push_seg = [&](float ax, float az, float bx, float bz) {
-            if (!seg_in_view(ax, az, bx, bz, pad_w)) return;
-            const auto [x0, y0] = world_to_px(ax, az);
-            const auto [x1, y1] = world_to_px(bx, bz);
-            const int py0 = std::max(0, static_cast<int>(std::floor(std::min(y0, y1) - max_pad_px)));
-            const int py1 = std::min(sz - 1, static_cast<int>(std::ceil(std::max(y0, y1) + max_pad_px)));
-            if (py0 <= py1) {
-                vis_roads_by_cls[cls].push_back(VisRoadSeg{
-                    x0, y0, x1, y1, half_w_m, half_px, sw_m, py0, py1, my_id, cls, rd.flags, rd.width_m
-                });
-            }
-        };
-        if (street_mode && cls != 7u && rd.pt_count >= 3u) {
-            raw_rpts.resize(rd.pt_count);
-            bool any_vis = false;
-            for (uint16_t i = 0u; i < rd.pt_count; ++i) {
-                raw_rpts[i] = get_world(rd.pt_offset + i);
-                if (raw_rpts[i].first >= sub_x0 - pad_w && raw_rpts[i].first <= sub_x1 + pad_w &&
-                    raw_rpts[i].second >= sub_z0 - pad_w && raw_rpts[i].second <= sub_z1 + pad_w) {
-                    any_vis = true;
+    size_t road_serial = 0u;
+    for (size_t ti = 0u; ti < tiles.size(); ++ti) {
+        const auto& vt = tiles[ti];
+        const auto& hdr = vt.rtg->hdr;
+        for (const auto& rd : vt.rtg->roads) {
+            const size_t rd_idx = road_serial++;
+            const uint8_t cls = rd.hw_class;
+            if (cls > 8u) continue;
+            if (cls < 7u && static_cast<int>(cls) < min_road_cls) continue;
+            if (street_mode && cls <= 6u && (rd.flags & 1u) != 0u) continue;
+            if (static_cast<uint64_t>(rd.pt_offset) + rd.pt_count > hdr.total_points || rd.pt_count < 2u) continue;
+            const float half_w_m = (cls == 8u)
+                ? (((rd.flags & 8u) == 0u) ? std::clamp(rd.width_m * 0.5f, 1.75f, 2.4f)
+                                           : std::clamp(rd.width_m * 0.5f, 1.25f, 2.0f))
+                : std::max(cls <= 1u ? 2.2f : 2.5f, rd.width_m * 0.5f);
+            const float sw_m = (cls >= 4u) ? 3.4f : (cls == 3u ? 2.4f : (cls == 2u ? 1.8f : 1.5f));
+            const float pad_w = (cls == 7u) ? 2.6f : (half_w_m + (fine_street_mode && cls >= 1u && cls <= 5u ? sw_m : 0.0f) + 2.0f) * 0.01f;
+            const float min_hw = (cls <= 1u) ? 0.38f : ((cls == 8u) ? 0.45f : 0.55f);
+            const float half_px = std::max(min_hw, half_w_m * px_per_meter);
+            const float max_pad_px = (cls == 7u)
+                ? (170.0f * px_per_meter + 2.0f)
+                : (half_px + (fine_street_mode && cls >= 1u && cls <= 5u ? sw_m * px_per_meter : 2.0f) + 2.0f);
+            const uint16_t my_id = static_cast<uint16_t>((rd_idx % 65534u) + 1u);
+            auto push_seg = [&](float ax, float az, float bx, float bz) {
+                if (!seg_in_view(ax, az, bx, bz, pad_w)) return;
+                const auto [x0, y0] = world_to_px(ax, az);
+                const auto [x1, y1] = world_to_px(bx, bz);
+                const int py0 = std::max(0, static_cast<int>(std::floor(std::min(y0, y1) - max_pad_px)));
+                const int py1 = std::min(sz - 1, static_cast<int>(std::ceil(std::max(y0, y1) + max_pad_px)));
+                if (py0 <= py1) {
+                    vis_roads_by_cls[cls].push_back(VisRoadSeg{
+                        x0, y0, x1, y1, half_w_m, half_px, sw_m, py0, py1, my_id, cls, rd.flags, rd.width_m
+                    });
                 }
-            }
-            if (!any_vis) {
-                for (uint16_t i = 0u; i + 1u < rd.pt_count; ++i) {
-                    if (seg_in_view(raw_rpts[i].first, raw_rpts[i].second,
-                                    raw_rpts[i + 1u].first, raw_rpts[i + 1u].second, pad_w)) {
+            };
+            if (street_mode && cls != 7u && rd.pt_count >= 3u) {
+                raw_rpts.resize(rd.pt_count);
+                bool any_vis = false;
+                for (uint16_t i = 0u; i < rd.pt_count; ++i) {
+                    raw_rpts[i] = get_world(ti, rd.pt_offset + i);
+                    if (raw_rpts[i].first >= sub_x0 - pad_w && raw_rpts[i].first <= sub_x1 + pad_w &&
+                        raw_rpts[i].second >= sub_z0 - pad_w && raw_rpts[i].second <= sub_z1 + pad_w) {
                         any_vis = true;
-                        break;
                     }
                 }
-            }
-            if (!any_vis) continue;
-            subdivide_road_2d(raw_rpts, smooth_rpts, 3.5f, 6);
-            for (size_t i = 0u; i + 1u < smooth_rpts.size(); ++i) {
-                push_seg(smooth_rpts[i].first, smooth_rpts[i].second,
-                         smooth_rpts[i + 1u].first, smooth_rpts[i + 1u].second);
-            }
-        } else {
-            for (uint16_t i = 0u; i + 1u < rd.pt_count; ++i) {
-                const auto [ax, az] = get_world(rd.pt_offset + i);
-                const auto [bx, bz] = get_world(rd.pt_offset + i + 1u);
-                push_seg(ax, az, bx, bz);
+                if (!any_vis) {
+                    for (uint16_t i = 0u; i + 1u < rd.pt_count; ++i) {
+                        if (seg_in_view(raw_rpts[i].first, raw_rpts[i].second,
+                                        raw_rpts[i + 1u].first, raw_rpts[i + 1u].second, pad_w)) {
+                            any_vis = true;
+                            break;
+                        }
+                    }
+                }
+                if (!any_vis) continue;
+                subdivide_road_2d(raw_rpts, smooth_rpts, 3.5f, 6);
+                for (size_t i = 0u; i + 1u < smooth_rpts.size(); ++i) {
+                    push_seg(smooth_rpts[i].first, smooth_rpts[i].second,
+                             smooth_rpts[i + 1u].first, smooth_rpts[i + 1u].second);
+                }
+            } else {
+                for (uint16_t i = 0u; i + 1u < rd.pt_count; ++i) {
+                    const auto [ax, az] = get_world(ti, rd.pt_offset + i);
+                    const auto [bx, bz] = get_world(ti, rd.pt_offset + i + 1u);
+                    push_seg(ax, az, bx, bz);
+                }
             }
         }
     }
@@ -1165,20 +1242,24 @@ std::optional<ImageRgba8> rasterize_rtg_decoded(const RtgDecoded& decoded,
             s[0] += wx; s[1] += wz; s[2] += 1.0f;
         };
 
-        for (const auto& rd : roads) {
-            if (rd.hw_class < 1u || rd.hw_class > 6u || (rd.flags & 1u) != 0u) continue;
-            if (static_cast<uint64_t>(rd.pt_offset) + rd.pt_count > hdr.total_points || rd.pt_count < 2u) continue;
-            const bool is_ow = (rd.flags & 2u) != 0u;
-            for (uint16_t i = 0u; i < rd.pt_count; ++i) {
-                const auto [wx, wz] = get_world(rd.pt_offset + i);
-                if (wx < sub_x0 - pad_j || wx > sub_x1 + pad_j || wz < sub_z0 - pad_j || wz > sub_z1 + pad_j) continue;
-                if (i + 1u < rd.pt_count) {
-                    const auto [nx, nz] = get_world(rd.pt_offset + i + 1u);
-                    push_arm(wx, wz, nx - wx, nz - wz, rd, is_ow ? static_cast<int8_t>(1) : static_cast<int8_t>(0));
-                }
-                if (i > 0u) {
-                    const auto [px, pz] = get_world(rd.pt_offset + i - 1u);
-                    push_arm(wx, wz, px - wx, pz - wz, rd, is_ow ? static_cast<int8_t>(-1) : static_cast<int8_t>(0));
+        for (size_t ti = 0u; ti < tiles.size(); ++ti) {
+            const auto& vt = tiles[ti];
+            const auto& hdr = vt.rtg->hdr;
+            for (const auto& rd : vt.rtg->roads) {
+                if (rd.hw_class < 1u || rd.hw_class > 6u || (rd.flags & 1u) != 0u) continue;
+                if (static_cast<uint64_t>(rd.pt_offset) + rd.pt_count > hdr.total_points || rd.pt_count < 2u) continue;
+                const bool is_ow = (rd.flags & 2u) != 0u;
+                for (uint16_t i = 0u; i < rd.pt_count; ++i) {
+                    const auto [wx, wz] = get_world(ti, rd.pt_offset + i);
+                    if (wx < sub_x0 - pad_j || wx > sub_x1 + pad_j || wz < sub_z0 - pad_j || wz > sub_z1 + pad_j) continue;
+                    if (i + 1u < rd.pt_count) {
+                        const auto [nx, nz] = get_world(ti, rd.pt_offset + i + 1u);
+                        push_arm(wx, wz, nx - wx, nz - wz, rd, is_ow ? static_cast<int8_t>(1) : static_cast<int8_t>(0));
+                    }
+                    if (i > 0u) {
+                        const auto [px, pz] = get_world(ti, rd.pt_offset + i - 1u);
+                        push_arm(wx, wz, px - wx, pz - wz, rd, is_ow ? static_cast<int8_t>(-1) : static_cast<int8_t>(0));
+                    }
                 }
             }
         }
@@ -1221,7 +1302,7 @@ std::optional<ImageRgba8> rasterize_rtg_decoded(const RtgDecoded& decoded,
                     break;
                 }
             }
-            if (!merged) {
+            if (!merged && juncs.size() < 250u) {
                 juncs.push_back(LocalJunc{rj.wx, rj.wz, rj.score, std::move(rj.arms)});
                 junc_max_c.push_back(rj.max_c);
             }
@@ -1285,16 +1366,14 @@ std::optional<ImageRgba8> rasterize_rtg_decoded(const RtgDecoded& decoded,
         for (int py = y0_strip; py < y1_strip; ++py) {
             const float fz_sub = (static_cast<float>(py) + 0.5f) * inv_sz;
             const float z = sub_z0 + fz_sub * sub_span_z;
-            const float fz = (z - hdr.z0) / hdr_span_z;
             const size_t row_off = static_cast<size_t>(py) * static_cast<size_t>(sz) * 4u;
             for (int px = 0; px < sz; ++px) {
                 const float fx_sub = (static_cast<float>(px) + 0.5f) * inv_sz;
                 const float x = sub_x0 + fx_sub * sub_span_x;
-                const float fx = (x - hdr.x0) / hdr_span_x;
-                const float h_m = sample_h_m(fx, fz);
+                const float h_m = sample_h_m_world(x, z);
 
-                const float hx = sample_h_m(fx + eps, fz) - sample_h_m(fx - eps, fz);
-                const float hz = sample_h_m(fx, fz + eps) - sample_h_m(fx, fz - eps);
+                const float hx = sample_h_m_world(x + dem_eps_w, z) - sample_h_m_world(x - dem_eps_w, z);
+                const float hz = sample_h_m_world(x, z + dem_eps_w) - sample_h_m_world(x, z - dem_eps_w);
                 const float slope = std::hypot(hx, hz) * 0.01f;
                 const float nx = -hx * 0.015f;
                 const float ny = 1.0f;
@@ -1404,8 +1483,8 @@ std::optional<ImageRgba8> rasterize_rtg_decoded(const RtgDecoded& decoded,
                 const float yf = static_cast<float>(py) + 0.5f;
                 xs.clear();
                 for (uint32_t i = 0u; i < pk.pt_count; ++i) {
-                    const auto [awx, awz] = get_world(pk.pt_offset + i);
-                    const auto [bwx, bwz] = get_world(pk.pt_offset + ((i + 1u) % pk.pt_count));
+                    const auto [awx, awz] = get_world(pk.tile_idx, pk.pt_offset + i);
+                    const auto [bwx, bwz] = get_world(pk.tile_idx, pk.pt_offset + ((i + 1u) % pk.pt_count));
                     const auto [ax, ay] = world_to_px(awx, awz);
                     const auto [bx, by] = world_to_px(bwx, bwz);
                     if ((ay <= yf && yf < by) || (by <= yf && yf < ay)) {
@@ -2183,6 +2262,20 @@ std::optional<ImageRgba8> rasterize_rtg_decoded(const RtgDecoded& decoded,
 #endif
 
     return img;
+}
+
+std::optional<ImageRgba8> rasterize_rtg_decoded(const RtgDecoded& decoded,
+                                                int resolution,
+                                                float sub_x0,
+                                                float sub_x1,
+                                                float sub_z0,
+                                                float sub_z1,
+                                                std::string* out_error,
+                                                unsigned int max_threads) {
+    const RtgTileSlice slice{&decoded, 0.0f, 0.0f};
+    return rasterize_rtg_decoded_multi(std::span<const RtgTileSlice>{&slice, 1u},
+                                         resolution, sub_x0, sub_x1, sub_z0, sub_z1,
+                                         out_error, max_threads);
 }
 
 std::optional<ImageRgba8> rasterize_rtg_region(std::span<const uint8_t> bytes,

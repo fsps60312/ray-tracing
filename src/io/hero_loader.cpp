@@ -1,4 +1,5 @@
 #include "io/hero_loader.h"
+#include "io/bin_io.h"
 #include "io/deflate.h"
 #include "scene/bvh.h"
 
@@ -23,23 +24,7 @@ constexpr uint32_t kMaxRthBvhNodes = 250000u;
 constexpr float kUvQuantScale = 512.0f;
 constexpr float kInvUvQuantScale = 1.0f / kUvQuantScale;
 
-struct RthReader {
-    std::span<const uint8_t> src;
-    size_t pos = 0u;
-
-    [[nodiscard]] bool read_raw(void* dst, size_t n) noexcept {
-        if (n > src.size() - pos) return false;
-        if (n > 0u) std::memcpy(dst, src.data() + pos, n);
-        pos += n;
-        return true;
-    }
-
-    template <typename T>
-    [[nodiscard]] bool read_pod(T& out) noexcept {
-        static_assert(std::is_trivially_copyable_v<T>);
-        return read_raw(&out, sizeof(T));
-    }
-};
+using RthReader = BinReader;
 
 [[nodiscard]] bool finite_vec3(const Vec3& v) noexcept {
     return std::isfinite(v.x) && std::isfinite(v.y) && std::isfinite(v.z);
@@ -89,77 +74,33 @@ size_t HeroAsset::approx_bytes() const noexcept {
 }
 
 void HeroStreamCache::set_max_bytes(size_t max_bytes) {
-#ifndef __wasm__
-    std::lock_guard<std::mutex> lk(mtx_);
-#endif
-    max_bytes_ = std::max<size_t>(max_bytes, 64u * 1024u);
-    evict_to_budget_locked(0u);
+    cache_.set_max_bytes(max_bytes);
 }
 
 size_t HeroStreamCache::max_bytes() const noexcept {
-#ifndef __wasm__
-    std::lock_guard<std::mutex> lk(mtx_);
-#endif
-    return max_bytes_;
+    return cache_.max_bytes();
 }
 
 size_t HeroStreamCache::used_bytes() const noexcept {
-#ifndef __wasm__
-    std::lock_guard<std::mutex> lk(mtx_);
-#endif
-    return used_bytes_;
+    return cache_.used_bytes();
 }
 
 size_t HeroStreamCache::count() const noexcept {
-#ifndef __wasm__
-    std::lock_guard<std::mutex> lk(mtx_);
-#endif
-    return entries_.size();
+    return cache_.count();
 }
 
 void HeroStreamCache::clear() {
-#ifndef __wasm__
-    std::lock_guard<std::mutex> lk(mtx_);
-#endif
-    entries_.clear();
-    used_bytes_ = 0u;
+    cache_.clear();
 }
 
 bool HeroStreamCache::contains(uint32_t hero_id) const {
-#ifndef __wasm__
-    std::lock_guard<std::mutex> lk(mtx_);
-#endif
-    return entries_.find(hero_id) != entries_.end();
-}
-
-void HeroStreamCache::evict_to_budget_locked(size_t incoming_bytes) {
-    while (!entries_.empty() && used_bytes_ + incoming_bytes > max_bytes_) {
-        auto victim = entries_.begin();
-        for (auto it = entries_.begin(); it != entries_.end(); ++it) {
-            if (it->second.last_tick < victim->second.last_tick) {
-                victim = it;
-            }
-        }
-        used_bytes_ -= std::min(used_bytes_, victim->second.bytes);
-        entries_.erase(victim);
-    }
+    return cache_.contains(hero_id);
 }
 
 void HeroStreamCache::insert(uint32_t hero_id, HeroAsset&& asset) {
     if (hero_id == 0u || asset.lods.empty()) return;
-#ifndef __wasm__
-    std::lock_guard<std::mutex> lk(mtx_);
-#endif
     const size_t sz = asset.approx_bytes();
-    if (sz > max_bytes_) return; // Hard cap: never breach 16/48 MB LRU ceiling with an oversized asset
-    if (const auto it = entries_.find(hero_id); it != entries_.end()) {
-        used_bytes_ -= std::min(used_bytes_, it->second.bytes);
-        entries_.erase(it);
-    }
-    evict_to_budget_locked(sz);
-    ++tick_;
-    used_bytes_ += sz;
-    entries_.emplace(hero_id, Entry{std::move(asset), sz, tick_});
+    (void)cache_.insert(hero_id, std::move(asset), sz);
 }
 
 bool HeroStreamCache::copy_lod_blas(uint32_t hero_id,
@@ -167,22 +108,20 @@ bool HeroStreamCache::copy_lod_blas(uint32_t hero_id,
                                     float lod0_dist,
                                     float lod1_dist,
                                     Scene::BlasMesh& out_mesh) {
-#ifndef __wasm__
-    std::lock_guard<std::mutex> lk(mtx_);
-#endif
-    const auto it = entries_.find(hero_id);
-    if (it == entries_.end() || it->second.asset.lods.empty()) return false;
     if (dist_world > lod1_dist) return false;
-    it->second.last_tick = ++tick_;
-    const auto& lods = it->second.asset.lods;
-    const size_t pick = (dist_world <= lod0_dist || lods.size() == 1u) ? 0u : 1u;
-    const HeroMeshLod& src = lods[pick];
-    if (src.triangles.empty() || src.bvh_nodes.empty()) return false;
-    out_mesh.triangles = src.triangles;
-    out_mesh.prebuilt_bvh = src.bvh_nodes;
-    out_mesh.bmin = src.bmin;
-    out_mesh.bmax = src.bmax;
-    return true;
+    bool ok = false;
+    (void)cache_.with_entry_touch(hero_id, [&](HeroAsset& asset) {
+        if (asset.lods.empty()) return;
+        const size_t pick = (dist_world <= lod0_dist || asset.lods.size() == 1u) ? 0u : 1u;
+        const HeroMeshLod& src = asset.lods[pick];
+        if (src.triangles.empty() || src.bvh_nodes.empty()) return;
+        out_mesh.triangles = src.triangles;
+        out_mesh.prebuilt_bvh = src.bvh_nodes;
+        out_mesh.bmin = src.bmin;
+        out_mesh.bmax = src.bmax;
+        ok = true;
+    });
+    return ok;
 }
 
 std::optional<HeroAsset> load_rth_bytes(std::span<const uint8_t> bytes,

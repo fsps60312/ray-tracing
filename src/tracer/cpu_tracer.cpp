@@ -184,7 +184,8 @@ static constexpr std::array<float, 256> kSrgbToLinear = {
         }
     }
 
-    const bool has_static = !scene.bvh_nodes.empty() && scene.tlas_root != 0;
+    const bool has_static = !scene.bvh_nodes.empty() && scene.tlas_root != 0 &&
+                            (scene.bvh_nodes[0].bmin_left.x <= scene.bvh_nodes[0].bmax_count.x);
     const bool has_tlas = scene.tlas_root >= 0 &&
                           static_cast<size_t>(scene.tlas_root) < scene.bvh_nodes.size() &&
                           !scene.instances.empty();
@@ -542,7 +543,8 @@ static constexpr std::array<float, 256> kSrgbToLinear = {
             if (t >= 0.001f) return true;
         }
     }
-    const bool has_static = !scene.bvh_nodes.empty() && scene.tlas_root != 0;
+    const bool has_static = !scene.bvh_nodes.empty() && scene.tlas_root != 0 &&
+                            (scene.bvh_nodes[0].bmin_left.x <= scene.bvh_nodes[0].bmax_count.x);
     const bool has_tlas = scene.tlas_root >= 0 &&
                           static_cast<size_t>(scene.tlas_root) < scene.bvh_nodes.size() &&
                           !scene.instances.empty();

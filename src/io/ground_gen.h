@@ -96,6 +96,30 @@ struct RoadLaneLayout {
 [[nodiscard]] std::shared_ptr<const RtgDecoded> decode_rtg_bytes(std::span<const uint8_t> bytes,
                                                                  std::string* out_error = nullptr);
 
+// Positioned RTG1 tile slice for seamless multi-tile ground clipmap rasterization & DEM sampling.
+// Why: Eliminates cross-tile crosswalk clipping, lane discontinuities, and DEM border seams by
+//      feeding 1..4 overlapping 2 km RTG1 tiles into one unified rasterization pass (never alpha-stitching).
+// Depends on: RtgDecoded (src/io/ground_gen.h).
+// Used by: rasterize_rtg_decoded_multi() (src/io/ground_gen.cpp), WorldTileCache (src/io/world_tile.{h,cpp}),
+//          NavGroundSampler (src/ui/nav_overlay.{h,cpp}), tests/test_cpu_tracer.cpp.
+struct RtgTileSlice {
+    const RtgDecoded* rtg = nullptr;
+    float offset_x = 0.0f; // world X offset relative to Scene::origin_tile
+    float offset_z = 0.0f; // world Z offset relative to Scene::origin_tile
+};
+
+[[nodiscard]] float sample_rtg_dem_m(const RtgDecoded& rtg, float local_x, float local_z) noexcept;
+[[nodiscard]] float sample_rtg_tiles_dem_m(std::span<const RtgTileSlice> tiles, float wx, float wz) noexcept;
+
+[[nodiscard]] std::optional<ImageRgba8> rasterize_rtg_decoded_multi(std::span<const RtgTileSlice> tiles,
+                                                                    int resolution,
+                                                                    float sub_x0,
+                                                                    float sub_x1,
+                                                                    float sub_z0,
+                                                                    float sub_z1,
+                                                                    std::string* out_error = nullptr,
+                                                                    unsigned int max_threads = 0u);
+
 [[nodiscard]] std::optional<ImageRgba8> rasterize_rtg_decoded(const RtgDecoded& decoded,
                                                               int resolution,
                                                               float sub_x0,

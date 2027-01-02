@@ -11,22 +11,27 @@ Deterministic catalog of reusable C++23 libraries, Wasm C-ABI SSOT exports, Web 
 | `src/` | `src/version.h` | Header-only (Desktop + Wasm) | — | Compile-time SemVer 2.0.0 constants synced from VERSION. |
 | `math/` | `src/math/color.h` | Desktop + Wasm | — | — |
 | `math/` | `src/math/math.h` | Desktop + Wasm | `Vec2`, `Vec3`, `Vec4`, `Rng` | — |
+| `math/` | `src/math/world_pos.h` | Desktop + Wasm | `TileCoord`, `TileCoordHash`, `WorldPos` | — |
+| `io/` | `src/io/bin_io.h` | Header-only | `BinWriter`, `BinReader` | — |
 | `io/` | `src/io/cjk_stencils.h` | Header-only | `Stroke` | — |
 | `io/` | `src/io/deflate.h` | Desktop + Wasm | — | — |
-| `io/` | `src/io/ground_gen.h` | Desktop + Wasm | `RtgHeader`, `RtgPoly`, `RtgRiver`, `RtgRoad`, `RtgDecoded`, `RoadCenterKind`, `RoadLaneLayout` | — |
-| `io/` | `src/io/hero_loader.h` | Desktop + Wasm | `RthHeader`, `RthVertex`, `RthTri16`, `RthTri32`, `RthLodHdr`, `HeroMeshLod`, `HeroAsset`, `HeroStreamCache`, `Entry` | — |
+| `io/` | `src/io/ground_gen.h` | Desktop + Wasm | `RtgHeader`, `RtgPoly`, `RtgRiver`, `RtgRoad`, `RtgDecoded`, `RoadCenterKind`, `RoadLaneLayout`, `RtgTileSlice` | — |
+| `io/` | `src/io/hero_loader.h` | Desktop + Wasm | `RthHeader`, `RthVertex`, `RthTri16`, `RthTri32`, `RthLodHdr`, `HeroMeshLod`, `HeroAsset`, `HeroStreamCache` | — |
+| `io/` | `src/io/lru_cache.h` | Header-only | `BoundedLruCache`, `Entry` | — |
 | `io/` | `src/io/obj_loader.h` | Desktop only (`#error` on Wasm) | `MeshTransform`, `MaterialOverride`, `ObjAssetCache` | — |
 | `io/` | `src/io/obj_parse.h` | Desktop + Wasm | `ParsedRawTri`, `ParsedObjText` | — |
 | `io/` | `src/io/png_loader.h` | Desktop + Wasm | `ImageRgba8` | — |
 | `io/` | `src/io/proc_building_concave.h` | Desktop + Wasm | `EdgeCutout2D`, `ConcaveLodMask`, `ConcaveScratch` | — |
 | `io/` | `src/io/proc_mesh.h` | Desktop + Wasm | `ProcSweepDesc`, `Profile`, `ProcPillarDesc`, `Style`, `ProcStationDesc`, `BuildingHoleDesc`, `RecessKind`, `BuildingRecessDesc`, `BuildingThroughVoidDesc`, `ProcBuildingDesc`, `TerrainCutoutDesc`, `ProcTerrainDemDesc`, `HeroBuildingDesc`, `SceneBlueprint`, `ProcBlasCache` | — |
 | `io/` | `src/io/rtb_loader.h` | Desktop + Wasm | `RtbHeader`, `RtbVertex`, `RtbTriIdx` | — |
-| `io/` | `src/io/rtp_loader.h` | Desktop + Wasm | `RtpHeader` | — |
+| `io/` | `src/io/rtp_loader.h` | Desktop + Wasm | `RtpHeader`, `RtpBlueprintCounts` | — |
 | `io/` | `src/io/scene_loader.h` | Desktop only (`#error` on Wasm) | — | — |
+| `io/` | `src/io/world_tile.h` | Desktop + Wasm | `RtwHeader`, `RtwDefaults`, `RtwTileEntry`, `RttHeader`, `RttChunkHdr`, `TileBlasLod`, `PlannedTile`, `WorldTileAsset`, `WorldManifest`, `WorldAssembleStats`, `TiledPlaceHit`, `WorldTileCache` | — |
 | `scene/` | `src/scene/async_updater.h` | Desktop only (`#error` on Wasm) | `GroundDetailResult`, `HeroLoadResult`, `AdaptiveLodRequest`, `AdaptiveLodResult`, `AsyncSceneUpdater`, `PendingGd`, `PendingHero`, `PendingLod` | — |
 | `scene/` | `src/scene/bvh.h` | Desktop + Wasm | `InstanceBounds` | — |
 | `scene/` | `src/scene/camera_script.h` | Desktop + Wasm | `CameraKeyMode`, `EaseMode`, `SplineMode`, `CameraCheckpoint`, `PathArcSample`, `ContinuousRun`, `CameraKeyframe`, `CameraSample`, `CameraScript`, `OfficialCameraView`, `OfficialCameraMotion` | — |
 | `scene/` | `src/scene/console_cmd.h` | Desktop only (`#error` on Wasm) | `ConsoleCommandContext`, `ConsoleCommandResult` | — |
+| `scene/` | `src/scene/obj_id.h` | Header-only | — | — |
 | `scene/` | `src/scene/preset_scenes.h` | Header-only | — | Single Source of Truth for built-in procedural sphere presets. |
 | `scene/` | `src/scene/scene.h` | Desktop + Wasm | `MaterialType`, `OrbitCamera`, `GroundDetailRequest`, `LodStats`, `SceneRayHit`, `Scene`, `BlasMesh`, `PendingInstance`, `GroundDetailRing`, `SurfaceDecalRing`, `ScenePreset` | — |
 | `physics/` | `src/physics/collision_world_3d.h` | Header-only | `RayHit3D`, `IWorldCollider3D` | — |

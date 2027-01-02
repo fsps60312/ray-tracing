@@ -22,38 +22,8 @@ namespace {
 constexpr uint32_t kRtpVersion = 1u;
 constexpr uint32_t kRtpFlagCompressed = 1u;
 
-struct BufWriter {
-    std::vector<uint8_t> data;
-
-    void write_raw(const void* ptr, size_t n) {
-        const auto* b = static_cast<const uint8_t*>(ptr);
-        data.insert(data.end(), b, b + n);
-    }
-
-    template <typename T>
-    void write_pod(const T& v) {
-        static_assert(std::is_trivially_copyable_v<T>);
-        write_raw(&v, sizeof(T));
-    }
-};
-
-struct BufReader {
-    std::span<const uint8_t> src;
-    size_t pos = 0u;
-
-    [[nodiscard]] bool read_raw(void* dst, size_t n) noexcept {
-        if (n > src.size() - pos) return false;
-        std::memcpy(dst, src.data() + pos, n);
-        pos += n;
-        return true;
-    }
-
-    template <typename T>
-    [[nodiscard]] bool read_pod(T& out) noexcept {
-        static_assert(std::is_trivially_copyable_v<T>);
-        return read_raw(&out, sizeof(T));
-    }
-};
+using BufWriter = BinWriter;
+using BufReader = BinReader;
 
 struct DiskBuildingHdr {
     float y_base, y_top, uv_u, uv_v;
@@ -186,17 +156,7 @@ bool read_tris(BufReader& r, uint32_t count, std::vector<GpuTriangle>& out) {
 } // namespace
 
 #ifndef __wasm__
-bool write_rtp_raw(const std::filesystem::path& path, const Scene& scene, std::string* out_error) {
-    if (!scene.blueprint) {
-        if (out_error) *out_error = "Scene has no procedural blueprint to export as RTP1";
-        return false;
-    }
-    const SceneBlueprint& bp = *scene.blueprint;
-    BufWriter pw;
-    pw.data.reserve(64u * 1024u);
-
-    for (const auto& s : scene.spheres) pw.write_pod(s);
-    for (const auto& m : scene.materials) pw.write_pod(m);
+void write_rtp_blueprint_body(BinWriter& pw, const SceneBlueprint& bp) {
     write_tris(pw, bp.base_triangles);
 
     for (const auto& bm : bp.base_blas_meshes) {
@@ -335,6 +295,20 @@ bool write_rtp_raw(const std::filesystem::path& path, const Scene& scene, std::s
             pw.write_pod(de);
         }
     }
+}
+
+bool write_rtp_raw(const std::filesystem::path& path, const Scene& scene, std::string* out_error) {
+    if (!scene.blueprint) {
+        if (out_error) *out_error = "Scene has no procedural blueprint to export as RTP1";
+        return false;
+    }
+    const SceneBlueprint& bp = *scene.blueprint;
+    BufWriter pw;
+    pw.data.reserve(64u * 1024u);
+
+    for (const auto& s : scene.spheres) pw.write_pod(s);
+    for (const auto& m : scene.materials) pw.write_pod(m);
+    write_rtp_blueprint_body(pw, bp);
 
     RtpHeader hdr{};
     std::memcpy(hdr.magic, "RTP1", 4);
@@ -401,6 +375,312 @@ bool write_rtp_raw(const std::filesystem::path& path, const Scene& scene, std::s
     return true;
 }
 #endif
+
+bool read_rtp_blueprint_body(BinReader& r,
+                             const RtpBlueprintCounts& counts,
+                             SceneBlueprint& bp,
+                             std::string* out_error,
+                             bool allow_external_blas_idx) {
+    if (!read_tris(r, counts.base_tri_count, bp.base_triangles)) {
+        if (out_error) *out_error = "Corrupt RTP1 base triangles";
+        return false;
+    }
+
+    bp.base_blas_meshes.resize(counts.base_blas_count);
+    for (uint32_t i = 0u; i < counts.base_blas_count; ++i) {
+        uint32_t tc = 0u;
+        auto& bm = bp.base_blas_meshes[i];
+        if (!r.read_pod(tc) || !r.read_pod(bm.bmin) || !r.read_pod(bm.bmax) || !read_tris(r, tc, bm.triangles)) {
+            if (out_error) *out_error = "Corrupt RTP1 BLAS mesh";
+            return false;
+        }
+    }
+
+    bp.prop_instances.reserve(counts.prop_inst_count);
+    for (uint32_t i = 0u; i < counts.prop_inst_count; ++i) {
+        DiskPropInst dp{};
+        if (!r.read_pod(dp)) {
+            if (out_error) *out_error = "Corrupt RTP1 prop instance";
+            return false;
+        }
+        bp.prop_instances.push_back(Scene::PendingInstance{
+            .blas_index = dp.blas_index,
+            .pos = {dp.x, dp.y, dp.z},
+            .scale = dp.scale,
+            .rot_y_deg = dp.rot_y_deg,
+            .mat_override = dp.mat_override,
+        });
+    }
+
+    bp.buildings.resize(counts.building_count);
+    for (uint32_t i = 0u; i < counts.building_count; ++i) {
+        DiskBuildingHdr bh{};
+        if (!r.read_pod(bh)) {
+            if (out_error) *out_error = "Corrupt RTP1 building header";
+            return false;
+        }
+        auto& b = bp.buildings[i];
+        b.y_base = bh.y_base;
+        b.y_top = bh.y_top;
+        b.uv_u = bh.uv_u;
+        b.uv_v = bh.uv_v;
+        b.wall_mat = bh.wall_mat;
+        b.roof_mat = bh.roof_mat;
+        b.roof_shape = bh.roof_shape;
+        b.flags = bh.flags;
+        b.poly_xz.resize(bh.poly_count);
+        if (bh.poly_count > 0u && !r.read_raw(b.poly_xz.data(), static_cast<size_t>(bh.poly_count) * sizeof(Vec2))) {
+            if (out_error) *out_error = "Corrupt RTP1 building polygon";
+            return false;
+        }
+        compute_building_obb_and_center(b);
+    }
+
+    bp.sweeps.resize(counts.sweep_count);
+    for (uint32_t i = 0u; i < counts.sweep_count; ++i) {
+        DiskSweepHdr sh{};
+        if (!r.read_pod(sh) || sh.pt_count > 1000000u) {
+            if (out_error) *out_error = "Corrupt RTP1 sweep header";
+            return false;
+        }
+        auto& s = bp.sweeps[i];
+        s.profile = static_cast<ProcSweepDesc::Profile>(std::min<uint8_t>(sh.profile, 6u));
+        s.width = sh.width;
+        s.top_width = sh.top_width;
+        s.depth = sh.depth;
+        s.wall_h = sh.wall_h;
+        s.barrier_h = sh.barrier_h;
+        s.roof_h = sh.roof_h;
+        s.uv_v = sh.uv_v;
+        s.mat_top = sh.mat_top;
+        s.mat_side = sh.mat_side;
+        s.mat_parapet = sh.mat_parapet;
+        s.mat_rail = sh.mat_rail;
+        s.mat_glass = sh.mat_glass;
+        s.mat_roof = sh.mat_roof;
+        s.pts.resize(sh.pt_count);
+        if (sh.pt_count > 0u && !r.read_raw(s.pts.data(), static_cast<size_t>(sh.pt_count) * sizeof(Vec3))) {
+            if (out_error) *out_error = "Corrupt RTP1 sweep points";
+            return false;
+        }
+        compute_sweep_bounds(s);
+    }
+
+    bp.pillars.reserve(counts.pillar_count);
+    for (uint32_t i = 0u; i < counts.pillar_count; ++i) {
+        DiskPillar dp{};
+        if (!r.read_pod(dp)) {
+            if (out_error) *out_error = "Corrupt RTP1 pillar";
+            return false;
+        }
+        bp.pillars.push_back(ProcPillarDesc{
+            .style = static_cast<ProcPillarDesc::Style>(std::min<uint8_t>(dp.style, 2u)),
+            .top_pos = {dp.x, dp.y, dp.z},
+            .height = dp.height,
+            .cap_w = dp.cap_w,
+            .rot_y_deg = dp.rot_y_deg,
+            .mat_main = dp.mat_main,
+            .mat_trim = dp.mat_trim,
+        });
+    }
+
+    bp.stations.reserve(counts.station_count);
+    for (uint32_t i = 0u; i < counts.station_count; ++i) {
+        DiskStation ds{};
+        if (!r.read_pod(ds)) {
+            if (out_error) *out_error = "Corrupt RTP1 station";
+            return false;
+        }
+        bp.stations.push_back(ProcStationDesc{
+            .ground_pos = {ds.x, ds.y, ds.z},
+            .deck_h = ds.deck_h,
+            .length = ds.length,
+            .width = ds.width,
+            .rot_y_deg = ds.rot_y_deg,
+            .mat_side = ds.mat_side,
+            .mat_trim = ds.mat_trim,
+            .mat_glass = ds.mat_glass,
+            .mat_roof = ds.mat_roof,
+            .mat_rail = ds.mat_rail,
+            .mat_accent = ds.mat_accent,
+        });
+    }
+
+    // Optional backward-compatible trailing tagged chunks ("CONC", "TCUT", "HERO").
+    while (r.remaining() >= 4u) {
+        if (std::memcmp(r.src.data() + r.pos, "CONC", 4) == 0) {
+            DiskConcHdr ch{};
+            if (!r.read_pod(ch)) {
+                if (out_error) *out_error = "Corrupt RTP1 CONC header";
+                return false;
+            }
+            for (uint32_t i = 0u; i < ch.hole_count; ++i) {
+                DiskHoleHdr dh{};
+                if (!r.read_pod(dh) || dh.building_index >= bp.buildings.size() || !std::isfinite(dh.y_floor_rel)) {
+                    if (out_error) *out_error = "Corrupt RTP1 CONC hole";
+                    return false;
+                }
+                BuildingHoleDesc hd{};
+                hd.y_floor_rel = dh.y_floor_rel;
+                hd.wall_mat = dh.wall_mat;
+                hd.floor_mat = dh.floor_mat;
+                hd.flags = dh.flags;
+                hd.poly_xz.resize(dh.poly_count);
+                if (dh.poly_count > 0u &&
+                    !r.read_raw(hd.poly_xz.data(), static_cast<size_t>(dh.poly_count) * sizeof(Vec2))) {
+                    if (out_error) *out_error = "Corrupt RTP1 CONC hole polygon";
+                    return false;
+                }
+                for (const Vec2& p : hd.poly_xz) {
+                    if (!std::isfinite(p.x) || !std::isfinite(p.y)) {
+                        if (out_error) *out_error = "Corrupt RTP1 CONC hole vertex";
+                        return false;
+                    }
+                }
+                bp.buildings[dh.building_index].holes.push_back(std::move(hd));
+            }
+            for (uint32_t i = 0u; i < ch.recess_count; ++i) {
+                DiskRecess dr{};
+                if (!r.read_pod(dr) || dr.building_index >= bp.buildings.size() ||
+                    dr.kind >= static_cast<uint8_t>(RecessKind::Count) ||
+                    !std::isfinite(dr.u0_frac) || !std::isfinite(dr.u1_frac) ||
+                    !std::isfinite(dr.y0_rel) || !std::isfinite(dr.y1_rel) || !std::isfinite(dr.depth)) {
+                    if (out_error) *out_error = "Corrupt RTP1 CONC recess";
+                    return false;
+                }
+                bp.buildings[dr.building_index].recesses.push_back(BuildingRecessDesc{
+                    .edge_index = dr.edge_index,
+                    .kind = static_cast<RecessKind>(dr.kind),
+                    .flags = dr.flags,
+                    .u0_frac = dr.u0_frac,
+                    .u1_frac = dr.u1_frac,
+                    .y0_rel = dr.y0_rel,
+                    .y1_rel = dr.y1_rel,
+                    .depth = dr.depth,
+                    .interior_mat = dr.interior_mat,
+                    .soffit_mat = dr.soffit_mat,
+                });
+            }
+            for (uint32_t i = 0u; i < ch.void_count; ++i) {
+                DiskThroughVoid dv{};
+                if (!r.read_pod(dv) || dv.building_index >= bp.buildings.size() ||
+                    !std::isfinite(dv.u0_a) || !std::isfinite(dv.u1_a) ||
+                    !std::isfinite(dv.u0_b) || !std::isfinite(dv.u1_b) ||
+                    !std::isfinite(dv.y0_rel) || !std::isfinite(dv.y1_rel)) {
+                    if (out_error) *out_error = "Corrupt RTP1 CONC void";
+                    return false;
+                }
+                bp.buildings[dv.building_index].through_voids.push_back(BuildingThroughVoidDesc{
+                    .edge_a = dv.edge_a,
+                    .edge_b = dv.edge_b,
+                    .flags = dv.flags,
+                    .u0_a = dv.u0_a,
+                    .u1_a = dv.u1_a,
+                    .u0_b = dv.u0_b,
+                    .u1_b = dv.u1_b,
+                    .y0_rel = dv.y0_rel,
+                    .y1_rel = dv.y1_rel,
+                    .interior_mat = dv.interior_mat,
+                });
+            }
+        } else if (std::memcmp(r.src.data() + r.pos, "TCUT", 4) == 0) {
+            DiskTcutHdr th{};
+            if (!r.read_pod(th) || th.cutout_count > 512u ||
+                bp.terrain_cutouts.size() + th.cutout_count > 512u) {
+                if (out_error) *out_error = "Corrupt RTP1 TCUT header";
+                return false;
+            }
+            bp.terrain_cutouts.reserve(bp.terrain_cutouts.size() + th.cutout_count);
+            for (uint32_t i = 0u; i < th.cutout_count; ++i) {
+                TerrainCutoutDesc tc{};
+                if (!r.read_pod(tc) ||
+                    !std::isfinite(tc.cx) || !std::isfinite(tc.cz) ||
+                    !std::isfinite(tc.ux) || !std::isfinite(tc.uz) ||
+                    !std::isfinite(tc.hl) || !std::isfinite(tc.hw) ||
+                    !std::isfinite(tc.y_floor) || std::hypot(tc.ux, tc.uz) < 1e-4f ||
+                    tc.hl <= 0.004f || tc.hw <= 0.004f) {
+                    if (out_error) *out_error = "Corrupt RTP1 TCUT cutout";
+                    return false;
+                }
+                bp.terrain_cutouts.push_back(tc);
+            }
+        } else if (std::memcmp(r.src.data() + r.pos, "HERO", 4) == 0) {
+            DiskHeroHdr hh{};
+            if (!r.read_pod(hh) || hh.hero_count > 2048u ||
+                bp.heroes.size() + hh.hero_count > 2048u) {
+                if (out_error) *out_error = "Corrupt RTP1 HERO header";
+                return false;
+            }
+            bp.heroes.reserve(bp.heroes.size() + hh.hero_count);
+            for (uint32_t i = 0u; i < hh.hero_count; ++i) {
+                DiskHeroEntry de{};
+                if (!r.read_pod(de) || de.hero_id == 0u || de.hero_id > kMaxHeroId ||
+                    de.slug_len == 0u || de.slug_len > sizeof(de.slug) ||
+                    !std::isfinite(de.pos[0]) || !std::isfinite(de.pos[1]) || !std::isfinite(de.pos[2]) ||
+                    !std::isfinite(de.rot_y_deg) || !std::isfinite(de.scale) || de.scale <= 0.0f ||
+                    !std::isfinite(de.y_base) || !std::isfinite(de.y_top) ||
+                    !std::isfinite(de.lod0_dist) || !std::isfinite(de.lod1_dist) ||
+                    de.lod0_dist <= 0.0f || de.lod1_dist < de.lod0_dist) {
+                    if (out_error) *out_error = "Corrupt RTP1 HERO entry";
+                    return false;
+                }
+                const std::string slug(de.slug, de.slug_len);
+                if (!is_valid_hero_slug(slug)) {
+                    if (out_error) *out_error = "Unsafe RTP1 HERO slug";
+                    return false;
+                }
+                if (!allow_external_blas_idx && de.lod2_blas_index >= 0 &&
+                    static_cast<size_t>(de.lod2_blas_index) >= bp.base_blas_meshes.size()) {
+                    if (out_error) *out_error = "Out-of-range RTP1 HERO lod2_blas_index";
+                    return false;
+                }
+                HeroBuildingDesc hd{};
+                hd.hero_id = de.hero_id;
+                hd.slug = slug;
+                hd.pos = {de.pos[0], de.pos[1], de.pos[2]};
+                hd.rot_y_deg = de.rot_y_deg;
+                hd.scale = de.scale;
+                hd.y_base = de.y_base;
+                hd.y_top = de.y_top;
+                hd.lod2_blas_index = de.lod2_blas_index;
+                hd.lod0_dist = de.lod0_dist;
+                hd.lod1_dist = de.lod1_dist;
+                for (int c = 0; c < 4; ++c) {
+                    if (!std::isfinite(de.obb_xz[c * 2]) || !std::isfinite(de.obb_xz[c * 2 + 1])) {
+                        if (out_error) *out_error = "Non-finite RTP1 HERO obb_xz";
+                        return false;
+                    }
+                    hd.obb_xz[c] = {de.obb_xz[c * 2], de.obb_xz[c * 2 + 1]};
+                }
+                for (const auto& existing : bp.heroes) {
+                    if (existing.hero_id == hd.hero_id) {
+                        if (out_error) *out_error = "Duplicate RTP1 HERO hero_id";
+                        return false;
+                    }
+                }
+                if (!allow_external_blas_idx && hd.lod2_blas_index >= 0) {
+                    const float oid_f = static_cast<float>(kHeroObjIdBase + hd.hero_id);
+                    auto& bm = bp.base_blas_meshes[static_cast<size_t>(hd.lod2_blas_index)];
+                    const bool shared_other = !bm.triangles.empty() &&
+                                              bm.triangles.front().mat_pad.y > 0.5f &&
+                                              std::fabs(bm.triangles.front().mat_pad.y - oid_f) > 0.5f;
+                    if (shared_other) {
+                        Scene::BlasMesh cloned = bm;
+                        hd.lod2_blas_index = static_cast<int32_t>(bp.base_blas_meshes.size());
+                        bp.base_blas_meshes.push_back(std::move(cloned));
+                    }
+                    for (auto& tri : bp.base_blas_meshes[static_cast<size_t>(hd.lod2_blas_index)].triangles) {
+                        tri.mat_pad.y = oid_f;
+                    }
+                }
+                bp.heroes.push_back(std::move(hd));
+            }
+        } else {
+            break;
+        }
+    }
+    return true;
+}
 
 std::optional<Scene> load_rtp_bytes(std::span<const uint8_t> bytes,
                                     std::string* out_error,
@@ -513,304 +793,17 @@ std::optional<Scene> load_rtp_bytes(std::span<const uint8_t> bytes,
     bp->terrain_dem.nz = static_cast<int>(hdr.terrain_nz);
     bp->terrain_dem.ground_mat = hdr.terrain_mat;
 
-    if (!read_tris(r, hdr.base_tri_count, bp->base_triangles)) {
-        if (out_error) *out_error = "Corrupt RTP1 base triangles";
+    const RtpBlueprintCounts bp_counts{
+        .base_tri_count = hdr.base_tri_count,
+        .base_blas_count = hdr.base_blas_count,
+        .prop_inst_count = hdr.prop_inst_count,
+        .building_count = hdr.building_count,
+        .sweep_count = hdr.sweep_count,
+        .pillar_count = hdr.pillar_count,
+        .station_count = hdr.station_count,
+    };
+    if (!read_rtp_blueprint_body(r, bp_counts, *bp, out_error, false)) {
         return std::nullopt;
-    }
-
-    bp->base_blas_meshes.resize(hdr.base_blas_count);
-    for (uint32_t i = 0u; i < hdr.base_blas_count; ++i) {
-        uint32_t tc = 0u;
-        auto& bm = bp->base_blas_meshes[i];
-        if (!r.read_pod(tc) || !r.read_pod(bm.bmin) || !r.read_pod(bm.bmax) || !read_tris(r, tc, bm.triangles)) {
-            if (out_error) *out_error = "Corrupt RTP1 BLAS mesh";
-            return std::nullopt;
-        }
-    }
-
-    bp->prop_instances.reserve(hdr.prop_inst_count);
-    for (uint32_t i = 0u; i < hdr.prop_inst_count; ++i) {
-        DiskPropInst dp{};
-        if (!r.read_pod(dp)) {
-            if (out_error) *out_error = "Corrupt RTP1 prop instance";
-            return std::nullopt;
-        }
-        bp->prop_instances.push_back(Scene::PendingInstance{
-            .blas_index = dp.blas_index,
-            .pos = {dp.x, dp.y, dp.z},
-            .scale = dp.scale,
-            .rot_y_deg = dp.rot_y_deg,
-            .mat_override = dp.mat_override,
-        });
-    }
-
-    bp->buildings.resize(hdr.building_count);
-    for (uint32_t i = 0u; i < hdr.building_count; ++i) {
-        DiskBuildingHdr bh{};
-        if (!r.read_pod(bh)) {
-            if (out_error) *out_error = "Corrupt RTP1 building header";
-            return std::nullopt;
-        }
-        auto& b = bp->buildings[i];
-        b.y_base = bh.y_base;
-        b.y_top = bh.y_top;
-        b.uv_u = bh.uv_u;
-        b.uv_v = bh.uv_v;
-        b.wall_mat = bh.wall_mat;
-        b.roof_mat = bh.roof_mat;
-        b.roof_shape = bh.roof_shape;
-        b.flags = bh.flags;
-        b.poly_xz.resize(bh.poly_count);
-        if (bh.poly_count > 0u && !r.read_raw(b.poly_xz.data(), static_cast<size_t>(bh.poly_count) * sizeof(Vec2))) {
-            if (out_error) *out_error = "Corrupt RTP1 building polygon";
-            return std::nullopt;
-        }
-        compute_building_obb_and_center(b);
-    }
-
-    bp->sweeps.resize(hdr.sweep_count);
-    for (uint32_t i = 0u; i < hdr.sweep_count; ++i) {
-        DiskSweepHdr sh{};
-        if (!r.read_pod(sh) || sh.pt_count > 1000000u) {
-            if (out_error) *out_error = "Corrupt RTP1 sweep header";
-            return std::nullopt;
-        }
-        auto& s = bp->sweeps[i];
-        s.profile = static_cast<ProcSweepDesc::Profile>(std::min<uint8_t>(sh.profile, 6u));
-        s.width = sh.width;
-        s.top_width = sh.top_width;
-        s.depth = sh.depth;
-        s.wall_h = sh.wall_h;
-        s.barrier_h = sh.barrier_h;
-        s.roof_h = sh.roof_h;
-        s.uv_v = sh.uv_v;
-        s.mat_top = sh.mat_top;
-        s.mat_side = sh.mat_side;
-        s.mat_parapet = sh.mat_parapet;
-        s.mat_rail = sh.mat_rail;
-        s.mat_glass = sh.mat_glass;
-        s.mat_roof = sh.mat_roof;
-        s.pts.resize(sh.pt_count);
-        if (sh.pt_count > 0u && !r.read_raw(s.pts.data(), static_cast<size_t>(sh.pt_count) * sizeof(Vec3))) {
-            if (out_error) *out_error = "Corrupt RTP1 sweep points";
-            return std::nullopt;
-        }
-        compute_sweep_bounds(s);
-    }
-
-    bp->pillars.reserve(hdr.pillar_count);
-    for (uint32_t i = 0u; i < hdr.pillar_count; ++i) {
-        DiskPillar dp{};
-        if (!r.read_pod(dp)) {
-            if (out_error) *out_error = "Corrupt RTP1 pillar";
-            return std::nullopt;
-        }
-        bp->pillars.push_back(ProcPillarDesc{
-            .style = static_cast<ProcPillarDesc::Style>(std::min<uint8_t>(dp.style, 2u)),
-            .top_pos = {dp.x, dp.y, dp.z},
-            .height = dp.height,
-            .cap_w = dp.cap_w,
-            .rot_y_deg = dp.rot_y_deg,
-            .mat_main = dp.mat_main,
-            .mat_trim = dp.mat_trim,
-        });
-    }
-
-    bp->stations.reserve(hdr.station_count);
-    for (uint32_t i = 0u; i < hdr.station_count; ++i) {
-        DiskStation ds{};
-        if (!r.read_pod(ds)) {
-            if (out_error) *out_error = "Corrupt RTP1 station";
-            return std::nullopt;
-        }
-        bp->stations.push_back(ProcStationDesc{
-            .ground_pos = {ds.x, ds.y, ds.z},
-            .deck_h = ds.deck_h,
-            .length = ds.length,
-            .width = ds.width,
-            .rot_y_deg = ds.rot_y_deg,
-            .mat_side = ds.mat_side,
-            .mat_trim = ds.mat_trim,
-            .mat_glass = ds.mat_glass,
-            .mat_roof = ds.mat_roof,
-            .mat_rail = ds.mat_rail,
-            .mat_accent = ds.mat_accent,
-        });
-    }
-
-    // Optional backward-compatible trailing tagged chunks ("CONC" concave buildings, "TCUT" tunnel DEM cutouts).
-    while (r.src.size() - r.pos >= 4u) {
-        if (std::memcmp(r.src.data() + r.pos, "CONC", 4) == 0) {
-            DiskConcHdr ch{};
-            if (!r.read_pod(ch)) {
-                if (out_error) *out_error = "Corrupt RTP1 CONC header";
-                return std::nullopt;
-            }
-            for (uint32_t i = 0u; i < ch.hole_count; ++i) {
-                DiskHoleHdr dh{};
-                if (!r.read_pod(dh) || dh.building_index >= bp->buildings.size() || !std::isfinite(dh.y_floor_rel)) {
-                    if (out_error) *out_error = "Corrupt RTP1 CONC hole";
-                    return std::nullopt;
-                }
-                BuildingHoleDesc hd{};
-                hd.y_floor_rel = dh.y_floor_rel;
-                hd.wall_mat = dh.wall_mat;
-                hd.floor_mat = dh.floor_mat;
-                hd.flags = dh.flags;
-                hd.poly_xz.resize(dh.poly_count);
-                if (dh.poly_count > 0u &&
-                    !r.read_raw(hd.poly_xz.data(), static_cast<size_t>(dh.poly_count) * sizeof(Vec2))) {
-                    if (out_error) *out_error = "Corrupt RTP1 CONC hole polygon";
-                    return std::nullopt;
-                }
-                for (const Vec2& p : hd.poly_xz) {
-                    if (!std::isfinite(p.x) || !std::isfinite(p.y)) {
-                        if (out_error) *out_error = "Corrupt RTP1 CONC hole vertex";
-                        return std::nullopt;
-                    }
-                }
-                bp->buildings[dh.building_index].holes.push_back(std::move(hd));
-            }
-            for (uint32_t i = 0u; i < ch.recess_count; ++i) {
-                DiskRecess dr{};
-                if (!r.read_pod(dr) || dr.building_index >= bp->buildings.size() ||
-                    dr.kind >= static_cast<uint8_t>(RecessKind::Count) ||
-                    !std::isfinite(dr.u0_frac) || !std::isfinite(dr.u1_frac) ||
-                    !std::isfinite(dr.y0_rel) || !std::isfinite(dr.y1_rel) || !std::isfinite(dr.depth)) {
-                    if (out_error) *out_error = "Corrupt RTP1 CONC recess";
-                    return std::nullopt;
-                }
-                bp->buildings[dr.building_index].recesses.push_back(BuildingRecessDesc{
-                    .edge_index = dr.edge_index,
-                    .kind = static_cast<RecessKind>(dr.kind),
-                    .flags = dr.flags,
-                    .u0_frac = dr.u0_frac,
-                    .u1_frac = dr.u1_frac,
-                    .y0_rel = dr.y0_rel,
-                    .y1_rel = dr.y1_rel,
-                    .depth = dr.depth,
-                    .interior_mat = dr.interior_mat,
-                    .soffit_mat = dr.soffit_mat,
-                });
-            }
-            for (uint32_t i = 0u; i < ch.void_count; ++i) {
-                DiskThroughVoid dv{};
-                if (!r.read_pod(dv) || dv.building_index >= bp->buildings.size() ||
-                    !std::isfinite(dv.u0_a) || !std::isfinite(dv.u1_a) ||
-                    !std::isfinite(dv.u0_b) || !std::isfinite(dv.u1_b) ||
-                    !std::isfinite(dv.y0_rel) || !std::isfinite(dv.y1_rel)) {
-                    if (out_error) *out_error = "Corrupt RTP1 CONC void";
-                    return std::nullopt;
-                }
-                bp->buildings[dv.building_index].through_voids.push_back(BuildingThroughVoidDesc{
-                    .edge_a = dv.edge_a,
-                    .edge_b = dv.edge_b,
-                    .flags = dv.flags,
-                    .u0_a = dv.u0_a,
-                    .u1_a = dv.u1_a,
-                    .u0_b = dv.u0_b,
-                    .u1_b = dv.u1_b,
-                    .y0_rel = dv.y0_rel,
-                    .y1_rel = dv.y1_rel,
-                    .interior_mat = dv.interior_mat,
-                });
-            }
-        } else if (std::memcmp(r.src.data() + r.pos, "TCUT", 4) == 0) {
-            DiskTcutHdr th{};
-            if (!r.read_pod(th) || th.cutout_count > 512u ||
-                bp->terrain_cutouts.size() + th.cutout_count > 512u) {
-                if (out_error) *out_error = "Corrupt RTP1 TCUT header";
-                return std::nullopt;
-            }
-            bp->terrain_cutouts.reserve(bp->terrain_cutouts.size() + th.cutout_count);
-            for (uint32_t i = 0u; i < th.cutout_count; ++i) {
-                TerrainCutoutDesc tc{};
-                if (!r.read_pod(tc) ||
-                    !std::isfinite(tc.cx) || !std::isfinite(tc.cz) ||
-                    !std::isfinite(tc.ux) || !std::isfinite(tc.uz) ||
-                    !std::isfinite(tc.hl) || !std::isfinite(tc.hw) ||
-                    !std::isfinite(tc.y_floor) || std::hypot(tc.ux, tc.uz) < 1e-4f ||
-                    tc.hl <= 0.004f || tc.hw <= 0.004f) {
-                    if (out_error) *out_error = "Corrupt RTP1 TCUT cutout";
-                    return std::nullopt;
-                }
-                bp->terrain_cutouts.push_back(tc);
-            }
-        } else if (std::memcmp(r.src.data() + r.pos, "HERO", 4) == 0) {
-            DiskHeroHdr hh{};
-            if (!r.read_pod(hh) || hh.hero_count > 2048u ||
-                bp->heroes.size() + hh.hero_count > 2048u) {
-                if (out_error) *out_error = "Corrupt RTP1 HERO header";
-                return std::nullopt;
-            }
-            bp->heroes.reserve(bp->heroes.size() + hh.hero_count);
-            for (uint32_t i = 0u; i < hh.hero_count; ++i) {
-                DiskHeroEntry de{};
-                if (!r.read_pod(de) || de.hero_id == 0u || de.hero_id > kMaxHeroId ||
-                    de.slug_len == 0u || de.slug_len > sizeof(de.slug) ||
-                    !std::isfinite(de.pos[0]) || !std::isfinite(de.pos[1]) || !std::isfinite(de.pos[2]) ||
-                    !std::isfinite(de.rot_y_deg) || !std::isfinite(de.scale) || de.scale <= 0.0f ||
-                    !std::isfinite(de.y_base) || !std::isfinite(de.y_top) ||
-                    !std::isfinite(de.lod0_dist) || !std::isfinite(de.lod1_dist) ||
-                    de.lod0_dist <= 0.0f || de.lod1_dist < de.lod0_dist) {
-                    if (out_error) *out_error = "Corrupt RTP1 HERO entry";
-                    return std::nullopt;
-                }
-                const std::string slug(de.slug, de.slug_len);
-                if (!is_valid_hero_slug(slug)) {
-                    if (out_error) *out_error = "Unsafe RTP1 HERO slug";
-                    return std::nullopt;
-                }
-                if (de.lod2_blas_index >= 0 &&
-                    static_cast<size_t>(de.lod2_blas_index) >= bp->base_blas_meshes.size()) {
-                    if (out_error) *out_error = "Out-of-range RTP1 HERO lod2_blas_index";
-                    return std::nullopt;
-                }
-                HeroBuildingDesc hd{};
-                hd.hero_id = de.hero_id;
-                hd.slug = slug;
-                hd.pos = {de.pos[0], de.pos[1], de.pos[2]};
-                hd.rot_y_deg = de.rot_y_deg;
-                hd.scale = de.scale;
-                hd.y_base = de.y_base;
-                hd.y_top = de.y_top;
-                hd.lod2_blas_index = de.lod2_blas_index;
-                hd.lod0_dist = de.lod0_dist;
-                hd.lod1_dist = de.lod1_dist;
-                for (int c = 0; c < 4; ++c) {
-                    if (!std::isfinite(de.obb_xz[c * 2]) || !std::isfinite(de.obb_xz[c * 2 + 1])) {
-                        if (out_error) *out_error = "Non-finite RTP1 HERO obb_xz";
-                        return std::nullopt;
-                    }
-                    hd.obb_xz[c] = {de.obb_xz[c * 2], de.obb_xz[c * 2 + 1]};
-                }
-                // Reject duplicate hero_ids and clone shared LOD2 proxy BLAS before stamping obj_id.
-                for (const auto& existing : bp->heroes) {
-                    if (existing.hero_id == hd.hero_id) {
-                        if (out_error) *out_error = "Duplicate RTP1 HERO hero_id";
-                        return std::nullopt;
-                    }
-                }
-                if (hd.lod2_blas_index >= 0) {
-                    const float oid_f = static_cast<float>(kHeroObjIdBase + hd.hero_id);
-                    auto& bm = bp->base_blas_meshes[static_cast<size_t>(hd.lod2_blas_index)];
-                    const bool shared_other = !bm.triangles.empty() &&
-                                              bm.triangles.front().mat_pad.y > 0.5f &&
-                                              std::fabs(bm.triangles.front().mat_pad.y - oid_f) > 0.5f;
-                    if (shared_other) {
-                        Scene::BlasMesh cloned = bm;
-                        hd.lod2_blas_index = static_cast<int32_t>(bp->base_blas_meshes.size());
-                        bp->base_blas_meshes.push_back(std::move(cloned));
-                    }
-                    for (auto& tri : bp->base_blas_meshes[static_cast<size_t>(hd.lod2_blas_index)].triangles) {
-                        tri.mat_pad.y = oid_f;
-                    }
-                }
-                bp->heroes.push_back(std::move(hd));
-            }
-        } else {
-            break;
-        }
     }
 
     // Re-rasterize embedded RTG1 ground texture into the already-packed atlas slot (if present)
