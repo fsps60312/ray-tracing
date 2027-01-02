@@ -7,6 +7,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.49.1] - 2027-01-02
+
+### Fixed
+- **Ground LOD lane-count & road marking parity across all ground detail tiers (`src/io/ground_gen.{h,cpp}`, `tests/test_cpu_tracer.cpp`):**
+  - Added single-source-of-truth `rt::compute_road_lane_layout()` (`RoadLaneLayout`, `RoadCenterKind`) shared across all ground detail rings (T0 Fine `6.83 px/m`, T0 Draft `1.71 px/m`, T1 Fine `1.28 px/m`, T1 Draft `0.43 px/m`, T2 `0.23 px/m`, and Global) plus intersection solid approach lines & centered directional lane arrows (supporting 1/2/3/4-lane one-way and 2/4/6-lane two-way/median roads).
+  - Lowered `med_street_mode` and `min_road_cls` thresholds to `0.90 px/m` so Ring T1 Fine (`1.28 px/m`) matches T0 in smooth Catmull-Rom curves, road classes, crosswalks, double-yellow/median centerlines, red curbs, and exact lane counts — eliminating the T0/T1 seam where 3-lane one-way roads snapped to 2 lanes and 4-/6-lane arterials collapsed to 2 lanes.
+  - Faded all intra-direction dashed white lane dividers uniformly together below `2.2 px/lane` (and kept coarse `DoubleYellow` solid yellow rather than fake dashed), aligned T0 urban ground base tone (`136 -> 141`) with T1/T2, and added pixel-level unit test `#33` (`ground_lod_lane_parity`).
+
 ## [0.49.0] - 2027-01-02
 
 ### Added

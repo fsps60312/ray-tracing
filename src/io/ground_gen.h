@@ -2,6 +2,7 @@
 
 #include "io/png_loader.h"
 
+#include <array>
 #include <cstdint>
 #ifndef __wasm__
 #include <filesystem>
@@ -64,6 +65,33 @@ struct RtgDecoded {
     std::vector<RtgRoad> roads;
     std::vector<uint16_t> pts_q;
 };
+
+// LOD-invariant single-source-of-truth road lane layout shared by all ground detail rings
+// (Global, T2, T1, T0) and intersection approach markings in src/io/ground_gen.cpp.
+// Why: Guarantees identical lane count and lateral divider positions across every ground LOD.
+// Depends on: RtgRoad (src/io/ground_gen.h).
+// Used by: src/io/ground_gen.cpp, tests/test_cpu_tracer.cpp.
+enum class RoadCenterKind : uint8_t {
+    None = 0,
+    DashedYellow = 1,
+    DoubleYellow = 2,
+    GreenMedian = 3,
+};
+
+struct RoadLaneLayout {
+    RoadCenterKind center_kind = RoadCenterKind::None;
+    int total_lanes = 1;
+    int lanes_per_dir = 1;
+    int dash_count = 0;
+    std::array<float, 6> dash_offsets_m{};
+    float center_half_w_m = 0.0f;
+    float lane_width_m = 3.5f;
+};
+
+[[nodiscard]] RoadLaneLayout compute_road_lane_layout(uint8_t hw_class,
+                                                      float width_m,
+                                                      float half_w_m,
+                                                      uint8_t flags) noexcept;
 
 [[nodiscard]] std::shared_ptr<const RtgDecoded> decode_rtg_bytes(std::span<const uint8_t> bytes,
                                                                  std::string* out_error = nullptr);

@@ -13,7 +13,7 @@ Deterministic catalog of reusable C++23 libraries, Wasm C-ABI SSOT exports, Web 
 | `math/` | `src/math/math.h` | Desktop + Wasm | `Vec2`, `Vec3`, `Vec4`, `Rng` | — |
 | `io/` | `src/io/cjk_stencils.h` | Header-only | `Stroke` | — |
 | `io/` | `src/io/deflate.h` | Desktop + Wasm | — | — |
-| `io/` | `src/io/ground_gen.h` | Desktop + Wasm | `RtgHeader`, `RtgPoly`, `RtgRiver`, `RtgRoad`, `RtgDecoded` | — |
+| `io/` | `src/io/ground_gen.h` | Desktop + Wasm | `RtgHeader`, `RtgPoly`, `RtgRiver`, `RtgRoad`, `RtgDecoded`, `RoadCenterKind`, `RoadLaneLayout` | — |
 | `io/` | `src/io/hero_loader.h` | Desktop + Wasm | `RthHeader`, `RthVertex`, `RthTri16`, `RthTri32`, `RthLodHdr`, `HeroMeshLod`, `HeroAsset`, `HeroStreamCache`, `Entry` | — |
 | `io/` | `src/io/obj_loader.h` | Desktop only (`#error` on Wasm) | `MeshTransform`, `MaterialOverride`, `ObjAssetCache` | — |
 | `io/` | `src/io/obj_parse.h` | Desktop + Wasm | `ParsedRawTri`, `ParsedObjText` | — |

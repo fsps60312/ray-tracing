@@ -2226,6 +2226,119 @@ int main(int argc, char** argv) {
         std::printf("[test] Hero streaming (RTH1, LRU, RTP1 HERO, obj_id pick, AsyncSceneUpdater & parse_obj_text SSOT) OK\n");
     });
 
+    run_case("ground_lod_lane_parity", [&]() {
+        // 33. Ground LOD lane-count parity across T0 Fine (6.83 px/m), T0 Draft (1.71 px/m),
+        //     T1 Fine (1.28 px/m), and T2 Fine (0.23 px/m) via SSOT compute_road_lane_layout().
+        {
+            const auto l_ow3 = compute_road_lane_layout(4u, 12.0f, 6.0f, 2u);
+            require(l_ow3.center_kind == RoadCenterKind::None && l_ow3.total_lanes == 3 && l_ow3.dash_count == 2,
+                    "12m one-way arterial has 3 lanes (2 dashes, no center)");
+            const auto l_ow2 = compute_road_lane_layout(3u, 8.0f, 4.0f, 2u);
+            require(l_ow2.center_kind == RoadCenterKind::None && l_ow2.total_lanes == 2 && l_ow2.dash_count == 1 &&
+                    std::fabs(l_ow2.dash_offsets_m[0]) < 1e-4f,
+                    "8m one-way arterial has 2 lanes (1 centered dash)");
+            const auto l_tw4 = compute_road_lane_layout(4u, 16.0f, 8.0f, 0u);
+            require(l_tw4.center_kind == RoadCenterKind::DoubleYellow && l_tw4.total_lanes == 4 && l_tw4.dash_count == 2,
+                    "16m two-way arterial has 4 lanes (double yellow + 2 white dashes)");
+            const auto l_tw6 = compute_road_lane_layout(5u, 22.0f, 11.0f, 4u);
+            require(l_tw6.center_kind == RoadCenterKind::GreenMedian && l_tw6.total_lanes == 6 && l_tw6.dash_count == 4,
+                    "22m median boulevard has 6 lanes (green median + 4 white dashes)");
+        }
+
+        // Build synthetic flat RTG1 with 3 vertical straight roads (N-S) at x = -0.60, 0.00, +0.60
+        RtgDecoded dec{};
+        std::memcpy(dec.hdr.magic, "RTG1", 4);
+        dec.hdr.version = 1u;
+        dec.hdr.x0 = -10.0f; dec.hdr.x1 = 10.0f;
+        dec.hdr.z0 = -10.0f; dec.hdr.z1 = 10.0f;
+        dec.hdr.dem_nx = 4u; dec.hdr.dem_nz = 4u;
+        dec.dem_dm.assign(16u, 50u); // flat 5 m elevation
+
+        auto add_vert_road = [&](float wx, uint8_t cls, uint8_t flags, float width_m) {
+            const uint32_t off = static_cast<uint32_t>(dec.pts_q.size() / 2u);
+            const auto qx = static_cast<uint16_t>(std::lround(((wx - dec.hdr.x0) / (dec.hdr.x1 - dec.hdr.x0)) * 65535.0f));
+            const auto qz0 = static_cast<uint16_t>(std::lround(((-1.0f - dec.hdr.z0) / (dec.hdr.z1 - dec.hdr.z0)) * 65535.0f));
+            const auto qz1 = static_cast<uint16_t>(std::lround(((+1.0f - dec.hdr.z0) / (dec.hdr.z1 - dec.hdr.z0)) * 65535.0f));
+            dec.pts_q.push_back(qx); dec.pts_q.push_back(qz0);
+            dec.pts_q.push_back(qx); dec.pts_q.push_back(qz1);
+            dec.roads.push_back(RtgRoad{off, 2u, cls, flags, width_m});
+        };
+        add_vert_road(-0.60f, 4u, 2u, 12.0f); // Road A: 3-lane one-way
+        add_vert_road( 0.00f, 4u, 0u, 16.0f); // Road B: 4-lane two-way (double yellow)
+        add_vert_road(+0.60f, 5u, 4u, 22.0f); // Road C: 6-lane median boulevard
+        dec.hdr.road_count = static_cast<uint32_t>(dec.roads.size());
+        dec.hdr.total_points = static_cast<uint32_t>(dec.pts_q.size() / 2u);
+
+        // Helper: scan a band of rows (spanning >= 1 dash+gap 10 m period) across [wx - inner_m, wx + inner_m]
+        // and count distinct white intra-direction lane divider columns (bright neutral pixels, avoiding curbs & yellow/green center).
+        auto count_white_lane_dividers = [](const ImageRgba8& img, float sub_x0, float sub_x1,
+                                            float sub_z0, float sub_z1,
+                                            float road_wx, float inner_half_m) -> int {
+            const float px_per_wx = static_cast<float>(img.width) / (sub_x1 - sub_x0);
+            const float px_per_wz = static_cast<float>(img.height) / (sub_z1 - sub_z0);
+            const float ppm = px_per_wx * 0.01f;
+            const int x_lo = std::max(0, static_cast<int>(std::ceil((road_wx - sub_x0) * px_per_wx - inner_half_m * ppm)));
+            const int x_hi = std::min(img.width - 1, static_cast<int>(std::floor((road_wx - sub_x0) * px_per_wx + inner_half_m * ppm)));
+            // Scan 20 m north of midpoint (2 full 10 m dash+gap cycles, clear of midpoint bus-stop bay)
+            const int y_lo = std::max(0, static_cast<int>(std::floor((-0.45f - sub_z0) * px_per_wz)));
+            const int y_hi = std::min(img.height - 1, static_cast<int>(std::ceil((-0.25f - sub_z0) * px_per_wz)));
+            std::vector<uint8_t> has_white(static_cast<size_t>(std::max(0, x_hi - x_lo + 1)), 0u);
+            for (int px = x_lo; px <= x_hi; ++px) {
+                int white_rows = 0;
+                for (int py = y_lo; py <= y_hi; ++py) {
+                    const size_t o = (static_cast<size_t>(py) * static_cast<size_t>(img.width) + static_cast<size_t>(px)) * 4u;
+                    const int r = img.pixels[o + 0u];
+                    const int g = img.pixels[o + 1u];
+                    const int b = img.pixels[o + 2u];
+                    // Neutral bright white dash (distinct from yellow center r-b>60, red curb r-g>60, green median g-r>20, dark asphalt <120)
+                    if (r >= 135 && g >= 135 && b >= 130 && std::abs(r - b) < 25 && std::abs(g - r) < 20) {
+                        ++white_rows;
+                    }
+                }
+                if (white_rows >= 2) has_white[static_cast<size_t>(px - x_lo)] = 1u;
+            }
+            int peaks = 0;
+            for (size_t i = 0u; i < has_white.size(); ++i) {
+                if (has_white[i] && (i == 0u || !has_white[i - 1u])) ++peaks;
+            }
+            return peaks;
+        };
+
+        struct LodCase { const char* name; int res; float half_win; };
+        static constexpr std::array<LodCase, 3> kResolvableLods = {{
+            {"T0 Fine (6.83 px/m)", 2048, 1.5f},
+            {"T0 Draft (1.71 px/m)", 512, 1.5f},
+            {"T1 Fine (1.28 px/m)", 1536, 6.0f},
+        }};
+        for (const auto& lc : kResolvableLods) {
+            auto img = rasterize_rtg_decoded(dec, lc.res, -lc.half_win, lc.half_win, -lc.half_win, lc.half_win);
+            require(img.has_value(), lc.name);
+            // Exclude outer 0.8 m road edge/shoulder lines so only interior lane dividers are counted
+            const int p_ow3 = count_white_lane_dividers(*img, -lc.half_win, lc.half_win, -lc.half_win, lc.half_win, -0.60f, 5.0f);
+            const int p_tw4 = count_white_lane_dividers(*img, -lc.half_win, lc.half_win, -lc.half_win, lc.half_win,  0.00f, 7.0f);
+            const int p_tw6 = count_white_lane_dividers(*img, -lc.half_win, lc.half_win, -lc.half_win, lc.half_win, +0.60f, 10.0f);
+            require(p_ow3 == 2, "3-lane one-way road has identical 2 white lane dividers across T0/T1 LODs");
+            require(p_tw4 == 2, "4-lane two-way road has identical 2 white lane dividers across T0/T1 LODs");
+            require(p_tw6 == 4, "6-lane median boulevard has identical 4 white lane dividers across T0/T1 LODs");
+        }
+
+        // Verify coarse T2 (0.23 px/m) never injects a bogus bright center line on 3-lane one-way Road A
+        {
+            auto img_t2 = rasterize_rtg_decoded(dec, 1024, -22.0f, 22.0f, -22.0f, 22.0f);
+            require(img_t2.has_value(), "T2 Fine (0.23 px/m) rasterizes cleanly");
+            const int p_ow3_t2 = count_white_lane_dividers(*img_t2, -22.0f, 22.0f, -22.0f, 22.0f, -0.60f, 2.0f);
+            require(p_ow3_t2 == 0, "Coarse T2 LOD does not draw a bogus center line on 3-lane one-way road");
+            // Verify green median survives on 6-lane boulevard Road C at T2
+            const float px_per_w = 1024.0f / 44.0f;
+            const int cx_c = static_cast<int>(std::floor((0.60f + 22.0f) * px_per_w));
+            const int cy_c = static_cast<int>(std::floor((-0.35f + 22.0f) * px_per_w));
+            const size_t oc = (static_cast<size_t>(cy_c) * 1024u + static_cast<size_t>(cx_c)) * 4u;
+            require(img_t2->pixels[oc + 1u] > img_t2->pixels[oc + 0u] + 10u,
+                    "Coarse T2 LOD preserves green center median on 6-lane boulevard");
+        }
+        std::printf("[test] Ground LOD lane-count parity (T0 Fine/Draft, T1 Fine, T2 Fine) OK\n");
+    });
+
     if (matched_cases == 0) {
         std::fprintf(stderr, "[FAIL] No test cases matched --only '%s'\n", filter.c_str());
         return 1;

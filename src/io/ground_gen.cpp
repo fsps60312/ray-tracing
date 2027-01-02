@@ -572,6 +572,7 @@ struct LocalArm {
     uint8_t cls;
     bool oneway;
     int8_t oneway_dir; // 0=two-way, +1=outgoing from center, -1=incoming toward center
+    bool has_median = false;
 };
 
 struct LocalJunc {
@@ -607,6 +608,7 @@ std::vector<LocalArm> cluster_local_arms(const std::vector<LocalArm>& raw) {
         int ow_cnt = 0;
         bool has_out = false;
         bool has_in = false;
+        bool any_med = false;
         float max_w = 0.0f;
         for (const auto& a : g) {
             const float wt = static_cast<float>(a.cls + 1u);
@@ -614,6 +616,7 @@ std::vector<LocalArm> cluster_local_arms(const std::vector<LocalArm>& raw) {
             sz += std::sin(a.angle) * wt;
             max_c = std::max(max_c, a.cls);
             max_w = std::max(max_w, a.width_m);
+            if (a.has_median) any_med = true;
             if (a.oneway) {
                 ++ow_cnt;
                 if (a.oneway_dir > 0) has_out = true;
@@ -627,11 +630,12 @@ std::vector<LocalArm> cluster_local_arms(const std::vector<LocalArm>& raw) {
             w_m = std::min(38.0f, g[0].width_m + g[1].width_m + 3.0f);
             ow = false;
             ow_dir = 0;
+            any_med = true;
         } else if (ow_cnt == static_cast<int>(g.size()) && (has_out != has_in)) {
             ow = true;
             ow_dir = has_out ? static_cast<int8_t>(1) : static_cast<int8_t>(-1);
         }
-        out.push_back(LocalArm{std::atan2(sz, sx), w_m, max_c, ow, ow_dir});
+        out.push_back(LocalArm{std::atan2(sz, sx), w_m, max_c, ow, ow_dir, any_med});
     }
     std::sort(out.begin(), out.end(), [](const LocalArm& a, const LocalArm& b) {
         return a.angle < b.angle;
@@ -640,6 +644,79 @@ std::vector<LocalArm> cluster_local_arms(const std::vector<LocalArm>& raw) {
 }
 
 } // namespace
+
+RoadLaneLayout compute_road_lane_layout(uint8_t hw_class,
+                                        float width_m,
+                                        float half_w_m,
+                                        uint8_t flags) noexcept {
+    RoadLaneLayout out{};
+    const float eff_half = std::max(half_w_m, 2.0f);
+    const float eff_w = std::max(width_m, eff_half * 2.0f);
+    if (hw_class <= 1u || hw_class >= 7u) {
+        out.total_lanes = (eff_w >= 6.4f) ? 2 : 1;
+        out.lanes_per_dir = out.total_lanes;
+        out.lane_width_m = eff_w / static_cast<float>(out.total_lanes);
+        return out;
+    }
+
+    const bool oneway = (flags & 2u) != 0u;
+    const bool has_median = (flags & 4u) != 0u;
+
+    if (oneway) {
+        out.center_kind = RoadCenterKind::None;
+        if (eff_w >= 14.0f) {
+            out.total_lanes = 4;
+            out.dash_count = 3;
+            out.dash_offsets_m[0] = -0.50f * eff_half;
+            out.dash_offsets_m[1] = 0.0f;
+            out.dash_offsets_m[2] = 0.50f * eff_half;
+        } else if (eff_w >= 10.0f) {
+            out.total_lanes = 3;
+            out.dash_count = 2;
+            out.dash_offsets_m[0] = -(1.0f / 3.0f) * eff_half;
+            out.dash_offsets_m[1] = (1.0f / 3.0f) * eff_half;
+        } else if (eff_w >= 6.4f) {
+            out.total_lanes = 2;
+            out.dash_count = 1;
+            out.dash_offsets_m[0] = 0.0f;
+        } else {
+            out.total_lanes = 1;
+            out.dash_count = 0;
+        }
+        out.lanes_per_dir = out.total_lanes;
+        out.lane_width_m = eff_w / static_cast<float>(out.total_lanes);
+        return out;
+    }
+
+    if (has_median && eff_half >= 8.5f) {
+        out.center_kind = RoadCenterKind::GreenMedian;
+        out.center_half_w_m = 0.65f;
+    } else if (hw_class >= 3u) {
+        out.center_kind = RoadCenterKind::DoubleYellow;
+        out.center_half_w_m = 0.15f;
+    } else if (hw_class == 2u && eff_half >= 3.8f) {
+        out.center_kind = RoadCenterKind::DashedYellow;
+        out.center_half_w_m = 0.05f;
+    } else {
+        out.center_kind = RoadCenterKind::None;
+        out.center_half_w_m = 0.0f;
+    }
+
+    const float dir_w = std::max(2.5f, eff_half - out.center_half_w_m);
+    out.lanes_per_dir = (dir_w >= 9.6f) ? 3 : ((eff_w >= 13.0f) ? 2 : 1);
+    out.total_lanes = out.lanes_per_dir * 2;
+    out.lane_width_m = dir_w / static_cast<float>(out.lanes_per_dir);
+
+    int di = 0;
+    for (const float side : {-1.0f, 1.0f}) {
+        for (int k = 1; k < out.lanes_per_dir && di < 6; ++k) {
+            const float frac = static_cast<float>(k) / static_cast<float>(out.lanes_per_dir);
+            out.dash_offsets_m[static_cast<size_t>(di++)] = side * (out.center_half_w_m + dir_w * frac);
+        }
+    }
+    out.dash_count = di;
+    return out;
+}
 
 std::shared_ptr<const RtgDecoded> decode_rtg_bytes(std::span<const uint8_t> bytes,
                                                    std::string* out_error) {
@@ -766,11 +843,13 @@ std::optional<ImageRgba8> rasterize_rtg_decoded(const RtgDecoded& decoded,
     const float px_per_meter = px_per_world_x * 0.01f;
     const float px_to_world = sub_span_x / static_cast<float>(sz);
 
-    // Multi-LOD rasterization quality tiers based on texel density (px/m)
+    // Multi-LOD rasterization quality tiers based on texel density (px/m).
+    // Why: Ring T1 Fine (1536px / 1200m = 1.28 px/m) must enter street_mode alongside T0 (6.83 px/m)
+    //      so road curves, lane counts, centerlines, and crosswalks match seamlessly across the T0/T1 boundary.
     const bool fine_street_mode = (px_per_meter >= 4.0f);
-    const bool med_street_mode = (px_per_meter >= 1.5f);
+    const bool med_street_mode = (px_per_meter >= 0.90f);
     const bool street_mode = fine_street_mode || med_street_mode;
-    const int min_road_cls = (px_per_meter >= 1.2f) ? 0 : ((px_per_meter >= 0.45f) ? 1 : 2);
+    const int min_road_cls = (px_per_meter >= 0.90f) ? 0 : ((px_per_meter >= 0.35f) ? 1 : 2);
     const float eps = 1.0f / static_cast<float>(std::max(dnx, dnz) - 1);
     const float q_to_wx = hdr_span_x / 65535.0f;
     const float q_to_wz = hdr_span_z / 65535.0f;
@@ -1078,7 +1157,9 @@ std::optional<ImageRgba8> rasterize_rtg_decoded(const RtgDecoded& decoded,
             if (el < 0.020f) return;
             const auto key = std::make_pair(static_cast<int>(std::lround(wx / kCell)),
                                             static_cast<int>(std::lround(wz / kCell)));
-            buckets[key].push_back(LocalArm{std::atan2(dz, dx), rd.width_m, rd.hw_class, (rd.flags & 2u) != 0u, ow_dir});
+            buckets[key].push_back(LocalArm{
+                std::atan2(dz, dx), rd.width_m, rd.hw_class, (rd.flags & 2u) != 0u, ow_dir, (rd.flags & 4u) != 0u
+            });
             auto& s = sums[key];
             s[0] += wx; s[1] += wz; s[2] += 1.0f;
         };
@@ -1231,8 +1312,8 @@ std::optional<ImageRgba8> rasterize_rtg_decoded(const RtgDecoded& decoded,
                     const int cz_p = static_cast<int>(std::floor(z * 50.0f));
                     const float pave_var = (hash2f(cx_p, cz_p) - 0.5f) * 6.0f;
                     const float joint = (j_fade > 0.02f && (jx < 0.025f || jz < 0.025f)) ? (-6.0f * j_fade) : 0.0f;
-                    const float tone = 136.0f + n1 + n2 + pave_var + joint;
-                    col = {tone, tone - 1.8f, tone - 5.2f};
+                    const float tone = 141.0f + n1 + n2 + pave_var + joint;
+                    col = {tone, tone - 1.6f, tone - 5.0f};
                 } else if (med_street_mode) {
                     const float n1 = (smooth_noise2(x * 55.0f, z * 55.0f) - 0.5f) * 6.0f;
                     const float tone = 142.0f + n1;
@@ -1473,8 +1554,8 @@ std::optional<ImageRgba8> rasterize_rtg_decoded(const RtgDecoded& decoded,
                 if (len < 0.5f) continue;
                 const float nx = -dy / len;
                 const float ny = dx / len;
-                const bool has_median = (rs.flags & 4u) != 0u;
                 const bool oneway = (rs.flags & 2u) != 0u;
+                const RoadLaneLayout layout = compute_road_lane_layout(cls, rs.width_m, rs.half_w_m, rs.flags);
 
                 if (cls == 7u) {
                     const float ux = dx / len;
@@ -1597,31 +1678,6 @@ std::optional<ImageRgba8> rasterize_rtg_decoded(const RtgDecoded& decoded,
                         }
                         continue;
                     }
-                    if (has_median && rs.half_w_m >= 8.5f) {
-                        draw_capsule_aa(rgba, sz, sz, y0_strip, y1_strip, rs.x0, rs.y0, rs.x1, rs.y1,
-                                        std::max(1.2f, 0.65f * px_per_meter),
-                                        118.0f, 122.0f, 114.0f, 0.95f);
-                        draw_capsule_aa(rgba, sz, sz, y0_strip, y1_strip, rs.x0, rs.y0, rs.x1, rs.y1,
-                                        std::max(0.8f, 0.42f * px_per_meter),
-                                        76.0f, 126.0f, 66.0f, 0.94f);
-                    } else if (!oneway && cls >= 3u) {
-                        // MOTC 分向限制線: double 10 cm yellow lines with 10 cm gap
-                        const float y_off = 0.10f * px_per_meter;
-                        const float y_hw = std::max(0.45f, 0.052f * px_per_meter);
-                        for (const float side : {-1.0f, 1.0f}) {
-                            draw_capsule_aa(rgba, sz, sz, y0_strip, y1_strip,
-                                            rs.x0 + nx * y_off * side, rs.y0 + ny * y_off * side,
-                                            rs.x1 + nx * y_off * side, rs.y1 + ny * y_off * side,
-                                            y_hw, 228.0f, 178.0f, 42.0f, 0.94f);
-                        }
-                    } else if (!oneway && cls == 2u && rs.half_w_m >= 3.8f) {
-                        // MOTC Art. 165: single dashed yellow centerline (行車分向線: 4 m dash, 6 m gap, 10 cm wide)
-                        draw_dashed_line(rgba, sz, sz, y0_strip, y1_strip,
-                                         rs.x0, rs.y0, rs.x1, rs.y1,
-                                         4.0f * px_per_meter, 6.0f * px_per_meter,
-                                         std::max(0.45f, 0.052f * px_per_meter),
-                                         228.0f, 178.0f, 42.0f, 0.92f);
-                    }
                     if (fine_street_mode && (cls == 3u || cls == 4u) && rs.half_w_m >= 6.5f &&
                         len >= 22.0f * px_per_meter && (rs.my_id % 7u) == 2u) {
                         // MOTC Art. 177: Curbside bus stop bay (公共汽車停靠區: 15 m x 3.0 m white frame + lettering blocks)
@@ -1695,44 +1751,78 @@ std::optional<ImageRgba8> rasterize_rtg_decoded(const RtgDecoded& decoded,
                                                   px_per_meter, owner_ptr, y0_strip, rs.my_id);
                         }
                     }
-                    if (fine_street_mode) {
-                        // MOTC 車道線: 4 m dash, 6 m gap, 10 cm wide
-                        const float d_len = 4.0f * px_per_meter;
-                        const float g_len = 6.0f * px_per_meter;
-                        const float l_hw = std::max(0.45f, 0.052f * px_per_meter);
-                        if (oneway && rs.width_m >= 10.0f) {
-                            for (const float frac : {-0.33f, 0.33f}) {
-                                const float lo = rs.half_w_m * frac * px_per_meter;
-                                draw_dashed_line(rgba, sz, sz, y0_strip, y1_strip,
-                                                 rs.x0 + nx * lo, rs.y0 + ny * lo,
-                                                 rs.x1 + nx * lo, rs.y1 + ny * lo,
-                                                 d_len, g_len, l_hw, 232.0f, 232.0f, 226.0f, 0.88f);
+                }
+
+                // Unified LOD-invariant centerline, median, and intra-direction dashed lane dividers
+                // (shared across T0 Fine, T0 Draft, T1 Fine, T1 Draft, T2, and Global ground LODs).
+                if (cls >= 2u && cls <= 6u) {
+                    switch (layout.center_kind) {
+                        case RoadCenterKind::GreenMedian:
+                            if (rs.half_px >= 2.2f) {
+                                if (street_mode) {
+                                    draw_capsule_aa(rgba, sz, sz, y0_strip, y1_strip, rs.x0, rs.y0, rs.x1, rs.y1,
+                                                    std::max(1.0f, 0.65f * px_per_meter),
+                                                    118.0f, 122.0f, 114.0f, 0.95f);
+                                }
+                                draw_capsule_aa(rgba, sz, sz, y0_strip, y1_strip, rs.x0, rs.y0, rs.x1, rs.y1,
+                                                std::max(0.65f, 0.42f * px_per_meter),
+                                                76.0f, 126.0f, 66.0f, 0.94f);
                             }
-                        } else if (!oneway && rs.width_m >= 13.0f) {
-                            for (const float frac : {-0.5f, 0.5f}) {
-                                const float lo = rs.half_w_m * frac * px_per_meter;
-                                draw_dashed_line(rgba, sz, sz, y0_strip, y1_strip,
-                                                 rs.x0 + nx * lo, rs.y0 + ny * lo,
-                                                 rs.x1 + nx * lo, rs.y1 + ny * lo,
-                                                 d_len, g_len, l_hw, 232.0f, 232.0f, 226.0f, 0.88f);
+                            break;
+                        case RoadCenterKind::DoubleYellow:
+                            if (rs.half_px >= 1.6f) {
+                                const float y_off = 0.10f * px_per_meter;
+                                if (y_off >= 0.45f) {
+                                    // MOTC 分向限制線: double 10 cm solid yellow lines with 10 cm gap
+                                    const float y_hw = std::max(0.45f, 0.052f * px_per_meter);
+                                    for (const float side : {-1.0f, 1.0f}) {
+                                        draw_capsule_aa(rgba, sz, sz, y0_strip, y1_strip,
+                                                        rs.x0 + nx * y_off * side, rs.y0 + ny * y_off * side,
+                                                        rs.x1 + nx * y_off * side, rs.y1 + ny * y_off * side,
+                                                        y_hw, 228.0f, 178.0f, 42.0f, 0.94f);
+                                    }
+                                } else {
+                                    // Coarse LOD: keep solid yellow (never degrade solid double-yellow into dashed)
+                                    const float c_alpha = 0.90f * smoothstep(1.6f, 3.0f, rs.half_px);
+                                    draw_capsule_aa(rgba, sz, sz, y0_strip, y1_strip,
+                                                    rs.x0, rs.y0, rs.x1, rs.y1,
+                                                    std::max(0.42f, 0.12f * px_per_meter),
+                                                    228.0f, 178.0f, 42.0f, c_alpha);
+                                }
                             }
-                        }
+                            break;
+                        case RoadCenterKind::DashedYellow:
+                            if (rs.half_px >= 1.6f) {
+                                // MOTC Art. 165: single dashed yellow centerline (4 m dash, 6 m gap)
+                                const float dy_alpha = 0.92f * smoothstep(1.6f, 2.8f, rs.half_px);
+                                draw_dashed_line(rgba, sz, sz, y0_strip, y1_strip,
+                                                 rs.x0, rs.y0, rs.x1, rs.y1,
+                                                 std::max(2.0f, 4.0f * px_per_meter),
+                                                 std::max(2.5f, 6.0f * px_per_meter),
+                                                 std::max(0.42f, 0.052f * px_per_meter),
+                                                 228.0f, 178.0f, 42.0f, dy_alpha);
+                            }
+                            break;
+                        case RoadCenterKind::None:
+                            break;
                     }
-                } else if (cls >= 3u) {
-                    if (has_median && rs.half_px >= 2.2f) {
-                        draw_capsule_aa(rgba, sz, sz, y0_strip, y1_strip, rs.x0, rs.y0, rs.x1, rs.y1,
-                                        std::max(0.65f, rs.half_px * 0.16f),
-                                        76.0f, 126.0f, 66.0f, 0.92f);
-                    } else if (rs.half_px >= 1.6f) {
-                        const bool yellow = (cls >= 4u && !oneway);
-                        draw_dashed_line(rgba, sz, sz, y0_strip, y1_strip, rs.x0, rs.y0, rs.x1, rs.y1,
-                                         std::max(2.5f, 6.0f * px_per_meter),
-                                         std::max(2.5f, 7.0f * px_per_meter),
-                                         0.42f,
-                                         yellow ? 216.0f : 226.0f,
-                                         yellow ? 190.0f : 226.0f,
-                                         yellow ? 98.0f : 222.0f,
-                                         0.78f);
+
+                    // MOTC 車道線: draw ALL layout.dash_count dividers at identical meter offsets across
+                    // every LOD where individual lanes physically resolve (>= 2.2 px/lane), fading cleanly
+                    // together below that threshold so lane counts never mutate across LOD transitions.
+                    const float lane_px = layout.lane_width_m * px_per_meter;
+                    if (layout.dash_count > 0 && lane_px >= 2.2f) {
+                        const float d_len = std::max(2.0f, 4.0f * px_per_meter);
+                        const float g_len = std::max(2.5f, 6.0f * px_per_meter);
+                        const float l_hw = std::max(0.42f, 0.052f * px_per_meter);
+                        const float l_alpha = 0.88f * smoothstep(2.2f, 3.6f, lane_px);
+                        for (int di = 0; di < layout.dash_count; ++di) {
+                            const float lo = layout.dash_offsets_m[static_cast<size_t>(di)] * px_per_meter;
+                            draw_dashed_line(rgba, sz, sz, y0_strip, y1_strip,
+                                             rs.x0 + nx * lo, rs.y0 + ny * lo,
+                                             rs.x1 + nx * lo, rs.y1 + ny * lo,
+                                             d_len, g_len, l_hw, 232.0f, 232.0f, 226.0f, l_alpha);
+                        }
                     }
                 }
             }
@@ -1962,23 +2052,20 @@ std::optional<ImageRgba8> rasterize_rtg_decoded(const RtgDecoded& decoded,
                                               s_mid - 0.48f * px_per_meter, s_mid - 0.30f * px_per_meter, t_mid - 0.42f * px_per_meter, t_mid + 0.42f * px_per_meter, 234.0f, 234.0f, 228.0f, 0.78f);
 
                         // MOTC Art. 167: Solid white 10 cm no-lane-change approach lines (禁止變換車道線, 18 m from stop line)
+                        // Uses the SSOT compute_road_lane_layout() so approach lines align 1:1 with mid-block lane dividers.
+                        const uint8_t arm_flags = static_cast<uint8_t>((a.oneway ? 2u : 0u) | (a.has_median ? 4u : 0u));
+                        const RoadLaneLayout arm_layout = compute_road_lane_layout(a.cls, a.width_m, hw_m, arm_flags);
                         const float nlc_s0 = st1;
                         const float nlc_s1 = (jc.apron_m + 28.6f) * px_per_meter;
                         const float nlc_hw = std::max(0.45f, 0.052f * px_per_meter);
-                        if (!a.oneway && a.width_m >= 13.0f) {
-                            const float lo = -0.5f * hpx;
+                        for (int di = 0; di < arm_layout.dash_count; ++di) {
+                            const float off_m = arm_layout.dash_offsets_m[static_cast<size_t>(di)];
+                            if (!a.oneway && off_m >= 0.0f) continue; // approaching half only (-side)
+                            const float lo = off_m * px_per_meter;
                             draw_capsule_aa(rgba, sz, sz, y0_strip, y1_strip,
                                             jc.cx + ux * nlc_s0 + rx * lo, jc.cy + uy * nlc_s0 + ry * lo,
                                             jc.cx + ux * nlc_s1 + rx * lo, jc.cy + uy * nlc_s1 + ry * lo,
                                             nlc_hw, 232.0f, 232.0f, 226.0f, 0.90f);
-                        } else if (a.oneway && a.width_m >= 10.0f) {
-                            for (const float frac : {-0.33f, 0.33f}) {
-                                const float lo = frac * hpx;
-                                draw_capsule_aa(rgba, sz, sz, y0_strip, y1_strip,
-                                                jc.cx + ux * nlc_s0 + rx * lo, jc.cy + uy * nlc_s0 + ry * lo,
-                                                jc.cx + ux * nlc_s1 + rx * lo, jc.cy + uy * nlc_s1 + ry * lo,
-                                                nlc_hw, 232.0f, 232.0f, 226.0f, 0.90f);
-                            }
                         }
 
                         // MOTC Art. 172: Inverted white yield triangles (讓路線) on minor arms entering major arterials
@@ -1996,17 +2083,17 @@ std::optional<ImageRgba8> rasterize_rtg_decoded(const RtgDecoded& decoded,
                             }
                         }
 
-                        // MOTC Art. 188: Directional lane arrows (指向線) at s = apron_m + 15.0 m
+                        // MOTC Art. 188: Directional lane arrows (指向線) at s = apron_m + 15.0 m, centered per SSOT lane
                         const float arr_s = (jc.apron_m + 15.0f) * px_per_meter;
-                        if (a.oneway && a.width_m >= 10.0f) {
-                            draw_lane_arrow_aa(rgba, sz, sz, y0_strip, y1_strip, jc.cx, jc.cy, ux, uy, arr_s, -0.60f * hpx, px_per_meter, 2);
-                            draw_lane_arrow_aa(rgba, sz, sz, y0_strip, y1_strip, jc.cx, jc.cy, ux, uy, arr_s,  0.0f, px_per_meter, 0);
-                            draw_lane_arrow_aa(rgba, sz, sz, y0_strip, y1_strip, jc.cx, jc.cy, ux, uy, arr_s,  0.60f * hpx, px_per_meter, 1);
-                        } else if (!a.oneway && a.width_m >= 13.0f) {
-                            draw_lane_arrow_aa(rgba, sz, sz, y0_strip, y1_strip, jc.cx, jc.cy, ux, uy, arr_s, -0.74f * hpx, px_per_meter, 2);
-                            draw_lane_arrow_aa(rgba, sz, sz, y0_strip, y1_strip, jc.cx, jc.cy, ux, uy, arr_s, -0.28f * hpx, px_per_meter, 1);
-                        } else {
-                            draw_lane_arrow_aa(rgba, sz, sz, y0_strip, y1_strip, jc.cx, jc.cy, ux, uy, arr_s, t_mid, px_per_meter, 0);
+                        const int n_app_lanes = std::max(1, arm_layout.lanes_per_dir);
+                        const float app_lo_m = -hw_m;
+                        const float app_hi_m = a.oneway ? hw_m : -arm_layout.center_half_w_m;
+                        const float app_span_m = std::max(1.5f, app_hi_m - app_lo_m);
+                        for (int li = 0; li < n_app_lanes; ++li) {
+                            const float lane_c_m = app_lo_m + app_span_m * ((static_cast<float>(li) + 0.5f) / static_cast<float>(n_app_lanes));
+                            const int akind = (n_app_lanes == 1) ? 0 : ((li == 0) ? 2 : ((li + 1 == n_app_lanes) ? 1 : 0));
+                            draw_lane_arrow_aa(rgba, sz, sz, y0_strip, y1_strip, jc.cx, jc.cy, ux, uy,
+                                               arr_s, lane_c_m * px_per_meter, px_per_meter, akind);
                         }
 
                         // MOTC Art. 178: Yellow "禁行機車" stencil on fast inner lanes (centered inside left lane, not on dash!)
