@@ -7,6 +7,23 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.46.0] - 2027-01-02
+
+### Added
+- **Concave Buildings Phases 1.5–4 city-wide across all 12 Taipei districts (`docs/CONCAVE_BUILDINGS.md`, `src/io/proc_building_concave.{h,cpp}`, `tools/taipei/{concave_planes,loaders,elevated_structures,build_city,street_detail}.py`):**
+  - **Modularized C++ LOD0 concave engine (`src/io/proc_building_concave.{h,cpp}`):** extracted concave primitives out of `proc_mesh.cpp`, added `ConcaveLodMask` distance tiers (`1.6 * q` for courtyards/colonnades/portals/voids, `1.2 * q` for `BalconyGrid`), reusable per-worker `ConcaveScratch` buffers, exact carved-grid triangle estimation, and solid concrete spandrel UVs (`v ∈ [0.005, 0.035]`) on arcade/colonnade columns and soffits.
+  - **Phase 1.5 (`AtriumHole` courtyards):** exempted courtyard/recess/void buildings from OBB simplification (`182` Taipei buildings, `262` inner rings; `296` total holes with rim).
+  - **Phase 2 (`Colonnade2F` & flush `SkybridgeDoor` docking):** shared `tools/taipei/concave_planes.py` (`ConcaveAttachmentPlane` 3-plane SSOT + `canonicalize_building_poly_xz()` 1:1 with C++ `clean_poly_xz`), Xinyi/mall 2F open-air colonnades (`41`), and flush overpass docking (`107` doors, `115` skybridge endpoints docked without embedded end pillars or freestanding stair towers).
+  - **Phase 3 (`BalconyGrid`, OSM `tunnel=building_passage`, & dorm `ThroughVoid` wind-holes):** added `load_osm_building_passages()` (`layer >= 0`) and unified `compute_city_concave_map()` under locked Balanced budgets (`CONC <= 1,000 KB` raw): `11,925` residential `BalconyGrid` loggia edges (`6,039` buildings), `2` midpoint-inside guarded building passages, and `110` inward-aligned student-dorm mid-tower ventilation wind-holes (`flags=1` guardrails).
+  - **Phase 4 (`Arcade1F` `騎樓` + 3-Plane Prop Mounting):** carved `2,982` arterial `Arcade1F` edges (`2,654` buildings) and unified `_mount_arcade_bay()` across Sections 1, 2d, and 2e in `tools/taipei/street_detail.py` with bay deduplication (`1,548` flush `4 cm` inner awnings on Plane 1, `1,548` outer hanging fascias + column-snapped green doorplates via `nearest_column_t()` on Plane 2, `1,321` scooters/plants seated on `pl.y0_world` on Plane 3, `596` protruding arcade props replaced, `693` duplicate balcony props skipped).
+  - **Official Replayable Gallery Evidence (`assets/scenes/taipei_views.json`, `docs/GALLERY.md`, `render/current-images/taipei_concave_*.png`):** added 6 visually verified `800×450` (48–64 SPP) replayable gallery views showcasing Phases 1.5–4 (`136` total replayable views). Rebuilt `assets/taipei/taipei_city.rtp` (`15.27 MiB`, trailing `"CONC"` chunk **`558.1 KB` raw / `71.0 KB` zlib** — 44% under budget; `test_wasm.mjs` `peakMem=727.1 MB`).
+- **Development-cycle speedups & hierarchical steward tools (`Makefile`, `tests/test_cpu_tracer.cpp`, `tools/taipei/cache.py`, `tools/gen_module_index.py`, `tools/audit_arch.py`, `.agents/skills/codebase-steward/SKILL.md`):**
+  - Relocated build object files onto Linux ext4 (`OBJ_ROOT=/tmp/rt-obj`), added `make check-fast`, `WASM_LTO=0/1`, `TEST_FILTER` (`test_cpu_tracer --list/--only`), atomic SHA-256 mtime/size pickle caching (`tools/taipei/cache.py`), `make taipei-fast`, and `make qa-render`.
+  - Added deterministic `--shards`, `--domain`, `--query`, `--dedup` to `tools/gen_module_index.py` and `--shards`, `--domain`, `--diff`, `--top` to `tools/audit_arch.py`; formalized the 4-agent steward protocol (`module-librarian`, `architecture-auditor`, `budget-strategist`, `code-optimizer` on `inherit`).
+
+### Fixed
+- **C++/Python polygon canonicalization & cache invalidation (`src/io/proc_mesh.cpp`, `tools/taipei/{concave_planes,build_city}.py`):** matched `while` closing-vertex pruning across C++ `clean_poly_xz()` and Python `canonicalize_building_poly_xz()`, guarded `conc_by_oid` fallback against elevated buildings and height changes, fixed cold-cache dataclass mutation aliasing via `dataclasses.replace()`, and completed `osm_vec_bundle` / `city_concave_map` dependency lists.
+
 ## [0.45.0] - 2027-01-02
 
 ### Added

@@ -9,7 +9,7 @@ Example renders generated headlessly from the exact same `ScenePreset` definitio
 
 ---
 
-## Concave Buildings Architecture (Phases 1.5–4) — 2027-01-02
+## v0.46.0 — 2027-01-02 (Concave Buildings Phases 1.5–4)
 
 ***CSG-free LOD0 concave 2.5D building primitives across all 12 Taipei districts (`docs/CONCAVE_BUILDINGS.md`):** carved real OSM `role="inner"` courtyards (`182` buildings, `262` rings), Xinyi/mall 2F open-air `Colonnade2F` galleries (`41`) & flush overpass `SkybridgeDoor` docks (`107`, `115` skybridge ends docked), residential mid-rise `BalconyGrid` loggias (`11,925` edges), real OSM `tunnel=building_passage` corridors (`2`) & student-dorm mid-tower `ThroughVoid` wind-holes (`110`), and arterial 1F `Arcade1F` (`騎樓`, `2,982` edges) with solid concrete spandrel UVs on columns/soffits (`src/io/proc_building_concave.cpp`) and unified 3-plane prop mounting (`tools/taipei/street_detail.py`: `1,548` flush inner awnings, `1,548` outer hanging fascias + column-mounted green doorplates, `1,321` under-soffit scooters/plants, `596` protruding arcade props replaced, `693` duplicate balcony props skipped). Compact `RTP1` trailing `"CONC"` chunk = **`558.1 KB` raw / `71.0 KB` zlib** (44% under `1,000 KB` budget); `assets/taipei/taipei_city.rtp` **`15.27 MiB`**; Wasm `test_wasm.mjs` peak memory **`727.1 MB`**.*
 
