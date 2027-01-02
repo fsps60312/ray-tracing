@@ -18,8 +18,17 @@
 #endif
 #ifndef WM_POINTERUPDATE
 #define WM_POINTERUPDATE 0x0245
+#endif
+#ifndef WM_POINTERDOWN
 #define WM_POINTERDOWN 0x0246
+#endif
+#ifndef WM_POINTERUP
 #define WM_POINTERUP 0x0247
+#endif
+#ifndef WM_POINTERLEAVE
+#define WM_POINTERLEAVE 0x024A
+#endif
+#ifndef WM_POINTERCAPTURECHANGED
 #define WM_POINTERCAPTURECHANGED 0x024C
 #endif
 #ifndef PT_TOUCH
@@ -289,12 +298,15 @@ static LRESULT CALLBACK win32_wndproc(HWND hwnd, UINT msg, WPARAM wparam, LPARAM
         case WM_POINTERDOWN:
         case WM_POINTERUPDATE:
         case WM_POINTERUP:
+        case WM_POINTERLEAVE:
         case WM_POINTERCAPTURECHANGED:
             if (win && input && win->get_pointer_type) {
                 const UINT32 pid = static_cast<UINT32>(LOWORD(wparam));
                 UINT32 ptype = 0u;
                 const bool is_touch = (win->get_pointer_type(pid, &ptype) && ptype == PT_TOUCH);
-                if (is_touch || msg == WM_POINTERUP || msg == WM_POINTERCAPTURECHANGED) {
+                const bool tracked = win->touch_tracker.has_finger(pid);
+                const bool in_contact = (HIWORD(wparam) & 0x0004u) != 0u; // POINTER_MESSAGE_FLAG_INCONTACT
+                if (is_touch || tracked) {
                     POINT pt{
                         static_cast<LONG>(static_cast<short>(LOWORD(lparam))),
                         static_cast<LONG>(static_cast<short>(HIWORD(lparam))),
@@ -302,41 +314,77 @@ static LRESULT CALLBACK win32_wndproc(HWND hwnd, UINT msg, WPARAM wparam, LPARAM
                     ScreenToClient(hwnd, &pt);
                     const float px = static_cast<float>(pt.x);
                     const float py = static_cast<float>(pt.y);
-                    const bool was_multi = win->touch_tracker.active_count() >= 2u;
-                    const bool was_suppressed = win->touch_tracker.single_finger_suppressed();
+                    const auto sync_touch_flags = [&]() {
+                        input->touch_active = (win->touch_tracker.active_count() > 0u);
+                        input->touch_suppress_single = win->touch_tracker.single_finger_suppressed();
+                    };
+                    // Handle ALL PT_TOUCH pointer events directly (never mixing DefWindowProcA mouse/gesture
+                    // promotion with return 0, which caused Windows to drop WM_POINTERUP and leave fingers stuck).
                     if (msg == WM_POINTERDOWN && is_touch) {
                         input->pointer_is_touch = true;
                         win->touch_tracker.on_down(pid, px, py);
                         if (win->touch_tracker.consume_entered_multi()) {
                             input->touch_entered_multi = true;
                         }
-                        input->touch_active = (win->touch_tracker.active_count() > 0u);
-                        input->touch_suppress_single = win->touch_tracker.single_finger_suppressed();
-                        if (win->touch_tracker.active_count() >= 2u || input->touch_suppress_single) {
-                            if (input->mouse_down(MouseButton::Left)) {
-                                ReleaseCapture();
-                                input->set_mouse_button(MouseButton::Left, false);
+                        sync_touch_flags();
+                        if (win->touch_tracker.active_count() == 1u && !input->touch_suppress_single) {
+                            win->last_mouse_x = px;
+                            win->last_mouse_y = py;
+                            win->has_mouse_pos = true;
+                            input->mouse_x = px;
+                            input->mouse_y = py;
+                            input->set_mouse_button(MouseButton::Left, true);
+                        } else if (input->mouse_down(MouseButton::Left)) {
+                            input->set_mouse_button(MouseButton::Left, false);
+                        }
+                        return 0;
+                    }
+                    if (msg == WM_POINTERUPDATE) {
+                        if (!in_contact) {
+                            if (win->touch_tracker.on_up(pid)) {
+                                sync_touch_flags();
+                                if (win->touch_tracker.active_count() == 0u && input->mouse_down(MouseButton::Left)) {
+                                    input->set_mouse_button(MouseButton::Left, false);
+                                }
                             }
                             return 0;
                         }
-                    } else if (msg == WM_POINTERUPDATE && is_touch) {
+                        if (!tracked && is_touch) {
+                            win->touch_tracker.on_down(pid, px, py);
+                            if (win->touch_tracker.consume_entered_multi()) {
+                                input->touch_entered_multi = true;
+                            }
+                        }
                         input->pointer_is_touch = true;
                         const TouchGestureDelta gd = win->touch_tracker.on_move(pid, px, py);
-                        input->touch_active = (win->touch_tracker.active_count() > 0u);
-                        input->touch_suppress_single = win->touch_tracker.single_finger_suppressed();
-                        if (win->touch_tracker.active_count() >= 2u) {
+                        sync_touch_flags();
+                        if (win->touch_tracker.active_count() == 1u && !input->touch_suppress_single) {
+                            if (win->has_mouse_pos) {
+                                input->mouse_dx += px - win->last_mouse_x;
+                                input->mouse_dy += py - win->last_mouse_y;
+                            }
+                            win->last_mouse_x = px;
+                            win->last_mouse_y = py;
+                            win->has_mouse_pos = true;
+                            input->mouse_x = px;
+                            input->mouse_y = py;
+                        } else if (win->touch_tracker.active_count() >= 2u) {
                             input->touch_pan_x += gd.pan_x;
                             input->touch_pan_y += gd.pan_y;
                             input->touch_pinch_px += gd.pinch_px;
                             input->touch_rotate_rad += gd.rotate_rad;
+                        }
+                        return 0;
+                    }
+                    if (msg == WM_POINTERUP || msg == WM_POINTERLEAVE || msg == WM_POINTERCAPTURECHANGED) {
+                        const bool removed = win->touch_tracker.on_up(pid);
+                        sync_touch_flags();
+                        if (removed || is_touch) {
+                            if (win->touch_tracker.active_count() == 0u && input->mouse_down(MouseButton::Left)) {
+                                input->set_mouse_button(MouseButton::Left, false);
+                            }
                             return 0;
                         }
-                        if (input->touch_suppress_single) return 0;
-                    } else if (msg == WM_POINTERUP || msg == WM_POINTERCAPTURECHANGED) {
-                        win->touch_tracker.on_up(pid);
-                        input->touch_active = (win->touch_tracker.active_count() > 0u);
-                        input->touch_suppress_single = win->touch_tracker.single_finger_suppressed();
-                        if (was_multi || was_suppressed) return 0;
                     }
                 }
             }
@@ -346,6 +394,9 @@ static LRESULT CALLBACK win32_wndproc(HWND hwnd, UINT msg, WPARAM wparam, LPARAM
         case WM_CANCELMODE:
             if (win) win->touch_tracker.clear();
             if (input) {
+                if (input->pointer_is_touch && input->mouse_down(MouseButton::Left)) {
+                    input->set_mouse_button(MouseButton::Left, false);
+                }
                 input->touch_active = false;
                 input->touch_suppress_single = false;
             }

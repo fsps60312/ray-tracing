@@ -637,7 +637,8 @@
     }
     const dx = e.clientX - prev.x, dy = e.clientY - prev.y;
     prev.x = e.clientX; prev.y = e.clientY;
-    if (Math.hypot(e.clientX - downX, e.clientY - downY) > 6) downMoved = true;
+    const tapSlop = (e.pointerType === "touch") ? 10 : 6;
+    if (Math.hypot(e.clientX - downX, e.clientY - downY) > tapSlop) downMoved = true;
     if (pointers.size >= 2) {
       const arr = Array.from(pointers.values());
       const midX = (arr[0].x + arr[1].x) * 0.5, midY = (arr[0].y + arr[1].y) * 0.5;
@@ -721,7 +722,12 @@
       const now = performance.now();
       if (now - lastTapTime < 300 && Math.hypot(e.clientX - lastTapX, e.clientY - lastTapY) < 24) {
         loadScene(state.sceneId); lastTapTime = 0;
-      } else { lastTapTime = now; lastTapX = e.clientX; lastTapY = e.clientY; }
+      } else {
+        lastTapTime = now; lastTapX = e.clientX; lastTapY = e.clientY;
+        if (state.overlayEnabled && typeof rtPickRoadAtClientPos === "function") {
+          rtPickRoadAtClientPos(e.clientX, e.clientY);
+        }
+      }
     }
     pointers.delete(e.pointerId);
     if (pointers.size === 2) updateTwoFingerAnchor();
@@ -740,8 +746,9 @@
     touchHadMulti = false;
     touch1fSnap = null;
   });
-  canvas.addEventListener("pointerleave", () => {
-    if (typeof rtClearHoveredRoad === "function") rtClearHoveredRoad();
+  canvas.addEventListener("pointerleave", e => {
+    // Touch taps fire a synthetic pointerleave immediately after pointerup; preserve tap highlights.
+    if (e.pointerType !== "touch" && typeof rtClearHoveredRoad === "function") rtClearHoveredRoad();
   });
   const onCanvasWheel = e => {
     e.preventDefault();

@@ -7,6 +7,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.51.4] - 2027-01-02
+
+### Fixed
+- **Windows C++ finger-lift detection (`src/platform/platform_win32.cpp`, `src/platform/touch_gesture.h`, `tests/test_cpu_tracer.cpp`):** Handled all `PT_TOUCH` `WM_POINTERDOWN`/`WM_POINTERUPDATE`/`WM_POINTERUP`/`WM_POINTERLEAVE`/`WM_POINTERCAPTURECHANGED` events directly (returning `0` instead of mixing `DefWindowProcA` legacy mouse/gesture promotion with `return 0`, which caused Windows to drop `WM_POINTERUP` and leave fingers permanently stuck in `TwoFingerTracker`), checked `POINTER_MESSAGE_FLAG_INCONTACT` (`0x0004`) on updates, and added `TwoFingerTracker::has_finger()` + boolean `on_up()` so pointer lifts are always tracked even if `GetPointerType` fails during pointer teardown.
+- **Web single-tap building/road highlighting (`web/src/controls.js`):** Invoked `rtPickRoadAtClientPos(e.clientX, e.clientY)` on single touch tap (`pointerup` within `10 px` touch tap slop, when overlay is enabled and not a multi-touch gesture) and ignored touch-synthesized `pointerleave` events so the tapped object highlight and info card remain visible after finger lift.
+
 ## [0.51.3] - 2027-01-02
 
 ### Changed

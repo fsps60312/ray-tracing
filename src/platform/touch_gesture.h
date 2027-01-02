@@ -81,14 +81,24 @@ public:
         }
     }
 
-    void on_up(uint32_t id) noexcept {
+    [[nodiscard]] bool has_finger(uint32_t id) const noexcept {
+        for (const auto& f : fingers_) {
+            if (f.active && f.id == id) return true;
+        }
+        return false;
+    }
+
+    bool on_up(uint32_t id) noexcept {
+        bool removed = false;
         for (auto& f : fingers_) {
             if (f.active && f.id == id) {
                 f = Finger{};
+                removed = true;
                 break;
             }
         }
         reanchor();
+        return removed;
     }
 
     [[nodiscard]] TouchGestureDelta on_move(uint32_t id, float x, float y) noexcept {

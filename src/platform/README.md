@@ -13,3 +13,4 @@ Tiny OS abstraction for creating an OpenGL 4.3 Core window, polling keyboard/mou
 - Ignore `0x0` minimized resize events before recreating GPU textures.
 - Convert `std::string_view` to `std::string` at C-API boundaries (Win32/X11 require null termination).
 - Cast `WM_MOUSEMOVE` coordinates via `(int)(short)` to preserve negative coordinates when dragging outside the window.
+- On Win32, handle **all** `PT_TOUCH` `WM_POINTERDOWN`/`UPDATE`/`UP`/`LEAVE`/`CAPTURECHANGED` messages directly (`return 0`); never mix `DefWindowProcA` legacy mouse/gesture promotion with `return 0`, or Windows can drop `WM_POINTERUP` and leave fingers stuck in `TwoFingerTracker`.

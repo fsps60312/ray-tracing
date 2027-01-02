@@ -2839,9 +2839,9 @@ int main(int argc, char** argv) {
         require(std::fabs(total_ccw - (-1.20f)) < 0.02f,
                 "Engaged CCW 2-finger twist tracks full reverse rotation smoothly");
 
-        trk.on_up(11u);
-        require(trk.active_count() == 1u && trk.single_finger_suppressed(),
-                "Releasing second finger keeps 1-finger rotation suppressed until ALL fingers lift");
+        require(trk.has_finger(11u) && !trk.has_finger(999u), "has_finger tracks active IDs accurately");
+        require(trk.on_up(11u) && !trk.on_up(11u) && trk.active_count() == 1u && trk.single_finger_suppressed(),
+                "Releasing second finger returns true once and keeps 1-finger rotation suppressed until ALL fingers lift");
         // Re-adding a 2nd finger before lifting the 1st MUST NOT re-fire entered_multi (don't undo 2F pan/pinch)
         trk.on_down(12u, 260.0f, 200.0f);
         require(!trk.consume_entered_multi() && trk.single_finger_suppressed(),
