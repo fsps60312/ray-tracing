@@ -13,6 +13,7 @@
 #include "physics/vehicle_3d.h"
 #include "physics/vehicle_mesh.h"
 #include "platform/platform.h"
+#include "platform/touch_gesture.h"
 #include "scene/async_updater.h"
 #include "scene/camera_script.h"
 #include "scene/console_cmd.h"
@@ -2788,6 +2789,57 @@ int main(int argc, char** argv) {
 
         std::printf("[test] Multi-tile RTG1 stitching (seam_jump=%.2f, mono_diff=%.2f) & tiled HUD OK\n",
                     mean_seam_jump, mean_mono_diff);
+    });
+
+    run_case("two_finger_touch_gestures", [&]() {
+        // 37. SSOT TwoFingerTracker: dead-zone-filtered 2-finger twist speed dial, +-pi angle wrap,
+        //     and uniform pixel-delta pinch sensitivity across narrow & wide finger gaps.
+        TwoFingerTracker trk;
+        trk.on_down(1u, 100.0f, 100.0f);
+        trk.on_down(2u, 160.0f, 100.0f); // dist = 60, ang = 0
+        require(trk.active_count() == 2u, "Two fingers active");
+
+        // Pure pinch with slight < 6 deg wobble MUST emit zero rotation (dead-zone protection)
+        const TouchGestureDelta d_pinch1 = trk.on_move(2u, 190.0f, 104.0f); // dist ~= 90.09, ~2.5 deg
+        require(std::fabs(d_pinch1.pinch_px - 30.09f) < 0.2f && d_pinch1.rotate_rad == 0.0f,
+                "Small angle wobble during pinch stays inside dead-zone (rotate_rad == 0)");
+
+        // Uniform pinch sensitivity: +30 px spread at wide gap (260 -> 290) yields identical pinch_px == 30
+        trk.clear();
+        trk.on_down(1u, 100.0f, 100.0f);
+        trk.on_down(2u, 360.0f, 100.0f); // dist = 260
+        const TouchGestureDelta d_wide = trk.on_move(2u, 390.0f, 100.0f);
+        require(std::fabs(d_wide.pinch_px - 30.0f) < 1e-3f && d_wide.rotate_rad == 0.0f,
+                "Pinch delta is uniform (+30 px) regardless of starting finger separation");
+
+        // Deliberate clockwise twist across +pi -> -pi seam emits smooth positive rotation; CCW reverses it
+        trk.clear();
+        const float r = 80.0f;
+        const float a0 = kPi - 0.15f; // near +171 deg
+        trk.on_down(10u, 200.0f, 200.0f);
+        trk.on_down(11u, 200.0f + r * std::cos(a0), 200.0f + r * std::sin(a0));
+        float total_cw = 0.0f;
+        for (int s = 1; s <= 12; ++s) {
+            const float a = a0 + static_cast<float>(s) * 0.10f; // +1.20 rad CW crossing +-pi seam
+            const TouchGestureDelta gd = trk.on_move(11u, 200.0f + r * std::cos(a), 200.0f + r * std::sin(a));
+            total_cw += gd.rotate_rad;
+        }
+        const float expected_cw = 1.20f - kTwoFingerTwistDeadzoneRad;
+        require(std::fabs(total_cw - expected_cw) < 0.02f,
+                "Clockwise 2-finger twist wraps cleanly across +-pi seam with smooth dead-zone excess");
+
+        float total_ccw = 0.0f;
+        for (int s = 11; s >= 0; --s) {
+            const float a = a0 + static_cast<float>(s) * 0.10f;
+            const TouchGestureDelta gd = trk.on_move(11u, 200.0f + r * std::cos(a), 200.0f + r * std::sin(a));
+            total_ccw += gd.rotate_rad;
+        }
+        require(std::fabs(total_ccw - (-1.20f)) < 0.02f,
+                "Engaged CCW 2-finger twist tracks full reverse rotation smoothly");
+
+        trk.on_up(11u);
+        require(trk.active_count() == 1u, "Releasing second finger returns to 1-finger mode");
+        std::printf("[test] Two-finger touch gestures (pan, uniform pinch, +-pi twist dead-zone) OK\n");
     });
 
     if (matched_cases == 0) {

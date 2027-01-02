@@ -165,6 +165,7 @@ def check_wasm_header_guards(errors: list[str]) -> int:
         "src/gfx/gl_defs.h",
         "src/gfx/gl_loader.h",
         "src/platform/platform.h",
+        "src/platform/touch_gesture.h",
         "src/scene/async_updater.h",
         "src/scene/console_cmd.h",
         "src/tracer/shader_sources.h",

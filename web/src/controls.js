@@ -547,12 +547,21 @@
   const pointers = new Map();
   let pointerButtonPan = false, lastTapTime = 0, lastTapX = 0, lastTapY = 0;
   let downX = 0, downY = 0, downMoved = false, prevPinchDist = 0, prevMidX = 0, prevMidY = 0;
+  let prevTwistAng = 0, twistAccum = 0, twistEngaged = false;
+  const TWIST_MIN_SEP_PX = 28.0, TWIST_DEADZONE_RAD = 0.22, TWIST_SPEED_GAIN = 0.85;
+  const wrapPi = (a) => {
+    while (a > Math.PI) a -= 2 * Math.PI;
+    while (a <= -Math.PI) a += 2 * Math.PI;
+    return a;
+  };
   const updateTwoFingerAnchor = () => {
     const arr = Array.from(pointers.values());
-    if (arr.length === 2) {
+    if (arr.length >= 2) {
       prevMidX = (arr[0].x + arr[1].x) * 0.5; prevMidY = (arr[0].y + arr[1].y) * 0.5;
       prevPinchDist = Math.hypot(arr[1].x - arr[0].x, arr[1].y - arr[0].y);
+      prevTwistAng = Math.atan2(arr[1].y - arr[0].y, arr[1].x - arr[0].x);
     }
+    twistAccum = 0; twistEngaged = false;
   };
   const isInsideCmdBar = (el) => {
     const node = (el && el.nodeType === 3) ? el.parentElement : el;
@@ -589,15 +598,37 @@
     if (pointers.size >= 2) {
       const arr = Array.from(pointers.values());
       const midX = (arr[0].x + arr[1].x) * 0.5, midY = (arr[0].y + arr[1].y) * 0.5;
-      const dist = Math.hypot(arr[1].x - arr[0].x, arr[1].y - arr[0].y);
-      panCamera(midX - prevMidX, midY - prevMidY);
-      const dDist = dist - prevPinchDist;
-      if (prevPinchDist > 0 && Math.abs(dDist) > 0.25) {
-        // Uniform exponential zoom per pixel of finger spread (avoids 1/dist blowup when fingers start close
-        // and sluggishness once fingers spread far apart).
-        dollyZoomByRatio(Math.exp(-dDist * 0.0055));
+      const dx2 = arr[1].x - arr[0].x, dy2 = arr[1].y - arr[0].y;
+      const dist = Math.hypot(dx2, dy2);
+      const ang = Math.atan2(dy2, dx2);
+      if (!state.scriptPlaying) {
+        panCamera(midX - prevMidX, midY - prevMidY);
+        const dDist = dist - prevPinchDist;
+        if (prevPinchDist > 0 && Math.abs(dDist) > 0.25) {
+          // Uniform exponential zoom per pixel of finger spread (avoids 1/dist blowup when fingers start close
+          // and sluggishness once fingers spread far apart).
+          dollyZoomByRatio(Math.exp(-dDist * 0.0055));
+        }
       }
-      prevMidX = midX; prevMidY = midY; prevPinchDist = dist;
+      if (dist >= TWIST_MIN_SEP_PX && prevPinchDist >= TWIST_MIN_SEP_PX) {
+        const dAng = wrapPi(ang - prevTwistAng);
+        let emitRot = 0;
+        if (!twistEngaged) {
+          twistAccum += dAng;
+          if (Math.abs(twistAccum) >= TWIST_DEADZONE_RAD) {
+            twistEngaged = true;
+            emitRot = twistAccum > 0 ? (twistAccum - TWIST_DEADZONE_RAD) : (twistAccum + TWIST_DEADZONE_RAD);
+          }
+        } else {
+          emitRot = dAng;
+        }
+        if (Math.abs(emitRot) > 1e-4) {
+          const fac = Math.exp(emitRot * TWIST_SPEED_GAIN);
+          if (state.scriptPlaying) setScriptSpeed(state.scriptSpeed * fac, true);
+          else setMoveSpeed(state.moveSpeed * fac, true);
+        }
+      }
+      prevMidX = midX; prevMidY = midY; prevPinchDist = dist; prevTwistAng = ang;
     } else if (pointers.size === 1 && (dx !== 0 || dy !== 0)) {
       const rotSign = (e.pointerType === "touch") ? -1 : 1;
       if (pointerButtonPan) panCamera(dx, dy);

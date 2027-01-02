@@ -4,11 +4,14 @@
 #include <X11/Xlib.h>
 #include <X11/Xutil.h>
 #include <X11/keysym.h>
+#include <X11/extensions/XInput2.h>
 #include <GL/gl.h>
 #include <GL/glx.h>
+#include <dlfcn.h>
 
 #include "platform/platform.h"
 #include "platform/log.h"
+#include "platform/touch_gesture.h"
 
 #include <cstdio>
 #include <ctime>
@@ -26,6 +29,8 @@
 typedef GLXContext (*RT_PFNGLXCREATECONTEXTATTRIBSARBPROC)(Display*, GLXFBConfig, GLXContext, Bool, const int*);
 typedef void (*RT_PFNGLXSWAPINTERVALEXTPROC)(Display*, GLXDrawable, int);
 typedef int (*RT_PFNGLXSWAPINTERVALMESAPROC)(unsigned int);
+typedef Status (*RT_PFNXIQUERYVERSION)(Display*, int*, int*);
+typedef int (*RT_PFNXISELECTEVENTS)(Display*, Window, XIEventMask*, int);
 
 namespace rt {
 
@@ -41,6 +46,9 @@ struct PlatformWindow {
     float last_mouse_y = 0.0f;
     RT_PFNGLXSWAPINTERVALEXTPROC swap_interval_ext = nullptr;
     RT_PFNGLXSWAPINTERVALMESAPROC swap_interval_mesa = nullptr;
+    void* xi_lib = nullptr;
+    int xi_opcode = -1;
+    TwoFingerTracker touch_tracker{};
 };
 
 void PlatformWindowDeleter::operator()(PlatformWindow* win) const noexcept {
@@ -213,12 +221,41 @@ WindowPtr platform_create_window(std::string_view title, int width, int height) 
     win->swap_interval_mesa = reinterpret_cast<RT_PFNGLXSWAPINTERVALMESAPROC>(
         glXGetProcAddressARB(reinterpret_cast<const GLubyte*>("glXSwapIntervalMESA")));
 
+    // Optional runtime XInput2 multi-touch (dlopen libXi.so.6 — zero extra link dependencies).
+    int xi_op = -1, xi_ev = 0, xi_err = 0;
+    if (XQueryExtension(win->display, "XInputExtension", &xi_op, &xi_ev, &xi_err)) {
+        if (void* lib = dlopen("libXi.so.6", RTLD_LAZY)) {
+            auto qver = reinterpret_cast<RT_PFNXIQUERYVERSION>(dlsym(lib, "XIQueryVersion"));
+            auto sel = reinterpret_cast<RT_PFNXISELECTEVENTS>(dlsym(lib, "XISelectEvents"));
+            int maj = 2, min = 2;
+            if (qver && sel && qver(win->display, &maj, &min) == Success && (maj > 2 || (maj == 2 && min >= 2))) {
+                unsigned char mask_bits[XIMaskLen(XI_LASTEVENT)]{};
+                XISetMask(mask_bits, XI_TouchBegin);
+                XISetMask(mask_bits, XI_TouchUpdate);
+                XISetMask(mask_bits, XI_TouchEnd);
+                XIEventMask em{};
+                em.deviceid = XIAllMasterDevices;
+                em.mask_len = static_cast<int>(sizeof(mask_bits));
+                em.mask = mask_bits;
+                sel(win->display, win->window, &em, 1);
+                win->xi_lib = lib;
+                win->xi_opcode = xi_op;
+            } else {
+                dlclose(lib);
+            }
+        }
+    }
+
     platform_set_vsync(*win, true);
     return win;
 }
 
 void platform_destroy_window(PlatformWindow* win) noexcept {
     if (!win) return;
+    if (win->xi_lib) {
+        dlclose(win->xi_lib);
+        win->xi_lib = nullptr;
+    }
     if (win->display) {
         if (win->ctx) {
             glXMakeCurrent(win->display, None, nullptr);
@@ -244,6 +281,35 @@ bool platform_poll_events(PlatformWindow& win, InputState& input) {
         XNextEvent(win.display, &ev);
 
         switch (ev.type) {
+            case GenericEvent:
+                if (win.xi_opcode >= 0 && ev.xcookie.extension == win.xi_opcode &&
+                    XGetEventData(win.display, &ev.xcookie)) {
+                    const auto* de = static_cast<const XIDeviceEvent*>(ev.xcookie.data);
+                    if (de) {
+                        const uint32_t tid = static_cast<uint32_t>(de->detail);
+                        const float tx = static_cast<float>(de->event_x);
+                        const float ty = static_cast<float>(de->event_y);
+                        if (ev.xcookie.evtype == XI_TouchBegin) {
+                            win.touch_tracker.on_down(tid, tx, ty);
+                            if (win.touch_tracker.active_count() >= 2u && input.mouse_down(MouseButton::Left)) {
+                                input.set_mouse_button(MouseButton::Left, false);
+                            }
+                        } else if (ev.xcookie.evtype == XI_TouchUpdate) {
+                            const TouchGestureDelta gd = win.touch_tracker.on_move(tid, tx, ty);
+                            if (win.touch_tracker.active_count() >= 2u) {
+                                input.touch_pan_x += gd.pan_x;
+                                input.touch_pan_y += gd.pan_y;
+                                input.touch_pinch_px += gd.pinch_px;
+                                input.touch_rotate_rad += gd.rotate_rad;
+                            }
+                        } else if (ev.xcookie.evtype == XI_TouchEnd) {
+                            win.touch_tracker.on_up(tid);
+                        }
+                    }
+                    XFreeEventData(win.display, &ev.xcookie);
+                }
+                break;
+
             case ClientMessage:
                 if (static_cast<Atom>(ev.xclient.data.l[0]) == win.wm_delete) {
                     win.should_close = true;

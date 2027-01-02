@@ -7,6 +7,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.51.2] - 2027-01-02
+
+### Added
+- **Two-finger rotation speed dial across Web & C++ Desktop (`src/platform/touch_gesture.h`, `src/platform/{platform.h,platform_win32.cpp,platform_linux.cpp}`, `src/main.cpp`, `web/src/{controls.js,markup.html}`, `tests/test_cpu_tracer.cpp`):**
+  - Added a pure C++23 SSOT `TwoFingerTracker` (`src/platform/touch_gesture.h`, `#ifdef __wasm__ #error` guarded) and matching Web touch tracker (`web/src/controls.js`) that detect two-finger twist rotation (clockwise = faster, counter-clockwise = slower) with a `0.22 rad (~12.6°)` dead-zone, `28 px` minimum finger separation, smooth excess-beyond-deadzone engagement, and `±π` seam wrapping (`exp(rot * 0.85)`, `90° ≈ 3.8×`).
+  - While an official camera motion is playing, twisting adjusts `script_speed` without pausing or cancelling the motion (2-finger pan/pinch are skipped during playback so touch acts as a dedicated speed dial); during free-roam, twisting smoothly adjusts `move_speed`.
+  - Added zero-dependency native multi-touch capture on Windows (`WM_POINTERDOWN`/`UPDATE`/`UP`/`CAPTURECHANGED` via dynamic `GetPointerType` in `user32.dll`, passing 1-finger touches through to native mouse emulation) and Linux (optional runtime `dlopen("libXi.so.6")` XInput2 `XI_TouchBegin`/`Update`/`End` with zero new link flags), plus desktop 2-finger pan and uniform per-pixel exponential pinch zoom (`exp(-dDist * 0.0055)`).
+  - Added unit test `#37` (`two_finger_touch_gestures`) in `tests/test_cpu_tracer.cpp` covering dead-zone rejection, uniform pinch delta, `±π` seam crossing, smooth excess engagement, and reverse CCW twist.
+
 ## [0.51.1] - 2027-01-02
 
 ### Added

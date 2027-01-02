@@ -7,6 +7,7 @@
 
 #include "platform/platform.h"
 #include "platform/log.h"
+#include "platform/touch_gesture.h"
 
 #include <cstdio>
 #include <optional>
@@ -15,6 +16,17 @@
 #ifndef WM_MOUSEHWHEEL
 #define WM_MOUSEHWHEEL 0x020E
 #endif
+#ifndef WM_POINTERUPDATE
+#define WM_POINTERUPDATE 0x0245
+#define WM_POINTERDOWN 0x0246
+#define WM_POINTERUP 0x0247
+#define WM_POINTERCAPTURECHANGED 0x024C
+#endif
+#ifndef PT_TOUCH
+#define PT_TOUCH 2
+#endif
+
+typedef BOOL(WINAPI* RT_PFNGETPOINTERTYPE)(UINT32, UINT32*);
 
 // Manually defined WGL extension constants (avoids <GL/wglext.h> dependency)
 #ifndef WGL_DRAW_TO_WINDOW_ARB
@@ -49,6 +61,8 @@ struct PlatformWindow {
     float last_mouse_y = 0.0f;
     InputState* active_input = nullptr;
     PFNWGLSWAPINTERVALEXTPROC swap_interval = nullptr;
+    RT_PFNGETPOINTERTYPE get_pointer_type = nullptr;
+    TwoFingerTracker touch_tracker{};
 };
 
 void PlatformWindowDeleter::operator()(PlatformWindow* win) const noexcept {
@@ -263,6 +277,54 @@ static LRESULT CALLBACK win32_wndproc(HWND hwnd, UINT msg, WPARAM wparam, LPARAM
             }
             return 0;
 
+        case WM_POINTERDOWN:
+        case WM_POINTERUPDATE:
+        case WM_POINTERUP:
+        case WM_POINTERCAPTURECHANGED:
+            if (win && input && win->get_pointer_type) {
+                const UINT32 pid = static_cast<UINT32>(LOWORD(wparam));
+                UINT32 ptype = 0u;
+                const bool is_touch = (win->get_pointer_type(pid, &ptype) && ptype == PT_TOUCH);
+                if (is_touch || msg == WM_POINTERUP || msg == WM_POINTERCAPTURECHANGED) {
+                    POINT pt{
+                        static_cast<LONG>(static_cast<short>(LOWORD(lparam))),
+                        static_cast<LONG>(static_cast<short>(HIWORD(lparam))),
+                    };
+                    ScreenToClient(hwnd, &pt);
+                    const float px = static_cast<float>(pt.x);
+                    const float py = static_cast<float>(pt.y);
+                    const bool was_multi = win->touch_tracker.active_count() >= 2u;
+                    if (msg == WM_POINTERDOWN && is_touch) {
+                        win->touch_tracker.on_down(pid, px, py);
+                        if (win->touch_tracker.active_count() >= 2u) {
+                            if (input->mouse_down(MouseButton::Left)) {
+                                ReleaseCapture();
+                                input->set_mouse_button(MouseButton::Left, false);
+                            }
+                            return 0;
+                        }
+                    } else if (msg == WM_POINTERUPDATE && is_touch) {
+                        const TouchGestureDelta gd = win->touch_tracker.on_move(pid, px, py);
+                        if (win->touch_tracker.active_count() >= 2u) {
+                            input->touch_pan_x += gd.pan_x;
+                            input->touch_pan_y += gd.pan_y;
+                            input->touch_pinch_px += gd.pinch_px;
+                            input->touch_rotate_rad += gd.rotate_rad;
+                            return 0;
+                        }
+                    } else if (msg == WM_POINTERUP || msg == WM_POINTERCAPTURECHANGED) {
+                        win->touch_tracker.on_up(pid);
+                        if (was_multi) return 0;
+                    }
+                }
+            }
+            return DefWindowProcA(hwnd, msg, wparam, lparam);
+
+        case WM_KILLFOCUS:
+        case WM_CANCELMODE:
+            if (win) win->touch_tracker.clear();
+            return DefWindowProcA(hwnd, msg, wparam, lparam);
+
         case WM_CHAR:
             if (input && wparam >= 32 && wparam <= 126) {
                 input->typed_chars.push_back(static_cast<char>(wparam));
@@ -388,6 +450,10 @@ WindowPtr platform_create_window(std::string_view title, int width, int height) 
     }
 
     SetWindowLongPtrA(win->hwnd, GWLP_USERDATA, reinterpret_cast<LONG_PTR>(win.get()));
+    if (HMODULE user32 = GetModuleHandleA("user32.dll")) {
+        win->get_pointer_type = reinterpret_cast<RT_PFNGETPOINTERTYPE>(
+            GetProcAddress(user32, "GetPointerType"));
+    }
     win->hdc = GetDC(win->hwnd);
 
     constexpr int pf_attribs[] = {

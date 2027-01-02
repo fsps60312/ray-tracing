@@ -7,6 +7,7 @@
 #include "physics/vehicle_mesh.h"
 #include "platform/log.h"
 #include "platform/platform.h"
+#include "platform/touch_gesture.h"
 #include "scene/async_updater.h"
 #include "scene/camera_script.h"
 #include "scene/console_cmd.h"
@@ -885,6 +886,25 @@ int main(int argc, char** argv) {
             if (input.scroll_x != 0.0f) {
                 scene.camera.pan(-input.scroll_x * 28.0f, 0.0f);
                 cam_changed = true;
+            }
+            // Two-finger touchscreen pan + uniform pinch + twist speed dial (matches Web controls.js).
+            if (!drive_mode && !cmd_open && !(camera_script && script_playing)) {
+                if (input.touch_pan_x != 0.0f || input.touch_pan_y != 0.0f) {
+                    scene.camera.pan(input.touch_pan_x, input.touch_pan_y);
+                    cam_changed = true;
+                }
+                if (input.touch_pinch_px != 0.0f) {
+                    scene.camera.zoom(input.touch_pinch_px * (kTwoFingerPinchExpGain / 0.12f));
+                    cam_changed = true;
+                }
+            }
+            if (!cmd_open && std::fabs(input.touch_rotate_rad) > 1e-4f) {
+                const float fac = std::exp(input.touch_rotate_rad * kTwoFingerTwistSpeedGain);
+                if (camera_script && script_playing) {
+                    script_speed = adjust_script_speed(script_speed * fac);
+                } else {
+                    move_speed = clampf(move_speed * fac, 0.02f, 50.0f);
+                }
             }
         }
 
