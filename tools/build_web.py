@@ -30,6 +30,8 @@ VERSION_FILE = ROOT / "VERSION"
 PRESET_HEADER = ROOT / "src" / "scene" / "preset_scenes.h"
 CRYSTAL_SCENE = ROOT / "assets" / "scenes" / "crystal_shrine.scene"
 TAIPEI_SCENE = ROOT / "assets" / "scenes" / "taipei_city.scene"
+TAIPEI_VIEWS_FILE = ROOT / "assets" / "scenes" / "taipei_views.json"
+OFFICIAL_MOTIONS_FILE = ROOT / "assets" / "scenes" / "official_motions.json"
 TAIPEI_DEM_PREVIEW = ROOT / "assets" / "taipei" / "dem_preview.json"
 WASM_CORE_FILE = ROOT / "build" / "rt_core.wasm"
 WEB_SRC = ROOT / "web" / "src"
@@ -153,7 +155,63 @@ def parse_scene_manifest(text: str) -> dict:
     return {"cam": cam, "sky": sky, "roughness": roughness, "sun": sun, "haze": haze, "sun_direct": sun_direct, "spheres": spheres}
 
 
-def build_injected_js(version: str) -> str:
+def validate_official_catalogs() -> list[dict[str, str]]:
+    """Build-time SSOT architectural guard for taipei_views.json & official_motions.json."""
+    known_presets = {"", "showcase", "cornell_orbs", "crystal_shrine", "taipei_city"}
+    if not TAIPEI_VIEWS_FILE.is_file():
+        raise FileNotFoundError(f"Missing SSOT views catalog: {TAIPEI_VIEWS_FILE}")
+    views_doc = json.loads(TAIPEI_VIEWS_FILE.read_text(encoding="utf-8"))
+    raw_views = views_doc.get("views")
+    if not isinstance(raw_views, list) or not raw_views:
+        raise ValueError(f"{TAIPEI_VIEWS_FILE} must contain a non-empty 'views' array")
+    seen_view_ids: set[str] = set()
+    for v in raw_views:
+        vid = str(v.get("id", "")).strip() if isinstance(v, dict) else ""
+        cam = v.get("camera") if isinstance(v, dict) else None
+        if not vid or not isinstance(cam, dict):
+            raise ValueError(f"Invalid view entry in {TAIPEI_VIEWS_FILE}: {v!r}")
+        vid_lc = vid.lower()
+        if vid_lc in seen_view_ids:
+            raise ValueError(f"Duplicate view id {vid!r} in {TAIPEI_VIEWS_FILE}")
+        seen_view_ids.add(vid_lc)
+        mode = str(cam.get("mode", "orbit")).strip()
+        if mode not in ("orbit", "look_at"):
+            raise ValueError(f"Unsupported camera.mode {mode!r} for view {vid!r} in {TAIPEI_VIEWS_FILE}")
+
+    if not OFFICIAL_MOTIONS_FILE.is_file():
+        raise FileNotFoundError(f"Missing SSOT motion manifest: {OFFICIAL_MOTIONS_FILE}")
+    motions_doc = json.loads(OFFICIAL_MOTIONS_FILE.read_text(encoding="utf-8"))
+    raw_motions = motions_doc.get("motions")
+    if not isinstance(raw_motions, list) or not raw_motions:
+        raise ValueError(f"{OFFICIAL_MOTIONS_FILE} must contain a non-empty 'motions' array")
+    official_motions: list[dict[str, str]] = []
+    seen_motion_ids: set[str] = set()
+    for m in raw_motions:
+        if not isinstance(m, dict):
+            raise ValueError(f"Invalid motion entry in {OFFICIAL_MOTIONS_FILE}: {m!r}")
+        mid = str(m.get("id", "")).strip()
+        mtitle = str(m.get("title", "")).strip()
+        mfile = str(m.get("file", "")).strip()
+        mpreset = str(m.get("preset", "")).strip()
+        if not mid or not mtitle or not mfile:
+            raise ValueError(f"Invalid motion entry in {OFFICIAL_MOTIONS_FILE}: {m!r}")
+        if "/" in mfile or "\\" in mfile or ".." in mfile:
+            raise ValueError(f"Unsafe motion filename {mfile!r} in {OFFICIAL_MOTIONS_FILE}")
+        if mpreset not in known_presets:
+            raise ValueError(f"Unknown preset {mpreset!r} for motion {mid!r} in {OFFICIAL_MOTIONS_FILE}")
+        mid_lc = mid.lower()
+        if mid_lc in seen_motion_ids:
+            raise ValueError(f"Duplicate motion id {mid!r} in {OFFICIAL_MOTIONS_FILE}")
+        seen_motion_ids.add(mid_lc)
+        script_file = OFFICIAL_MOTIONS_FILE.parent / mfile
+        if not script_file.is_file():
+            raise FileNotFoundError(f"Official motion {mid!r} references missing script: {script_file}")
+        official_motions.append({"id": mid, "title": mtitle, "file": mfile, "preset": mpreset})
+    print(f"[build_web] Official catalog check OK ({len(seen_view_ids)} views, {len(official_motions)} motions)")
+    return official_motions
+
+
+def build_injected_js(version: str, official_motions: list[dict[str, str]]) -> str:
     preset_src = PRESET_HEADER.read_text(encoding="utf-8")
     crystal_src = CRYSTAL_SCENE.read_text(encoding="utf-8")
     taipei_src = TAIPEI_SCENE.read_text(encoding="utf-8") if TAIPEI_SCENE.exists() else ""
@@ -183,6 +241,7 @@ def build_injected_js(version: str) -> str:
         },
     }
     lines.append(f"  const PRESET_DATA = {json.dumps(presets, separators=(',', ':'))};")
+    lines.append(f"  const OFFICIAL_MOTIONS = {json.dumps(official_motions, separators=(',', ':'))};")
     dem_json = TAIPEI_DEM_PREVIEW.read_text(encoding="utf-8") if TAIPEI_DEM_PREVIEW.exists() else "null"
     lines.append(f"  const TAIPEI_DEM_GRID = {dem_json};")
     if not WASM_CORE_FILE.exists():
@@ -296,13 +355,15 @@ def build_web() -> int:
     validate_wgsl_and_zero_cdn()
 
     markup_tpl = (WEB_SRC / "markup.html").read_text(encoding="utf-8").replace("{{VERSION}}", version)
-    js_parts = [build_injected_js(version)]
-    for name in JS_ORDER:
-        js_parts.append(f"  // --- {name} ---\n" + (WEB_SRC / name).read_text(encoding="utf-8"))
-    js_body = '(() => {\n  "use strict";\n' + "\n".join(js_parts) + "})();\n"
+    official_motions = validate_official_catalogs()
+    injected_standalone = build_injected_js(version, official_motions)
+    injected_embed = re.sub(r"const OFFICIAL_MOTIONS = \[.*?\];", "const OFFICIAL_MOTIONS = [];", injected_standalone, count=1)
+    common_js_parts = [f"  // --- {name} ---\n" + (WEB_SRC / name).read_text(encoding="utf-8") for name in JS_ORDER]
+    js_body = '(() => {\n  "use strict";\n' + "\n".join([injected_standalone] + common_js_parts) + "})();\n"
+    js_body_embed = '(() => {\n  "use strict";\n' + "\n".join([injected_embed] + common_js_parts) + "})();\n"
 
     embed_standalone = f"<style>\n{css}</style>\n\n{markup_tpl.replace('{{MODE}}', 'standalone')}\n<script>\n{js_body}</script>\n"
-    embed_blogspot = f"<style>\n{css}</style>\n\n{markup_tpl.replace('{{MODE}}', 'embed')}\n<script>\n{js_body}</script>\n"
+    embed_blogspot = f"<style>\n{css}</style>\n\n{markup_tpl.replace('{{MODE}}', 'embed')}\n<script>\n{js_body_embed}</script>\n"
 
     if f'data-rt-version="{version}"' not in embed_standalone:
         print(f'[build_web] ERROR: embed missing data-rt-version="{version}"', file=sys.stderr)

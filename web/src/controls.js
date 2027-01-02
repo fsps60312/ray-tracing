@@ -1,5 +1,52 @@
   // Controls binding + multi-device navigation (mouse / keyboard / touch / touchpad)
   sceneSel.addEventListener("change", () => loadScene(sceneSel.value));
+  async function jumpOfficialViewById(vid) {
+    if (!vid) return;
+    try {
+      await rtGotoCamera(vid);
+      const opt = officialViewSel && officialViewSel.selectedOptions && officialViewSel.selectedOptions[0];
+      showToast(`Angle: ${opt ? opt.textContent : vid}`);
+    } catch (err) {
+      console.warn("[official-view] jump failed:", err);
+      showToast(`Angle error: ${err.message || err}`);
+    }
+  }
+  function stepOfficialView(delta) {
+    if (!officialViewSel) return;
+    const opts = Array.from(officialViewSel.options).filter((o) => o.value);
+    if (opts.length === 0) return;
+    const curIdx = opts.findIndex((o) => o.value === officialViewSel.value);
+    const nextIdx = curIdx < 0
+      ? (delta >= 0 ? 0 : opts.length - 1)
+      : (curIdx + delta + opts.length) % opts.length;
+    officialViewSel.value = opts[nextIdx].value;
+    jumpOfficialViewById(officialViewSel.value);
+  }
+  if (officialViewSel) {
+    officialViewSel.addEventListener("change", () => {
+      if (officialViewSel.value) jumpOfficialViewById(officialViewSel.value);
+    });
+  }
+  if (officialViewPrevBtn) officialViewPrevBtn.addEventListener("click", () => stepOfficialView(-1));
+  if (officialViewNextBtn) officialViewNextBtn.addEventListener("click", () => stepOfficialView(1));
+
+  async function playSelectedOfficialMotion(mid) {
+    const target = mid || (officialMotionSel && officialMotionSel.value) || "__builtin__";
+    try {
+      await rtPlayOfficialMotion(target);
+    } catch (err) {
+      console.warn("[official-motion] play failed:", err);
+      showToast(`Motion error: ${err.message || err}`);
+    }
+  }
+  if (officialMotionSel) {
+    officialMotionSel.addEventListener("change", () => {
+      if (officialMotionSel.value) playSelectedOfficialMotion(officialMotionSel.value);
+    });
+  }
+  if (officialMotionPlayBtn) {
+    officialMotionPlayBtn.addEventListener("click", () => playSelectedOfficialMotion(""));
+  }
   function exportCameraJson() {
     const json = buildCameraSnapshotJson();
     const now = new Date();
@@ -62,7 +109,7 @@
       const msg = await rtRunCommand(val);
       setCmdHint(msg || "OK", false);
       showToast(msg || "OK");
-      const keepOpen = /^(help|\?|copy)$/i.test(val.split(/\s+/)[0]);
+      const keepOpen = /^(help|\?|copy|views|motions|tours)$/i.test(val.split(/\s+/)[0]);
       if (fromInput && !keepOpen) {
         cmdInputEl.value = "";
         closeCmdBar();
@@ -192,7 +239,13 @@
   btnLoad.addEventListener("click", () => fileInput.click());
   function toggleTour() {
     if (!state.scriptPlaying) {
-      if (!state.cameraScript) state.cameraScript = buildBuiltinTourForScene(state.sceneId);
+      if (!state.cameraScript) {
+        if (officialMotionSel && officialMotionSel.value && officialMotionSel.value !== "__builtin__") {
+          playSelectedOfficialMotion(officialMotionSel.value);
+          return;
+        }
+        state.cameraScript = buildBuiltinTourForScene(state.sceneId);
+      }
       if (!state.cameraScript.loop && state.scriptTime >= state.cameraScript.duration - 1e-4) state.scriptTime = 0;
       state.scriptPlaying = true;
     } else {

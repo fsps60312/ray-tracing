@@ -598,6 +598,166 @@ int main(int argc, char** argv) {
     std::vector<std::string> cmd_history;
     int cmd_hist_idx = -1;
     double last_export_time = -10.0;
+
+    // Load SSOT Official Camera Angles (assets/scenes/taipei_views.json) & Motions (assets/scenes/official_motions.json)
+    const auto resolve_asset_file = [](std::string_view rel) -> std::string {
+        const std::array<std::string, 3> candidates = {{
+            std::string(rel),
+            "../" + std::string(rel),
+            "../../" + std::string(rel),
+        }};
+        for (const auto& c : candidates) {
+            if (std::filesystem::exists(c)) return c;
+        }
+        return {};
+    };
+    std::vector<OfficialCameraView> official_views;
+    std::vector<OfficialCameraMotion> official_motions;
+    if (const std::string p = resolve_asset_file("assets/scenes/taipei_views.json"); !p.empty()) {
+        std::string err;
+        if (!load_camera_views_file(p, "taipei_city", official_views, &err)) {
+            rt::log_fmt(rt::LogLevel::Warn, "camera", "Skipped official views '%s': %s", p.c_str(), err.c_str());
+        }
+    }
+    if (const std::string p = resolve_asset_file("assets/scenes/official_motions.json"); !p.empty()) {
+        std::string err;
+        if (!load_official_motions_file(p, official_motions, &err)) {
+            rt::log_fmt(rt::LogLevel::Warn, "camera", "Skipped official motions '%s': %s", p.c_str(), err.c_str());
+        }
+    }
+    bool show_official_panel = !official_views.empty() || !official_motions.empty();
+    size_t official_view_page = 0u;
+    int active_official_view = -1;
+    int active_official_motion = -1;
+
+    const auto ensure_scene_for_target = [&](std::string_view target_preset,
+                                             std::string_view pref_file,
+                                             std::string_view fb_file) {
+        const bool want_taipei = (target_preset == "taipei_city") ||
+                                 (pref_file.find("taipei_city") != std::string_view::npos) ||
+                                 (fb_file.find("taipei_city") != std::string_view::npos);
+        const bool is_taipei_now = (scene.ground_mat_index >= 0) ||
+                                   (!custom_scene_path.empty() && custom_scene_path.find("taipei_city") != std::string::npos);
+        if (want_taipei) {
+            if (is_taipei_now) return;
+            async_updater.invalidate();
+            std::string chosen;
+            const std::array<std::string_view, 5> try_paths = {{
+                pref_file, fb_file,
+                "assets/taipei/taipei_city.rtp",
+                "build/taipei/taipei_city.rtp",
+                "assets/taipei/taipei_city.rtb",
+            }};
+            for (std::string_view cand : try_paths) {
+                if (cand.empty()) continue;
+                const std::string rp = resolve_asset_file(cand);
+                if (!rp.empty()) { chosen = rp; break; }
+            }
+            if (!chosen.empty()) {
+                std::string err;
+                if (auto loaded = load_scene_from_file(chosen, &err)) {
+                    custom_scene_path = chosen;
+                    scene = std::move(*loaded);
+                    sign_cache.reset();
+                    sign_assigned_for_scene = false;
+                    pending_budget_rebuild = false;
+                    return;
+                }
+            }
+        }
+        if (!target_preset.empty()) {
+            for (size_t i = 0u; i < presets.size(); ++i) {
+                if (presets[i].id == target_preset) {
+                    if (!custom_scene_path.empty() || preset_idx != i) {
+                        async_updater.invalidate();
+                        custom_scene_path.clear();
+                        preset_idx = i;
+                        scene = presets[preset_idx].build();
+                        sign_cache.reset();
+                        sign_assigned_for_scene = false;
+                        pending_budget_rebuild = false;
+                    }
+                    return;
+                }
+            }
+        }
+    };
+
+    const auto jump_to_official_view = [&](size_t idx) {
+        if (idx >= official_views.size()) return;
+        const OfficialCameraView& v = official_views[idx];
+        if (drive_mode) exit_drive();
+        script_playing = false;
+        ensure_scene_for_target(v.preset, "", "");
+        scene.camera = v.camera;
+        if (v.has_lighting) {
+            if (v.has_sun) scene.sun_dir = v.sun;
+            if (v.has_sky) scene.sky_intensity = v.sky;
+            if (v.has_sun_direct) scene.sun_direct = v.sun_direct;
+            if (v.has_haze) scene.haze_density = v.haze;
+            if (v.has_exposure) settings.exposure = v.exposure;
+        }
+        if (v.bounces > 0) {
+            settings.max_bounces = std::clamp(v.bounces, 1, 12);
+        }
+        if (scene.blueprint) {
+            (void)scene.rebuild_adaptive_lod(scene.tri_budget);
+        }
+        if (scene.ground_mat_index >= 0 && !scene.ground_rtg_bytes.empty()) {
+            (void)scene.update_ground_detail(2048);
+        }
+        active_official_view = static_cast<int>(idx);
+        active_official_motion = -1;
+        last_cam_move_time = -1.0;
+        last_export_msg = "Angle: " + v.title;
+        last_export_time = platform_get_time();
+        reset_all_accum();
+    };
+
+    const auto play_official_motion = [&](size_t idx) {
+        if (idx >= official_motions.size()) return;
+        const OfficialCameraMotion& m = official_motions[idx];
+        const std::string spath = resolve_asset_file("assets/scenes/" + m.file);
+        if (spath.empty()) {
+            last_export_msg = "Missing motion: " + m.file;
+            last_export_time = platform_get_time();
+            return;
+        }
+        std::string err;
+        auto loaded_script = load_camera_script_file(spath, &err);
+        if (!loaded_script) {
+            rt::log_fmt(rt::LogLevel::Error, "camera", "Failed to load motion '%s': %s", spath.c_str(), err.c_str());
+            last_export_msg = "Motion error: " + m.id;
+            last_export_time = platform_get_time();
+            return;
+        }
+        if (drive_mode) exit_drive();
+        const std::string_view eff_preset = !loaded_script->preset.empty()
+                                                ? std::string_view(loaded_script->preset)
+                                                : std::string_view(m.preset);
+        ensure_scene_for_target(eff_preset, loaded_script->scene_file, loaded_script->fallback_scene_file);
+        camera_script = std::move(*loaded_script);
+        script_time = 0.0f;
+        script_loop = camera_script->loop;
+        script_playing = true;
+        if (camera_script->bounces > 0) {
+            settings.max_bounces = std::clamp(camera_script->bounces, 1, 12);
+        }
+        scene.tri_budget = camera_script->tri_budget;
+        camera_script->apply_to(scene, settings.exposure, 0.0f);
+        if (scene.blueprint) {
+            (void)scene.rebuild_adaptive_lod(scene.tri_budget);
+        }
+        if (scene.ground_mat_index >= 0 && !scene.ground_rtg_bytes.empty()) {
+            (void)scene.update_ground_detail(2048);
+        }
+        active_official_motion = static_cast<int>(idx);
+        active_official_view = -1;
+        last_cam_move_time = platform_get_time();
+        last_export_msg = "Motion: " + m.title;
+        last_export_time = platform_get_time();
+        reset_all_accum();
+    };
     const auto export_camera_json = [&]() {
         const std::time_t tt = std::time(nullptr);
         std::tm tm_buf{};
@@ -779,10 +939,17 @@ int main(int argc, char** argv) {
                         .exposure = &settings.exposure,
                         .move_speed = &move_speed,
                         .max_bounces = &settings.max_bounces,
+                        .official_views = &official_views,
+                        .official_motions = &official_motions,
                     };
                     const ConsoleCommandResult cr = execute_console_command(cmd_buf, cctx);
                     cmd_status = cr.message;
                     cmd_status_until = now + 4.5;
+                    if (cr.jump_view_index >= 0) {
+                        jump_to_official_view(static_cast<size_t>(cr.jump_view_index));
+                    } else if (cr.play_motion_index >= 0) {
+                        play_official_motion(static_cast<size_t>(cr.play_motion_index));
+                    }
                     if (cr.toggle_drive) {
                         if (!drive_mode) enter_drive();
                         else exit_drive();
@@ -824,7 +991,8 @@ int main(int argc, char** argv) {
                     for (char& ch : cmd_lc) {
                         if (ch >= 'A' && ch <= 'Z') ch = static_cast<char>(ch + ('a' - 'A'));
                     }
-                    const bool keep_open = !cr.ok || cmd_lc == "help" || cmd_lc == "?";
+                    const bool keep_open = !cr.ok || cmd_lc == "help" || cmd_lc == "?" ||
+                                           cmd_lc == "views" || cmd_lc == "motions" || cmd_lc == "tours";
                     cmd_hist_idx = -1;
                     if (!keep_open) {
                         cmd_buf.clear();
@@ -1171,7 +1339,9 @@ int main(int argc, char** argv) {
                       "Ray Tracer v%.*s",
                       static_cast<int>(kVersionString.size()), kVersionString.data());
         const bool show_export_msg = !last_export_msg.empty() && (now - last_export_time) < 4.0;
+        const bool has_official_catalog = !official_views.empty() || !official_motions.empty();
         const float panel_h = (camera_script.has_value() ? 1038.0f : 894.0f)
+                            + (has_official_catalog ? 30.0f : 0.0f)
                             + (show_export_msg ? 20.0f : 0.0f)
                             + (drive_mode ? 28.0f : 0.0f);
         ui_begin_panel(ui, panel_title.data(), 16.0f, 16.0f, 320.0f, panel_h);
@@ -1242,8 +1412,13 @@ int main(int argc, char** argv) {
             sign_cache.reset();
             sign_assigned_for_scene = false;
             pending_budget_rebuild = false;
+            active_official_view = -1;
+            active_official_motion = -1;
             last_cam_move_time = -1.0;
             reset_all_accum();
+        }
+        if (has_official_catalog && ui_button(ui, show_official_panel ? "Hide Angles & Motions" : "Official Angles & Motions")) {
+            show_official_panel = !show_official_panel;
         }
         if (ui_button(ui, settings.mode == TracerMode::GPU ? "Switch to CPU Debug" : "Switch to GPU Compute")) {
             settings.mode = (settings.mode == TracerMode::GPU) ? TracerMode::CPU : TracerMode::GPU;
@@ -1318,6 +1493,8 @@ int main(int argc, char** argv) {
             sign_cache.reset();
             sign_assigned_for_scene = false;
             pending_budget_rebuild = false;
+            active_official_view = -1;
+            active_official_motion = -1;
             last_cam_move_time = -1.0;
             reset_all_accum();
         }
@@ -1378,6 +1555,104 @@ int main(int argc, char** argv) {
         }
 
         ui_end_panel(ui);
+        if (show_official_panel && has_official_catalog) {
+            constexpr size_t kViewsPerPage = 6u;
+            const size_t total_views = official_views.size();
+            const size_t total_pages = (total_views + kViewsPerPage - 1u) / kViewsPerPage;
+            if (total_pages > 0u && official_view_page >= total_pages) {
+                official_view_page = total_pages - 1u;
+            }
+            const size_t page_start = official_view_page * kViewsPerPage;
+            const size_t page_end = std::min(total_views, page_start + kViewsPerPage);
+            const size_t shown_views = (page_end > page_start) ? (page_end - page_start) : 0u;
+            const float cat_w = 336.0f;
+            const float cat_h = 46.0f
+                              + (total_views > 0u ? (54.0f + static_cast<float>(shown_views) * 30.0f) : 0.0f)
+                              + (!official_motions.empty() ? (28.0f + static_cast<float>(official_motions.size()) * 30.0f) : 0.0f)
+                              + 34.0f;
+            const float cat_x = std::max(348.0f, static_cast<float>(input.fb_width) - cat_w - 16.0f);
+            ui_begin_panel(ui, "Official Angles & Motions", cat_x, 16.0f, cat_w, cat_h);
+
+            const auto fit_btn_label = [](std::string_view prefix, std::string_view s, std::string_view fallback_id) -> std::string {
+                auto append_clean = [](std::string& dst, std::string_view src) {
+                    for (size_t i = 0u; i < src.size(); ) {
+                        const unsigned char c = static_cast<unsigned char>(src[i]);
+                        if (c < 0x80u) {
+                            dst.push_back((c >= 32u && c < 127u) ? static_cast<char>(c) : ' ');
+                            ++i;
+                        } else if (c == 0xE2u && i + 2u < src.size() &&
+                                   static_cast<unsigned char>(src[i + 1u]) == 0x80u &&
+                                   (static_cast<unsigned char>(src[i + 2u]) == 0x93u ||
+                                    static_cast<unsigned char>(src[i + 2u]) == 0x94u)) {
+                            dst.push_back('-');
+                            i += 3u;
+                        } else {
+                            size_t step = 1u;
+                            if ((c & 0xE0u) == 0xC0u) step = 2u;
+                            else if ((c & 0xF0u) == 0xE0u) step = 3u;
+                            else if ((c & 0xF8u) == 0xF0u) step = 4u;
+                            i += std::min(step, src.size() - i);
+                        }
+                    }
+                };
+                std::string body;
+                body.reserve(s.size());
+                append_clean(body, s);
+                const bool has_visible = std::any_of(body.begin(), body.end(), [](char ch) { return ch != ' '; });
+                if (!has_visible) {
+                    body.clear();
+                    append_clean(body, fallback_id);
+                }
+                std::string out(prefix);
+                out += body;
+                constexpr size_t kMaxChars = 25u;
+                if (out.size() > kMaxChars) {
+                    out.resize(kMaxChars - 2u);
+                    out += "..";
+                }
+                return out;
+            };
+
+            if (total_views > 0u) {
+                ui_labelf(ui, "Angles %zu-%zu / %zu", page_start + 1u, page_end, total_views);
+                const UiButtonPairResult nav = ui_button_pair(ui, "< Prev", "Next >");
+                if (nav.left && total_pages > 1u) {
+                    official_view_page = (official_view_page + total_pages - 1u) % total_pages;
+                }
+                if (nav.right && total_pages > 1u) {
+                    official_view_page = (official_view_page + 1u) % total_pages;
+                }
+                for (size_t vi = page_start; vi < page_end; ++vi) {
+                    char pfx[16];
+                    std::snprintf(pfx, sizeof(pfx), "%s%zu. ",
+                                  (active_official_view == static_cast<int>(vi)) ? "*" : "",
+                                  vi + 1u);
+                    const std::string lbl = fit_btn_label(pfx, official_views[vi].title, official_views[vi].id);
+                    if (ui_button(ui, lbl)) {
+                        jump_to_official_view(vi);
+                    }
+                }
+            }
+            if (!official_motions.empty()) {
+                ui_spacer(ui, 6.0f);
+                ui_labelf(ui, "Official Motions (%zu)", official_motions.size());
+                for (size_t mi = 0u; mi < official_motions.size(); ++mi) {
+                    char pfx[16];
+                    std::snprintf(pfx, sizeof(pfx), "%s%zu. ",
+                                  (active_official_motion == static_cast<int>(mi) && script_playing) ? ">" : "",
+                                  mi + 1u);
+                    const std::string lbl = fit_btn_label(pfx, official_motions[mi].title, official_motions[mi].id);
+                    if (ui_button(ui, lbl)) {
+                        play_official_motion(mi);
+                    }
+                }
+            }
+            ui_spacer(ui, 4.0f);
+            if (ui_button(ui, "Hide Panel")) {
+                show_official_panel = false;
+            }
+            ui_end_panel(ui);
+        }
         if (drive_mode) {
             const float hw = 380.0f;
             const float hh = 96.0f;
@@ -1519,18 +1794,23 @@ int main(int argc, char** argv) {
             }
         }
         if (cmd_open || (!cmd_status.empty() && now < cmd_status_until)) {
-            const float bw = std::min(760.0f, static_cast<float>(input.fb_width) - 380.0f);
-            const float bx = std::max(352.0f, (static_cast<float>(input.fb_width) - bw) * 0.5f);
+            const float right_limit = (show_official_panel && has_official_catalog)
+                                          ? (static_cast<float>(input.fb_width) - 364.0f)
+                                          : (static_cast<float>(input.fb_width) - 24.0f);
+            const float avail_w = std::max(280.0f, right_limit - 352.0f);
+            const float bw = std::min(760.0f, avail_w);
+            const float bx = 352.0f + std::max(0.0f, (avail_w - bw) * 0.5f);
             const float by = 18.0f;
             if (cmd_open) {
                 ui_draw_rect(ui, bx, by, bw, 58.0f, 0.04f, 0.06f, 0.11f, 0.92f);
                 ui_draw_rect(ui, bx, by, bw, 2.0f, 0.22f, 0.74f, 0.97f, 0.90f);
                 const bool blink = (static_cast<int>(now * 2.0) & 1) == 0;
                 const std::string line = std::string("> ") + cmd_buf + (blink ? "_" : "");
-                const std::string_view shown = (line.size() > 78u) ? std::string_view(line).substr(line.size() - 78u) : std::string_view(line);
+                const size_t max_chars = static_cast<size_t>(std::max(20.0f, (bw - 24.0f) / (8.0f * 1.45f)));
+                const std::string_view shown = (line.size() > max_chars) ? std::string_view(line).substr(line.size() - max_chars) : std::string_view(line);
                 ui_draw_text(ui, shown, bx + 12.0f, by + 11.0f, 1.45f, 0.94f, 0.97f, 1.0f);
-                ui_draw_text(ui, "Ctrl+V paste | --cam ... | tp x [y] z | gps lat lon | fov | sky | help (Esc)",
-                             bx + 12.0f, by + 35.0f, 1.15f, 0.62f, 0.72f, 0.84f);
+                ui_draw_text(ui, "Ctrl+V | view <id> | motion <id> | --cam | tp | gps | help",
+                             bx + 12.0f, by + 35.0f, 1.10f, 0.62f, 0.72f, 0.84f);
             }
             if (!cmd_status.empty() && now < cmd_status_until) {
                 const float ty = cmd_open ? (by + 64.0f) : by;

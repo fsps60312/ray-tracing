@@ -31,10 +31,13 @@
     const h = ex.rt_script_parse(s.ptr, s.len);
     if (s.ptr) ex.rt_free(s.ptr);
     if (!h) throw new Error(rtWasmLastErr(ex));
+    const parsedPreset = rtWasmReadStr(ex, ex.rt_script_preset_ptr(h), ex.rt_script_preset_len(h)) || "";
+    const fallbackPreset = (!parsedPreset && /taipei_city\.(rtp|rtb|scene)/i.test(text)) ? "taipei_city" : "";
     return {
       handle: h,
       name: rtWasmReadStr(ex, ex.rt_script_name_ptr(h), ex.rt_script_name_len(h)) || "Camera Tour",
-      preset: rtWasmReadStr(ex, ex.rt_script_preset_ptr(h), ex.rt_script_preset_len(h)) || "",
+      preset: parsedPreset,
+      fallbackPreset,
       bounces: ex.rt_script_bounces(h),
       loop: ex.rt_script_loop(h) !== 0,
       duration: ex.rt_script_duration(h),
@@ -166,21 +169,41 @@
 
   let rtGalleryViewCatalog = null;
   let rtGalleryViewCatalogPromise = null;
+  const rtGalleryViewGroups = { official: [], presets: [], verify: [] };
+  const rtMotionJsonCache = new Map();
+
+  function rtGetOfficialMotions() {
+    const list = (typeof OFFICIAL_MOTIONS !== "undefined" && Array.isArray(OFFICIAL_MOTIONS)) ? OFFICIAL_MOTIONS : [];
+    return canFetchAssets ? list : [];
+  }
 
   async function loadGalleryViewCatalog() {
     if (rtGalleryViewCatalog) return rtGalleryViewCatalog;
     if (rtGalleryViewCatalogPromise) return rtGalleryViewCatalogPromise;
     rtGalleryViewCatalogPromise = (async () => {
       const map = new Map();
+      rtGalleryViewGroups.official.length = 0;
+      rtGalleryViewGroups.presets.length = 0;
+      rtGalleryViewGroups.verify.length = 0;
       // Always register built-in presets even offline / without fetch.
       const presets = (typeof PRESET_DATA !== "undefined" && PRESET_DATA) ? PRESET_DATA : {};
-      for (const pid of ["showcase", "cornell_orbs", "crystal_shrine"]) {
+      const presetTitles = {
+        showcase: "Studio Spheres",
+        cornell_orbs: "Prism Atrium",
+        crystal_shrine: "Crystal Shrine (OBJ/BVH)",
+        taipei_city: "Taipei City (12 Districts)"
+      };
+      const presetIds = canFetchAssets
+        ? ["showcase", "cornell_orbs", "crystal_shrine"]
+        : ["showcase", "cornell_orbs", "crystal_shrine", "taipei_city"];
+      for (const pid of presetIds) {
         const pd = presets[pid];
         if (!pd || !pd.cam) continue;
-        map.set(pid, {
+        const entry = {
           id: pid,
-          name: pd.name || pid,
+          name: pd.name || presetTitles[pid] || pid,
           preset: pid,
+          source: "presets",
           camera: {
             mode: "orbit",
             target: pd.cam.target.slice(),
@@ -196,51 +219,162 @@
             haze: pd.haze != null ? pd.haze : 0.0,
             exposure: pd.exposure != null ? pd.exposure : 1.0
           }
-        });
+        };
+        map.set(pid, entry);
+        map.set(pid.toLowerCase(), entry);
+        rtGalleryViewGroups.presets.push(entry);
       }
       if (canFetchAssets) {
         const scenesBase = resolveRepoAssetsBase() + "scenes/";
-        const files = ["taipei_views.json", "taipei_verify_views.json"];
-        await Promise.all(files.map(async (fn) => {
+        const sources = [
+          { fn: "taipei_views.json", bucket: "official" },
+          { fn: "taipei_verify_views.json", bucket: "verify" }
+        ];
+        const fetched = await Promise.all(sources.map(async (src) => {
           try {
-            const resp = await fetch(scenesBase + fn);
-            if (!resp.ok) return;
-            const data = await resp.json();
-            const defs = data.defaults || {};
-            const presetsL = data.lighting_presets || {};
-            const views = Array.isArray(data.views) ? data.views : [];
-            for (const v of views) {
-              if (!v || !v.id || !v.camera) continue;
-              const lp = v.lighting ? (presetsL[v.lighting] || {}) : {};
-              const sun = v.sun || lp.sun || defs.sun || null;
-              const sky = v.sky != null ? v.sky : (lp.sky != null ? lp.sky : defs.sky);
-              const sunDirect = v.sun_direct != null ? v.sun_direct : (lp.sun_direct != null ? lp.sun_direct : defs.sun_direct);
-              const haze = v.haze != null ? v.haze : (lp.haze != null ? lp.haze : defs.haze);
-              const exposure = v.exposure != null ? v.exposure : (lp.exposure != null ? lp.exposure : defs.exposure);
-              const hasLight = !!(sun || sky != null || sunDirect != null || haze != null || exposure != null);
-              map.set(v.id, {
-                id: v.id,
-                name: v.title || v.id,
-                preset: "taipei_city",
-                camera: v.camera,
-                lighting: hasLight ? {
-                  sun: sun ? sun.slice() : state.sunDir.slice(),
-                  sky: sky != null ? sky : state.sky,
-                  sun_direct: sunDirect != null ? sunDirect : state.sunDirect,
-                  haze: haze != null ? haze : state.haze,
-                  exposure: exposure != null ? exposure : state.exposure
-                } : null
-              });
-            }
+            const resp = await fetch(scenesBase + src.fn);
+            if (!resp.ok) return { bucket: src.bucket, data: null };
+            return { bucket: src.bucket, data: await resp.json() };
           } catch (err) {
-            console.warn("[goto] catalog fetch skipped:", fn, err);
+            console.warn("[goto] catalog fetch skipped:", src.fn, err);
+            return { bucket: src.bucket, data: null };
           }
         }));
+        for (const item of fetched) {
+          const data = item.data;
+          if (!data) continue;
+          const defs = data.defaults || {};
+          const presetsL = data.lighting_presets || {};
+          const views = Array.isArray(data.views) ? data.views : [];
+          for (const v of views) {
+            if (!v || !v.id || !v.camera) continue;
+            const lp = v.lighting ? (presetsL[v.lighting] || {}) : {};
+            const sun = v.sun || lp.sun || defs.sun || null;
+            const sky = v.sky != null ? v.sky : (lp.sky != null ? lp.sky : defs.sky);
+            const sunDirect = v.sun_direct != null ? v.sun_direct : (lp.sun_direct != null ? lp.sun_direct : defs.sun_direct);
+            const haze = v.haze != null ? v.haze : (lp.haze != null ? lp.haze : defs.haze);
+            const exposure = v.exposure != null ? v.exposure : (lp.exposure != null ? lp.exposure : defs.exposure);
+            const hasLight = !!(sun || sky != null || sunDirect != null || haze != null || exposure != null);
+            const entry = {
+              id: v.id,
+              name: v.title || v.id,
+              preset: "taipei_city",
+              source: item.bucket,
+              camera: v.camera,
+              lighting: hasLight ? {
+                sun: sun ? sun.slice() : state.sunDir.slice(),
+                sky: sky != null ? sky : state.sky,
+                sun_direct: sunDirect != null ? sunDirect : state.sunDirect,
+                haze: haze != null ? haze : state.haze,
+                exposure: exposure != null ? exposure : state.exposure
+              } : null
+            };
+            map.set(v.id, entry);
+            map.set(v.id.toLowerCase(), entry);
+            rtGalleryViewGroups[item.bucket].push(entry);
+          }
+        }
       }
       rtGalleryViewCatalog = map;
       return map;
     })();
     return rtGalleryViewCatalogPromise;
+  }
+
+  async function rtPlayOfficialMotion(rawId) {
+    const id = String(rawId || "").trim();
+    if (!id) return false;
+    await initWasmCore();
+    if (state.driveMode) exitDriveMode();
+    if (id === "__builtin__" || id === "builtin" || id === "orbit") {
+      if (state.cameraScript) destroyCameraScript(state.cameraScript);
+      state.cameraScript = buildBuiltinTourForScene(state.sceneId);
+      state.scriptTime = 0;
+      state.scriptPlaying = true;
+      updateTourButton();
+      if (officialMotionSel) officialMotionSel.value = "__builtin__";
+      if (typeof showToast === "function") showToast(`Playing: ${state.cameraScript.name}`);
+      return true;
+    }
+    const list = rtGetOfficialMotions();
+    const norm = id.replace(/\.json$/i, "").toLowerCase();
+    const entry = list.find((m) => m.id.toLowerCase() === norm || m.file.replace(/\.json$/i, "").toLowerCase() === norm);
+    if (!entry) {
+      if (!canFetchAssets) throw new Error("Official motion scripts require standalone web mode");
+      throw new Error(`Unknown official motion '${id}'`);
+    }
+    let text = rtMotionJsonCache.get(entry.id);
+    if (!text) {
+      statsEl.textContent = `Fetching motion: ${entry.title}...`;
+      const url = resolveRepoAssetsBase() + "scenes/" + entry.file;
+      const resp = await fetch(url);
+      if (!resp.ok) throw new Error(`HTTP ${resp.status} loading ${entry.file}`);
+      text = await resp.text();
+      rtMotionJsonCache.set(entry.id, text);
+    }
+    const parsed = parseCameraScript(text);
+    if (!parsed.preset && entry.preset) parsed.fallbackPreset = entry.preset;
+    if (officialMotionSel) officialMotionSel.value = entry.id;
+    await applyLoadedCameraScript(parsed);
+    if (typeof showToast === "function") showToast(`Playing: ${entry.title}`);
+    return true;
+  }
+
+  async function rtPopulateOfficialSelectors() {
+    if (officialMotionSel) {
+      const prevVal = officialMotionSel.value;
+      officialMotionSel.innerHTML = "";
+      const ph = document.createElement("option");
+      ph.value = "";
+      ph.textContent = "\u2014 Select Motion \u2014";
+      officialMotionSel.appendChild(ph);
+
+      const builtinOpt = document.createElement("option");
+      builtinOpt.value = "__builtin__";
+      builtinOpt.textContent = "Built-in Orbit Tour (Current Scene)";
+      officialMotionSel.appendChild(builtinOpt);
+
+      const motions = rtGetOfficialMotions();
+      if (motions.length > 0) {
+        const grp = document.createElement("optgroup");
+        grp.label = `Official Motions (${motions.length})`;
+        for (const m of motions) {
+          const o = document.createElement("option");
+          o.value = m.id;
+          o.textContent = m.title;
+          grp.appendChild(o);
+        }
+        officialMotionSel.appendChild(grp);
+      }
+      if (prevVal) officialMotionSel.value = prevVal;
+    }
+
+    if (officialViewSel) {
+      await loadGalleryViewCatalog();
+      const prevVal = officialViewSel.value;
+      officialViewSel.innerHTML = "";
+      const ph = document.createElement("option");
+      ph.value = "";
+      ph.textContent = "\u2014 Jump to Angle \u2014";
+      officialViewSel.appendChild(ph);
+
+      const appendGroup = (label, items) => {
+        if (!items || items.length === 0) return;
+        const grp = document.createElement("optgroup");
+        grp.label = `${label} (${items.length})`;
+        for (const v of items) {
+          const o = document.createElement("option");
+          o.value = v.id;
+          o.textContent = v.name;
+          grp.appendChild(o);
+        }
+        officialViewSel.appendChild(grp);
+      };
+      appendGroup("Official Taipei Angles", rtGalleryViewGroups.official);
+      appendGroup("Built-in Scenes", rtGalleryViewGroups.presets);
+      appendGroup("Verification Catalog", rtGalleryViewGroups.verify);
+      if (prevVal) officialViewSel.value = prevVal;
+    }
   }
 
   function _parseNumCsv(str, expectedMin, expectedMax) {
@@ -285,11 +419,14 @@
       } catch {}
     } else if (raw.startsWith("?") || raw.startsWith("#")) {
       paramStr = raw.slice(1);
-    } else if (/^(?:view|scene|cam)=/i.test(raw)) {
+    } else if (/^(?:view|motion|tour|scene|cam)=/i.test(raw)) {
       paramStr = raw;
     }
     if (paramStr) {
       const sp = new URLSearchParams(paramStr.replace(/^\?/, "").replace(/^#/, ""));
+      if (sp.get("motion") || sp.get("tour")) {
+        return { kind: "motion", id: (sp.get("motion") || sp.get("tour")).trim() };
+      }
       if (sp.get("view")) {
         return { kind: "view", id: sp.get("view").trim() };
       }
@@ -373,7 +510,10 @@
     const spec = parseGotoCommand(rawInput);
     if (!spec) return false;
     await initWasmCore();
-    if (state.driveMode) toggleDriveMode();
+    if (spec.kind === "motion") {
+      return rtPlayOfficialMotion(spec.id);
+    }
+    if (state.driveMode) exitDriveMode();
     if (spec.kind === "json") {
       const parsed = parseCameraScript(spec.text);
       await applyLoadedCameraScript(parsed);
@@ -385,18 +525,24 @@
     let lighting = spec.lighting;
     let bounces = spec.bounces || 0;
     if (spec.kind === "view") {
-      if (spec.id === "taipei_city") {
-        sceneSel.value = "taipei_city";
-        loadScene("taipei_city");
-        return true;
-      }
       const cat = await loadGalleryViewCatalog();
-      const entry = cat.get(spec.id);
-      if (!entry) throw new Error(`Unknown gallery view '${spec.id}'`);
+      const entry = cat.get(spec.id) || cat.get(spec.id.toLowerCase());
+      if (!entry) {
+        if (spec.id.toLowerCase() === "taipei_city") {
+          sceneSel.value = "taipei_city";
+          loadScene("taipei_city");
+          return true;
+        }
+        throw new Error(`Unknown gallery view '${spec.id}'`);
+      }
       name = entry.name;
       preset = entry.preset;
       camera = entry.camera;
       lighting = entry.lighting;
+      if (officialViewSel) {
+        const matchOpt = Array.from(officialViewSel.options).find((o) => o.value === entry.id);
+        if (matchOpt) officialViewSel.value = entry.id;
+      }
     }
     const kf = { t: 0.0, camera };
     if (lighting) kf.lighting = lighting;
@@ -416,7 +562,7 @@
     if (typeof window === "undefined") return false;
     const s = window.location.search || "";
     const h = window.location.hash || "";
-    return /(?:[?#&]|^)(?:view|cam|scene)=/i.test(s) || /(?:[?#&]|^)(?:view|cam|scene)=/i.test(h);
+    return /(?:[?#&]|^)(?:view|motion|tour|cam|scene)=/i.test(s) || /(?:[?#&]|^)(?:view|motion|tour|cam|scene)=/i.test(h);
   }
 
   async function rtGotoFromLocation() {
@@ -483,7 +629,27 @@
     const verb = toks[0].toLowerCase();
 
     if (verb === "help" || verb === "?") {
-      return "view id | --cam ... | tp x [y] z | gps lat lon [alt_m] | fov | speed | bounces | sky | exp | haze | sun | sun_direct | scene | drive | overlay | reset | copy";
+      return "view <id> | views | motion <id> | motions | --cam ... | tp x [y] z | gps lat lon [alt_m] | fov | speed | bounces | sky | exp | haze | sun | scene | drive | overlay | reset | copy";
+    }
+    if (verb === "views") {
+      await loadGalleryViewCatalog();
+      const list = rtGalleryViewGroups.official.length > 0 ? rtGalleryViewGroups.official : rtGalleryViewGroups.presets;
+      const tag = rtGalleryViewGroups.official.length > 0 ? "Official views" : "Built-in views";
+      const sample = list.slice(0, 6).map(v => v.id).join(", ");
+      return `${tag}: ${list.length} (e.g. ${sample}${list.length > 6 ? "..." : ""})`;
+    }
+    if (verb === "motions" || verb === "tours") {
+      const ms = rtGetOfficialMotions();
+      const ids = ["builtin", ...ms.map(m => m.id)].join(", ");
+      return `Motions (${ms.length + 1}): ${ids}`;
+    }
+    if (verb === "view" && toks.length === 2) {
+      await rtGotoCamera(toks[1]);
+      return `Jumped to view: ${toks[1]}`;
+    }
+    if ((verb === "motion" || verb === "tour") && toks.length === 2) {
+      await rtPlayOfficialMotion(toks[1]);
+      return `Playing motion: ${toks[1]}`;
     }
     if (verb === "copy") {
       const cmd = rtFormatCurrentCliCommand();
@@ -607,5 +773,6 @@
 
   if (typeof window !== "undefined") {
     window.rtGoto = rtGotoCamera;
+    window.rtPlayMotion = rtPlayOfficialMotion;
     window.rtCmd = rtRunCommand;
   }

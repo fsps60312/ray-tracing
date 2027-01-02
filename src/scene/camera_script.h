@@ -162,4 +162,52 @@ struct CameraScript {
                                               std::string_view fallback_scene_file = "",
                                               std::string* out_error = nullptr);
 
+#ifndef __wasm__
+// Official replayable camera angle entry parsed from assets/scenes/taipei_views.json (SSOT).
+// Why: Shares the zero-dependency JSON parser and lighting/camera conversion with CameraScript.
+// Depends on: OrbitCamera (src/scene/scene.h), Vec3 (src/math/math.h).
+// Used by: src/main.cpp (Official Angles & Motions UI), src/scene/console_cmd.cpp, tests/test_cpu_tracer.cpp.
+struct OfficialCameraView {
+    std::string id;
+    std::string title;
+    std::string preset;
+    OrbitCamera camera{};
+    bool has_lighting = false;
+    bool has_sun = false;
+    Vec3 sun{-0.460179f, 0.664703f, 0.562441f};
+    bool has_sky = false;
+    float sky = 1.0f;
+    bool has_sun_direct = false;
+    float sun_direct = 0.0f;
+    bool has_haze = false;
+    float haze = 0.0f;
+    bool has_exposure = false;
+    float exposure = 1.0f;
+    int bounces = 0;
+};
+
+// Official camera motion entry parsed from assets/scenes/official_motions.json (SSOT).
+struct OfficialCameraMotion {
+    std::string id;
+    std::string title;
+    std::string file;
+    std::string preset;
+};
+
+[[nodiscard]] bool parse_camera_views_json(std::string_view json_text,
+                                           std::string_view default_preset,
+                                           std::vector<OfficialCameraView>& out_views,
+                                           std::string* out_error = nullptr);
+[[nodiscard]] bool load_camera_views_file(const std::string& path,
+                                          std::string_view default_preset,
+                                          std::vector<OfficialCameraView>& out_views,
+                                          std::string* out_error = nullptr);
+[[nodiscard]] bool parse_official_motions_json(std::string_view json_text,
+                                               std::vector<OfficialCameraMotion>& out_motions,
+                                               std::string* out_error = nullptr);
+[[nodiscard]] bool load_official_motions_file(const std::string& path,
+                                              std::vector<OfficialCameraMotion>& out_motions,
+                                              std::string* out_error = nullptr);
+#endif
+
 } // namespace rt

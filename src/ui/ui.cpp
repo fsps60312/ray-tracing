@@ -348,6 +348,48 @@ bool ui_button(UiContext& ui, std::string_view label) {
     return clicked;
 }
 
+UiButtonPairResult ui_button_pair(UiContext& ui, std::string_view left_label, std::string_view right_label) {
+    UiButtonPairResult res{};
+    constexpr float kH = 24.0f;
+    constexpr float kGap = 6.0f;
+    const float total_w = ui.panel_w - ui.pad * 2.0f;
+    const float bw = (total_w - kGap) * 0.5f;
+    const float y = ui.cursor_y;
+
+    const auto draw_one = [&](std::string_view label, float x, uint32_t salt) -> bool {
+        const uint32_t id = fnv1a_hash(label) ^ salt;
+        const bool hovered = point_in_rect(ui.mouse_x, ui.mouse_y, x, y, bw, kH);
+        if (hovered) {
+            ui.hot_id = id;
+            if (ui.mouse_pressed && ui.active_id == 0) {
+                ui.active_id = id;
+            }
+        }
+        const bool clicked = (ui.active_id == id && ui.mouse_released && hovered);
+
+        float br = 0.19f, bg = 0.25f, bb = 0.35f;
+        if (ui.active_id == id) {
+            br = 0.14f; bg = 0.42f; bb = 0.68f;
+        } else if (hovered) {
+            br = 0.25f; bg = 0.34f; bb = 0.48f;
+        }
+        draw_rect(ui, x, y, bw, kH, br, bg, bb, 0.95f);
+        draw_rect(ui, x, y, bw, 1.0f, 0.42f, 0.55f, 0.72f, 0.6f);
+
+        const float text_w = static_cast<float>(label.size()) * 8.0f * ui.text_scale;
+        const float tx = x + (bw - text_w) * 0.5f;
+        const float ty = y + (kH - 8.0f * ui.text_scale) * 0.5f;
+        draw_text(ui, label, tx, ty, ui.text_scale, 0.96f, 0.98f, 1.0f);
+        return clicked;
+    };
+
+    const uint32_t row_salt = static_cast<uint32_t>(std::max(0, static_cast<int>(std::lround(y)))) * 2654435761u;
+    res.left = draw_one(left_label, ui.cursor_x, 0x9E3779B9u ^ row_salt);
+    res.right = draw_one(right_label, ui.cursor_x + bw + kGap, 0x85EBCA6Bu ^ row_salt);
+    ui.cursor_y += kH + 6.0f;
+    return res;
+}
+
 bool ui_checkbox(UiContext& ui, std::string_view label, bool& value) {
     const uint32_t id = fnv1a_hash(label);
     const float x = ui.cursor_x;

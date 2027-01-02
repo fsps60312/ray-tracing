@@ -7,6 +7,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.48.0] - 2027-01-02
+
+### Added
+- **Official Camera Angles & Motions jump pickers across Web Preview & C++ Desktop UI (`assets/scenes/official_motions.json`, `tools/build_web.py`, `web/src/{markup.html,styles.css,app.js,camera_script.js,controls.js,obj_loader.js,boot.js}`, `src/scene/{camera_script,console_cmd}.{h,cpp}`, `src/ui/ui.{h,cpp}`, `src/main.cpp`, `tests/test_cpu_tracer.cpp`):**
+  - **SSOT catalog & build-time guard:** added `assets/scenes/official_motions.json` listing all 5 official motion scripts (`taipei_tour`, `taipei_fpv_tour`, `taipei_wenhu_line`, `taipei_elevated_route`, `showcase_tour`), validated alongside `assets/scenes/taipei_views.json` (`45` official angles) in `tools/build_web.py` (duplicate ID, `camera.mode`, preset, missing-file, and path-traversal checks; empty motion manifest in offline Blogspot `embed` mode).
+  - **Web Preview UI:** added native touchscreen- & desktop-friendly **Official Angle** dropdown (`<optgroup>`s for Official Taipei Angles, Built-in Scenes, and 92-view Verification Catalog) with `‹`/`›` stepper buttons, **Official Motion** dropdown (`Built-in Orbit Tour` + all 5 official motion scripts) with `▶` play/replay button, `?motion=<id>` / `#motion=<id>` shareable URL support, `view <id>` / `views` / `motion <id>` / `motions` console commands, Blogspot embed chip hiding (`data-rt-standalone="1"`), and safe async Taipei load queueing (`pendingReplayScript` cleanup with zero Wasm handle leaks).
+  - **C++ Desktop UI:** added `#ifndef __wasm__` `OfficialCameraView` & `OfficialCameraMotion` JSON loaders reusing `camera_script.cpp`'s zero-dep `JsonParser` (0 bytes Wasm overhead), `ui_button_pair()` in `src/ui/ui.{h,cpp}`, a collapsible top-right **Official Angles & Motions** panel in `src/main.cpp` (paged 1-click jump across all 45 official angles + 1-click launch for all 5 official motions with automatic Taipei/preset scene switching and non-overlapping command bar layout), `view` / `views` / `motion` / `motions` & bare view-ID commands in `console_cmd.cpp`, and unit test #30 (`official_catalog`) with positive and negative parser/command assertions.
+
 ## [0.47.0] - 2027-01-02
 
 ### Added

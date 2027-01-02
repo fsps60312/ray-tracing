@@ -9,6 +9,11 @@
   const statsEl = root.querySelector('[data-role="stats"]');
   const errorEl = root.querySelector('[data-role="error"]');
   const sceneSel = root.querySelector('[data-role="scene"]');
+  const officialViewSel = root.querySelector('[data-role="official-view"]');
+  const officialViewPrevBtn = root.querySelector('[data-role="official-view-prev"]');
+  const officialViewNextBtn = root.querySelector('[data-role="official-view-next"]');
+  const officialMotionSel = root.querySelector('[data-role="official-motion"]');
+  const officialMotionPlayBtn = root.querySelector('[data-role="official-motion-play"]');
   const dragSel = root.querySelector('[data-role="drag-mode"]');
   const scrollSel = root.querySelector('[data-role="scroll-mode"]');
   const btnRealTaipei = root.querySelector('[data-role="load-real-taipei"]');

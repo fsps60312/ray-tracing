@@ -59,22 +59,22 @@
     <div class="rt-cmd-bar" data-role="cmd-bar" style="display:none" role="dialog" aria-label="Command Console">
       <div class="rt-cmd-row">
         <span class="rt-cmd-prompt" aria-hidden="true">&gt;</span>
-        <input type="search" class="rt-cmd-in" data-role="cmd-input" inputmode="text" enterkeyhint="go" autocomplete="off" autocorrect="off" autocapitalize="off" spellcheck="false" placeholder="view id · --cam ... · tp x y z · gps lat lon · help" aria-label="Camera or hack command">
+        <input type="search" class="rt-cmd-in" data-role="cmd-input" inputmode="text" enterkeyhint="go" autocomplete="off" autocorrect="off" autocapitalize="off" spellcheck="false" placeholder="view id · motion id · --cam ... · tp x y z · gps lat lon · help" aria-label="Camera or hack command">
         <button type="button" class="rt-cmd-btn rt-cmd-run" data-role="cmd-run">Run</button>
         <button type="button" class="rt-cmd-btn" data-role="cmd-paste" title="Paste clipboard command">Paste</button>
         <button type="button" class="rt-cmd-btn" data-role="cmd-close" aria-label="Close command console">&#x2715;</button>
       </div>
       <div class="rt-cmd-chips" data-role="cmd-chips" aria-label="Quick commands">
-        <button type="button" class="rt-cmd-chip" data-cmd="taipei_street_view">101 Street</button>
-        <button type="button" class="rt-cmd-chip" data-cmd="taipei_pylon_retail">Pylon</button>
-        <button type="button" class="rt-cmd-chip" data-cmd="taipei_mall_gold">Mall</button>
-        <button type="button" class="rt-cmd-chip" data-cmd="taipei_ximending">Ximending</button>
-        <button type="button" class="rt-cmd-chip" data-cmd="verify_sign_stop">STOP Sign</button>
-        <button type="button" class="rt-cmd-chip" data-cmd="taipei_dadaocheng_sunset">Sunset</button>
+        <button type="button" class="rt-cmd-chip" data-rt-standalone="1" data-cmd="taipei_street_view">101 Street</button>
+        <button type="button" class="rt-cmd-chip" data-rt-standalone="1" data-cmd="taipei_tunnel_interior">Tunnel</button>
+        <button type="button" class="rt-cmd-chip" data-rt-standalone="1" data-cmd="taipei_concave_arcade">Arcade</button>
+        <button type="button" class="rt-cmd-chip" data-rt-standalone="1" data-cmd="taipei_ximending">Ximending</button>
+        <button type="button" class="rt-cmd-chip" data-rt-standalone="1" data-cmd="motion taipei_wenhu_line">Wenhu Line</button>
+        <button type="button" class="rt-cmd-chip" data-rt-standalone="1" data-cmd="motion taipei_fpv_tour">FPV Tour</button>
+        <button type="button" class="rt-cmd-chip" data-rt-standalone="1" data-cmd="taipei_dadaocheng_sunset">Sunset</button>
         <button type="button" class="rt-cmd-chip" data-fill="tp ">tp …</button>
         <button type="button" class="rt-cmd-chip" data-fill="gps 25.0339 121.5645 120">gps …</button>
         <button type="button" class="rt-cmd-chip" data-fill="fov ">fov …</button>
-        <button type="button" class="rt-cmd-chip" data-fill="sky ">sky …</button>
         <button type="button" class="rt-cmd-chip" data-cmd="copy">Copy Cmd</button>
         <button type="button" class="rt-cmd-chip" data-cmd="help">Help</button>
       </div>
@@ -129,6 +129,25 @@
         <option value="crystal_shrine">Crystal Shrine (OBJ/BVH)</option>
         <option value="taipei_city">Taipei City (12 Districts)</option>
       </select>
+    </div>
+    <div class="rt-ctrl" data-role="official-view-ctrl">
+      <label><span>Official Angle</span></label>
+      <div class="rt-select-row">
+        <button type="button" class="rt-icon-btn" data-role="official-view-prev" title="Previous official camera angle" aria-label="Previous official camera angle">&#x2039;</button>
+        <select data-role="official-view" aria-label="Jump to official camera angle">
+          <option value="">&#x2014; Jump to Angle &#x2014;</option>
+        </select>
+        <button type="button" class="rt-icon-btn" data-role="official-view-next" title="Next official camera angle" aria-label="Next official camera angle">&#x203A;</button>
+      </div>
+    </div>
+    <div class="rt-ctrl" data-role="official-motion-ctrl">
+      <label><span>Official Motion</span></label>
+      <div class="rt-select-row">
+        <select data-role="official-motion" aria-label="Play official camera motion">
+          <option value="">&#x2014; Select Motion &#x2014;</option>
+        </select>
+        <button type="button" class="rt-icon-btn" data-role="official-motion-play" title="Play / Restart selected camera motion" aria-label="Play selected camera motion">&#x25B6;</button>
+      </div>
     </div>
     <div class="rt-ctrl">
       <label><span>Drag Tool</span></label>

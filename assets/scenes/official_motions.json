@@ -1,0 +1,36 @@
+{
+  "version": 1,
+  "description": "Single Source of Truth manifest of official replayable camera motion scripts for C++ Desktop UI, Web Preview UI, and automated verification.",
+  "motions": [
+    {
+      "id": "taipei_tour",
+      "title": "Taipei City Showcase Tour",
+      "file": "taipei_tour.json",
+      "preset": "taipei_city"
+    },
+    {
+      "id": "taipei_fpv_tour",
+      "title": "Taipei Downtown FPV Tour",
+      "file": "taipei_fpv_tour.json",
+      "preset": "taipei_city"
+    },
+    {
+      "id": "taipei_wenhu_line",
+      "title": "Taipei MRT Wenhu Line (BR01-BR24)",
+      "file": "taipei_wenhu_line.json",
+      "preset": "taipei_city"
+    },
+    {
+      "id": "taipei_elevated_route",
+      "title": "Taipei Elevated MRT & Expressways",
+      "file": "taipei_elevated_route.json",
+      "preset": "taipei_city"
+    },
+    {
+      "id": "showcase_tour",
+      "title": "Studio Spheres Orbit Tour",
+      "file": "showcase_tour.json",
+      "preset": "showcase"
+    }
+  ]
+}

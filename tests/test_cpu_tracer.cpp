@@ -1846,6 +1846,91 @@ int main(int argc, char** argv) {
 
     });
 
+    run_case("official_catalog", [&]() {
+        // 30. Official Camera Angles (taipei_views.json) & Motions (official_motions.json) SSOT + console commands
+        std::vector<OfficialCameraView> views;
+        std::string verr;
+        require(load_camera_views_file("assets/scenes/taipei_views.json", "taipei_city", views, &verr),
+                "load_camera_views_file loads assets/scenes/taipei_views.json");
+        require(views.size() >= 45u, "taipei_views.json contains at least 45 official angles");
+        for (const auto& v : views) {
+            require(!v.id.empty() && !v.title.empty(), "official view has id & title");
+            require(std::isfinite(v.camera.target.x) && std::isfinite(v.camera.target.y) && std::isfinite(v.camera.target.z),
+                    "official view camera target is finite");
+            require(std::isfinite(v.camera.distance) && v.camera.distance >= 0.05f,
+                    "official view camera distance is valid");
+            require(v.has_lighting && std::isfinite(v.sky) && std::isfinite(v.exposure),
+                    "official view resolves lighting preset");
+        }
+
+        std::vector<OfficialCameraMotion> motions;
+        std::string merr;
+        require(load_official_motions_file("assets/scenes/official_motions.json", motions, &merr),
+                "load_official_motions_file loads assets/scenes/official_motions.json");
+        require(motions.size() >= 5u, "official_motions.json contains at least 5 official motions");
+        for (const auto& m : motions) {
+            std::string serr;
+            const auto sc = load_camera_script_file("assets/scenes/" + m.file, &serr);
+            require(sc.has_value(), "official motion script parses cleanly");
+            require(sc->duration() > 0.5f, "official motion script has positive duration");
+            const CameraSample s0 = sc->evaluate(0.0f);
+            require(std::isfinite(s0.camera.target.x) && std::isfinite(s0.camera.distance),
+                    "official motion evaluates cleanly at t=0");
+        }
+
+        Scene cmd_sc = get_scene_presets()[0].build();
+        float cmd_exp = 1.0f;
+        float cmd_spd = 3.5f;
+        int cmd_bnc = 6;
+        ConsoleCommandContext cctx{
+            .scene = &cmd_sc,
+            .exposure = &cmd_exp,
+            .move_speed = &cmd_spd,
+            .max_bounces = &cmd_bnc,
+            .official_views = &views,
+            .official_motions = &motions,
+        };
+        const ConsoleCommandResult r_views = execute_console_command("views", cctx);
+        require(r_views.ok && r_views.message.find("Official views") != std::string::npos, "console 'views' lists official views");
+        const ConsoleCommandResult r_motions = execute_console_command("motions", cctx);
+        require(r_motions.ok && r_motions.message.find("taipei_wenhu_line") != std::string::npos, "console 'motions' lists official motions");
+        const ConsoleCommandResult r_v1 = execute_console_command("view taipei_tunnel_interior", cctx);
+        require(r_v1.ok && r_v1.jump_view_index >= 0 && views[static_cast<size_t>(r_v1.jump_view_index)].id == "taipei_tunnel_interior",
+                "console 'view taipei_tunnel_interior' resolves official angle");
+        const ConsoleCommandResult r_v2 = execute_console_command("taipei_street_view", cctx);
+        require(r_v2.ok && r_v2.jump_view_index >= 0 && views[static_cast<size_t>(r_v2.jump_view_index)].id == "taipei_street_view",
+                "console bare view id resolves official angle");
+        const ConsoleCommandResult r_m1 = execute_console_command("motion taipei_wenhu_line", cctx);
+        require(r_m1.ok && r_m1.play_motion_index >= 0 && motions[static_cast<size_t>(r_m1.play_motion_index)].id == "taipei_wenhu_line",
+                "console 'motion taipei_wenhu_line' resolves official motion");
+        const ConsoleCommandResult r_bad_v = execute_console_command("view nonexistent_angle", cctx);
+        require(!r_bad_v.ok && r_bad_v.jump_view_index < 0, "console rejects unknown official view");
+        const ConsoleCommandResult r_bad_m = execute_console_command("motion nonexistent_tour", cctx);
+        require(!r_bad_m.ok && r_bad_m.play_motion_index < 0, "console rejects unknown official motion");
+
+        // Negative parser guards: duplicate IDs, unknown camera.mode, and motion path traversal
+        std::vector<OfficialCameraView> bad_views;
+        std::string neg_err;
+        require(!parse_camera_views_json(
+                    R"({"views":[{"id":"dup","camera":{"mode":"orbit","target":[0,0,0],"distance":5}},{"id":"DUP","camera":{"mode":"orbit","target":[0,0,0],"distance":5}}]})",
+                    "taipei_city", bad_views, &neg_err),
+                "parse_camera_views_json rejects duplicate view ids");
+        require(!parse_camera_views_json(
+                    R"({"views":[{"id":"bad_mode","camera":{"mode":"flycam","target":[0,0,0],"distance":5}}]})",
+                    "taipei_city", bad_views, &neg_err),
+                "parse_camera_views_json rejects unknown camera.mode");
+        std::vector<OfficialCameraMotion> bad_motions;
+        require(!parse_official_motions_json(
+                    R"({"motions":[{"id":"esc","title":"Bad","file":"../secret.json"}]})",
+                    bad_motions, &neg_err),
+                "parse_official_motions_json rejects path traversal");
+        require(!parse_official_motions_json(
+                    R"({"motions":[{"id":"a","title":"A","file":"a.json"},{"id":"A","title":"A2","file":"b.json"}]})",
+                    bad_motions, &neg_err),
+                "parse_official_motions_json rejects duplicate motion ids");
+        std::printf("[test] Official camera catalog OK (%zu angles, %zu motions)\n", views.size(), motions.size());
+    });
+
     if (matched_cases == 0) {
         std::fprintf(stderr, "[FAIL] No test cases matched --only '%s'\n", filter.c_str());
         return 1;

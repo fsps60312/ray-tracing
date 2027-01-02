@@ -23,7 +23,7 @@ Deterministic catalog of reusable C++23 libraries, Wasm C-ABI SSOT exports, Web 
 | `io/` | `src/io/scene_loader.h` | Desktop only (`#error` on Wasm) | — | — |
 | `scene/` | `src/scene/async_updater.h` | Desktop only (`#error` on Wasm) | `GroundDetailResult`, `AdaptiveLodRequest`, `AdaptiveLodResult`, `AsyncSceneUpdater`, `PendingGd`, `PendingLod` | — |
 | `scene/` | `src/scene/bvh.h` | Desktop + Wasm | `InstanceBounds` | — |
-| `scene/` | `src/scene/camera_script.h` | Desktop + Wasm | `CameraKeyMode`, `EaseMode`, `SplineMode`, `CameraCheckpoint`, `PathArcSample`, `ContinuousRun`, `CameraKeyframe`, `CameraSample`, `CameraScript` | — |
+| `scene/` | `src/scene/camera_script.h` | Desktop + Wasm | `CameraKeyMode`, `EaseMode`, `SplineMode`, `CameraCheckpoint`, `PathArcSample`, `ContinuousRun`, `CameraKeyframe`, `CameraSample`, `CameraScript`, `OfficialCameraView`, `OfficialCameraMotion` | — |
 | `scene/` | `src/scene/console_cmd.h` | Desktop only (`#error` on Wasm) | `ConsoleCommandContext`, `ConsoleCommandResult` | — |
 | `scene/` | `src/scene/preset_scenes.h` | Header-only | — | Single Source of Truth for built-in procedural sphere presets. |
 | `scene/` | `src/scene/scene.h` | Desktop + Wasm | `MaterialType`, `OrbitCamera`, `GroundDetailRequest`, `LodStats`, `SceneRayHit`, `Scene`, `BlasMesh`, `PendingInstance`, `GroundDetailRing`, `SurfaceDecalRing`, `ScenePreset` | — |
@@ -41,7 +41,7 @@ Deterministic catalog of reusable C++23 libraries, Wasm C-ABI SSOT exports, Web 
 | `ui/` | `src/ui/font8x8.h` | Desktop only (`#error` on Wasm) | — | — |
 | `ui/` | `src/ui/nav_overlay.h` | Desktop + Wasm | `GeoLatLon`, `CameraHeading`, `NavDemGrid`, `NavGroundSampler`, `RoadName`, `NearestRoadResult`, `ScreenSegment`, `RoadLabelIndex`, `Anchor`, `Polyline`, `SignSlotJob`, `StreetSignCache`, `Slot`, `PlaceEntry`, `PlaceIndex`, `HoverPickInput` | — |
 | `ui/` | `src/ui/ttf_font.h` | Desktop only (`#error` on Wasm) | `TtfBlitTarget`, `TtfBlitStyle`, `TtfFont`, `GlyphBitmap`, `ContourPt`, `Edge` | Why: Zero-dependency C++23 TrueType (.ttf) parser and 4x-supersampled scanline rasterizer |
-| `ui/` | `src/ui/ui.h` | Desktop only (`#error` on Wasm) | `UiRect`, `UiCachedGlyph`, `UiGlyphUpload`, `UiGlyphAtlas`, `UiContext` | — |
+| `ui/` | `src/ui/ui.h` | Desktop only (`#error` on Wasm) | `UiRect`, `UiCachedGlyph`, `UiGlyphUpload`, `UiGlyphAtlas`, `UiContext`, `UiButtonPairResult` | — |
 | `tracer/` | `src/tracer/adaptive_budget.h` | Header-only | `AdaptiveRayBudget` | — |
 | `tracer/` | `src/tracer/shader_sources.h` | Desktop only (`#error` on Wasm) | `GpuTriGeom`, `GpuTriShade`, `GpuBvhNode`, `GpuMaterial`, `GpuInstance` | Single Source of Truth for all GLSL shaders across: |
 | `tracer/` | `src/tracer/tracer.h` | Desktop only (`#error` on Wasm) | `TracerMode`, `TraceSettings`, `PixelInspectResult`, `GpuSparseTimings`, `DenseRenderOptions`, `SparseRenderOptions`, `SparsePresentTarget`, `GpuTracer`, `CpuTracer` | — |
@@ -70,8 +70,8 @@ Deterministic catalog of reusable C++23 libraries, Wasm C-ABI SSOT exports, Web 
 | 4 | `web/src/app.js` | `window.__rtDriveStats`, `syncDriveDebugStats`, `applyDriveResult`, `getDriveSpawn`, `syncDriveUi`, `enterDriveMode` *(+11)* | DOM refs, scene state, `loadScene`, `computeCamera`, slider sync |
 | 5 | `web/src/overlay.js` | `window.__rtRoadTexStats`, `rtResetStreetSignCache`, `rtAbbrevRoadEn`, `rtRenderSignTile`, `rtUpdateStreetSigns`, `rtIsTaipeiScene` *(+13)* | Navigation HUD overlay (TWD97→WGS84 GPS, compass/heading/pitch, spatial-hashed nearest road + cross-street, pooled 3D-projected road labels) |
 | 6 | `web/src/obj_loader.js` | `decodePngBlob`, `parseMtlText`, `assembleObjScene`, `applyLoadedCameraScript`, `loadUserFiles`, `resolveRepoAssetsBase` *(+2)* | Client-side `.obj` / `.mtl` / `.png` / `.rtb` / `.rtp` / `.json` camera script loader |
-| 7 | `web/src/camera_script.js` | `window.rtCmd`, `window.rtGoto`, `rtWasmAllocStr`, `rtWasmReadStr`, `rtWasmLastErr`, `destroyCameraScript` *(+13)* | Thin synchronous Wasm wrapper over `src/scene/camera_script.cpp` (`parse`/`eval`/`export`), built-in preset tours, gallery view catalog loader, `rtGotoCamera`, and live `rtRunCommand` hack-command console (`window.rtGoto`, `window.rtCmd`) |
-| 8 | `web/src/controls.js` | `exportCameraJson`, `isCmdBarOpen`, `setCmdHint`, `openCmdBar`, `closeCmdBar`, `toggleCmdBar` *(+17)* | Mouse, keyboard (`G`/`/`/`` ` `` command console, `O` overlay, `F` fullscreen), touchscreen `CMD` bar w/ quick chips & native long-press paste, inverted 1F touch rotation, multi-touch speed/pinch, and touchpad handlers |
+| 7 | `web/src/camera_script.js` | `window.rtCmd`, `window.rtGoto`, `window.rtPlayMotion`, `rtWasmAllocStr`, `rtWasmReadStr`, `rtWasmLastErr` *(+17)* | Thin synchronous Wasm wrapper over `src/scene/camera_script.cpp` (`parse`/`eval`/`export`), built-in preset tours, gallery view catalog loader, `rtGotoCamera`, and live `rtRunCommand` hack-command console (`window.rtGoto`, `window.rtCmd`) |
+| 8 | `web/src/controls.js` | `jumpOfficialViewById`, `stepOfficialView`, `playSelectedOfficialMotion`, `exportCameraJson`, `isCmdBarOpen`, `setCmdHint` *(+20)* | Mouse, keyboard (`G`/`/`/`` ` `` command console, `O` overlay, `F` fullscreen), touchscreen `CMD` bar w/ quick chips & native long-press paste, inverted 1F touch rotation, multi-touch speed/pinch, and touchpad handlers |
 | 9 | `web/src/backend_webgpu.js` | `initWebGPU` | WebGPU WGSL compute path-tracing backend (hot/cold triangle split, adaptive 60 FPS sparse Pull-Push + temporal reprojection, `inFlight < 2` backpressure) |
 | 10 | `web/src/boot.js` | `boot` | WebGPU initialization (parallel Wasm compile/worker boot), URL `?view=`/`#cam=` auto-jump & `hashchange` listener, and `requestAnimationFrame` loop |
 
@@ -83,7 +83,7 @@ Deterministic catalog of reusable C++23 libraries, Wasm C-ABI SSOT exports, Web 
 | :--- | :--- | :--- |
 | `tools/audit_arch.py` | `ArchFinding` | Zero-dependency deterministic architectural health & smell scanner. |
 | `tools/build_cjk_font.py` | `TtfReader`, `collect_required_codepoints`, `build_subset_ttf`, `measure_ttf_text_width`, `rasterize_ttf_text_rgb`, `write_cpp_header` *(+1)* | Zero-dependency TrueType (.ttf) subsetter & rasterizer for Taipei Traditional Chinese. |
-| `tools/build_web.py` | `extract_marked_raw_string`, `parse_scene_manifest`, `build_injected_js`, `validate_css_scoped`, `validate_wgsl_and_zero_cdn`, `build_web` | Builds self-contained web/index.html and web/blogspot-embed.html from web/src/. |
+| `tools/build_web.py` | `extract_marked_raw_string`, `parse_scene_manifest`, `validate_official_catalogs`, `build_injected_js`, `validate_css_scoped`, `validate_wgsl_and_zero_cdn` *(+1)* | Builds self-contained web/index.html and web/blogspot-embed.html from web/src/. |
 | `tools/bump_version.py` | `parse_semver`, `render_version_header`, `check_consistency`, `bump_version` | SemVer 2.0.0 version manager and consistency checker. |
 | `tools/check_docs.py` | `check_wasm_exports`, `check_gpu_struct_parity`, `check_python_stdlib_only`, `check_cpp_compiler_guards`, `check_wasm_header_guards`, `is_skill_leaf` | Verify repository documentation, AGENTS.md budget, and Wasm export liveness. |
 | `tools/compress_rtb.py` | `compress_zlib_parallel`, `compress_rtp`, `compress_rtb` | Compress a raw flags=0 RTB1 scene file (parallel PNG atlas + RFC 1950 chunked zlib payload). |
@@ -142,6 +142,7 @@ Deterministic catalog of reusable C++23 libraries, Wasm C-ABI SSOT exports, Web 
 - **Data Config SSOTs:** `tools/taipei/street_config.json` (urban rules, clearances & prop layout config).
 - **Scene & Camera Catalogs (`assets/scenes/`):**
   - `assets/scenes/crystal_shrine.scene`
+  - `assets/scenes/official_motions.json`
   - `assets/scenes/showcase_tour.json`
   - `assets/scenes/taipei_city.scene`
   - `assets/scenes/taipei_elevated_route.json`

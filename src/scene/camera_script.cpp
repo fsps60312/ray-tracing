@@ -1437,6 +1437,220 @@ bool write_camera_snapshot_json(const std::string& path,
     }
     return true;
 }
+
+bool parse_camera_views_json(std::string_view json_text,
+                             std::string_view default_preset,
+                             std::vector<OfficialCameraView>& out_views,
+                             std::string* out_error) {
+    out_views.clear();
+    JsonValue root;
+    std::string err;
+    JsonParser parser(json_text);
+    if (!parser.parse(root, err)) {
+        if (out_error) *out_error = err;
+        return false;
+    }
+    if (!root.is_object()) {
+        if (out_error) *out_error = "Views catalog root must be a JSON object";
+        return false;
+    }
+
+    LightingPreset default_lp{};
+    int default_bounces = 0;
+    if (const JsonValue* defs = root.find("defaults"); defs && defs->is_object()) {
+        parse_lighting_fields(*defs, default_lp);
+        (void)read_int_field(*defs, "bounces", default_bounces);
+    }
+
+    std::map<std::string, LightingPreset> presets_map;
+    if (const JsonValue* lps = root.find("lighting_presets"); lps && lps->is_object()) {
+        for (const auto& kv : lps->obj_val) {
+            if (!kv.second.is_object()) continue;
+            LightingPreset lp{};
+            parse_lighting_fields(kv.second, lp);
+            presets_map.emplace(kv.first, lp);
+        }
+    }
+
+    const JsonValue* views_arr = root.find("views");
+    if (!views_arr || !views_arr->is_array()) {
+        if (out_error) *out_error = "Views catalog missing 'views' array";
+        return false;
+    }
+
+    out_views.reserve(views_arr->arr_val.size());
+    std::map<std::string, bool> seen_ids;
+    for (const auto& item : views_arr->arr_val) {
+        if (!item.is_object()) continue;
+        std::string id;
+        if (!read_string_field(item, "id", id) || id.empty()) continue;
+        std::string id_lc = id;
+        for (char& ch : id_lc) {
+            if (ch >= 'A' && ch <= 'Z') ch = static_cast<char>(ch + ('a' - 'A'));
+        }
+        if (seen_ids.contains(id_lc)) {
+            if (out_error) *out_error = "Duplicate official view id: " + id;
+            out_views.clear();
+            return false;
+        }
+        seen_ids.emplace(std::move(id_lc), true);
+        const JsonValue* cam_obj = item.find("camera");
+        if (!cam_obj || !cam_obj->is_object()) continue;
+
+        OfficialCameraView view{};
+        view.id = std::move(id);
+        if (!read_string_field(item, "title", view.title) || view.title.empty()) {
+            view.title = view.id;
+        }
+        if (!read_string_field(item, "preset", view.preset) || view.preset.empty()) {
+            view.preset = std::string(default_preset);
+        }
+
+        std::string mode_str;
+        (void)read_string_field(*cam_obj, "mode", mode_str);
+        if (!mode_str.empty() && mode_str != "orbit" && mode_str != "look_at") {
+            if (out_error) *out_error = "Unsupported camera.mode '" + mode_str + "' for view: " + view.id;
+            out_views.clear();
+            return false;
+        }
+        float fov = 45.0f;
+        (void)read_float_field(*cam_obj, "fov", fov);
+        fov = clampf(fov, 10.0f, 120.0f);
+
+        if (mode_str == "look_at") {
+            Vec3 eye{};
+            Vec3 tgt{};
+            const JsonValue* eye_v = cam_obj->find("eye");
+            const JsonValue* tgt_v = cam_obj->find("target");
+            if (!eye_v || !tgt_v || !read_vec3(*eye_v, eye) || !read_vec3(*tgt_v, tgt)) continue;
+            view.camera = orbit_from_look_at(eye, tgt, fov);
+        } else {
+            Vec3 tgt{};
+            const JsonValue* tgt_v = cam_obj->find("target");
+            if (!tgt_v || !read_vec3(*tgt_v, tgt)) continue;
+            float yaw = 0.0f;
+            float pitch = 0.0f;
+            float dist = 6.0f;
+            (void)read_float_field(*cam_obj, "yaw", yaw);
+            (void)read_float_field(*cam_obj, "pitch", pitch);
+            (void)read_float_field(*cam_obj, "distance", dist);
+            view.camera.target = tgt;
+            view.camera.yaw = yaw;
+            view.camera.pitch = clampf(pitch, -1.45f, 1.45f);
+            view.camera.distance = std::max(0.05f, dist);
+            view.camera.fov_deg = fov;
+        }
+
+        LightingPreset eff = default_lp;
+        std::string lp_name;
+        if (read_string_field(item, "lighting", lp_name)) {
+            if (const auto it = presets_map.find(lp_name); it != presets_map.end()) {
+                const LightingPreset& named = it->second;
+                if (named.has_sun) { eff.has_sun = true; eff.sun = named.sun; }
+                if (named.has_sky) { eff.has_sky = true; eff.sky = named.sky; }
+                if (named.has_sun_direct) { eff.has_sun_direct = true; eff.sun_direct = named.sun_direct; }
+                if (named.has_haze) { eff.has_haze = true; eff.haze = named.haze; }
+                if (named.has_exposure) { eff.has_exposure = true; eff.exposure = named.exposure; }
+            }
+        }
+        parse_lighting_fields(item, eff);
+        if (eff.has_sun || eff.has_sky || eff.has_sun_direct || eff.has_haze || eff.has_exposure) {
+            view.has_lighting = true;
+            view.has_sun = eff.has_sun;
+            view.sun = eff.sun;
+            view.has_sky = eff.has_sky;
+            view.sky = eff.sky;
+            view.has_sun_direct = eff.has_sun_direct;
+            view.sun_direct = eff.sun_direct;
+            view.has_haze = eff.has_haze;
+            view.haze = eff.haze;
+            view.has_exposure = eff.has_exposure;
+            view.exposure = eff.exposure;
+        }
+        view.bounces = default_bounces;
+        (void)read_int_field(item, "bounces", view.bounces);
+        out_views.push_back(std::move(view));
+    }
+    return !out_views.empty();
+}
+
+bool load_camera_views_file(const std::string& path,
+                            std::string_view default_preset,
+                            std::vector<OfficialCameraView>& out_views,
+                            std::string* out_error) {
+    std::ifstream ifs(path, std::ios::binary);
+    if (!ifs) {
+        if (out_error) *out_error = "Failed to open camera views file: " + path;
+        return false;
+    }
+    const std::string text((std::istreambuf_iterator<char>(ifs)),
+                           std::istreambuf_iterator<char>());
+    return parse_camera_views_json(text, default_preset, out_views, out_error);
+}
+
+bool parse_official_motions_json(std::string_view json_text,
+                                 std::vector<OfficialCameraMotion>& out_motions,
+                                 std::string* out_error) {
+    out_motions.clear();
+    JsonValue root;
+    std::string err;
+    JsonParser parser(json_text);
+    if (!parser.parse(root, err)) {
+        if (out_error) *out_error = err;
+        return false;
+    }
+    if (!root.is_object()) {
+        if (out_error) *out_error = "Official motions root must be a JSON object";
+        return false;
+    }
+    const JsonValue* arr = root.find("motions");
+    if (!arr || !arr->is_array()) {
+        if (out_error) *out_error = "Official motions manifest missing 'motions' array";
+        return false;
+    }
+    out_motions.reserve(arr->arr_val.size());
+    std::map<std::string, bool> seen_ids;
+    for (const auto& item : arr->arr_val) {
+        if (!item.is_object()) continue;
+        OfficialCameraMotion m{};
+        if (!read_string_field(item, "id", m.id) || m.id.empty()) continue;
+        if (!read_string_field(item, "file", m.file) || m.file.empty()) continue;
+        if (m.file.find("..") != std::string::npos ||
+            m.file.find('/') != std::string::npos ||
+            m.file.find('\\') != std::string::npos) {
+            if (out_error) *out_error = "Unsafe path in official motion file: " + m.file;
+            out_motions.clear();
+            return false;
+        }
+        std::string id_lc = m.id;
+        for (char& ch : id_lc) {
+            if (ch >= 'A' && ch <= 'Z') ch = static_cast<char>(ch + ('a' - 'A'));
+        }
+        if (seen_ids.contains(id_lc)) {
+            if (out_error) *out_error = "Duplicate official motion id: " + m.id;
+            out_motions.clear();
+            return false;
+        }
+        seen_ids.emplace(std::move(id_lc), true);
+        if (!read_string_field(item, "title", m.title) || m.title.empty()) m.title = m.id;
+        (void)read_string_field(item, "preset", m.preset);
+        out_motions.push_back(std::move(m));
+    }
+    return !out_motions.empty();
+}
+
+bool load_official_motions_file(const std::string& path,
+                                std::vector<OfficialCameraMotion>& out_motions,
+                                std::string* out_error) {
+    std::ifstream ifs(path, std::ios::binary);
+    if (!ifs) {
+        if (out_error) *out_error = "Failed to open official motions file: " + path;
+        return false;
+    }
+    const std::string text((std::istreambuf_iterator<char>(ifs)),
+                           std::istreambuf_iterator<char>());
+    return parse_official_motions_json(text, out_motions, out_error);
+}
 #endif
 
 } // namespace rt

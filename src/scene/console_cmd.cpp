@@ -1,4 +1,5 @@
 #include "scene/console_cmd.h"
+#include "scene/camera_script.h"
 #include "scene/scene.h"
 
 #include <algorithm>
@@ -160,7 +161,79 @@ ConsoleCommandResult execute_console_command(std::string_view raw_cmd,
 
     if (verb == "help" || verb == "?") {
         res.ok = true;
-        res.message = "Cmds: --cam ... | tp x [y] z | gps lat lon [alt_m] | fov | speed | bounces | sky | exp | haze | sun | sun_direct | drive | overlay | reset";
+        res.message = "Cmds: view <id> | views | motion <id> | motions | --cam ... | tp x [y] z | gps lat lon | fov | speed | bounces | sky | exp | haze | sun | drive | overlay | reset";
+        return res;
+    }
+    if (verb == "views") {
+        res.ok = true;
+        if (!ctx.official_views || ctx.official_views->empty()) {
+            res.message = "No official views loaded";
+            return res;
+        }
+        std::string msg = "Official views (" + std::to_string(ctx.official_views->size()) + "): ";
+        const size_t n = std::min<size_t>(5u, ctx.official_views->size());
+        for (size_t i = 0; i < n; ++i) {
+            if (i > 0) msg += ", ";
+            msg += (*ctx.official_views)[i].id;
+        }
+        if (ctx.official_views->size() > n) msg += "...";
+        res.message = std::move(msg);
+        return res;
+    }
+    if (verb == "motions" || verb == "tours") {
+        res.ok = true;
+        if (!ctx.official_motions || ctx.official_motions->empty()) {
+            res.message = "No official motions loaded";
+            return res;
+        }
+        std::string msg = "Official motions (" + std::to_string(ctx.official_motions->size()) + "): ";
+        for (size_t i = 0; i < ctx.official_motions->size(); ++i) {
+            if (i > 0) msg += ", ";
+            msg += (*ctx.official_motions)[i].id;
+        }
+        res.message = std::move(msg);
+        return res;
+    }
+    const auto find_view_index = [&](std::string_view q) -> int {
+        if (!ctx.official_views) return -1;
+        const std::string ql = to_lower_copy(std::string(q));
+        for (size_t i = 0; i < ctx.official_views->size(); ++i) {
+            if (to_lower_copy((*ctx.official_views)[i].id) == ql) return static_cast<int>(i);
+        }
+        return -1;
+    };
+    const auto find_motion_index = [&](std::string_view q) -> int {
+        if (!ctx.official_motions) return -1;
+        std::string ql = to_lower_copy(std::string(q));
+        if (ql.size() > 5u && ql.substr(ql.size() - 5u) == ".json") ql.resize(ql.size() - 5u);
+        for (size_t i = 0; i < ctx.official_motions->size(); ++i) {
+            const auto& m = (*ctx.official_motions)[i];
+            std::string fl = to_lower_copy(m.file);
+            if (fl.size() > 5u && fl.substr(fl.size() - 5u) == ".json") fl.resize(fl.size() - 5u);
+            if (to_lower_copy(m.id) == ql || fl == ql) return static_cast<int>(i);
+        }
+        return -1;
+    };
+    if (verb == "view" && toks.size() == 2u) {
+        const int idx = find_view_index(toks[1]);
+        if (idx < 0) {
+            res.message = "Unknown official view: " + toks[1];
+            return res;
+        }
+        res.ok = true;
+        res.jump_view_index = idx;
+        res.message = "Jumping to angle: " + (*ctx.official_views)[static_cast<size_t>(idx)].title;
+        return res;
+    }
+    if ((verb == "motion" || verb == "tour") && toks.size() == 2u) {
+        const int idx = find_motion_index(toks[1]);
+        if (idx < 0) {
+            res.message = "Unknown official motion: " + toks[1];
+            return res;
+        }
+        res.ok = true;
+        res.play_motion_index = idx;
+        res.message = "Playing motion: " + (*ctx.official_motions)[static_cast<size_t>(idx)].title;
         return res;
     }
     if (verb == "drive") {
@@ -372,6 +445,16 @@ ConsoleCommandResult execute_console_command(std::string_view raw_cmd,
         res.lighting_changed = true;
         res.message = "Updated sun direction";
         return res;
+    }
+
+    // Bare official view ID (e.g. `taipei_tunnel_interior` or `taipei_street_view`)
+    if (toks.size() == 1u) {
+        if (const int vidx = find_view_index(toks[0]); vidx >= 0) {
+            res.ok = true;
+            res.jump_view_index = vidx;
+            res.message = "Jumping to angle: " + (*ctx.official_views)[static_cast<size_t>(vidx)].title;
+            return res;
+        }
     }
 
     res.message = "Unknown cmd (try 'help')";

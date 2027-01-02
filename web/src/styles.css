@@ -74,7 +74,8 @@
     background: #283a58;
     color: #cde4ff;
   }
-  .rt-app[data-rt-mode="embed"] .rt-nav-link {
+  .rt-app[data-rt-mode="embed"] .rt-nav-link,
+  .rt-app[data-rt-mode="embed"] [data-rt-standalone="1"] {
     display: none;
   }
   .rt-app .rt-drive-hud {
@@ -382,6 +383,36 @@
     font-size: 12px;
     cursor: pointer;
     text-align: center;
+  }
+  .rt-app .rt-select-row {
+    display: flex;
+    align-items: stretch;
+    gap: 4px;
+    min-width: 0;
+  }
+  .rt-app .rt-select-row select {
+    flex: 1 1 0;
+    min-width: 0;
+    text-align: left;
+    text-overflow: ellipsis;
+  }
+  .rt-app .rt-icon-btn {
+    flex: 0 0 auto;
+    min-width: 28px;
+    padding: 0 6px;
+    border-radius: 6px;
+    border: 1px solid #3a4a66;
+    background: #222d42;
+    color: #cfe0f5;
+    font-size: 13px;
+    font-weight: 600;
+    line-height: 1;
+    cursor: pointer;
+    touch-action: manipulation;
+  }
+  .rt-app .rt-icon-btn:hover {
+    background: #2b3954;
+    color: #f8fafc;
   }
   .rt-app .rt-btn:hover,
   .rt-app .rt-ctrl select:hover {

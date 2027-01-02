@@ -93,7 +93,13 @@ void ui_end_panel(UiContext& ui) noexcept;
 void ui_spacer(UiContext& ui, float pixels) noexcept;
 void ui_label(UiContext& ui, std::string_view text, float r = 0.90f, float g = 0.92f, float b = 0.95f);
 [[gnu::format(printf, 2, 3)]] void ui_labelf(UiContext& ui, const char* fmt, ...);
+struct UiButtonPairResult {
+    bool left = false;
+    bool right = false;
+};
+
 [[nodiscard]] bool ui_button(UiContext& ui, std::string_view label);
+[[nodiscard]] UiButtonPairResult ui_button_pair(UiContext& ui, std::string_view left_label, std::string_view right_label);
 bool ui_checkbox(UiContext& ui, std::string_view label, bool& value);
 bool ui_slider_float(UiContext& ui, std::string_view label, float& value, float min_v, float max_v);
 bool ui_slider_int(UiContext& ui, std::string_view label, int& value, int min_v, int max_v);

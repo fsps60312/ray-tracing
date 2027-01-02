@@ -165,19 +165,26 @@
 
   async function applyLoadedCameraScript(parsed) {
     const known = ["showcase", "cornell_orbs", "crystal_shrine", "taipei_city"];
-    if (parsed.preset && known.includes(parsed.preset)) {
-      const sameTaipei = parsed.preset === "taipei_city" && (state.sceneId === "taipei_city" || state.sceneId === "__real_taipei");
-      if (state.sceneId !== parsed.preset && !sameTaipei) {
-        if (parsed.preset === "taipei_city" && canFetchAssets && !realTaipeiSceneObj) {
-          if (state.pendingReplayScript) destroyCameraScript(state.pendingReplayScript);
-          state.pendingReplayScript = parsed;
+    const targetPreset = (parsed.preset && known.includes(parsed.preset))
+      ? parsed.preset
+      : (parsed.fallbackPreset && known.includes(parsed.fallbackPreset) ? parsed.fallbackPreset : "");
+    if (targetPreset) {
+      if (targetPreset === "taipei_city" && canFetchAssets && !realTaipeiSceneObj) {
+        if (state.pendingReplayScript) destroyCameraScript(state.pendingReplayScript);
+        state.pendingReplayScript = parsed;
+        if (state.sceneId !== "taipei_city" && state.sceneId !== "__real_taipei") {
           sceneSel.value = "taipei_city";
           loadScene("taipei_city");
-          statsEl.textContent = `Loading Taipei City for ${parsed.name}...`;
-          return;
+        } else if (!realTaipeiLoading) {
+          loadRealTaipeiCity();
         }
-        sceneSel.value = parsed.preset;
-        loadScene(parsed.preset);
+        statsEl.textContent = `Loading Taipei City for ${parsed.name}...`;
+        return;
+      }
+      const sameTaipei = targetPreset === "taipei_city" && (state.sceneId === "taipei_city" || state.sceneId === "__real_taipei");
+      if (state.sceneId !== targetPreset && !sameTaipei) {
+        sceneSel.value = targetPreset;
+        loadScene(targetPreset);
       }
     }
     if (state.cameraScript && state.cameraScript !== parsed) destroyCameraScript(state.cameraScript);
@@ -480,7 +487,16 @@
       opt.textContent = "Taipei City (Real OSM)";
       sceneSel.value = "__real_taipei";
       loadScene("__real_taipei");
+      if (state.pendingReplayScript) {
+        const p = state.pendingReplayScript;
+        state.pendingReplayScript = null;
+        await applyLoadedCameraScript(p);
+      }
     } catch (err) {
+      if (state.pendingReplayScript) {
+        destroyCameraScript(state.pendingReplayScript);
+        state.pendingReplayScript = null;
+      }
       console.error("Real Taipei OSM load failed:", err);
       statsEl.textContent = `OSM fetch failed: ${err.message || err}`;
       if (btnRealTaipei) btnRealTaipei.textContent = prevLabel || "Load Real OSM";
