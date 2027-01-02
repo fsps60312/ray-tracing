@@ -1,6 +1,6 @@
 # Workspace Guide (`ray-tracing`)
 
-Zero-dependency **C++23** GPU/CPU path tracer (OpenGL 4.3 compute + pure-C++ debug tracer + DIY UI + WebGPU/Wasm preview).
+Zero-dependency **C++23** GPU/CPU path tracer (GL 4.3 compute + CPU debug + DIY UI + WebGPU/Wasm).
 
 ## Standing Principles
 1. **Capture skill notes:** Record non-obvious bugs/quirks in `.agents/skills/<name>/SKILL.md`.
@@ -9,10 +9,11 @@ Zero-dependency **C++23** GPU/CPU path tracer (OpenGL 4.3 compute + pure-C++ deb
 4. **Showcase features:** Update `ScenePreset` (C++ & Web), `make render-examples` (512 SPP), inspect PNGs, update `docs/GALLERY.md` + `README.md`.
 5. **Safe commits:** Commit & push to `origin/main` proactively when `make check` passes.
 6. **SemVer bumps:** `tools/bump_version.py <patch|minor|major>`, `CHANGELOG.md`, tag `vX.Y.Z`, push.
-7. **Measure stages:** Log wall-clock timing for build/pack/render stages; inspect outliers.
-8. **KISS & Wasm SSOT:** Simple, consistent logic; shared C++/Web code in `src/wasm/wasm_api.cpp`.
+7. **Measure stages:** Log build/pack/render stage timing; inspect outliers.
+8. **Modular KISS & Wasm SSOT:** Modular at small & large scales for easy reorganization; shared C++/Web in `src/wasm/wasm_api.cpp`.
 9. **Why + links + prune:** Comment *why*, `Depends on`/`Used by` links; prune dead code.
-10. **Guard by architecture:** Make violations fail compile — typed structs/handles, `#error`/`static_assert` layout & boundary checks, `= delete` copies, IIFE lambdas for scope, `-Werror=switch`.
+10. **Guard by architecture:** Fail compile/build — typed structs, `#error`/`static_assert`, `= delete`, IIFE scope, `-Werror=*`, `check_docs`/`build_web`.
+11. **Refactor architecture first:** Reducing complexity & regression risk is top priority — when any architectural improvement is spotted mid-task, refactor first before adding features.
 
 ## Key Paths
 - `VERSION` / `src/version.h` / `CHANGELOG.md` — SemVer 2.0.0 (`tools/bump_version.py`).

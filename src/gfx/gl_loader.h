@@ -1,5 +1,9 @@
 #pragma once
 
+#ifdef __wasm__
+#error "src/gfx/gl_loader.h is desktop OpenGL-only and must not be included in WebAssembly builds."
+#endif
+
 #include "gfx/gl_defs.h"
 
 #ifndef _WIN32

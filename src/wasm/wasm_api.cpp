@@ -9,6 +9,7 @@
 #include "ui/nav_overlay.h"
 
 #include <algorithm>
+#include <array>
 #include <cmath>
 #include <cstdint>
 #include <cstdlib>
@@ -46,7 +47,10 @@ static std::string g_nav_abbrev_buf;
 static rt::Vehicle3D g_vehicle;
 static double g_vehicle_world_scale = 0.01;
 static bool g_vehicle_active = false;
-static float g_drive_telemetry[32]{};
+inline constexpr size_t kDriveTelemetryFloats = 32u;
+static std::array<float, kDriveTelemetryFloats> g_drive_telemetry{};
+static_assert(g_drive_telemetry.size() == kDriveTelemetryFloats, "Drive telemetry ABI must be 32 floats");
+static_assert(sizeof(rt::BuildingObb) == 8u * sizeof(float), "BuildingObb ABI must be 8 floats");
 static std::vector<rt::GpuTriGeom> g_drive_geom;
 static std::vector<rt::GpuTriShade> g_drive_shade;
 static std::vector<rt::GpuBvhNode> g_drive_bvh;
@@ -66,9 +70,9 @@ void fill_drive_telemetry(const rt::VehicleTelemetry& t) {
     g_drive_telemetry[10] = static_cast<float>(t.pitch_deg);
     g_drive_telemetry[11] = static_cast<float>(t.roll_deg);
     g_drive_telemetry[12] = static_cast<float>(t.grounded_count);
-    for (int i = 0; i < 4; ++i) {
-        g_drive_telemetry[13 + i] = static_cast<float>(t.wheel_comp[static_cast<size_t>(i)]);
-        g_drive_telemetry[17 + i] = static_cast<float>(t.wheel_slip[static_cast<size_t>(i)]);
+    for (size_t i = 0u; i < 4u; ++i) {
+        g_drive_telemetry[13u + i] = static_cast<float>(t.wheel_comp[i]);
+        g_drive_telemetry[17u + i] = static_cast<float>(t.wheel_slip[i]);
     }
     g_drive_telemetry[21] = static_cast<float>(t.car_pos_world[0]);
     g_drive_telemetry[22] = static_cast<float>(t.car_pos_world[1]);
@@ -1066,7 +1070,7 @@ int32_t rt_drive_step(int32_t scene_handle, float dt,
 }
 
 RT_EXPORT(rt_drive_telemetry_ptr)
-const float* rt_drive_telemetry_ptr() { return g_drive_telemetry; }
+const float* rt_drive_telemetry_ptr() { return g_drive_telemetry.data(); }
 
 RT_EXPORT(rt_drive_dyn_geom_ptr)
 const float* rt_drive_dyn_geom_ptr() {

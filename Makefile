@@ -19,8 +19,8 @@ PYTHON := python3
 JOBS ?= $(shell nproc 2>/dev/null || echo 4)
 
 DEPFLAGS := -MMD -MP
-COMMON_FLAGS := -std=c++23 -O3 -fno-math-errno -Wall -Wextra -Wshadow -Wconversion -Wsign-conversion -Wnull-dereference -Werror=return-type -Werror=switch $(DEPFLAGS) -Isrc
-SAN_FLAGS := -std=c++23 -O1 -g -Wall -Wextra -Wshadow -Wconversion -Wsign-conversion -Wnull-dereference -Werror=return-type -Werror=switch -fsanitize=address,undefined -fno-omit-frame-pointer $(DEPFLAGS) -Isrc
+COMMON_FLAGS := -std=c++23 -O3 -fno-math-errno -Wall -Wextra -Wshadow -Wconversion -Wsign-conversion -Wnull-dereference -Werror=return-type -Werror=switch -Werror=unused-result -Werror=format -Werror=non-virtual-dtor $(DEPFLAGS) -Isrc
+SAN_FLAGS := -std=c++23 -O1 -g -Wall -Wextra -Wshadow -Wconversion -Wsign-conversion -Wnull-dereference -Werror=return-type -Werror=switch -Werror=unused-result -Werror=format -Werror=non-virtual-dtor -fsanitize=address,undefined -fno-omit-frame-pointer $(DEPFLAGS) -Isrc
 
 OBJ_LINUX := build/obj/linux
 OBJ_SAN := build/obj/san
@@ -144,7 +144,7 @@ ifneq ($(ZIG_BIN),)
 else
 	WASM_CXX :=
 endif
-WASM_FLAGS := -std=c++23 -O3 -fno-math-errno -fno-exceptions -fno-rtti -msimd128 -mbulk-memory -mnontrapping-fptoint -msign-ext -flto -ffunction-sections -fdata-sections -Wall -Wextra -Wshadow -Wconversion -Wsign-conversion -Wnull-dereference -Werror=return-type -Werror=switch $(DEPFLAGS) -Isrc
+WASM_FLAGS := -std=c++23 -O3 -fno-math-errno -fno-exceptions -fno-rtti -msimd128 -mbulk-memory -mnontrapping-fptoint -msign-ext -flto -ffunction-sections -fdata-sections -Wall -Wextra -Wshadow -Wconversion -Wsign-conversion -Wnull-dereference -Werror=return-type -Werror=switch -Werror=unused-result -Werror=format -Werror=non-virtual-dtor $(DEPFLAGS) -Isrc
 WASM_LDFLAGS := -mexec-model=reactor -flto -Wl,-z,stack-size=1048576 -Wl,--gc-sections -Wl,--strip-all -Wl,--initial-memory=2097152 -Wl,--max-memory=2147483648
 
 .PHONY: all win linux test test-san test-wasm test-web render-cli render-cli-win pack-rtb render-examples render-video taipei-fetch taipei-showcase taipei-full taipei-road-labels taipei-places sample-taipei-view wasm web dashboard check-version check-docs check-all check clean

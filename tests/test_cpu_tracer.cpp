@@ -156,7 +156,7 @@ int main() {
     const auto showcase_png = load_png_rgba("render/current-images/showcase.png");
     require(showcase_png.has_value() && showcase_png->width == 800 && showcase_png->height == 450,
             "decode render/current-images/showcase.png 800x450 RGBA8");
-    constexpr std::array<uint8_t, 12> kBadPng = {0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A, 0, 0, 0, 1};
+    static constexpr std::array<uint8_t, 12> kBadPng = {0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A, 0, 0, 0, 1};
     require(!decode_png_rgba(kBadPng).has_value(), "corrupt PNG safely returns nullopt");
 
     // 7. Portable .scene & standalone .obj + BVH + texture atlas tests
@@ -1401,7 +1401,10 @@ int main() {
             tile[i * 4u + 2u] = 70u;
             tile[i * 4u + 3u] = 255u;
         }
-        cjk.blit_text_rgba(tile.data(), 256, 64, "忠孝東路四段", 32.0f, 36.0f, 24.0f, 255u, 255u, 255u, 255u);
+        cjk.blit_text_rgba(
+            TtfBlitTarget{.rgba = tile, .width = 256, .height = 64},
+            "忠孝東路四段",
+            TtfBlitStyle{.x = 32.0f, .baseline_y = 36.0f, .pixel_height = 24.0f, .r = 255u, .g = 255u, .b = 255u, .a = 255u});
         int white_px = 0;
         for (size_t i = 0u; i < 256u * 64u; ++i) {
             if (tile[i * 4u + 0u] > 180u && tile[i * 4u + 1u] > 180u && tile[i * 4u + 2u] > 180u) ++white_px;

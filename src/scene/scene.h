@@ -70,6 +70,8 @@ struct alignas(16) GpuTriGeom {
     Vec4 e2_u1;
 };
 static_assert(std::is_trivially_copyable_v<GpuTriGeom>);
+static_assert(std::is_standard_layout_v<GpuTriGeom>);
+static_assert(alignof(GpuTriGeom) == 16);
 static_assert(sizeof(GpuTriGeom) == 48, "GpuTriGeom must be 48 bytes");
 
 struct alignas(16) GpuTriShade {
@@ -79,6 +81,8 @@ struct alignas(16) GpuTriShade {
     Vec4 mat_pad;
 };
 static_assert(std::is_trivially_copyable_v<GpuTriShade>);
+static_assert(std::is_standard_layout_v<GpuTriShade>);
+static_assert(alignof(GpuTriShade) == 16);
 static_assert(sizeof(GpuTriShade) == 64, "GpuTriShade must be 64 bytes");
 static_assert(sizeof(GpuTriangle) == sizeof(GpuTriGeom) + sizeof(GpuTriShade),
               "GpuTriangle must split cleanly into GpuTriGeom + GpuTriShade");
@@ -184,6 +188,12 @@ struct SceneRayHit {
 };
 
 struct Scene {
+    Scene() = default;
+    Scene(const Scene&) = delete;
+    Scene& operator=(const Scene&) = delete;
+    Scene(Scene&&) noexcept = default;
+    Scene& operator=(Scene&&) noexcept = default;
+
     std::vector<GpuSphere> spheres;
     std::vector<GpuMaterial> materials;
     std::vector<GpuTriangle> triangles;
@@ -313,6 +323,7 @@ struct Scene {
     void apply_ground_detail(const GroundDetailRequest& req, ImageRgba8&& img);
     bool update_ground_detail(int detail_res = 2048);
 };
+static_assert(Scene::kDetailRingCount == 3, "Shaders expect exactly 3 nested ground detail rings");
 
 struct ScenePreset {
     std::string_view id;

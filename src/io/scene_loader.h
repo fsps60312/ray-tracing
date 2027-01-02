@@ -1,5 +1,9 @@
 #pragma once
 
+#ifdef __wasm__
+#error "src/io/scene_loader.h is desktop filesystem-only and must not be included in WebAssembly builds."
+#endif
+
 #include "scene/scene.h"
 
 #include <filesystem>

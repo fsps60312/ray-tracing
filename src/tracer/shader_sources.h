@@ -1,5 +1,9 @@
 #pragma once
 
+#ifdef __wasm__
+#error "src/tracer/shader_sources.h is desktop GLSL-only and must not be included in WebAssembly builds."
+#endif
+
 #include <string>
 #include <string_view>
 

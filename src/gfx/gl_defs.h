@@ -1,5 +1,9 @@
 #pragma once
 
+#ifdef __wasm__
+#error "src/gfx/gl_defs.h is desktop OpenGL-only and must not be included in WebAssembly builds."
+#endif
+
 #ifdef _WIN32
 #ifndef WIN32_LEAN_AND_MEAN
 #define WIN32_LEAN_AND_MEAN

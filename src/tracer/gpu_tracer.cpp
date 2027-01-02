@@ -91,6 +91,70 @@ struct GpuTracer::Impl {
     bool last_was_nav = false;
     bool last_was_sparse = false;
 
+    [[nodiscard]] GfxSceneBindings make_scene_bindings(const Scene& scene) const noexcept {
+        const auto& sb = scene_bufs[active_buf];
+        return GfxSceneBindings{
+            .sphere_ssbo = &sb.sphere_ssbo,
+            .sphere_count = static_cast<int>(scene.spheres.size()),
+            .tri_ssbo = &sb.tri_ssbo,
+            .tri_shade_ssbo = &sb.tri_shade_ssbo,
+            .bvh_ssbo = &sb.bvh_ssbo,
+            .bvh_node_count = sb.has_dyn ? sb.total_bvh_cap : static_cast<int>(scene.bvh_nodes.size()),
+            .mat_ssbo = &sb.mat_ssbo,
+            .material_count = sb.has_dyn ? sb.total_mat_cap : static_cast<int>(scene.materials.size()),
+            .inst_ssbo = &sb.inst_ssbo,
+            .tlas_root = scene.tlas_root,
+            .tex_atlas = &tex_atlas,
+            .detail_tex = {{
+                &detail_tex[0][active_detail[0]],
+                &detail_tex[1][active_detail[1]],
+                &detail_tex[2][active_detail[2]],
+            }},
+            .detail_uv_rect = {{
+                scene.detail_rings[0].uv_rect,
+                scene.detail_rings[1].uv_rect,
+                scene.detail_rings[2].uv_rect,
+            }},
+            .detail_mat_index = scene.detail_mat_index,
+            .dyn_bvh_root = sb.has_dyn ? sb.dyn_bvh_base : 0,
+        };
+    }
+
+    void prepare_sparse_frame(const GpuCamera& cam, bool allow_reproject) {
+        const bool can_reproject = allow_reproject && has_prev_cam && !hard_clear_needed;
+        if (can_reproject) {
+            const int prev_slot = active_sparse;
+            const int cur_slot = prev_slot ^ 1;
+            gfx_dispatch_sparse_clear(sparse_clear_prog, sparse_ssbo[cur_slot],
+                                      depth_tex[cur_slot], obj_id_tex[cur_slot],
+                                      width, height);
+            gfx_dispatch_sparse_reproject(SparseReprojectDesc{
+                .prog = &sparse_reproject_prog,
+                .prev_ssbo = &sparse_ssbo[prev_slot],
+                .cur_ssbo = &sparse_ssbo[cur_slot],
+                .prev_depth_tex = &depth_tex[prev_slot],
+                .cur_depth_tex = &depth_tex[cur_slot],
+                .prev_obj_id_tex = &obj_id_tex[prev_slot],
+                .cur_obj_id_tex = &obj_id_tex[cur_slot],
+                .prev_cam = prev_cam,
+                .cur_cam = cam,
+                .width = width,
+                .height = height,
+                .frame_seed = sparse_seed,
+            });
+            active_sparse = cur_slot;
+        } else {
+            gfx_dispatch_sparse_clear(sparse_clear_prog, sparse_ssbo[active_sparse],
+                                      depth_tex[active_sparse],
+                                      obj_id_tex[active_sparse],
+                                      width, height);
+        }
+        total_rays = 0u;
+        stationary_rays = 0u;
+        frame_index = 0;
+        hard_clear_needed = false;
+    }
+
     void allocate_targets(int w, int h) {
         width = std::max(1, w);
         height = std::max(1, h);
@@ -425,157 +489,81 @@ void GpuTracer::reset_accumulation() noexcept {
     }
 }
 
-void GpuTracer::render_frame(Scene& scene, int max_bounces, bool interactive_nav, bool auto_update_detail) {
+void GpuTracer::render_frame(Scene& scene, const DenseRenderOptions& opts) {
     if (!impl_ || !impl_->compute_prog || !impl_->accum_tex ||
         impl_->width <= 0 || impl_->height <= 0) {
         return;
     }
-    impl_->sync_scene(scene, auto_update_detail);
+    impl_->sync_scene(scene, opts.auto_update_detail);
 
-    const int dispatch_w = interactive_nav ? impl_->nav_w : impl_->width;
-    const int dispatch_h = interactive_nav ? impl_->nav_h : impl_->height;
-    const int dispatch_frame = interactive_nav ? 0 : impl_->frame_index;
-    const int dispatch_bounces = interactive_nav ? std::min(max_bounces, 2) : max_bounces;
-    const GpuTexture& target_tex = interactive_nav ? impl_->nav_tex : impl_->accum_tex;
+    const int dispatch_w = opts.interactive_nav ? impl_->nav_w : impl_->width;
+    const int dispatch_h = opts.interactive_nav ? impl_->nav_h : impl_->height;
+    const int dispatch_frame = opts.interactive_nav ? 0 : impl_->frame_index;
+    const int dispatch_bounces = opts.interactive_nav ? std::min(opts.max_bounces, 2) : opts.max_bounces;
+    const GpuTexture& target_tex = opts.interactive_nav ? impl_->nav_tex : impl_->accum_tex;
 
     const float aspect = static_cast<float>(dispatch_w) / static_cast<float>(dispatch_h);
     const GpuCamera cam = scene.camera.compute_gpu_camera(aspect);
 
-    const auto& sb = impl_->scene_bufs[impl_->active_buf];
-    const GpuTexture* dtex[3]{
-        &impl_->detail_tex[0][impl_->active_detail[0]],
-        &impl_->detail_tex[1][impl_->active_detail[1]],
-        &impl_->detail_tex[2][impl_->active_detail[2]],
-    };
-    const Vec4 drect[3]{
-        scene.detail_rings[0].uv_rect,
-        scene.detail_rings[1].uv_rect,
-        scene.detail_rings[2].uv_rect,
-    };
-    gfx_dispatch_compute(
-        impl_->compute_prog,
-        target_tex,
-        sb.sphere_ssbo,
-        static_cast<int>(scene.spheres.size()),
-        sb.tri_ssbo,
-        sb.tri_shade_ssbo,
-        sb.bvh_ssbo,
-        sb.has_dyn ? sb.total_bvh_cap : static_cast<int>(scene.bvh_nodes.size()),
-        sb.mat_ssbo,
-        sb.has_dyn ? sb.total_mat_cap : static_cast<int>(scene.materials.size()),
-        sb.inst_ssbo,
-        scene.tlas_root,
-        impl_->tex_atlas,
-        dtex,
-        drect,
-        scene.detail_mat_index,
-        cam,
-        dispatch_w,
-        dispatch_h,
-        dispatch_frame,
-        dispatch_bounces,
-        scene.sky_intensity,
-        Vec4(scene.sun_dir, scene.haze_density),
-        scene.sun_direct,
-        sb.has_dyn ? sb.dyn_bvh_base : 0);
+    gfx_dispatch_compute(ComputeDispatchDesc{
+        .prog = &impl_->compute_prog,
+        .accum_tex = &target_tex,
+        .scene = impl_->make_scene_bindings(scene),
+        .cam = cam,
+        .width = dispatch_w,
+        .height = dispatch_h,
+        .frame_index = dispatch_frame,
+        .max_bounces = dispatch_bounces,
+        .sky_intensity = scene.sky_intensity,
+        .sun_dir_haze = Vec4(scene.sun_dir, scene.haze_density),
+        .sun_direct = scene.sun_direct,
+    });
 
-    impl_->last_was_nav = interactive_nav;
+    impl_->last_was_nav = opts.interactive_nav;
     impl_->last_was_sparse = false;
-    if (!interactive_nav) {
+    if (!opts.interactive_nav) {
         ++impl_->frame_index;
     }
 }
 
-void GpuTracer::render_frame_sparse(Scene& scene,
-                                    int max_bounces,
-                                    int ray_count,
-                                    bool clear_accum,
-                                    bool allow_reproject,
-                                    bool auto_update_detail) {
+void GpuTracer::render_frame_sparse(Scene& scene, const SparseRenderOptions& opts) {
     if (!impl_ || !impl_->sparse_scatter_prog || impl_->pyr.empty() ||
         impl_->width <= 0 || impl_->height <= 0) {
         return;
     }
-    impl_->sync_scene(scene, auto_update_detail);
+    impl_->sync_scene(scene, opts.auto_update_detail);
 
     const float aspect = static_cast<float>(impl_->width) / static_cast<float>(impl_->height);
     const GpuCamera cam = scene.camera.compute_gpu_camera(aspect);
 
     const int px_count = impl_->width * impl_->height;
-    const int safe_rays = std::max(1, ray_count);
-    const bool did_clear = clear_accum || impl_->hard_clear_needed;
+    const int safe_rays = std::max(1, opts.ray_count);
+    const bool did_clear = opts.clear_accum || impl_->hard_clear_needed;
     if (did_clear) {
-        const bool can_reproject = allow_reproject && impl_->has_prev_cam && !impl_->hard_clear_needed;
-        if (can_reproject) {
-            const int prev_slot = impl_->active_sparse;
-            const int cur_slot = prev_slot ^ 1;
-            gfx_dispatch_sparse_clear(impl_->sparse_clear_prog, impl_->sparse_ssbo[cur_slot],
-                                      impl_->depth_tex[cur_slot], impl_->obj_id_tex[cur_slot],
-                                      impl_->width, impl_->height);
-            gfx_dispatch_sparse_reproject(impl_->sparse_reproject_prog,
-                                          impl_->sparse_ssbo[prev_slot], impl_->sparse_ssbo[cur_slot],
-                                          impl_->depth_tex[prev_slot], impl_->depth_tex[cur_slot],
-                                          impl_->obj_id_tex[prev_slot], impl_->obj_id_tex[cur_slot],
-                                          impl_->prev_cam, cam,
-                                          impl_->width, impl_->height, impl_->sparse_seed);
-            impl_->active_sparse = cur_slot;
-        } else {
-            gfx_dispatch_sparse_clear(impl_->sparse_clear_prog, impl_->sparse_ssbo[impl_->active_sparse],
-                                      impl_->depth_tex[impl_->active_sparse],
-                                      impl_->obj_id_tex[impl_->active_sparse],
-                                      impl_->width, impl_->height);
-        }
-        impl_->total_rays = 0u;
-        impl_->stationary_rays = 0u;
-        impl_->frame_index = 0;
-        impl_->hard_clear_needed = false;
+        impl_->prepare_sparse_frame(cam, opts.allow_reproject);
     }
 
     int gw = 1, gh = 1;
     compute_stratified_grid(safe_rays, impl_->width, impl_->height, gw, gh);
     const int dispatched_rays = gw * gh;
 
-    const auto& sb = impl_->scene_bufs[impl_->active_buf];
-    const GpuTexture* dtex[3]{
-        &impl_->detail_tex[0][impl_->active_detail[0]],
-        &impl_->detail_tex[1][impl_->active_detail[1]],
-        &impl_->detail_tex[2][impl_->active_detail[2]],
-    };
-    const Vec4 drect[3]{
-        scene.detail_rings[0].uv_rect,
-        scene.detail_rings[1].uv_rect,
-        scene.detail_rings[2].uv_rect,
-    };
-    gfx_dispatch_sparse_scatter(
-        impl_->sparse_scatter_prog,
-        impl_->sparse_ssbo[impl_->active_sparse],
-        impl_->depth_tex[impl_->active_sparse],
-        impl_->obj_id_tex[impl_->active_sparse],
-        sb.sphere_ssbo,
-        static_cast<int>(scene.spheres.size()),
-        sb.tri_ssbo,
-        sb.tri_shade_ssbo,
-        sb.bvh_ssbo,
-        sb.has_dyn ? sb.total_bvh_cap : static_cast<int>(scene.bvh_nodes.size()),
-        sb.mat_ssbo,
-        sb.has_dyn ? sb.total_mat_cap : static_cast<int>(scene.materials.size()),
-        sb.inst_ssbo,
-        scene.tlas_root,
-        impl_->tex_atlas,
-        dtex,
-        drect,
-        scene.detail_mat_index,
-        cam,
-        impl_->width,
-        impl_->height,
-        gw,
-        gh,
-        impl_->sparse_seed++,
-        max_bounces,
-        scene.sky_intensity,
-        Vec4(scene.sun_dir, scene.haze_density),
-        scene.sun_direct,
-        sb.has_dyn ? sb.dyn_bvh_base : 0);
+    gfx_dispatch_sparse_scatter(SparseScatterDesc{
+        .prog = &impl_->sparse_scatter_prog,
+        .sparse_ssbo = &impl_->sparse_ssbo[impl_->active_sparse],
+        .depth_tex = &impl_->depth_tex[impl_->active_sparse],
+        .obj_id_tex = &impl_->obj_id_tex[impl_->active_sparse],
+        .scene = impl_->make_scene_bindings(scene),
+        .cam = cam,
+        .width = impl_->width,
+        .height = impl_->height,
+        .grid_w = gw,
+        .grid_h = gh,
+        .frame_seed = impl_->sparse_seed++,
+        .max_bounces = opts.max_bounces,
+        .sky_intensity = scene.sky_intensity,
+        .sun_dir_haze = Vec4(scene.sun_dir, scene.haze_density),
+        .sun_direct = scene.sun_direct,
+    });
 
     // #1: Skip Pull-Push pyramid entirely once >= 4x pixel density has accumulated stationary.
     const bool bypass = !did_clear && (impl_->stationary_rays >= static_cast<uint64_t>(px_count) * 4u);
@@ -595,16 +583,9 @@ void GpuTracer::render_frame_sparse(Scene& scene,
 }
 
 void GpuTracer::render_frame_sparse_profiled(Scene& scene,
-                                             int max_bounces,
-                                             int ray_count,
-                                             bool clear_accum,
-                                             bool allow_reproject,
+                                             const SparseRenderOptions& opts,
                                              GpuSparseTimings& out_t,
-                                             bool auto_update_detail,
-                                             GfxContext* present_gfx,
-                                             int fb_w,
-                                             int fb_h,
-                                             float exposure) {
+                                             const SparsePresentTarget& present) {
     out_t = GpuSparseTimings{};
     if (!impl_ || !impl_->sparse_scatter_prog || impl_->pyr.empty() ||
         impl_->width <= 0 || impl_->height <= 0) {
@@ -616,7 +597,7 @@ void GpuTracer::render_frame_sparse_profiled(Scene& scene,
     };
 
     auto t0 = Clock::now();
-    impl_->sync_scene(scene, auto_update_detail);
+    impl_->sync_scene(scene, opts.auto_update_detail);
     gfx_finish();
     out_t.sync_ms = ms_since(t0);
 
@@ -624,36 +605,13 @@ void GpuTracer::render_frame_sparse_profiled(Scene& scene,
     const GpuCamera cam = scene.camera.compute_gpu_camera(aspect);
 
     const int px_count = impl_->width * impl_->height;
-    const int safe_rays = std::max(1, ray_count);
-    const bool did_clear = clear_accum || impl_->hard_clear_needed;
+    const int safe_rays = std::max(1, opts.ray_count);
+    const bool did_clear = opts.clear_accum || impl_->hard_clear_needed;
     if (did_clear) {
         t0 = Clock::now();
-        const bool can_reproject = allow_reproject && impl_->has_prev_cam && !impl_->hard_clear_needed;
-        if (can_reproject) {
-            const int prev_slot = impl_->active_sparse;
-            const int cur_slot = prev_slot ^ 1;
-            gfx_dispatch_sparse_clear(impl_->sparse_clear_prog, impl_->sparse_ssbo[cur_slot],
-                                      impl_->depth_tex[cur_slot], impl_->obj_id_tex[cur_slot],
-                                      impl_->width, impl_->height);
-            gfx_dispatch_sparse_reproject(impl_->sparse_reproject_prog,
-                                          impl_->sparse_ssbo[prev_slot], impl_->sparse_ssbo[cur_slot],
-                                          impl_->depth_tex[prev_slot], impl_->depth_tex[cur_slot],
-                                          impl_->obj_id_tex[prev_slot], impl_->obj_id_tex[cur_slot],
-                                          impl_->prev_cam, cam,
-                                          impl_->width, impl_->height, impl_->sparse_seed);
-            impl_->active_sparse = cur_slot;
-        } else {
-            gfx_dispatch_sparse_clear(impl_->sparse_clear_prog, impl_->sparse_ssbo[impl_->active_sparse],
-                                      impl_->depth_tex[impl_->active_sparse],
-                                      impl_->obj_id_tex[impl_->active_sparse],
-                                      impl_->width, impl_->height);
-        }
+        impl_->prepare_sparse_frame(cam, opts.allow_reproject);
         gfx_finish();
         out_t.clear_reproj_ms = ms_since(t0);
-        impl_->total_rays = 0u;
-        impl_->stationary_rays = 0u;
-        impl_->frame_index = 0;
-        impl_->hard_clear_needed = false;
     }
 
     int gw = 1, gh = 1;
@@ -661,47 +619,23 @@ void GpuTracer::render_frame_sparse_profiled(Scene& scene,
     const int dispatched_rays = gw * gh;
 
     t0 = Clock::now();
-    const auto& sb = impl_->scene_bufs[impl_->active_buf];
-    const GpuTexture* dtex[3]{
-        &impl_->detail_tex[0][impl_->active_detail[0]],
-        &impl_->detail_tex[1][impl_->active_detail[1]],
-        &impl_->detail_tex[2][impl_->active_detail[2]],
-    };
-    const Vec4 drect[3]{
-        scene.detail_rings[0].uv_rect,
-        scene.detail_rings[1].uv_rect,
-        scene.detail_rings[2].uv_rect,
-    };
-    gfx_dispatch_sparse_scatter(
-        impl_->sparse_scatter_prog,
-        impl_->sparse_ssbo[impl_->active_sparse],
-        impl_->depth_tex[impl_->active_sparse],
-        impl_->obj_id_tex[impl_->active_sparse],
-        sb.sphere_ssbo,
-        static_cast<int>(scene.spheres.size()),
-        sb.tri_ssbo,
-        sb.tri_shade_ssbo,
-        sb.bvh_ssbo,
-        sb.has_dyn ? sb.total_bvh_cap : static_cast<int>(scene.bvh_nodes.size()),
-        sb.mat_ssbo,
-        sb.has_dyn ? sb.total_mat_cap : static_cast<int>(scene.materials.size()),
-        sb.inst_ssbo,
-        scene.tlas_root,
-        impl_->tex_atlas,
-        dtex,
-        drect,
-        scene.detail_mat_index,
-        cam,
-        impl_->width,
-        impl_->height,
-        gw,
-        gh,
-        impl_->sparse_seed++,
-        max_bounces,
-        scene.sky_intensity,
-        Vec4(scene.sun_dir, scene.haze_density),
-        scene.sun_direct,
-        sb.has_dyn ? sb.dyn_bvh_base : 0);
+    gfx_dispatch_sparse_scatter(SparseScatterDesc{
+        .prog = &impl_->sparse_scatter_prog,
+        .sparse_ssbo = &impl_->sparse_ssbo[impl_->active_sparse],
+        .depth_tex = &impl_->depth_tex[impl_->active_sparse],
+        .obj_id_tex = &impl_->obj_id_tex[impl_->active_sparse],
+        .scene = impl_->make_scene_bindings(scene),
+        .cam = cam,
+        .width = impl_->width,
+        .height = impl_->height,
+        .grid_w = gw,
+        .grid_h = gh,
+        .frame_seed = impl_->sparse_seed++,
+        .max_bounces = opts.max_bounces,
+        .sky_intensity = scene.sky_intensity,
+        .sun_dir_haze = Vec4(scene.sun_dir, scene.haze_density),
+        .sun_direct = scene.sun_direct,
+    });
     gfx_finish();
     out_t.scatter_ms = ms_since(t0);
 
@@ -746,9 +680,9 @@ void GpuTracer::render_frame_sparse_profiled(Scene& scene,
     impl_->last_was_sparse = true;
     impl_->last_was_nav = false;
 
-    if (present_gfx && fb_w > 0 && fb_h > 0) {
+    if (present.gfx && present.fb_w > 0 && present.fb_h > 0) {
         t0 = Clock::now();
-        present_sparse(*present_gfx, fb_w, fb_h, exposure);
+        present_sparse(*present.gfx, present.fb_w, present.fb_h, present.exposure);
         gfx_finish();
         out_t.present_ms = ms_since(t0);
     }
@@ -758,28 +692,36 @@ void GpuTracer::present_sparse(GfxContext& gfx, int fb_width, int fb_height, flo
     if (!impl_ || !impl_->sparse_present_prog || impl_->width <= 0 || impl_->height <= 0) return;
     static const GpuTexture kEmpty{};
     const GpuTexture& coarse = (!impl_->last_bypassed && !impl_->pyr.empty()) ? impl_->pyr[0].tex : kEmpty;
-    const GpuTexture* dtex[3]{
-        &impl_->decal_tex[0],
-        &impl_->decal_tex[1],
-        &impl_->decal_tex[2],
-    };
-    gfx_blit_sparse_tonemapped(gfx, impl_->sparse_present_prog,
-                               impl_->sparse_ssbo[impl_->active_sparse],
-                               coarse,
-                               impl_->width, impl_->height,
-                               fb_width, fb_height,
-                               exposure, !impl_->last_bypassed,
-                               &impl_->depth_tex[impl_->active_sparse],
-                               dtex,
-                               impl_->decal_rect,
-                               impl_->has_prev_cam ? &impl_->prev_cam : nullptr,
-                               impl_->decals_enabled,
-                               &impl_->hover_bld_box,
-                               &impl_->hover_bld_rot,
-                               &impl_->hover_bld_y,
-                               impl_->hover_bld_enabled,
-                               &impl_->obj_id_tex[impl_->active_sparse],
-                               impl_->hover_bld_obj_id);
+    gfx_blit_sparse_tonemapped(gfx, SparseBlitDesc{
+        .present_prog = &impl_->sparse_present_prog,
+        .sparse_ssbo = &impl_->sparse_ssbo[impl_->active_sparse],
+        .coarse_tex = &coarse,
+        .src_w = impl_->width,
+        .src_h = impl_->height,
+        .fb_width = fb_width,
+        .fb_height = fb_height,
+        .exposure = exposure,
+        .use_coarse = !impl_->last_bypassed,
+        .depth_tex = &impl_->depth_tex[impl_->active_sparse],
+        .decal_tex = {{
+            &impl_->decal_tex[0],
+            &impl_->decal_tex[1],
+            &impl_->decal_tex[2],
+        }},
+        .decal_rect = {{
+            impl_->decal_rect[0],
+            impl_->decal_rect[1],
+            impl_->decal_rect[2],
+        }},
+        .cam = impl_->has_prev_cam ? &impl_->prev_cam : nullptr,
+        .decal_enabled = impl_->decals_enabled,
+        .hover_bld_box = impl_->hover_bld_box,
+        .hover_bld_rot = impl_->hover_bld_rot,
+        .hover_bld_y = impl_->hover_bld_y,
+        .hover_bld_enabled = impl_->hover_bld_enabled,
+        .obj_id_tex = &impl_->obj_id_tex[impl_->active_sparse],
+        .hover_bld_obj_id = impl_->hover_bld_obj_id,
+    });
 }
 
 const GpuTexture& GpuTracer::texture() const noexcept {

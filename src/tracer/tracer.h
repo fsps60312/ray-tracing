@@ -1,5 +1,9 @@
 #pragma once
 
+#ifdef __wasm__
+#error "src/tracer/tracer.h is desktop tracer-only and must not be included in WebAssembly builds."
+#endif
+
 #include "math/math.h"
 #include "scene/scene.h"
 
@@ -62,6 +66,29 @@ struct GpuSparseTimings {
     bool bypassed_pyramid = false;
 };
 
+// Why: Typed option structs prevent adjacent-boolean argument swaps across GpuTracer callers.
+// Used by: GpuTracer (src/tracer/gpu_tracer.cpp), src/main.cpp.
+struct DenseRenderOptions {
+    int max_bounces = 6;
+    bool interactive_nav = false;
+    bool auto_update_detail = true;
+};
+
+struct SparseRenderOptions {
+    int max_bounces = 6;
+    int ray_count = 32768;
+    bool clear_accum = false;
+    bool allow_reproject = true;
+    bool auto_update_detail = false;
+};
+
+struct SparsePresentTarget {
+    GfxContext* gfx = nullptr;
+    int fb_w = 0;
+    int fb_h = 0;
+    float exposure = 1.0f;
+};
+
 // RAII GPU compute path tracer (Pimpl keeps GL/gfx headers out of pure-CPU tests).
 class GpuTracer {
 public:
@@ -75,14 +102,11 @@ public:
     [[nodiscard]] bool init(int width, int height, std::string* out_error = nullptr);
     void resize(int width, int height);
     void reset_accumulation() noexcept;
-    void render_frame(Scene& scene, int max_bounces, bool interactive_nav = false, bool auto_update_detail = true);
-    void render_frame_sparse(Scene& scene, int max_bounces, int ray_count, bool clear_accum,
-                             bool allow_reproject = true, bool auto_update_detail = false);
-    void render_frame_sparse_profiled(Scene& scene, int max_bounces, int ray_count, bool clear_accum,
-                                      bool allow_reproject, GpuSparseTimings& out_t,
-                                      bool auto_update_detail = false,
-                                      GfxContext* present_gfx = nullptr, int fb_w = 0, int fb_h = 0,
-                                      float exposure = 1.0f);
+    void render_frame(Scene& scene, const DenseRenderOptions& opts = {});
+    void render_frame_sparse(Scene& scene, const SparseRenderOptions& opts);
+    void render_frame_sparse_profiled(Scene& scene, const SparseRenderOptions& opts,
+                                      GpuSparseTimings& out_t,
+                                      const SparsePresentTarget& present = {});
     void present_sparse(GfxContext& gfx, int fb_width, int fb_height, float exposure) const;
 
     [[nodiscard]] const GpuTexture& texture() const noexcept;
@@ -113,6 +137,12 @@ private:
 // Has zero OpenGL dependencies so it can be unit-tested standalone.
 class CpuTracer {
 public:
+    CpuTracer() = default;
+    CpuTracer(const CpuTracer&) = delete;
+    CpuTracer& operator=(const CpuTracer&) = delete;
+    CpuTracer(CpuTracer&&) noexcept = default;
+    CpuTracer& operator=(CpuTracer&&) noexcept = default;
+
     void resize(int width, int height);
     void reset_accumulation() noexcept;
 

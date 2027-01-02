@@ -17,7 +17,7 @@
   .rt-app *, .rt-app *::before, .rt-app *::after {
     box-sizing: border-box;
   }
-  .rt-header {
+  .rt-app .rt-header {
     display: flex;
     flex-wrap: wrap;
     align-items: center;
@@ -27,14 +27,14 @@
     background: #1a2232;
     border-bottom: 1px solid #2b3648;
   }
-  .rt-title {
+  .rt-app .rt-title {
     display: flex;
     align-items: center;
     gap: 8px;
     font-weight: 600;
     font-size: 14px;
   }
-  .rt-badge {
+  .rt-app .rt-badge {
     display: inline-block;
     padding: 2px 7px;
     border-radius: 999px;
@@ -44,7 +44,7 @@
     color: #8cc4ff;
     border: 1px solid #3a5178;
   }
-  .rt-backend {
+  .rt-app .rt-backend {
     display: inline-block;
     padding: 2px 8px;
     border-radius: 999px;
@@ -54,7 +54,7 @@
     color: #6ee7b7;
     border: 1px solid #285c49;
   }
-  .rt-backend.rt-fallback {
+  .rt-app .rt-backend.rt-fallback {
     background: #332917;
     color: #fcd34d;
     border-color: #6b5324;
@@ -287,12 +287,12 @@
   .rt-app .rt-dt-gas { border-color: rgba(52, 211, 153, 0.7); }
   .rt-app .rt-dt-brk { border-color: rgba(248, 113, 113, 0.7); }
   .rt-app .rt-dt-hb { border-color: rgba(251, 191, 36, 0.7); }
-  .rt-stats {
+  .rt-app .rt-stats {
     font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
     font-size: 12px;
     color: #b7c4d6;
   }
-  .rt-stage {
+  .rt-app .rt-stage {
     position: relative;
     width: 100%;
     aspect-ratio: 16 / 9;
@@ -303,11 +303,11 @@
     -webkit-touch-callout: none;
     -webkit-tap-highlight-color: transparent;
   }
-  .rt-stage.rt-drop-active {
+  .rt-app .rt-stage.rt-drop-active {
     outline: 3px dashed #4f9cf9;
     outline-offset: -4px;
   }
-  .rt-canvas {
+  .rt-app .rt-canvas {
     display: block;
     width: 100%;
     height: 100%;
@@ -318,14 +318,14 @@
     -webkit-touch-callout: none;
     -webkit-tap-highlight-color: transparent;
   }
-  .rt-canvas:active {
+  .rt-app .rt-canvas:active {
     cursor: grabbing;
   }
-  .rt-canvas:focus {
+  .rt-app .rt-canvas:focus {
     outline: 2px solid #4f9cf9;
     outline-offset: -2px;
   }
-  .rt-hint {
+  .rt-app .rt-hint {
     position: absolute;
     left: 10px;
     bottom: 8px;
@@ -337,7 +337,7 @@
     font-size: 11px;
     pointer-events: none;
   }
-  .rt-error {
+  .rt-app .rt-error {
     position: absolute;
     inset: 0;
     display: none;
@@ -348,7 +348,7 @@
     background: rgba(7, 10, 16, 0.92);
     color: #fca5a5;
   }
-  .rt-controls {
+  .rt-app .rt-controls {
     display: grid;
     grid-template-columns: repeat(auto-fit, minmax(165px, 1fr));
     gap: 10px 14px;
@@ -356,24 +356,24 @@
     background: #161d2b;
     border-top: 1px solid #2b3648;
   }
-  .rt-ctrl {
+  .rt-app .rt-ctrl {
     display: flex;
     flex-direction: column;
     gap: 4px;
   }
-  .rt-ctrl label {
+  .rt-app .rt-ctrl label {
     display: flex;
     justify-content: space-between;
     font-size: 12px;
     color: #cbd5e1;
   }
-  .rt-ctrl input[type="range"] {
+  .rt-app .rt-ctrl input[type="range"] {
     width: 100%;
     accent-color: #4f9cf9;
     margin: 0;
   }
-  .rt-ctrl select,
-  .rt-btn {
+  .rt-app .rt-ctrl select,
+  .rt-app .rt-btn {
     padding: 6px 10px;
     border-radius: 6px;
     border: 1px solid #3a4a66;
@@ -383,31 +383,31 @@
     cursor: pointer;
     text-align: center;
   }
-  .rt-btn:hover,
-  .rt-ctrl select:hover {
+  .rt-app .rt-btn:hover,
+  .rt-app .rt-ctrl select:hover {
     background: #2b3954;
   }
-  .rt-btn-accent {
+  .rt-app .rt-btn-accent {
     background: #173a4c;
     border-color: #2f7d99;
     color: #9ce6ff;
   }
-  .rt-btn-accent:hover {
+  .rt-app .rt-btn-accent:hover {
     background: #1f4f66;
   }
-  .rt-btn:disabled {
+  .rt-app .rt-btn:disabled {
     opacity: 0.6;
     cursor: wait;
   }
-  .rt-actions {
+  .rt-app .rt-actions {
     display: flex;
     gap: 8px;
     align-items: flex-end;
   }
-  .rt-actions .rt-btn {
+  .rt-app .rt-actions .rt-btn {
     flex: 1;
   }
-  .rt-toggle {
+  .rt-app .rt-toggle {
     display: inline-flex;
     align-items: center;
     gap: 5px;
@@ -421,7 +421,7 @@
     cursor: pointer;
     user-select: none;
   }
-  .rt-toggle input[type="checkbox"] {
+  .rt-app .rt-toggle input[type="checkbox"] {
     accent-color: #4f9cf9;
     margin: 0;
   }
@@ -714,6 +714,6 @@
     color: #fcd34d;
     font-size: 10.5px;
   }
-  .rt-file-hidden {
+  .rt-app .rt-file-hidden {
     display: none;
   }

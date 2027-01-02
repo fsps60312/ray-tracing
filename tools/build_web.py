@@ -217,15 +217,83 @@ def _atomic_write_text(path: pathlib.Path, content: str) -> None:
 
 
 def validate_css_scoped(css: str) -> None:
-    for bad in ("html ", "html,", "body ", "body,", "\nbody{", "\nhtml{"):
-        if bad in css:
-            raise ValueError(f"Global CSS selector {bad!r} found inside embed block")
+    """Enforce strict Blogspot safety: every rule selector in styles.css must be scoped under .rt-app."""
+    no_comments = re.sub(r"/\*.*?\*/", "", css, flags=re.S)
+    stack: list[str] = []  # "keyframes" | "media" | "rule"
+    buf: list[str] = []
+    for ch in no_comments:
+        if ch == "{":
+            header = "".join(buf).strip()
+            buf.clear()
+            if stack and stack[-1] == "keyframes":
+                stack.append("rule")
+                continue
+            if header.startswith("@"):
+                if re.match(r"^@(?:-webkit-)?keyframes\b", header, re.I):
+                    stack.append("keyframes")
+                else:
+                    stack.append("media")
+                continue
+            if not stack or stack[-1] == "media":
+                for raw_sel in header.split(","):
+                    sel = raw_sel.strip()
+                    if not sel:
+                        continue
+                    if not re.match(r"^\.rt-app(?:$|[\s:.\[>+~])", sel):
+                        raise ValueError(
+                            f"Unscoped CSS selector {sel!r} in web/src/styles.css "
+                            "(must start with .rt-app for Blogspot embed safety)"
+                        )
+            stack.append("rule")
+        elif ch == "}":
+            buf.clear()
+            if stack:
+                stack.pop()
+        elif ch == ";":
+            if not stack or stack[-1] == "media":
+                stmt = "".join(buf).strip()
+                if re.match(r"^@import\b", stmt, re.I):
+                    raise ValueError(f"Forbidden @import rule in web/src/styles.css: {stmt!r}")
+                buf.clear()
+            else:
+                buf.append(ch)
+        else:
+            buf.append(ch)
+
+
+def validate_wgsl_and_zero_cdn() -> None:
+    """Enforce WebGPU <= 8 storage buffers per shader stage and zero external CDN references."""
+    max_storage = 0
+    wgsl_js = (WEB_SRC / "backend_webgpu.js").read_text(encoding="utf-8")
+    for m in re.finditer(r"const\s+(\w+)\s*=\s*(?:/\*[^*]*\*/\s*)?`([^`]*)`", wgsl_js, re.S):
+        name, body = m.group(1), m.group(2)
+        if "@compute" in body or "@fragment" in body or "@vertex" in body or "var<storage" in body:
+            stor = re.findall(r"@group\(\d+\)\s*@binding\(\d+\)\s*var<storage[^>]*>\s*(\w+)", body)
+            if len(stor) > 8:
+                raise ValueError(
+                    f"WGSL shader {name} uses {len(stor)} storage buffers (> 8 WebGPU baseline limit): {stor}"
+                )
+            max_storage = max(max_storage, len(stor))
+    print(f"[build_web] WGSL storage buffer check OK (max {max_storage}/8 per shader)")
+
+    cdn_pat = re.compile(
+        r"""(?:<script[^>]+src\s*=|<link[^>]+href\s*=|@import\s+url\s*\()\s*["']?https?://""",
+        re.I,
+    )
+    for p in sorted(WEB_SRC.iterdir()):
+        if not p.is_file():
+            continue
+        text = p.read_text(encoding="utf-8")
+        hit = cdn_pat.search(text)
+        if hit:
+            raise ValueError(f"External CDN reference found in {p.relative_to(ROOT)}: {hit.group(0)!r}")
 
 
 def build_web() -> int:
     version = VERSION_FILE.read_text(encoding="utf-8").strip()
     css = (WEB_SRC / "styles.css").read_text(encoding="utf-8")
     validate_css_scoped(css)
+    validate_wgsl_and_zero_cdn()
 
     markup_tpl = (WEB_SRC / "markup.html").read_text(encoding="utf-8").replace("{{VERSION}}", version)
     js_parts = [build_injected_js(version)]

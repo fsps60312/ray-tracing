@@ -460,72 +460,42 @@ std::optional<float> gfx_gpu_timer_last_ms(const GfxContext& ctx) noexcept {
     return ctx.last_gpu_ms;
 }
 
-void gfx_dispatch_compute(const GpuProgram& prog,
-                          const GpuTexture& accum_tex,
-                          const GpuBuffer& sphere_ssbo,
-                          int sphere_count,
-                          const GpuBuffer& tri_ssbo,
-                          const GpuBuffer& tri_shade_ssbo,
-                          const GpuBuffer& bvh_ssbo,
-                          int bvh_node_count,
-                          const GpuBuffer& mat_ssbo,
-                          int material_count,
-                          const GpuBuffer& inst_ssbo,
-                          int tlas_root,
-                          const GpuTexture& tex_atlas,
-                          const GpuTexture* const detail_tex[3],
-                          const Vec4 detail_uv_rect[3],
-                          int detail_mat_index,
-                          const GpuCamera& cam,
-                          int width,
-                          int height,
-                          int frame_index,
-                          int max_bounces,
-                          float sky_intensity,
-                          const Vec4& sun_dir_haze,
-                          float sun_direct,
-                          int dyn_bvh_root) {
-    if (!prog || !accum_tex || !sphere_ssbo || !tri_ssbo || !tri_shade_ssbo || !bvh_ssbo || !mat_ssbo || !inst_ssbo || !tex_atlas ||
-        width <= 0 || height <= 0) {
-        return;
-    }
+// Why: Shared SSBO/texture/lighting/camera binding helper eliminates drift between dense & sparse dispatches.
+// Used by: gfx_dispatch_compute, gfx_dispatch_sparse_scatter.
+static void bind_scene_and_camera_uniforms(GLuint pid,
+                                           const GfxSceneBindings& s,
+                                           const GpuCamera& cam,
+                                           int max_bounces,
+                                           float sky_intensity,
+                                           const Vec4& sun_dir_haze,
+                                           float sun_direct) {
+    rt_gl::glBindBufferBase(GL_SHADER_STORAGE_BUFFER, 1, s.sphere_ssbo->id());
+    rt_gl::glBindBufferBase(GL_SHADER_STORAGE_BUFFER, 2, s.tri_ssbo->id());
+    rt_gl::glBindBufferBase(GL_SHADER_STORAGE_BUFFER, 3, s.bvh_ssbo->id());
+    rt_gl::glBindBufferBase(GL_SHADER_STORAGE_BUFFER, 4, s.mat_ssbo->id());
+    rt_gl::glBindBufferBase(GL_SHADER_STORAGE_BUFFER, 5, s.inst_ssbo->id());
+    rt_gl::glBindBufferBase(GL_SHADER_STORAGE_BUFFER, 7, s.tri_shade_ssbo->id());
 
-    const GLuint pid = prog.id();
-    rt_gl::glUseProgram(pid);
-    rt_gl::glBindImageTexture(0, accum_tex.id(), 0, GL_FALSE, 0, GL_READ_WRITE, GL_RGBA32F);
-    rt_gl::glBindBufferBase(GL_SHADER_STORAGE_BUFFER, 1, sphere_ssbo.id());
-    rt_gl::glBindBufferBase(GL_SHADER_STORAGE_BUFFER, 2, tri_ssbo.id());
-    rt_gl::glBindBufferBase(GL_SHADER_STORAGE_BUFFER, 3, bvh_ssbo.id());
-    rt_gl::glBindBufferBase(GL_SHADER_STORAGE_BUFFER, 4, mat_ssbo.id());
-    rt_gl::glBindBufferBase(GL_SHADER_STORAGE_BUFFER, 5, inst_ssbo.id());
-    rt_gl::glBindBufferBase(GL_SHADER_STORAGE_BUFFER, 7, tri_shade_ssbo.id());
-
+    const GLuint atlas_id = s.tex_atlas->id();
     rt_gl::glActiveTexture(GL_TEXTURE0);
-    glBindTexture(GL_TEXTURE_2D, tex_atlas.id());
+    glBindTexture(GL_TEXTURE_2D, atlas_id);
     rt_gl::glUniform1i(rt_gl::glGetUniformLocation(pid, "u_tex_atlas"), 0);
-    rt_gl::glActiveTexture(GL_TEXTURE1);
-    glBindTexture(GL_TEXTURE_2D, (detail_tex[0] && *detail_tex[0]) ? detail_tex[0]->id() : tex_atlas.id());
-    rt_gl::glUniform1i(rt_gl::glGetUniformLocation(pid, "u_detail_tex"), 1);
-    rt_gl::glActiveTexture(GL_TEXTURE0 + 2u);
-    glBindTexture(GL_TEXTURE_2D, (detail_tex[1] && *detail_tex[1]) ? detail_tex[1]->id() : tex_atlas.id());
-    rt_gl::glUniform1i(rt_gl::glGetUniformLocation(pid, "u_detail_tex1"), 2);
-    rt_gl::glActiveTexture(GL_TEXTURE0 + 3u);
-    glBindTexture(GL_TEXTURE_2D, (detail_tex[2] && *detail_tex[2]) ? detail_tex[2]->id() : tex_atlas.id());
-    rt_gl::glUniform1i(rt_gl::glGetUniformLocation(pid, "u_detail_tex2"), 3);
-    rt_gl::glUniform4f(rt_gl::glGetUniformLocation(pid, "u_detail_rect"),
-                       detail_uv_rect[0].x, detail_uv_rect[0].y, detail_uv_rect[0].z, detail_uv_rect[0].w);
-    rt_gl::glUniform4f(rt_gl::glGetUniformLocation(pid, "u_detail_rect1"),
-                       detail_uv_rect[1].x, detail_uv_rect[1].y, detail_uv_rect[1].z, detail_uv_rect[1].w);
-    rt_gl::glUniform4f(rt_gl::glGetUniformLocation(pid, "u_detail_rect2"),
-                       detail_uv_rect[2].x, detail_uv_rect[2].y, detail_uv_rect[2].z, detail_uv_rect[2].w);
-    rt_gl::glUniform1i(rt_gl::glGetUniformLocation(pid, "u_detail_mat"), detail_mat_index);
+    static constexpr const char* kDetailTexUniforms[3] = {"u_detail_tex", "u_detail_tex1", "u_detail_tex2"};
+    static constexpr const char* kDetailRectUniforms[3] = {"u_detail_rect", "u_detail_rect1", "u_detail_rect2"};
+    for (size_t r = 0u; r < Scene::kDetailRingCount; ++r) {
+        rt_gl::glActiveTexture(static_cast<GLenum>(GL_TEXTURE0 + 1u + r));
+        glBindTexture(GL_TEXTURE_2D, (s.detail_tex[r] && *s.detail_tex[r]) ? s.detail_tex[r]->id() : atlas_id);
+        rt_gl::glUniform1i(rt_gl::glGetUniformLocation(pid, kDetailTexUniforms[r]), static_cast<GLint>(1u + r));
+        rt_gl::glUniform4f(rt_gl::glGetUniformLocation(pid, kDetailRectUniforms[r]),
+                           s.detail_uv_rect[r].x, s.detail_uv_rect[r].y, s.detail_uv_rect[r].z, s.detail_uv_rect[r].w);
+    }
+    rt_gl::glUniform1i(rt_gl::glGetUniformLocation(pid, "u_detail_mat"), s.detail_mat_index);
 
-    rt_gl::glUniform1i(rt_gl::glGetUniformLocation(pid, "u_sphere_count"), sphere_count);
-    rt_gl::glUniform1i(rt_gl::glGetUniformLocation(pid, "u_bvh_node_count"), bvh_node_count);
-    rt_gl::glUniform1i(rt_gl::glGetUniformLocation(pid, "u_material_count"), material_count);
-    rt_gl::glUniform1i(rt_gl::glGetUniformLocation(pid, "u_tlas_root"), tlas_root);
-    rt_gl::glUniform1i(rt_gl::glGetUniformLocation(pid, "u_dyn_bvh_root"), dyn_bvh_root);
-    rt_gl::glUniform1i(rt_gl::glGetUniformLocation(pid, "u_frame_index"), frame_index);
+    rt_gl::glUniform1i(rt_gl::glGetUniformLocation(pid, "u_sphere_count"), s.sphere_count);
+    rt_gl::glUniform1i(rt_gl::glGetUniformLocation(pid, "u_bvh_node_count"), s.bvh_node_count);
+    rt_gl::glUniform1i(rt_gl::glGetUniformLocation(pid, "u_material_count"), s.material_count);
+    rt_gl::glUniform1i(rt_gl::glGetUniformLocation(pid, "u_tlas_root"), s.tlas_root);
+    rt_gl::glUniform1i(rt_gl::glGetUniformLocation(pid, "u_dyn_bvh_root"), s.dyn_bvh_root);
     rt_gl::glUniform1i(rt_gl::glGetUniformLocation(pid, "u_max_bounces"), max_bounces);
     rt_gl::glUniform1f(rt_gl::glGetUniformLocation(pid, "u_sky_intensity"), sky_intensity);
     rt_gl::glUniform4f(rt_gl::glGetUniformLocation(pid, "u_sun_dir_haze"),
@@ -540,9 +510,29 @@ void gfx_dispatch_compute(const GpuProgram& prog,
                        cam.right_pad.x, cam.right_pad.y, cam.right_pad.z, cam.right_pad.w);
     rt_gl::glUniform4f(rt_gl::glGetUniformLocation(pid, "u_cam_up"),
                        cam.up_pad.x, cam.up_pad.y, cam.up_pad.z, cam.up_pad.w);
+}
 
-    const auto gx = static_cast<GLuint>((width + 7) / 8);
-    const auto gy = static_cast<GLuint>((height + 7) / 8);
+static bool scene_bindings_valid(const GfxSceneBindings& s) noexcept {
+    return s.sphere_ssbo && *s.sphere_ssbo && s.tri_ssbo && *s.tri_ssbo &&
+           s.tri_shade_ssbo && *s.tri_shade_ssbo && s.bvh_ssbo && *s.bvh_ssbo &&
+           s.mat_ssbo && *s.mat_ssbo && s.inst_ssbo && *s.inst_ssbo &&
+           s.tex_atlas && *s.tex_atlas;
+}
+
+void gfx_dispatch_compute(const ComputeDispatchDesc& d) {
+    if (!d.prog || !*d.prog || !d.accum_tex || !*d.accum_tex ||
+        !scene_bindings_valid(d.scene) || d.width <= 0 || d.height <= 0) {
+        return;
+    }
+
+    const GLuint pid = d.prog->id();
+    rt_gl::glUseProgram(pid);
+    rt_gl::glBindImageTexture(0, d.accum_tex->id(), 0, GL_FALSE, 0, GL_READ_WRITE, GL_RGBA32F);
+    bind_scene_and_camera_uniforms(pid, d.scene, d.cam, d.max_bounces, d.sky_intensity, d.sun_dir_haze, d.sun_direct);
+    rt_gl::glUniform1i(rt_gl::glGetUniformLocation(pid, "u_frame_index"), d.frame_index);
+
+    const auto gx = static_cast<GLuint>((d.width + 7) / 8);
+    const auto gy = static_cast<GLuint>((d.height + 7) / 8);
     rt_gl::glDispatchCompute(gx, gy, 1);
     rt_gl::glMemoryBarrier(GL_SHADER_IMAGE_ACCESS_BARRIER_BIT | GL_TEXTURE_FETCH_BARRIER_BIT);
 }
@@ -568,156 +558,76 @@ void gfx_dispatch_sparse_clear(const GpuProgram& prog,
                            GL_TEXTURE_FETCH_BARRIER_BIT);
 }
 
-void gfx_dispatch_sparse_reproject(const GpuProgram& prog,
-                                   const GpuBuffer& prev_ssbo,
-                                   const GpuBuffer& cur_ssbo,
-                                   const GpuTexture& prev_depth_tex,
-                                   const GpuTexture& cur_depth_tex,
-                                   const GpuTexture& prev_obj_id_tex,
-                                   const GpuTexture& cur_obj_id_tex,
-                                   const GpuCamera& prev_cam,
-                                   const GpuCamera& cur_cam,
-                                   int width,
-                                   int height,
-                                   int frame_seed) {
-    if (!prog || !prev_ssbo || !cur_ssbo || !prev_depth_tex || !cur_depth_tex ||
-        !prev_obj_id_tex || !cur_obj_id_tex || width <= 0 || height <= 0) {
+void gfx_dispatch_sparse_reproject(const SparseReprojectDesc& d) {
+    if (!d.prog || !*d.prog || !d.prev_ssbo || !*d.prev_ssbo || !d.cur_ssbo || !*d.cur_ssbo ||
+        !d.prev_depth_tex || !*d.prev_depth_tex || !d.cur_depth_tex || !*d.cur_depth_tex ||
+        !d.prev_obj_id_tex || !*d.prev_obj_id_tex || !d.cur_obj_id_tex || !*d.cur_obj_id_tex ||
+        d.width <= 0 || d.height <= 0) {
         return;
     }
-    const GLuint pid = prog.id();
+    const GLuint pid = d.prog->id();
     rt_gl::glUseProgram(pid);
-    rt_gl::glBindBufferBase(GL_SHADER_STORAGE_BUFFER, 6, prev_ssbo.id());
-    rt_gl::glBindBufferBase(GL_SHADER_STORAGE_BUFFER, 7, cur_ssbo.id());
+    rt_gl::glBindBufferBase(GL_SHADER_STORAGE_BUFFER, 6, d.prev_ssbo->id());
+    rt_gl::glBindBufferBase(GL_SHADER_STORAGE_BUFFER, 7, d.cur_ssbo->id());
     rt_gl::glActiveTexture(GL_TEXTURE0);
-    glBindTexture(GL_TEXTURE_2D, prev_depth_tex.id());
+    glBindTexture(GL_TEXTURE_2D, d.prev_depth_tex->id());
     rt_gl::glUniform1i(rt_gl::glGetUniformLocation(pid, "u_prev_depth"), 0);
     rt_gl::glActiveTexture(GL_TEXTURE1);
-    glBindTexture(GL_TEXTURE_2D, prev_obj_id_tex.id());
+    glBindTexture(GL_TEXTURE_2D, d.prev_obj_id_tex->id());
     rt_gl::glUniform1i(rt_gl::glGetUniformLocation(pid, "u_prev_obj_id"), 1);
-    rt_gl::glBindImageTexture(0, cur_depth_tex.id(), 0, GL_FALSE, 0, GL_READ_WRITE, GL_R32UI);
-    rt_gl::glBindImageTexture(1, cur_obj_id_tex.id(), 0, GL_FALSE, 0, GL_WRITE_ONLY, GL_R32UI);
+    rt_gl::glBindImageTexture(0, d.cur_depth_tex->id(), 0, GL_FALSE, 0, GL_READ_WRITE, GL_R32UI);
+    rt_gl::glBindImageTexture(1, d.cur_obj_id_tex->id(), 0, GL_FALSE, 0, GL_WRITE_ONLY, GL_R32UI);
 
-    rt_gl::glUniform1i(rt_gl::glGetUniformLocation(pid, "u_width"), width);
-    rt_gl::glUniform1i(rt_gl::glGetUniformLocation(pid, "u_height"), height);
-    rt_gl::glUniform1i(rt_gl::glGetUniformLocation(pid, "u_frame_seed"), frame_seed);
+    rt_gl::glUniform1i(rt_gl::glGetUniformLocation(pid, "u_width"), d.width);
+    rt_gl::glUniform1i(rt_gl::glGetUniformLocation(pid, "u_height"), d.height);
+    rt_gl::glUniform1i(rt_gl::glGetUniformLocation(pid, "u_frame_seed"), d.frame_seed);
 
     rt_gl::glUniform4f(rt_gl::glGetUniformLocation(pid, "u_prev_cam_origin_fov"),
-                       prev_cam.origin_fov.x, prev_cam.origin_fov.y, prev_cam.origin_fov.z, prev_cam.origin_fov.w);
+                       d.prev_cam.origin_fov.x, d.prev_cam.origin_fov.y, d.prev_cam.origin_fov.z, d.prev_cam.origin_fov.w);
     rt_gl::glUniform4f(rt_gl::glGetUniformLocation(pid, "u_prev_cam_forward_aspect"),
-                       prev_cam.forward_aspect.x, prev_cam.forward_aspect.y, prev_cam.forward_aspect.z, prev_cam.forward_aspect.w);
+                       d.prev_cam.forward_aspect.x, d.prev_cam.forward_aspect.y, d.prev_cam.forward_aspect.z, d.prev_cam.forward_aspect.w);
     rt_gl::glUniform4f(rt_gl::glGetUniformLocation(pid, "u_prev_cam_right"),
-                       prev_cam.right_pad.x, prev_cam.right_pad.y, prev_cam.right_pad.z, prev_cam.right_pad.w);
+                       d.prev_cam.right_pad.x, d.prev_cam.right_pad.y, d.prev_cam.right_pad.z, d.prev_cam.right_pad.w);
     rt_gl::glUniform4f(rt_gl::glGetUniformLocation(pid, "u_prev_cam_up"),
-                       prev_cam.up_pad.x, prev_cam.up_pad.y, prev_cam.up_pad.z, prev_cam.up_pad.w);
+                       d.prev_cam.up_pad.x, d.prev_cam.up_pad.y, d.prev_cam.up_pad.z, d.prev_cam.up_pad.w);
 
     rt_gl::glUniform4f(rt_gl::glGetUniformLocation(pid, "u_cur_cam_origin_fov"),
-                       cur_cam.origin_fov.x, cur_cam.origin_fov.y, cur_cam.origin_fov.z, cur_cam.origin_fov.w);
+                       d.cur_cam.origin_fov.x, d.cur_cam.origin_fov.y, d.cur_cam.origin_fov.z, d.cur_cam.origin_fov.w);
     rt_gl::glUniform4f(rt_gl::glGetUniformLocation(pid, "u_cur_cam_forward_aspect"),
-                       cur_cam.forward_aspect.x, cur_cam.forward_aspect.y, cur_cam.forward_aspect.z, cur_cam.forward_aspect.w);
+                       d.cur_cam.forward_aspect.x, d.cur_cam.forward_aspect.y, d.cur_cam.forward_aspect.z, d.cur_cam.forward_aspect.w);
     rt_gl::glUniform4f(rt_gl::glGetUniformLocation(pid, "u_cur_cam_right"),
-                       cur_cam.right_pad.x, cur_cam.right_pad.y, cur_cam.right_pad.z, cur_cam.right_pad.w);
+                       d.cur_cam.right_pad.x, d.cur_cam.right_pad.y, d.cur_cam.right_pad.z, d.cur_cam.right_pad.w);
     rt_gl::glUniform4f(rt_gl::glGetUniformLocation(pid, "u_cur_cam_up"),
-                       cur_cam.up_pad.x, cur_cam.up_pad.y, cur_cam.up_pad.z, cur_cam.up_pad.w);
+                       d.cur_cam.up_pad.x, d.cur_cam.up_pad.y, d.cur_cam.up_pad.z, d.cur_cam.up_pad.w);
 
-    const auto gx = static_cast<GLuint>((width + 7) / 8);
-    const auto gy = static_cast<GLuint>((height + 7) / 8);
+    const auto gx = static_cast<GLuint>((d.width + 7) / 8);
+    const auto gy = static_cast<GLuint>((d.height + 7) / 8);
     rt_gl::glDispatchCompute(gx, gy, 1);
     rt_gl::glMemoryBarrier(GL_SHADER_IMAGE_ACCESS_BARRIER_BIT | GL_SHADER_STORAGE_BARRIER_BIT |
                            GL_TEXTURE_FETCH_BARRIER_BIT);
 }
 
-void gfx_dispatch_sparse_scatter(const GpuProgram& prog,
-                                 const GpuBuffer& sparse_ssbo,
-                                 const GpuTexture& depth_tex,
-                                 const GpuTexture& obj_id_tex,
-                                 const GpuBuffer& sphere_ssbo,
-                                 int sphere_count,
-                                 const GpuBuffer& tri_ssbo,
-                                 const GpuBuffer& tri_shade_ssbo,
-                                 const GpuBuffer& bvh_ssbo,
-                                 int bvh_node_count,
-                                 const GpuBuffer& mat_ssbo,
-                                 int material_count,
-                                 const GpuBuffer& inst_ssbo,
-                                 int tlas_root,
-                                 const GpuTexture& tex_atlas,
-                                 const GpuTexture* const detail_tex[3],
-                                 const Vec4 detail_uv_rect[3],
-                                 int detail_mat_index,
-                                 const GpuCamera& cam,
-                                 int width,
-                                 int height,
-                                 int grid_w,
-                                 int grid_h,
-                                 int frame_seed,
-                                 int max_bounces,
-                                 float sky_intensity,
-                                 const Vec4& sun_dir_haze,
-                                 float sun_direct,
-                                 int dyn_bvh_root) {
-    if (!prog || !sparse_ssbo || !depth_tex || !obj_id_tex || !sphere_ssbo || !tri_ssbo || !tri_shade_ssbo || !bvh_ssbo || !mat_ssbo || !inst_ssbo || !tex_atlas ||
-        width <= 0 || height <= 0 || grid_w <= 0 || grid_h <= 0) {
+void gfx_dispatch_sparse_scatter(const SparseScatterDesc& d) {
+    if (!d.prog || !*d.prog || !d.sparse_ssbo || !*d.sparse_ssbo ||
+        !d.depth_tex || !*d.depth_tex || !d.obj_id_tex || !*d.obj_id_tex ||
+        !scene_bindings_valid(d.scene) ||
+        d.width <= 0 || d.height <= 0 || d.grid_w <= 0 || d.grid_h <= 0) {
         return;
     }
-    const GLuint pid = prog.id();
+    const GLuint pid = d.prog->id();
     rt_gl::glUseProgram(pid);
-    rt_gl::glBindImageTexture(0, depth_tex.id(), 0, GL_FALSE, 0, GL_READ_WRITE, GL_R32UI);
-    rt_gl::glBindImageTexture(1, obj_id_tex.id(), 0, GL_FALSE, 0, GL_WRITE_ONLY, GL_R32UI);
-    rt_gl::glBindBufferBase(GL_SHADER_STORAGE_BUFFER, 1, sphere_ssbo.id());
-    rt_gl::glBindBufferBase(GL_SHADER_STORAGE_BUFFER, 2, tri_ssbo.id());
-    rt_gl::glBindBufferBase(GL_SHADER_STORAGE_BUFFER, 3, bvh_ssbo.id());
-    rt_gl::glBindBufferBase(GL_SHADER_STORAGE_BUFFER, 4, mat_ssbo.id());
-    rt_gl::glBindBufferBase(GL_SHADER_STORAGE_BUFFER, 5, inst_ssbo.id());
-    rt_gl::glBindBufferBase(GL_SHADER_STORAGE_BUFFER, 6, sparse_ssbo.id());
-    rt_gl::glBindBufferBase(GL_SHADER_STORAGE_BUFFER, 7, tri_shade_ssbo.id());
+    rt_gl::glBindImageTexture(0, d.depth_tex->id(), 0, GL_FALSE, 0, GL_READ_WRITE, GL_R32UI);
+    rt_gl::glBindImageTexture(1, d.obj_id_tex->id(), 0, GL_FALSE, 0, GL_WRITE_ONLY, GL_R32UI);
+    rt_gl::glBindBufferBase(GL_SHADER_STORAGE_BUFFER, 6, d.sparse_ssbo->id());
+    bind_scene_and_camera_uniforms(pid, d.scene, d.cam, d.max_bounces, d.sky_intensity, d.sun_dir_haze, d.sun_direct);
+    rt_gl::glUniform1i(rt_gl::glGetUniformLocation(pid, "u_grid_w"), d.grid_w);
+    rt_gl::glUniform1i(rt_gl::glGetUniformLocation(pid, "u_grid_h"), d.grid_h);
+    rt_gl::glUniform1i(rt_gl::glGetUniformLocation(pid, "u_width"), d.width);
+    rt_gl::glUniform1i(rt_gl::glGetUniformLocation(pid, "u_height"), d.height);
+    rt_gl::glUniform1i(rt_gl::glGetUniformLocation(pid, "u_frame_seed"), d.frame_seed);
 
-    rt_gl::glActiveTexture(GL_TEXTURE0);
-    glBindTexture(GL_TEXTURE_2D, tex_atlas.id());
-    rt_gl::glUniform1i(rt_gl::glGetUniformLocation(pid, "u_tex_atlas"), 0);
-    rt_gl::glActiveTexture(GL_TEXTURE1);
-    glBindTexture(GL_TEXTURE_2D, (detail_tex[0] && *detail_tex[0]) ? detail_tex[0]->id() : tex_atlas.id());
-    rt_gl::glUniform1i(rt_gl::glGetUniformLocation(pid, "u_detail_tex"), 1);
-    rt_gl::glActiveTexture(GL_TEXTURE0 + 2u);
-    glBindTexture(GL_TEXTURE_2D, (detail_tex[1] && *detail_tex[1]) ? detail_tex[1]->id() : tex_atlas.id());
-    rt_gl::glUniform1i(rt_gl::glGetUniformLocation(pid, "u_detail_tex1"), 2);
-    rt_gl::glActiveTexture(GL_TEXTURE0 + 3u);
-    glBindTexture(GL_TEXTURE_2D, (detail_tex[2] && *detail_tex[2]) ? detail_tex[2]->id() : tex_atlas.id());
-    rt_gl::glUniform1i(rt_gl::glGetUniformLocation(pid, "u_detail_tex2"), 3);
-    rt_gl::glUniform4f(rt_gl::glGetUniformLocation(pid, "u_detail_rect"),
-                       detail_uv_rect[0].x, detail_uv_rect[0].y, detail_uv_rect[0].z, detail_uv_rect[0].w);
-    rt_gl::glUniform4f(rt_gl::glGetUniformLocation(pid, "u_detail_rect1"),
-                       detail_uv_rect[1].x, detail_uv_rect[1].y, detail_uv_rect[1].z, detail_uv_rect[1].w);
-    rt_gl::glUniform4f(rt_gl::glGetUniformLocation(pid, "u_detail_rect2"),
-                       detail_uv_rect[2].x, detail_uv_rect[2].y, detail_uv_rect[2].z, detail_uv_rect[2].w);
-    rt_gl::glUniform1i(rt_gl::glGetUniformLocation(pid, "u_detail_mat"), detail_mat_index);
-
-    rt_gl::glUniform1i(rt_gl::glGetUniformLocation(pid, "u_sphere_count"), sphere_count);
-    rt_gl::glUniform1i(rt_gl::glGetUniformLocation(pid, "u_bvh_node_count"), bvh_node_count);
-    rt_gl::glUniform1i(rt_gl::glGetUniformLocation(pid, "u_material_count"), material_count);
-    rt_gl::glUniform1i(rt_gl::glGetUniformLocation(pid, "u_tlas_root"), tlas_root);
-    rt_gl::glUniform1i(rt_gl::glGetUniformLocation(pid, "u_dyn_bvh_root"), dyn_bvh_root);
-    rt_gl::glUniform1i(rt_gl::glGetUniformLocation(pid, "u_grid_w"), grid_w);
-    rt_gl::glUniform1i(rt_gl::glGetUniformLocation(pid, "u_grid_h"), grid_h);
-    rt_gl::glUniform1i(rt_gl::glGetUniformLocation(pid, "u_width"), width);
-    rt_gl::glUniform1i(rt_gl::glGetUniformLocation(pid, "u_height"), height);
-    rt_gl::glUniform1i(rt_gl::glGetUniformLocation(pid, "u_frame_seed"), frame_seed);
-    rt_gl::glUniform1i(rt_gl::glGetUniformLocation(pid, "u_max_bounces"), max_bounces);
-    rt_gl::glUniform1f(rt_gl::glGetUniformLocation(pid, "u_sky_intensity"), sky_intensity);
-    rt_gl::glUniform4f(rt_gl::glGetUniformLocation(pid, "u_sun_dir_haze"),
-                       sun_dir_haze.x, sun_dir_haze.y, sun_dir_haze.z, sun_dir_haze.w);
-    rt_gl::glUniform1f(rt_gl::glGetUniformLocation(pid, "u_sun_direct"), sun_direct);
-
-    rt_gl::glUniform4f(rt_gl::glGetUniformLocation(pid, "u_cam_origin_fov"),
-                       cam.origin_fov.x, cam.origin_fov.y, cam.origin_fov.z, cam.origin_fov.w);
-    rt_gl::glUniform4f(rt_gl::glGetUniformLocation(pid, "u_cam_forward_aspect"),
-                       cam.forward_aspect.x, cam.forward_aspect.y, cam.forward_aspect.z, cam.forward_aspect.w);
-    rt_gl::glUniform4f(rt_gl::glGetUniformLocation(pid, "u_cam_right"),
-                       cam.right_pad.x, cam.right_pad.y, cam.right_pad.z, cam.right_pad.w);
-    rt_gl::glUniform4f(rt_gl::glGetUniformLocation(pid, "u_cam_up"),
-                       cam.up_pad.x, cam.up_pad.y, cam.up_pad.z, cam.up_pad.w);
-
-    const auto gx = static_cast<GLuint>((grid_w + 7) / 8);
-    const auto gy = static_cast<GLuint>((grid_h + 7) / 8);
+    const auto gx = static_cast<GLuint>((d.grid_w + 7) / 8);
+    const auto gy = static_cast<GLuint>((d.grid_h + 7) / 8);
     rt_gl::glDispatchCompute(gx, gy, 1);
     rt_gl::glMemoryBarrier(GL_SHADER_IMAGE_ACCESS_BARRIER_BIT | GL_SHADER_STORAGE_BARRIER_BIT |
                            GL_TEXTURE_FETCH_BARRIER_BIT);
@@ -825,95 +735,71 @@ void gfx_blit_tonemapped(GfxContext& ctx,
     rt_gl::glBindVertexArray(0);
 }
 
-void gfx_blit_sparse_tonemapped(GfxContext& ctx,
-                                const GpuProgram& present_prog,
-                                const GpuBuffer& sparse_ssbo,
-                                const GpuTexture& coarse_tex,
-                                int src_w,
-                                int src_h,
-                                int fb_width,
-                                int fb_height,
-                                float exposure,
-                                bool use_coarse,
-                                const GpuTexture* depth_tex,
-                                const GpuTexture* const decal_tex[3],
-                                const Vec4 decal_rect[3],
-                                const GpuCamera* cam,
-                                bool decal_enabled,
-                                const Vec4* hover_bld_box,
-                                const Vec4* hover_bld_rot,
-                                const Vec4* hover_bld_y,
-                                bool hover_bld_enabled,
-                                const GpuTexture* obj_id_tex,
-                                uint32_t hover_bld_obj_id) {
-    if (!present_prog || !sparse_ssbo || src_w <= 0 || src_h <= 0 ||
-        fb_width <= 0 || fb_height <= 0) {
+void gfx_blit_sparse_tonemapped(GfxContext& ctx, const SparseBlitDesc& d) {
+    if (!d.present_prog || !*d.present_prog || !d.sparse_ssbo || !*d.sparse_ssbo ||
+        d.src_w <= 0 || d.src_h <= 0 || d.fb_width <= 0 || d.fb_height <= 0) {
         return;
     }
 
-    glViewport(0, 0, fb_width, fb_height);
+    glViewport(0, 0, d.fb_width, d.fb_height);
     glDisable(GL_DEPTH_TEST);
     glDisable(GL_BLEND);
 
-    const GLuint pid = present_prog.id();
+    const GLuint pid = d.present_prog->id();
     rt_gl::glUseProgram(pid);
-    rt_gl::glBindBufferBase(GL_SHADER_STORAGE_BUFFER, 6, sparse_ssbo.id());
+    rt_gl::glBindBufferBase(GL_SHADER_STORAGE_BUFFER, 6, d.sparse_ssbo->id());
     rt_gl::glActiveTexture(GL_TEXTURE0);
-    glBindTexture(GL_TEXTURE_2D, coarse_tex ? coarse_tex.id() : 0u);
+    glBindTexture(GL_TEXTURE_2D, (d.coarse_tex && *d.coarse_tex) ? d.coarse_tex->id() : 0u);
     rt_gl::glUniform1i(rt_gl::glGetUniformLocation(pid, "u_coarse"), 0);
     rt_gl::glActiveTexture(GL_TEXTURE1);
-    glBindTexture(GL_TEXTURE_2D, (depth_tex && *depth_tex) ? depth_tex->id() : 0u);
+    glBindTexture(GL_TEXTURE_2D, (d.depth_tex && *d.depth_tex) ? d.depth_tex->id() : 0u);
     rt_gl::glUniform1i(rt_gl::glGetUniformLocation(pid, "u_depth"), 1);
     rt_gl::glActiveTexture(static_cast<GLenum>(GL_TEXTURE0 + 5));
-    glBindTexture(GL_TEXTURE_2D, (obj_id_tex && *obj_id_tex) ? obj_id_tex->id() : 0u);
+    glBindTexture(GL_TEXTURE_2D, (d.obj_id_tex && *d.obj_id_tex) ? d.obj_id_tex->id() : 0u);
     rt_gl::glUniform1i(rt_gl::glGetUniformLocation(pid, "u_obj_id"), 5);
 
     static constexpr const char* kDecalTexUniforms[3] = {"u_decal_tex0", "u_decal_tex1", "u_decal_tex2"};
     static constexpr const char* kDecalRectUniforms[3] = {"u_decal_rect0", "u_decal_rect1", "u_decal_rect2"};
-    for (int r = 0; r < 3; ++r) {
+    for (size_t r = 0; r < Scene::kDetailRingCount; ++r) {
         rt_gl::glActiveTexture(static_cast<GLenum>(GL_TEXTURE0 + 2 + r));
-        const GLuint tid = (decal_tex && decal_tex[r] && *decal_tex[r]) ? decal_tex[r]->id() : 0u;
+        const GLuint tid = (d.decal_tex[r] && *d.decal_tex[r]) ? d.decal_tex[r]->id() : 0u;
         glBindTexture(GL_TEXTURE_2D, tid);
-        rt_gl::glUniform1i(rt_gl::glGetUniformLocation(pid, kDecalTexUniforms[r]), 2 + r);
-        const Vec4 dr = (decal_rect && tid != 0u) ? decal_rect[r] : Vec4{0.0f, 0.0f, 0.0f, 0.0f};
+        rt_gl::glUniform1i(rt_gl::glGetUniformLocation(pid, kDecalTexUniforms[r]), static_cast<GLint>(2u + r));
+        const Vec4 dr = (tid != 0u) ? d.decal_rect[r] : Vec4{0.0f, 0.0f, 0.0f, 0.0f};
         rt_gl::glUniform4f(rt_gl::glGetUniformLocation(pid, kDecalRectUniforms[r]), dr.x, dr.y, dr.z, dr.w);
     }
     rt_gl::glActiveTexture(GL_TEXTURE0);
 
-    const bool use_decals = decal_enabled && depth_tex && *depth_tex && cam != nullptr;
+    const bool use_decals = d.decal_enabled && d.depth_tex && *d.depth_tex && d.cam != nullptr;
     rt_gl::glUniform1i(rt_gl::glGetUniformLocation(pid, "u_decal_enabled"), use_decals ? 1 : 0);
-    const bool use_hb = hover_bld_enabled && obj_id_tex != nullptr && *obj_id_tex &&
-                          (hover_bld_obj_id > 0u || (hover_bld_box != nullptr && hover_bld_rot != nullptr)) &&
-                          depth_tex && *depth_tex && cam != nullptr;
+    const bool use_hb = d.hover_bld_enabled && d.obj_id_tex != nullptr && *d.obj_id_tex &&
+                          d.depth_tex && *d.depth_tex && d.cam != nullptr;
     rt_gl::glUniform1i(rt_gl::glGetUniformLocation(pid, "u_hover_bld_enabled"), use_hb ? 1 : 0);
     rt_gl::glUniform1i(rt_gl::glGetUniformLocation(pid, "u_hover_bld_obj_id"),
-                       use_hb ? static_cast<int>(hover_bld_obj_id) : 0);
+                       use_hb ? static_cast<int>(d.hover_bld_obj_id) : 0);
     if (use_hb) {
-        const Vec4 hbb = hover_bld_box ? *hover_bld_box : Vec4{0.0f, 0.0f, 0.0f, 0.0f};
-        const Vec4 hbr = hover_bld_rot ? *hover_bld_rot : Vec4{1.0f, 0.0f, 0.015f, 0.0f};
         rt_gl::glUniform4f(rt_gl::glGetUniformLocation(pid, "u_hover_bld_box"),
-                           hbb.x, hbb.y, hbb.z, hbb.w);
+                           d.hover_bld_box.x, d.hover_bld_box.y, d.hover_bld_box.z, d.hover_bld_box.w);
         rt_gl::glUniform4f(rt_gl::glGetUniformLocation(pid, "u_hover_bld_rot"),
-                           hbr.x, hbr.y, hbr.z, hbr.w);
-        const Vec4 hby = hover_bld_y ? *hover_bld_y : Vec4{0.0f, 0.0f, 0.0f, 0.0f};
+                           d.hover_bld_rot.x, d.hover_bld_rot.y, d.hover_bld_rot.z, d.hover_bld_rot.w);
         rt_gl::glUniform4f(rt_gl::glGetUniformLocation(pid, "u_hover_bld_y"),
-                           hby.x, hby.y, hby.z, hby.w);
+                           d.hover_bld_y.x, d.hover_bld_y.y, d.hover_bld_y.z, d.hover_bld_y.w);
     }
-    if (cam != nullptr) {
+    if (d.cam != nullptr) {
         rt_gl::glUniform4f(rt_gl::glGetUniformLocation(pid, "u_cam_origin_fov"),
-                           cam->origin_fov.x, cam->origin_fov.y, cam->origin_fov.z, cam->origin_fov.w);
+                           d.cam->origin_fov.x, d.cam->origin_fov.y, d.cam->origin_fov.z, d.cam->origin_fov.w);
         rt_gl::glUniform4f(rt_gl::glGetUniformLocation(pid, "u_cam_forward_aspect"),
-                           cam->forward_aspect.x, cam->forward_aspect.y, cam->forward_aspect.z, cam->forward_aspect.w);
+                           d.cam->forward_aspect.x, d.cam->forward_aspect.y, d.cam->forward_aspect.z, d.cam->forward_aspect.w);
         rt_gl::glUniform4f(rt_gl::glGetUniformLocation(pid, "u_cam_right"),
-                           cam->right_pad.x, cam->right_pad.y, cam->right_pad.z, cam->right_pad.w);
+                           d.cam->right_pad.x, d.cam->right_pad.y, d.cam->right_pad.z, d.cam->right_pad.w);
         rt_gl::glUniform4f(rt_gl::glGetUniformLocation(pid, "u_cam_up"),
-                           cam->up_pad.x, cam->up_pad.y, cam->up_pad.z, cam->up_pad.w);
+                           d.cam->up_pad.x, d.cam->up_pad.y, d.cam->up_pad.z, d.cam->up_pad.w);
     }
 
-    rt_gl::glUniform1i(rt_gl::glGetUniformLocation(pid, "u_width"), src_w);
-    rt_gl::glUniform1i(rt_gl::glGetUniformLocation(pid, "u_height"), src_h);
-    rt_gl::glUniform1f(rt_gl::glGetUniformLocation(pid, "u_exposure"), exposure);
-    rt_gl::glUniform1i(rt_gl::glGetUniformLocation(pid, "u_use_coarse"), (use_coarse && coarse_tex) ? 1 : 0);
+    rt_gl::glUniform1i(rt_gl::glGetUniformLocation(pid, "u_width"), d.src_w);
+    rt_gl::glUniform1i(rt_gl::glGetUniformLocation(pid, "u_height"), d.src_h);
+    rt_gl::glUniform1f(rt_gl::glGetUniformLocation(pid, "u_exposure"), d.exposure);
+    rt_gl::glUniform1i(rt_gl::glGetUniformLocation(pid, "u_use_coarse"), (d.use_coarse && d.coarse_tex && *d.coarse_tex) ? 1 : 0);
 
     rt_gl::glBindVertexArray(ctx.fullscreen_vao);
     glDrawArrays(GL_TRIANGLES, 0, 3);

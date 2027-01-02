@@ -189,11 +189,11 @@ int main(int argc, char** argv) {
                         gd_ok ? 1 : 0, scene.detail_lod_tier, scene.detail_res_current, scene.detail_mat_index);
         }
         // Verify fresh frame + depth-tested temporal reprojection + fused sparse_present.
-        gpu_tracer.render_frame_sparse(scene, 4, 4096, true, false, false);
+        gpu_tracer.render_frame_sparse(scene, {.max_bounces = 4, .ray_count = 4096, .clear_accum = true, .allow_reproject = false});
         gpu_tracer.present_sparse(*gfx, kInitWidth, kInitHeight, settings.exposure);
         const OrbitCamera saved_cam = scene.camera;
         scene.camera.yaw += 0.01f;
-        gpu_tracer.render_frame_sparse(scene, 4, 4096, true, true, false);
+        gpu_tracer.render_frame_sparse(scene, {.max_bounces = 4, .ray_count = 4096, .clear_accum = true, .allow_reproject = true});
         gpu_tracer.present_sparse(*gfx, kInitWidth, kInitHeight, settings.exposure);
         scene.camera = saved_cam;
         gfx_finish();
@@ -220,7 +220,7 @@ int main(int argc, char** argv) {
                     scene.blueprint ? 1 : 0, scene.detail_lod_tier, scene.detail_res_current, settings.max_bounces);
 
         // Warm up scene buffers and shaders once before timing.
-        gpu_tracer.render_frame_sparse(scene, settings.max_bounces, 32768, true, false, false);
+        gpu_tracer.render_frame_sparse(scene, {.max_bounces = settings.max_bounces, .ray_count = 32768, .clear_accum = true, .allow_reproject = false});
         gpu_tracer.present_sparse(*gfx, kInitWidth, kInitHeight, settings.exposure);
         gfx_finish();
 
@@ -250,7 +250,7 @@ int main(int argc, char** argv) {
             if (gpu_ms_opt) last_gpu_ms = *gpu_ms_opt;
             last_rays = (f == 0) ? 32768 : p_budget.update(gpu_ms_opt.value_or(dt_ms));
             gfx_gpu_timer_begin(*gfx);
-            gpu_tracer.render_frame_sparse(scene, settings.max_bounces, last_rays, f == 0, settings.sparse_reproject, false);
+            gpu_tracer.render_frame_sparse(scene, {.max_bounces = settings.max_bounces, .ray_count = last_rays, .clear_accum = (f == 0), .allow_reproject = settings.sparse_reproject});
             gpu_tracer.present_sparse(*gfx, kInitWidth, kInitHeight, settings.exposure);
             render_profile_ui(last_rays);
             gfx_gpu_timer_end(*gfx);
@@ -284,7 +284,7 @@ int main(int argc, char** argv) {
                 vsync_rays = p_budget.update(*g_opt);
             }
             gfx_gpu_timer_begin(*gfx);
-            gpu_tracer.render_frame_sparse(scene, settings.max_bounces, vsync_rays, f == 0, settings.sparse_reproject, false);
+            gpu_tracer.render_frame_sparse(scene, {.max_bounces = settings.max_bounces, .ray_count = vsync_rays, .clear_accum = (f == 0), .allow_reproject = settings.sparse_reproject});
             gpu_tracer.present_sparse(*gfx, kInitWidth, kInitHeight, settings.exposure);
             render_profile_ui(vsync_rays);
             gfx_gpu_timer_end(*gfx);
@@ -300,13 +300,13 @@ int main(int argc, char** argv) {
         const auto run_stage_prof = [&](const char* label, int rays, int iters, bool move_reproj, bool settled_bypass) {
             const OrbitCamera saved_cam = scene.camera;
             if (move_reproj) {
-                gpu_tracer.render_frame_sparse(scene, settings.max_bounces, rays, true, false, false);
+                gpu_tracer.render_frame_sparse(scene, {.max_bounces = settings.max_bounces, .ray_count = rays, .clear_accum = true, .allow_reproject = false});
                 gfx_finish();
             } else if (settled_bypass) {
                 // Pre-accumulate >= 4x pixel density stationary so the pyramid bypass activates.
                 const int full_px = kInitWidth * kInitHeight;
                 for (int w = 0; w < 5; ++w) {
-                    gpu_tracer.render_frame_sparse(scene, settings.max_bounces, full_px, w == 0, false, false);
+                    gpu_tracer.render_frame_sparse(scene, {.max_bounces = settings.max_bounces, .ray_count = full_px, .clear_accum = (w == 0), .allow_reproject = false});
                     gfx_finish();
                 }
             }
@@ -321,8 +321,10 @@ int main(int argc, char** argv) {
                 const bool do_clear = move_reproj ? true : (!settled_bypass && f == 0);
                 GpuSparseTimings cur{};
                 gpu_tracer.render_frame_sparse_profiled(
-                    scene, settings.max_bounces, rays, do_clear, move_reproj, cur,
-                    false, gfx.get(), kInitWidth, kInitHeight, settings.exposure);
+                    scene,
+                    {.max_bounces = settings.max_bounces, .ray_count = rays, .clear_accum = do_clear, .allow_reproject = move_reproj},
+                    cur,
+                    {.gfx = gfx.get(), .fb_w = kInitWidth, .fb_h = kInitHeight, .exposure = settings.exposure});
                 acc.sync_ms += cur.sync_ms;
                 acc.clear_reproj_ms += cur.clear_reproj_ms;
                 acc.scatter_ms += cur.scatter_ms;
@@ -367,7 +369,7 @@ int main(int argc, char** argv) {
         gpu_tracer.reset_accumulation();
         const double td0 = platform_get_time();
         for (int f = 0; f < kDenseIters; ++f) {
-            gpu_tracer.render_frame(scene, settings.max_bounces, false, false);
+            gpu_tracer.render_frame(scene, {.max_bounces = settings.max_bounces, .interactive_nav = false, .auto_update_detail = false});
             gfx_finish();
         }
         const double dense_ms = (platform_get_time() - td0) * 1000.0 / static_cast<double>(kDenseIters);
@@ -404,7 +406,7 @@ int main(int argc, char** argv) {
 
     enum class DragMode : uint8_t { Look = 0, Orbit = 1, Pan = 2, Zoom = 3, Inspect = 4 };
     DragMode drag_mode = DragMode::Look;
-    constexpr std::array<std::string_view, 5> kDragLabels = {{
+    static constexpr std::array<std::string_view, 5> kDragLabels = {{
         "Drag: Look", "Drag: Orbit", "Drag: Pan", "Drag: Zoom", "Drag: Inspect"
     }};
     float move_speed = 3.5f;
@@ -908,9 +910,14 @@ int main(int argc, char** argv) {
             const float xz_thresh = (drive_mode && cam_moving) ? 1.2f : ((eye.y < 1.5f) ? 0.6f : 2.0f);
             const float dot_thresh = (drive_mode && cam_moving) ? 0.65f : 0.75f;
             if (pending_budget_rebuild || moved_xz >= xz_thresh || moved_y >= 0.45f || fwd_dot < dot_thresh) {
-                async_updater.submit_adaptive_lod(scene.blueprint, scene.camera, scene.tri_budget,
-                                                  scene.ground_mat_index, scene.ground_rtg_decoded,
-                                                  scene.ground_rtg_bytes);
+                async_updater.submit_adaptive_lod(AdaptiveLodRequest{
+                    .blueprint = scene.blueprint,
+                    .camera = scene.camera,
+                    .tri_budget = scene.tri_budget,
+                    .ground_mat_index = scene.ground_mat_index,
+                    .rtg_decoded = scene.ground_rtg_decoded,
+                    .rtg_bytes = scene.ground_rtg_bytes,
+                });
                 pending_budget_rebuild = false;
             }
         }
@@ -942,10 +949,10 @@ int main(int argc, char** argv) {
             gfx_gpu_timer_begin(*gfx);
             if (settings.adaptive_sparse) {
                 const int sparse_bounces = interactive_nav ? std::min(settings.max_bounces, 3) : settings.max_bounces;
-                gpu_tracer.render_frame_sparse(scene, sparse_bounces, active_rays, clear_sparse, settings.sparse_reproject, false);
+                gpu_tracer.render_frame_sparse(scene, {.max_bounces = sparse_bounces, .ray_count = active_rays, .clear_accum = clear_sparse, .allow_reproject = settings.sparse_reproject});
                 gpu_tracer.present_sparse(*gfx, input.fb_width, input.fb_height, settings.exposure);
             } else {
-                gpu_tracer.render_frame(scene, settings.max_bounces, interactive_nav, false);
+                gpu_tracer.render_frame(scene, {.max_bounces = settings.max_bounces, .interactive_nav = interactive_nav, .auto_update_detail = false});
                 gfx_blit_tonemapped(*gfx, gpu_tracer.texture(), input.fb_width, input.fb_height, settings.exposure);
             }
         } else {
@@ -1294,10 +1301,18 @@ int main(int argc, char** argv) {
                 const std::string_view disp_name = custom_scene_path.empty()
                                                        ? presets[preset_idx].name
                                                        : std::string_view("Custom Scene");
-                draw_nav_overlay(ui, scene, disp_name, is_taipei,
-                                 is_taipei ? &road_labels : nullptr,
-                                 input.fb_width, input.fb_height, 344.0f, hovered_nid,
-                                 is_taipei ? &place_index : nullptr, hovered_place_id);
+                draw_nav_overlay(ui, NavOverlayDesc{
+                    .scene = &scene,
+                    .scene_name = disp_name,
+                    .is_taipei = is_taipei,
+                    .roads = is_taipei ? &road_labels : nullptr,
+                    .places = is_taipei ? &place_index : nullptr,
+                    .fb_width = input.fb_width,
+                    .fb_height = input.fb_height,
+                    .left_panel_right_x = 344.0f,
+                    .hovered_nid = hovered_nid,
+                    .hovered_place_id = hovered_place_id,
+                });
             }
         }
         ui_end(ui, *gfx, input.fb_width, input.fb_height);

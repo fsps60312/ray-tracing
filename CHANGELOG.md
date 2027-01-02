@@ -7,6 +7,30 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.42.0] - 2027-01-02
+
+### Added
+- **Codebase-wide compile-time architectural guards (`src/`, `Makefile`):**
+  - Added `#ifdef __wasm__` → `#error` boundary guards to all 11 remaining desktop-only headers (`gfx.h`, `gl_defs.h`, `gl_loader.h`, `platform.h`, `async_updater.h`, `shader_sources.h`, `tracer.h`, `obj_loader.h`, `scene_loader.h`, `ui.h`, `font8x8.h`; **13/13** total).
+  - Enforced move-only ownership (`= delete` copy ctor/assignment) on `Scene`, `SceneBlueprint`, `ObjAssetCache`, `CpuTracer`, `RoadLabelIndex`, `PlaceIndex`, `Vehicle3D`, and non-copyable `SceneCollider3D`.
+  - Added `static_assert` invariants for `alignof`/trivially-copyable/standard-layout GPU structs + `Scene::kDetailRingCount == 3`, RTP1 wire-format enums (`ProcSweepDesc::Profile`, `ProcPillarDesc::Style`), `VehicleCameraMode::Count` + `consteval` `VehicleSpec` sanity checks, `InputState` bounds checks (`Key`/`MouseButton`), `BuildingObb`, and `std::array<float, 32>` Wasm drive telemetry.
+  - Enabled `-Werror=unused-result -Werror=format -Werror=non-virtual-dtor` across `COMMON_FLAGS`, `SAN_FLAGS`, and `WASM_FLAGS`.
+- **Automated build-time architectural gates (`tools/check_docs.py`, `tools/build_web.py`):**
+  - `check_docs.py`: added C++↔GLSL↔WGSL GPU struct layout parity (7 structs), Python stdlib-only AST import check (37 scripts), GCC 11 missing header & local non-`static` `constexpr std::array` ASan hang check (66 C++ files), and desktop-only Wasm `#error` header check (13 headers).
+  - `build_web.py`: upgraded `validate_css_scoped()` to a brace-depth, comment-stripping CSS parser enforcing strict `.rt-app` scoping; added WebGPU `<= 8` storage-buffer-per-shader check (`max 8/8`) and zero-CDN check.
+
+### Changed
+- **Proactive simplification & typed interface descriptors (`src/gfx/`, `src/tracer/`, `src/ui/`, `src/scene/`, `src/main.cpp`, `tests/test_cpu_tracer.cpp`):**
+  - Replaced high-arity / adjacent-boolean positional signatures with designated-initializer structs: `GfxSceneBindings`, `ComputeDispatchDesc`, `SparseScatterDesc`, `SparseReprojectDesc`, `SparseBlitDesc`, `DenseRenderOptions`, `SparseRenderOptions`, `SparsePresentTarget`, `NavOverlayDesc`, `AdaptiveLodRequest`, and bounds-safe `TtfBlitTarget`/`TtfBlitStyle`.
+  - Extracted shared `bind_scene_and_camera_uniforms()` / `scene_bindings_valid()` in `src/gfx/gfx_gl.cpp` and `GpuTracer::Impl::make_scene_bindings()` / `prepare_sparse_frame()` in `src/tracer/gpu_tracer.cpp` (eliminating ~120 lines of duplicated binding & ping-pong boilerplate; `rt_core.wasm` shrank `446 → 444.5 KB` raw).
+  - Changed local `constexpr std::array` declarations in `src/main.cpp` and `tests/test_cpu_tracer.cpp` to `static constexpr`.
+- **Codified engineering principles (`AGENTS.md`, `.agents/skills/maintain-docs-and-skills/SKILL.md`, folder READMEs):**
+  - Codified **multi-scale modularization** (Standing Principle **8** — modular at small & large scales for easy reorganization) and **refactor architecture first** (Standing Principle **11** — prioritize lowering complexity & regression risk by refactoring spotted improvements before adding features). `AGENTS.md` stays lean at `4052/4096 B`.
+
+### Fixed
+- **Blogspot CSS scoping (`web/src/styles.css`):** prefixed all 27 remaining unscoped legacy `.rt-*` rule blocks with `.rt-app ` so embedded styles cannot leak into host pages.
+- **WebGPU Drive Mode benchmark wait (`tools/bench_web.mjs`):** raised hardcoded inner `drvDl` wait from `30s` to `60s` so full 3-ring `2048px` ground detail finishes reliably under WSL2 load without relaxing assertions.
+
 ## [0.41.0] - 2027-01-02
 
 ### Added

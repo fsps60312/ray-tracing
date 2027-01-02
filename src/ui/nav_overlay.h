@@ -79,6 +79,12 @@ struct ScreenSegment {
 
 class RoadLabelIndex {
 public:
+    RoadLabelIndex() = default;
+    RoadLabelIndex(const RoadLabelIndex&) = delete;
+    RoadLabelIndex& operator=(const RoadLabelIndex&) = delete;
+    RoadLabelIndex(RoadLabelIndex&&) noexcept = default;
+    RoadLabelIndex& operator=(RoadLabelIndex&&) noexcept = default;
+
     bool load_from_json(std::string_view json, bool ascii_only = true);
     void load_fallback_taipei(bool ascii_only = true);
 
@@ -201,6 +207,12 @@ struct PlaceEntry {
 
 class PlaceIndex {
 public:
+    PlaceIndex() = default;
+    PlaceIndex(const PlaceIndex&) = delete;
+    PlaceIndex& operator=(const PlaceIndex&) = delete;
+    PlaceIndex(PlaceIndex&&) noexcept = default;
+    PlaceIndex& operator=(PlaceIndex&&) noexcept = default;
+
     bool load_from_rtpl(std::span<const uint8_t> bytes);
 
 #ifndef __wasm__
@@ -241,6 +253,7 @@ private:
 // Depends on: Scene::blueprint (ProcBuildingDesc::obb_xz), RoadLabelIndex, PlaceIndex.
 // Used by: src/main.cpp, src/wasm/wasm_api.cpp (rt_scene_building_obb_by_id, rt_nav_resolve_hover_pick), tests/test_cpu_tracer.cpp.
 using BuildingObb = std::array<float, 8>;
+static_assert(sizeof(BuildingObb) == 8u * sizeof(float), "BuildingObb ABI must be 8 floats");
 
 [[nodiscard]] bool get_blueprint_building_obb(const Scene* scene,
                                               uint32_t obj_id,
@@ -276,17 +289,22 @@ bool update_road_texture_overlay(Scene& scene,
                                  bool enabled,
                                  uint32_t hovered_nid);
 
-void draw_nav_overlay(UiContext& ui,
-                      const Scene& scene,
-                      std::string_view scene_name,
-                      bool is_taipei,
-                      const RoadLabelIndex* roads,
-                      int fb_width,
-                      int fb_height,
-                      float left_panel_right_x = 344.0f,
-                      uint32_t hovered_nid = UINT32_MAX,
-                      const PlaceIndex* places = nullptr,
-                      uint32_t hovered_place_id = UINT32_MAX);
+// Why: Typed descriptor eliminates swappable uint32_t hover IDs and int framebuffer dimensions.
+// Used by: draw_nav_overlay (src/ui/nav_overlay.cpp), src/main.cpp.
+struct NavOverlayDesc {
+    const Scene* scene = nullptr;
+    std::string_view scene_name{};
+    bool is_taipei = false;
+    const RoadLabelIndex* roads = nullptr;
+    const PlaceIndex* places = nullptr;
+    int fb_width = 0;
+    int fb_height = 0;
+    float left_panel_right_x = 344.0f;
+    uint32_t hovered_nid = UINT32_MAX;
+    uint32_t hovered_place_id = UINT32_MAX;
+};
+
+void draw_nav_overlay(UiContext& ui, const NavOverlayDesc& desc);
 #endif
 
 } // namespace rt

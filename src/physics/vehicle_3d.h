@@ -63,6 +63,22 @@ struct VehicleSpec {
     double hull_center_y = 0.20;
 };
 
+static_assert(static_cast<int>(VehicleCameraMode::Count) == 4, "VehicleCameraMode::Count must match enum entries");
+static_assert([]() consteval {
+    constexpr VehicleSpec s{};
+    return s.mass > 0.0 &&
+           s.wheelbase > 0.0 &&
+           s.track > 0.0 &&
+           s.wheel_radius > 0.0 &&
+           s.susp_min_length < s.susp_rest_length &&
+           s.susp_rest_length < s.susp_max_length &&
+           s.susp_k_front > 0.0 &&
+           s.susp_k_rear > 0.0 &&
+           s.max_steer_high_rad < s.max_steer_low_rad &&
+           s.awd_rear_bias >= 0.0 &&
+           s.awd_rear_bias <= 1.0;
+}(), "Default VehicleSpec violates physical invariants");
+
 struct VehicleWheelState {
     Vec3d hardpoint_local{};    // attachment point in chassis local space (m)
     double rest_length = 0.42;
@@ -125,6 +141,10 @@ struct VehicleTelemetry {
 class Vehicle3D {
 public:
     explicit Vehicle3D(const VehicleSpec& spec = VehicleSpec{});
+    Vehicle3D(const Vehicle3D&) = delete;
+    Vehicle3D& operator=(const Vehicle3D&) = delete;
+    Vehicle3D(Vehicle3D&&) noexcept = default;
+    Vehicle3D& operator=(Vehicle3D&&) noexcept = default;
 
     void reset(const Vec3d& pos_m, double yaw_rad = 0.0);
     void spawn_on_ground(const IWorldCollider3D& collider, double x_m, double z_m, double yaw_rad = 0.0);

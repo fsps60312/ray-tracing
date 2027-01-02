@@ -1,6 +1,12 @@
 #pragma once
 
+#ifdef __wasm__
+#error "src/gfx/gfx.h is desktop OpenGL-only and must not be included in WebAssembly builds."
+#endif
+
 #include "scene/scene.h"
+
+#include <array>
 
 #include <cstddef>
 #include <cstdint>
@@ -111,31 +117,89 @@ void gfx_gpu_timer_begin(GfxContext& ctx) noexcept;
 void gfx_gpu_timer_end(GfxContext& ctx) noexcept;
 [[nodiscard]] std::optional<float> gfx_gpu_timer_last_ms(const GfxContext& ctx) noexcept;
 
-void gfx_dispatch_compute(const GpuProgram& prog,
-                          const GpuTexture& accum_tex,
-                          const GpuBuffer& sphere_ssbo,
-                          int sphere_count,
-                          const GpuBuffer& tri_ssbo,
-                          const GpuBuffer& tri_shade_ssbo,
-                          const GpuBuffer& bvh_ssbo,
-                          int bvh_node_count,
-                          const GpuBuffer& mat_ssbo,
-                          int material_count,
-                          const GpuBuffer& inst_ssbo,
-                          int tlas_root,
-                          const GpuTexture& tex_atlas,
-                          const GpuTexture* const detail_tex[3],
-                          const Vec4 detail_uv_rect[3],
-                          int detail_mat_index,
-                          const GpuCamera& cam,
-                          int width,
-                          int height,
-                          int frame_index,
-                          int max_bounces,
-                          float sky_intensity,
-                          const Vec4& sun_dir_haze,
-                          float sun_direct,
-                          int dyn_bvh_root = 0);
+// Why: Groups scene SSBO/texture bindings once to eliminate 20+ positional args and swapping bugs.
+// Depends on: Scene::kDetailRingCount (src/scene/scene.h).
+// Used by: ComputeDispatchDesc, SparseScatterDesc, src/gfx/gfx_gl.cpp, src/tracer/gpu_tracer.cpp.
+struct GfxSceneBindings {
+    const GpuBuffer* sphere_ssbo = nullptr;
+    int sphere_count = 0;
+    const GpuBuffer* tri_ssbo = nullptr;
+    const GpuBuffer* tri_shade_ssbo = nullptr;
+    const GpuBuffer* bvh_ssbo = nullptr;
+    int bvh_node_count = 0;
+    const GpuBuffer* mat_ssbo = nullptr;
+    int material_count = 0;
+    const GpuBuffer* inst_ssbo = nullptr;
+    int tlas_root = -1;
+    const GpuTexture* tex_atlas = nullptr;
+    std::array<const GpuTexture*, Scene::kDetailRingCount> detail_tex{};
+    std::array<Vec4, Scene::kDetailRingCount> detail_uv_rect{};
+    int detail_mat_index = -1;
+    int dyn_bvh_root = 0;
+};
+
+// Why: Typed descriptor for dense compute path-tracing dispatch (no positional arg swaps).
+// Used by: gfx_dispatch_compute (src/gfx/gfx_gl.cpp), src/tracer/gpu_tracer.cpp.
+struct ComputeDispatchDesc {
+    const GpuProgram* prog = nullptr;
+    const GpuTexture* accum_tex = nullptr;
+    GfxSceneBindings scene{};
+    GpuCamera cam{};
+    int width = 0;
+    int height = 0;
+    int frame_index = 0;
+    int max_bounces = 6;
+    float sky_intensity = 1.0f;
+    Vec4 sun_dir_haze{};
+    float sun_direct = 0.0f;
+};
+
+// Why: Typed descriptor for adaptive sparse scatter compute dispatch.
+// Used by: gfx_dispatch_sparse_scatter (src/gfx/gfx_gl.cpp), src/tracer/gpu_tracer.cpp.
+struct SparseScatterDesc {
+    const GpuProgram* prog = nullptr;
+    const GpuBuffer* sparse_ssbo = nullptr;
+    const GpuTexture* depth_tex = nullptr;
+    const GpuTexture* obj_id_tex = nullptr;
+    GfxSceneBindings scene{};
+    GpuCamera cam{};
+    int width = 0;
+    int height = 0;
+    int grid_w = 0;
+    int grid_h = 0;
+    int frame_seed = 0;
+    int max_bounces = 6;
+    float sky_intensity = 1.0f;
+    Vec4 sun_dir_haze{};
+    float sun_direct = 0.0f;
+};
+
+// Why: Typed descriptor for fused sparse tonemap + decal + hover highlight blit (no bool/pointer swaps).
+// Used by: gfx_blit_sparse_tonemapped (src/gfx/gfx_gl.cpp), src/tracer/gpu_tracer.cpp.
+struct SparseBlitDesc {
+    const GpuProgram* present_prog = nullptr;
+    const GpuBuffer* sparse_ssbo = nullptr;
+    const GpuTexture* coarse_tex = nullptr;
+    int src_w = 0;
+    int src_h = 0;
+    int fb_width = 0;
+    int fb_height = 0;
+    float exposure = 1.0f;
+    bool use_coarse = false;
+    const GpuTexture* depth_tex = nullptr;
+    std::array<const GpuTexture*, Scene::kDetailRingCount> decal_tex{};
+    std::array<Vec4, Scene::kDetailRingCount> decal_rect{};
+    const GpuCamera* cam = nullptr;
+    bool decal_enabled = false;
+    Vec4 hover_bld_box{0.0f, 0.0f, 0.0f, 0.0f};
+    Vec4 hover_bld_rot{1.0f, 0.0f, 0.015f, 0.0f};
+    Vec4 hover_bld_y{0.0f, 0.0f, 0.0f, 0.0f};
+    bool hover_bld_enabled = false;
+    const GpuTexture* obj_id_tex = nullptr;
+    uint32_t hover_bld_obj_id = 0u;
+};
+
+void gfx_dispatch_compute(const ComputeDispatchDesc& desc);
 
 void gfx_dispatch_sparse_clear(const GpuProgram& prog,
                                const GpuBuffer& sparse_ssbo,
@@ -144,48 +208,26 @@ void gfx_dispatch_sparse_clear(const GpuProgram& prog,
                                int width,
                                int height);
 
-void gfx_dispatch_sparse_reproject(const GpuProgram& prog,
-                                   const GpuBuffer& prev_ssbo,
-                                   const GpuBuffer& cur_ssbo,
-                                   const GpuTexture& prev_depth_tex,
-                                   const GpuTexture& cur_depth_tex,
-                                   const GpuTexture& prev_obj_id_tex,
-                                   const GpuTexture& cur_obj_id_tex,
-                                   const GpuCamera& prev_cam,
-                                   const GpuCamera& cur_cam,
-                                   int width,
-                                   int height,
-                                   int frame_seed);
+// Why: Typed descriptor for depth-tested temporal reprojection (prevents prev/cur buffer swaps).
+// Used by: gfx_dispatch_sparse_reproject (src/gfx/gfx_gl.cpp), src/tracer/gpu_tracer.cpp.
+struct SparseReprojectDesc {
+    const GpuProgram* prog = nullptr;
+    const GpuBuffer* prev_ssbo = nullptr;
+    const GpuBuffer* cur_ssbo = nullptr;
+    const GpuTexture* prev_depth_tex = nullptr;
+    const GpuTexture* cur_depth_tex = nullptr;
+    const GpuTexture* prev_obj_id_tex = nullptr;
+    const GpuTexture* cur_obj_id_tex = nullptr;
+    GpuCamera prev_cam{};
+    GpuCamera cur_cam{};
+    int width = 0;
+    int height = 0;
+    int frame_seed = 0;
+};
 
-void gfx_dispatch_sparse_scatter(const GpuProgram& prog,
-                                 const GpuBuffer& sparse_ssbo,
-                                 const GpuTexture& depth_tex,
-                                 const GpuTexture& obj_id_tex,
-                                 const GpuBuffer& sphere_ssbo,
-                                 int sphere_count,
-                                 const GpuBuffer& tri_ssbo,
-                                 const GpuBuffer& tri_shade_ssbo,
-                                 const GpuBuffer& bvh_ssbo,
-                                 int bvh_node_count,
-                                 const GpuBuffer& mat_ssbo,
-                                 int material_count,
-                                 const GpuBuffer& inst_ssbo,
-                                 int tlas_root,
-                                 const GpuTexture& tex_atlas,
-                                 const GpuTexture* const detail_tex[3],
-                                 const Vec4 detail_uv_rect[3],
-                                 int detail_mat_index,
-                                 const GpuCamera& cam,
-                                 int width,
-                                 int height,
-                                 int grid_w,
-                                 int grid_h,
-                                 int frame_seed,
-                                 int max_bounces,
-                                 float sky_intensity,
-                                 const Vec4& sun_dir_haze,
-                                 float sun_direct,
-                                 int dyn_bvh_root = 0);
+void gfx_dispatch_sparse_reproject(const SparseReprojectDesc& desc);
+
+void gfx_dispatch_sparse_scatter(const SparseScatterDesc& desc);
 
 void gfx_dispatch_pull_ssbo(const GpuProgram& prog,
                             const GpuBuffer& sparse_ssbo,
@@ -220,27 +262,7 @@ void gfx_blit_tonemapped(GfxContext& ctx,
                          int fb_height,
                          float exposure);
 
-void gfx_blit_sparse_tonemapped(GfxContext& ctx,
-                                const GpuProgram& present_prog,
-                                const GpuBuffer& sparse_ssbo,
-                                const GpuTexture& coarse_tex,
-                                int src_w,
-                                int src_h,
-                                int fb_width,
-                                int fb_height,
-                                float exposure,
-                                bool use_coarse,
-                                const GpuTexture* depth_tex = nullptr,
-                                const GpuTexture* const decal_tex[3] = nullptr,
-                                const Vec4 decal_rect[3] = nullptr,
-                                const GpuCamera* cam = nullptr,
-                                bool decal_enabled = false,
-                                const Vec4* hover_bld_box = nullptr,
-                                const Vec4* hover_bld_rot = nullptr,
-                                const Vec4* hover_bld_y = nullptr,
-                                bool hover_bld_enabled = false,
-                                const GpuTexture* obj_id_tex = nullptr,
-                                uint32_t hover_bld_obj_id = 0u);
+void gfx_blit_sparse_tonemapped(GfxContext& ctx, const SparseBlitDesc& desc);
 
 void gfx_init_ui_font(GfxContext& ctx, std::span<const uint8_t> alpha_pixels, int w, int h);
 void gfx_update_ui_font_region(GfxContext& ctx, int x, int y, int w, int h, std::span<const uint8_t> alpha_pixels);

@@ -558,7 +558,7 @@ function buildBodyHarness(mode, cfg) {
       const appRoot = document.querySelector(".rt-app");
       if (!driveBtn || !driveHud || !appRoot) throw new Error("Missing drive UI elements");
       driveBtn.click();
-      const drvDl = Date.now() + 30000;
+      const drvDl = Date.now() + 60000;
       while (Date.now() < drvDl) {
         const ds = window.__rtDriveStats;
         if (ds && ds.active && ds.triCount > 300 && ds.lodReady && ds.detailLodTier === 0 && ds.r0CoversCar && ds.lodRebuilds >= 1) break;

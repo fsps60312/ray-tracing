@@ -30,6 +30,24 @@ namespace rt {
     return false;
 }
 
+// Why: Bounds-safe span target + named style prevent raw pointer overflow and RGBA channel swaps.
+// Used by: TtfFont::blit_text_rgba, src/ui/nav_overlay.cpp, tests/test_cpu_tracer.cpp.
+struct TtfBlitTarget {
+    std::span<uint8_t> rgba;
+    int width = 0;
+    int height = 0;
+};
+
+struct TtfBlitStyle {
+    float x = 0.0f;
+    float baseline_y = 0.0f;
+    float pixel_height = 16.0f;
+    uint8_t r = 255u;
+    uint8_t g = 255u;
+    uint8_t b = 255u;
+    uint8_t a = 255u;
+};
+
 class TtfFont {
 public:
     TtfFont() = default;
@@ -65,10 +83,9 @@ public:
     [[nodiscard]] float measure_text_width(std::string_view utf8, float pixel_height) const noexcept;
     [[nodiscard]] std::string truncate_utf8_width(std::string_view utf8, float pixel_height, float max_px) const;
 
-    void blit_text_rgba(uint8_t* rgba, int buf_w, int buf_h,
+    void blit_text_rgba(const TtfBlitTarget& target,
                         std::string_view utf8,
-                        float x, float baseline_y, float pixel_height,
-                        uint8_t cr, uint8_t cg, uint8_t cb, uint8_t ca = 255u) const;
+                        const TtfBlitStyle& style) const;
 
 private:
     struct ContourPt {

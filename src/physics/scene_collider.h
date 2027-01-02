@@ -15,6 +15,8 @@ public:
                     double world_scale = 1.0,
                     const NavDemGrid* dem_fallback = nullptr) noexcept
         : scene_(scene), world_scale_(world_scale), dem_fallback_(dem_fallback) {}
+    SceneCollider3D(const SceneCollider3D&) = delete;
+    SceneCollider3D& operator=(const SceneCollider3D&) = delete;
 
     [[nodiscard]] double world_scale() const noexcept { return world_scale_; }
     void set_scene(const Scene* scene) noexcept { scene_ = scene; }

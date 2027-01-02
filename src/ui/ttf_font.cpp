@@ -627,20 +627,24 @@ std::string TtfFont::truncate_utf8_width(std::string_view utf8, float pixel_heig
     return out;
 }
 
-void TtfFont::blit_text_rgba(uint8_t* rgba, int buf_w, int buf_h,
+void TtfFont::blit_text_rgba(const TtfBlitTarget& target,
                              std::string_view utf8,
-                             float x, float baseline_y, float pixel_height,
-                             uint8_t cr, uint8_t cg, uint8_t cb, uint8_t ca) const {
-    if (!rgba || buf_w <= 0 || buf_h <= 0 || !loaded_ || utf8.empty()) return;
-    float pen_x = x;
-    const float a_scale = static_cast<float>(ca) / 255.0f;
+                             const TtfBlitStyle& style) const {
+    if (target.width <= 0 || target.height <= 0 || !loaded_ || utf8.empty()) return;
+    const size_t needed = static_cast<size_t>(target.width) * static_cast<size_t>(target.height) * 4u;
+    if (target.rgba.size() < needed) return;
+    uint8_t* const rgba = target.rgba.data();
+    const int buf_w = target.width;
+    const int buf_h = target.height;
+    float pen_x = style.x;
+    const float a_scale = static_cast<float>(style.a) / 255.0f;
     GlyphBitmap bmp;
     size_t pos = 0u;
     while (pos < utf8.size()) {
         const uint32_t cp = decode_utf8(utf8, pos);
-        if (rasterize_glyph(cp, pixel_height, bmp) && bmp.w > 0 && bmp.h > 0) {
+        if (rasterize_glyph(cp, style.pixel_height, bmp) && bmp.w > 0 && bmp.h > 0) {
             const int dst_x0 = static_cast<int>(std::lround(pen_x)) + bmp.bearing_x;
-            const int dst_y0 = static_cast<int>(std::lround(baseline_y)) - bmp.bearing_y;
+            const int dst_y0 = static_cast<int>(std::lround(style.baseline_y)) - bmp.bearing_y;
             for (int sy = 0; sy < bmp.h; ++sy) {
                 const int dy = dst_y0 + sy;
                 if (dy < 0 || dy >= buf_h) continue;
@@ -652,9 +656,9 @@ void TtfFont::blit_text_rgba(uint8_t* rgba, int buf_w, int buf_h,
                     const float sa = (static_cast<float>(av) / 255.0f) * a_scale;
                     const float ia = 1.0f - sa;
                     uint8_t* p = rgba + (static_cast<size_t>(dy) * static_cast<size_t>(buf_w) + static_cast<size_t>(dx)) * 4u;
-                    p[0] = static_cast<uint8_t>(std::clamp(static_cast<float>(p[0]) * ia + static_cast<float>(cr) * sa, 0.0f, 255.0f));
-                    p[1] = static_cast<uint8_t>(std::clamp(static_cast<float>(p[1]) * ia + static_cast<float>(cg) * sa, 0.0f, 255.0f));
-                    p[2] = static_cast<uint8_t>(std::clamp(static_cast<float>(p[2]) * ia + static_cast<float>(cb) * sa, 0.0f, 255.0f));
+                    p[0] = static_cast<uint8_t>(std::clamp(static_cast<float>(p[0]) * ia + static_cast<float>(style.r) * sa, 0.0f, 255.0f));
+                    p[1] = static_cast<uint8_t>(std::clamp(static_cast<float>(p[1]) * ia + static_cast<float>(style.g) * sa, 0.0f, 255.0f));
+                    p[2] = static_cast<uint8_t>(std::clamp(static_cast<float>(p[2]) * ia + static_cast<float>(style.b) * sa, 0.0f, 255.0f));
                     p[3] = static_cast<uint8_t>(std::clamp(static_cast<float>(p[3]) * ia + 255.0f * sa, 0.0f, 255.0f));
                 }
             }

@@ -53,24 +53,11 @@ std::optional<GroundDetailResult> AsyncSceneUpdater::poll_ground_detail() {
     return res;
 }
 
-void AsyncSceneUpdater::submit_adaptive_lod(std::shared_ptr<SceneBlueprint> blueprint,
-                                            const OrbitCamera& camera,
-                                            int tri_budget,
-                                            int ground_mat_index,
-                                            std::shared_ptr<const RtgDecoded> rtg_decoded,
-                                            std::vector<uint8_t> rtg_bytes_copy) {
-    if (!blueprint) return;
+void AsyncSceneUpdater::submit_adaptive_lod(AdaptiveLodRequest req) {
+    if (!req.blueprint) return;
     {
         std::lock_guard<std::mutex> lock(mutex_);
-        pending_lod_ = PendingLod{
-            std::move(blueprint),
-            camera,
-            tri_budget,
-            ground_mat_index,
-            std::move(rtg_decoded),
-            std::move(rtg_bytes_copy),
-            generation_,
-        };
+        pending_lod_ = PendingLod{std::move(req), generation_};
         lod_busy_.store(true, std::memory_order_release);
     }
     cv_.notify_one();
@@ -127,14 +114,14 @@ void AsyncSceneUpdater::worker_loop() {
         }
 
         if (job_lod) {
-            if (job_lod->blueprint) {
+            if (job_lod->req.blueprint) {
                 Scene scratch{};
-                scratch.blueprint = std::move(job_lod->blueprint);
-                scratch.camera = job_lod->camera;
-                scratch.tri_budget = job_lod->tri_budget;
-                scratch.ground_mat_index = job_lod->ground_mat_index;
-                scratch.ground_rtg_decoded = std::move(job_lod->rtg_decoded);
-                scratch.ground_rtg_bytes = std::move(job_lod->rtg_bytes);
+                scratch.blueprint = std::move(job_lod->req.blueprint);
+                scratch.camera = job_lod->req.camera;
+                scratch.tri_budget = job_lod->req.tri_budget;
+                scratch.ground_mat_index = job_lod->req.ground_mat_index;
+                scratch.ground_rtg_decoded = std::move(job_lod->req.rtg_decoded);
+                scratch.ground_rtg_bytes = std::move(job_lod->req.rtg_bytes);
 
                 rebuild_scene_from_blueprint(scratch, scratch.tri_budget);
                 const size_t nt = scratch.triangles.size();

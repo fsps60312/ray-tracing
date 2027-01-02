@@ -1,5 +1,9 @@
 #pragma once
 
+#ifdef __wasm__
+#error "src/io/obj_loader.h is desktop filesystem-only and must not be included in WebAssembly builds."
+#endif
+
 #include "math/math.h"
 #include "scene/scene.h"
 
@@ -32,6 +36,12 @@ struct ParsedObjData;
 // Shared cache across multiple append_obj_to_scene() calls so reused props,
 // materials, and PNG/RTG textures are parsed and uploaded once per scene.
 struct ObjAssetCache {
+    ObjAssetCache() = default;
+    ObjAssetCache(const ObjAssetCache&) = delete;
+    ObjAssetCache& operator=(const ObjAssetCache&) = delete;
+    ObjAssetCache(ObjAssetCache&&) noexcept = default;
+    ObjAssetCache& operator=(ObjAssetCache&&) noexcept = default;
+
     std::unordered_map<std::string, int> tex_cache;
     std::unordered_map<std::string, int> mat_cache;
     std::unordered_map<std::string, int> named_materials;

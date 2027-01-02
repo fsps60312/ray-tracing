@@ -99,6 +99,12 @@ struct ProcTerrainDemDesc {
 
 // Complete parametric blueprint held on Scene for on-the-fly multi-LOD camera-adaptive rebuilds.
 struct SceneBlueprint {
+    SceneBlueprint() = default;
+    SceneBlueprint(const SceneBlueprint&) = delete;
+    SceneBlueprint& operator=(const SceneBlueprint&) = delete;
+    SceneBlueprint(SceneBlueprint&&) noexcept = default;
+    SceneBlueprint& operator=(SceneBlueprint&&) noexcept = default;
+
     std::vector<GpuTriangle> base_triangles;
     std::vector<Scene::BlasMesh> base_blas_meshes;
     std::vector<Scene::PendingInstance> prop_instances;
@@ -108,6 +114,15 @@ struct SceneBlueprint {
     std::vector<ProcPillarDesc> pillars;
     std::vector<ProcStationDesc> stations;
 };
+
+static_assert(static_cast<uint8_t>(ProcSweepDesc::Profile::BoxDeck) == 0u);
+static_assert(static_cast<uint8_t>(ProcSweepDesc::Profile::UGuideway) == 1u);
+static_assert(static_cast<uint8_t>(ProcSweepDesc::Profile::Skybridge) == 2u);
+static_assert(static_cast<uint8_t>(ProcSweepDesc::Profile::Wall) == 3u);
+static_assert(static_cast<uint8_t>(ProcSweepDesc::Profile::Sidewalk) == 4u);
+static_assert(static_cast<uint8_t>(ProcPillarDesc::Style::Hammerhead) == 0u);
+static_assert(static_cast<uint8_t>(ProcPillarDesc::Style::Portal) == 1u);
+static_assert(static_cast<uint8_t>(ProcPillarDesc::Style::Column) == 2u);
 
 struct ProcBlasCache {
     std::unordered_map<std::string, int> pillar_blas;

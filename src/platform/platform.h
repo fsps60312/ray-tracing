@@ -1,5 +1,9 @@
 #pragma once
 
+#ifdef __wasm__
+#error "src/platform/platform.h is desktop windowing-only and must not be included in WebAssembly builds."
+#endif
+
 #include <array>
 #include <cstddef>
 #include <memory>
@@ -45,6 +49,9 @@ enum class MouseButton : size_t {
     Count
 };
 
+static_assert(std::to_underlying(Key::Count) > 0, "Key enum must be non-empty");
+static_assert(std::to_underlying(MouseButton::Count) == 3, "MouseButton must have Left/Right/Middle");
+
 struct InputState {
     float mouse_x = 0.0f;
     float mouse_y = 0.0f;
@@ -61,14 +68,30 @@ struct InputState {
     int fb_width = 1280;
     int fb_height = 720;
 
-    [[nodiscard]] bool key_down(Key k) const noexcept { return key_down_bits[std::to_underlying(k)]; }
-    [[nodiscard]] bool key_pressed(Key k) const noexcept { return key_pressed_bits[std::to_underlying(k)]; }
-    [[nodiscard]] bool mouse_down(MouseButton b) const noexcept { return mouse_down_bits[std::to_underlying(b)]; }
-    [[nodiscard]] bool mouse_pressed(MouseButton b) const noexcept { return mouse_pressed_bits[std::to_underlying(b)]; }
-    [[nodiscard]] bool mouse_released(MouseButton b) const noexcept { return mouse_released_bits[std::to_underlying(b)]; }
+    [[nodiscard]] bool key_down(Key k) const noexcept {
+        const size_t idx = std::to_underlying(k);
+        return idx < key_down_bits.size() && key_down_bits[idx];
+    }
+    [[nodiscard]] bool key_pressed(Key k) const noexcept {
+        const size_t idx = std::to_underlying(k);
+        return idx < key_pressed_bits.size() && key_pressed_bits[idx];
+    }
+    [[nodiscard]] bool mouse_down(MouseButton b) const noexcept {
+        const size_t idx = std::to_underlying(b);
+        return idx < mouse_down_bits.size() && mouse_down_bits[idx];
+    }
+    [[nodiscard]] bool mouse_pressed(MouseButton b) const noexcept {
+        const size_t idx = std::to_underlying(b);
+        return idx < mouse_pressed_bits.size() && mouse_pressed_bits[idx];
+    }
+    [[nodiscard]] bool mouse_released(MouseButton b) const noexcept {
+        const size_t idx = std::to_underlying(b);
+        return idx < mouse_released_bits.size() && mouse_released_bits[idx];
+    }
 
     void set_key(Key k, bool down) noexcept {
         const size_t idx = std::to_underlying(k);
+        if (idx >= key_down_bits.size()) return;
         if (down && !key_down_bits[idx]) {
             key_pressed_bits[idx] = true;
         }
@@ -77,6 +100,7 @@ struct InputState {
 
     void set_mouse_button(MouseButton b, bool down) noexcept {
         const size_t idx = std::to_underlying(b);
+        if (idx >= mouse_down_bits.size()) return;
         if (down) {
             mouse_down_bits[idx] = true;
             mouse_pressed_bits[idx] = true;

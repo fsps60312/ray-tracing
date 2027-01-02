@@ -1,5 +1,9 @@
 #pragma once
 
+#ifdef __wasm__
+#error "src/ui/font8x8.h is desktop UI-only and must not be included in WebAssembly builds."
+#endif
+
 #include <array>
 #include <cstddef>
 #include <cstdint>

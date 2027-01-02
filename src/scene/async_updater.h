@@ -1,5 +1,9 @@
 #pragma once
 
+#ifdef __wasm__
+#error "src/scene/async_updater.h is desktop multi-threaded-only and must not be included in WebAssembly builds."
+#endif
+
 #include "io/ground_gen.h"
 #include "scene/scene.h"
 
@@ -18,6 +22,17 @@ struct GroundDetailResult {
     GroundDetailRequest req{};
     ImageRgba8 img{};
     uint64_t generation = 0u;
+};
+
+// Why: Typed request struct avoids duplicated PendingLod fields and prevents tri_budget/ground_mat swaps.
+// Used by: AsyncSceneUpdater::submit_adaptive_lod (src/scene/async_updater.cpp), src/main.cpp.
+struct AdaptiveLodRequest {
+    std::shared_ptr<SceneBlueprint> blueprint;
+    OrbitCamera camera{};
+    int tri_budget = 1850000;
+    int ground_mat_index = -1;
+    std::shared_ptr<const RtgDecoded> rtg_decoded;
+    std::vector<uint8_t> rtg_bytes;
 };
 
 struct AdaptiveLodResult {
@@ -56,12 +71,7 @@ public:
     [[nodiscard]] std::optional<GroundDetailResult> poll_ground_detail();
     [[nodiscard]] bool ground_detail_busy() const noexcept { return gd_busy_.load(std::memory_order_acquire); }
 
-    void submit_adaptive_lod(std::shared_ptr<SceneBlueprint> blueprint,
-                             const OrbitCamera& camera,
-                             int tri_budget,
-                             int ground_mat_index,
-                             std::shared_ptr<const RtgDecoded> rtg_decoded,
-                             std::vector<uint8_t> rtg_bytes_copy);
+    void submit_adaptive_lod(AdaptiveLodRequest req);
     [[nodiscard]] std::optional<AdaptiveLodResult> poll_adaptive_lod();
     [[nodiscard]] bool adaptive_lod_busy() const noexcept { return lod_busy_.load(std::memory_order_acquire); }
 
@@ -72,12 +82,7 @@ private:
         uint64_t generation = 0u;
     };
     struct PendingLod {
-        std::shared_ptr<SceneBlueprint> blueprint;
-        OrbitCamera camera{};
-        int tri_budget = 1850000;
-        int ground_mat_index = -1;
-        std::shared_ptr<const RtgDecoded> rtg_decoded;
-        std::vector<uint8_t> rtg_bytes;
+        AdaptiveLodRequest req{};
         uint64_t generation = 0u;
     };
 

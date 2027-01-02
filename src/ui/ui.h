@@ -1,5 +1,9 @@
 #pragma once
 
+#ifdef __wasm__
+#error "src/ui/ui.h is desktop OpenGL UI-only and must not be included in WebAssembly builds."
+#endif
+
 #include "gfx/gfx.h"
 #include "platform/platform.h"
 

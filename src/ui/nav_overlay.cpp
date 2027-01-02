@@ -1016,7 +1016,10 @@ void draw_sign_tile_ttf(uint8_t* dst, const std::string& zh_utf8, const std::str
         }
         const float tx = (static_cast<float>(W) - tw) * 0.5f;
         const float base_y = center_y + px * 0.36f;
-        font.blit_text_rgba(dst, W, H, text, tx, base_y, px, 255u, 255u, 255u, 255u);
+        font.blit_text_rgba(
+            TtfBlitTarget{.rgba = {dst, static_cast<size_t>(W) * static_cast<size_t>(H) * 4u}, .width = W, .height = H},
+            text,
+            TtfBlitStyle{.x = tx, .baseline_y = base_y, .pixel_height = px, .r = 255u, .g = 255u, .b = 255u, .a = 255u});
     };
 
     if (!zh_utf8.empty() && !en_ascii.empty()) {
@@ -1606,18 +1609,18 @@ bool update_road_texture_overlay(Scene& scene,
     return any_changed;
 }
 
-void draw_nav_overlay(UiContext& ui,
-                      const Scene& scene,
-                      std::string_view scene_name,
-                      bool is_taipei,
-                      const RoadLabelIndex* roads,
-                      int fb_width,
-                      int fb_height,
-                      float left_panel_right_x,
-                      uint32_t hovered_nid,
-                      const PlaceIndex* places,
-                      uint32_t hovered_place_id) {
-    if (fb_width <= 320 || fb_height <= 180) return;
+void draw_nav_overlay(UiContext& ui, const NavOverlayDesc& desc) {
+    if (!desc.scene || desc.fb_width <= 320 || desc.fb_height <= 180) return;
+    const Scene& scene = *desc.scene;
+    const std::string_view scene_name = desc.scene_name;
+    const bool is_taipei = desc.is_taipei;
+    const RoadLabelIndex* roads = desc.roads;
+    const PlaceIndex* places = desc.places;
+    const int fb_width = desc.fb_width;
+    const int fb_height = desc.fb_height;
+    const float left_panel_right_x = desc.left_panel_right_x;
+    const uint32_t hovered_nid = desc.hovered_nid;
+    const uint32_t hovered_place_id = desc.hovered_place_id;
 
     const Vec3 eye = scene.camera.position();
     const CameraHeading hdg = compute_camera_heading(scene.camera);
