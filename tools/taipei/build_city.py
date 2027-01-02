@@ -31,13 +31,16 @@ if str(_ROOT) not in sys.path:
 from tools.taipei.bridges import build_bridges_obj, is_excluded_by_bridge
 from tools.taipei.cache import load_or_build_cache
 from tools.taipei.concave_planes import (
+    BuildingConcavePlan,
     ConcaveRecessSpec,
+    ConcaveVoidSpec,
     DockKey,
     SkybridgeDock,
     building_dock_key,
     canonicalize_building_poly_xz,
+    compute_city_concave_map,
+    match_building_passages,
     match_skybridge_docks,
-    synthesize_phase2_recesses,
 )
 from tools.taipei.coords import meters_to_world, wgs84_to_world_xz
 from tools.taipei.districts import DISTRICTS, DistrictInfo
@@ -52,6 +55,7 @@ from tools.taipei.loaders import (
     export_dem_grid,
     load_detailed_osm_roads,
     load_geojson_buildings,
+    load_osm_building_passages,
     load_osm_buildings,
     load_osm_civic_places,
     load_osm_cycleways,
@@ -355,8 +359,8 @@ _SHARED_TERRAIN: TerrainSampler | None = None
 _SHARED_CAL_PRIORS: dict | None = None
 _SHARED_PARK_BBOX_POLYS: list[tuple[tuple[float, float, float, float], list[tuple[float, float]]]] | None = None
 _SHARED_WATER_BBOX_POLYS: list[tuple[tuple[float, float, float, float], list[tuple[float, float]]]] | None = None
-_SHARED_SKYBRIDGE_DOCKS: dict[DockKey, list[SkybridgeDock]] | None = None
-_SHARED_SKYBRIDGE_DOCKS_BY_OID: dict[int, list[SkybridgeDock]] | None = None
+_SHARED_CONCAVE_BY_KEY: dict[DockKey, BuildingConcavePlan] | None = None
+_SHARED_CONCAVE_BY_OID: dict[int, BuildingConcavePlan] | None = None
 _SHARED_DISTRICT_RAW_BLDS: dict[str, list[BuildingFootprint]] | None = None
 
 _MAJOR_COMMERCIAL_CATS = frozenset({"bank", "supermarket", "retail_3c", "fastfood", "drugstore"})
@@ -886,6 +890,12 @@ def _format_building_recesses(recesses: list[ConcaveRecessSpec]) -> str:
     return " " + " ".join(rc.to_scene_token() for rc in recesses)
 
 
+def _format_building_voids(voids: list[ConcaveVoidSpec]) -> str:
+    if not voids:
+        return ""
+    return " " + " ".join(vd.to_scene_token() for vd in voids)
+
+
 def _build_district_worker(args: tuple[str, str, str]) -> tuple[str, int, int, int, dict[str, int]]:
     slug, profile, out_dir_str = args
     out_dir = pathlib.Path(out_dir_str)
@@ -1018,8 +1028,8 @@ def _build_district_worker(args: tuple[str, str, str]) -> tuple[str, int, int, i
     ]
     roof_map = {"pyramidal": "pyramidal", "hipped": "hipped", "dome": "dome"}
     b_tris_est = 0
-    docks_map = _SHARED_SKYBRIDGE_DOCKS or {}
-    docks_by_oid = _SHARED_SKYBRIDGE_DOCKS_BY_OID or {}
+    conc_by_key = _SHARED_CONCAVE_BY_KEY or {}
+    conc_by_oid = _SHARED_CONCAVE_BY_OID or {}
     for b, use_obb in tier_items:
         ground_y = terrain.sample_y(b.center_xz[0], b.center_xz[1])
         is_elev_bldg = b.min_height_m > 0.5
@@ -1030,18 +1040,32 @@ def _build_district_worker(args: tuple[str, str, str]) -> tuple[str, int, int, i
         canon_pts = canonicalize_building_poly_xz(b.poly_xz)
         if len(canon_pts) < 3:
             continue
+        recesses: list[ConcaveRecessSpec] = []
+        voids: list[ConcaveVoidSpec] = []
         if b.source != "infill":
-            b_docks = docks_map.get(building_dock_key(b, canon_pts))
-            if not b_docks and b.osm_id:
-                cand = docks_by_oid.get(int(b.osm_id))
-                if cand and all(0 <= dk.edge_index < len(canon_pts) for dk in cand):
-                    b_docks = cand
-            recesses = synthesize_phase2_recesses(b, canon_pts, ground_y, y_base, y_top, b_docks or [])
-        else:
-            recesses = []
-        # Phase 1.5 + Phase 2: never drop real courtyards, Colonnade2F, or SkybridgeDoor via OBB fallback.
+            plan = conc_by_key.get(building_dock_key(b, canon_pts))
+            if plan is None and b.osm_id and not is_elev_bldg:
+                cand = conc_by_oid.get(int(b.osm_id))
+                if cand is not None and cand.n_verts == len(canon_pts):
+                    plan = cand
+            if plan is not None:
+                bh_cur = y_top - y_base
+                recesses = [
+                    rc for rc in plan.recesses
+                    if 0 <= rc.edge_index < len(canon_pts) and rc.y1_rel <= bh_cur - 0.01
+                ]
+                voids = [
+                    vd for vd in plan.voids
+                    if (
+                        0 <= vd.edge_a < len(canon_pts)
+                        and 0 <= vd.edge_b < len(canon_pts)
+                        and vd.edge_a != vd.edge_b
+                        and vd.y1_rel <= bh_cur - 0.01
+                    )
+                ]
+        # Phase 1.5–4: never drop real courtyards, recesses, or through-voids via OBB fallback.
         has_holes = bool(getattr(b, "holes_xz", None))
-        if has_holes or recesses:
+        if has_holes or recesses or voids:
             use_obb = False
         pts_s = ";".join(f"{px:.3f},{pz:.3f}" for px, pz in canon_pts)
         rs = roof_map.get(b.roof_shape.lower(), "flat")
@@ -1058,6 +1082,7 @@ def _build_district_worker(args: tuple[str, str, str]) -> tuple[str, int, int, i
             flags_s += " cap_bot"
         hole_s = _format_building_holes(b, use_obb)
         rec_s = _format_building_recesses(recesses)
+        void_s = _format_building_voids(voids)
         if has_holes:
             cal_stats["conc_hole_bldgs"] = cal_stats.get("conc_hole_bldgs", 0) + 1
             cal_stats["conc_hole_rings"] = cal_stats.get("conc_hole_rings", 0) + len(b.holes_xz)
@@ -1066,9 +1091,18 @@ def _build_district_worker(args: tuple[str, str, str]) -> tuple[str, int, int, i
                 cal_stats["conc_colonnade2f"] = cal_stats.get("conc_colonnade2f", 0) + 1
             elif rc.kind == "skybridge":
                 cal_stats["conc_skybridge_doors"] = cal_stats.get("conc_skybridge_doors", 0) + 1
+            elif rc.kind == "balcony":
+                cal_stats["conc_balcony"] = cal_stats.get("conc_balcony", 0) + 1
+            elif rc.kind == "arcade1f":
+                cal_stats["conc_arcade1f"] = cal_stats.get("conc_arcade1f", 0) + 1
+        for vd in voids:
+            if (vd.flags & 1) != 0:
+                cal_stats["conc_wind_voids"] = cal_stats.get("conc_wind_voids", 0) + 1
+            else:
+                cal_stats["conc_passage_voids"] = cal_stats.get("conc_passage_voids", 0) + 1
         lines.append(
             f"building y0 {y_base:.4f} y1 {y_top:.4f} roof {rs} wall {_pick_facade_mat(b)} "
-            f"roof_mat {_pick_roof_mat(b)} uv_u {uv_u:.2f} uv_v {uv_v:.2f}{flags_s} pts {pts_s}{hole_s}{rec_s}"
+            f"roof_mat {_pick_roof_mat(b)} uv_u {uv_u:.2f} uv_v {uv_v:.2f}{flags_s} pts {pts_s}{hole_s}{rec_s}{void_s}"
         )
         b_tris_est += max(10, len(canon_pts) * 3)
 
@@ -1251,6 +1285,7 @@ def main(argv: list[str] | None = None) -> int:
         taipei_src_dir / "coords.py",
         OSM_DIR / "taipei_parks.json",
         OSM_DIR / "taipei_water.json",
+        OSM_DIR / "taipei_roads_major.json",
         *sorted(OSM_DIR.glob("roads_*.json")),
         *sorted(OSM_DIR.glob("*elevated*.json")),
         *sorted(OSM_DIR.glob("*skybridge*.json")),
@@ -1282,8 +1317,9 @@ def main(argv: list[str] | None = None) -> int:
             "transit_data": load_osm_transit(OSM_DIR),
             "osm_brands": load_osm_brands(OSM_DIR),
             "civic_places": load_osm_civic_places(OSM_DIR),
+            "building_passages": load_osm_building_passages(OSM_DIR),
         },
-        version=1,
+        version=3,
     )
     park_polys = osm_vec["park_polys"]
     water_polys_ctx = osm_vec["water_polys_ctx"]
@@ -1297,6 +1333,7 @@ def main(argv: list[str] | None = None) -> int:
     underpass_portals = load_osm_underpasses(OSM_DIR, mrt_entrances=mrt_entrances)
     osm_brands = osm_vec["osm_brands"]
     civic_places = osm_vec["civic_places"]
+    building_passages = osm_vec["building_passages"]
     timer.mark("osm_roads_parks")
 
     rtg_path = out_dir / "taipei_ground.rtg"
@@ -1422,14 +1459,43 @@ def main(argv: list[str] | None = None) -> int:
     print(f"[taipei] Chained-brand OSM POIs loaded: {len(osm_brands)} | civic_places={len(civic_places)} | ctx_ov={ctx_ov_stats} | ctx_cal={ctx_cal_stats}")
 
     docks_by_sb_end, docks_by_bldg = match_skybridge_docks(skybridges, all_osm_blds)
-    docks_by_oid: dict[int, list[SkybridgeDock]] = {}
-    for dk_list in docks_by_bldg.values():
-        for dk in dk_list:
-            # Find building osm_id from key tuple (osm_id, cx100, cz100, n_pts)
-            oid = dk.building_key[0]
-            if oid:
-                docks_by_oid.setdefault(oid, []).append(dk)
     print(f"[taipei] Phase 2 skybridge docks: {len(docks_by_sb_end)} endpoints docked to {len(docks_by_bldg)} host buildings")
+
+    dem_dep_files = [
+        *(sorted(p for p in DTM_DIR.rglob("*") if p.is_file()) if DTM_DIR.exists() else []),
+        *(sorted(p for p in DEM_DIR.rglob("*") if p.is_file()) if DEM_DIR.exists() else []),
+    ]
+    concave_by_key, concave_by_oid, conc_plan_stats = load_or_build_cache(
+        f"city_concave_map_{args.profile}",
+        [
+            taipei_src_dir / "concave_planes.py",
+            taipei_src_dir / "loaders.py",
+            taipei_src_dir / "building_overlap.py",
+            taipei_src_dir / "addresses.py",
+            taipei_src_dir / "brands.py",
+            taipei_src_dir / "districts.py",
+            ADDR_CSV_PATH,
+            OSM_DIR / "taipei_roads_major.json",
+            *dist_osm_files,
+            *sorted(OSM_DIR.glob("roads_*.json")),
+            *sorted(OSM_DIR.glob("*skybridge*.json")),
+            *sorted(OSM_DIR.glob("*underpass*.json")),
+            *sorted(OSM_DIR.glob("*cycle*.json")),
+            *sorted(OSM_DIR.glob("*brand*.json")),
+            *sorted(OSM_DIR.glob("*civic*.json")),
+            *dem_dep_files,
+        ],
+        lambda: compute_city_concave_map(
+            all_osm_blds,
+            roads,
+            docks_by_bldg,
+            match_building_passages(building_passages, all_osm_blds),
+            terrain.sample_y,
+        ),
+        extra_key=args.profile,
+        version=2,
+    )
+    print(f"[taipei] Concave city plan (Phases 2–4): {conc_plan_stats}")
     timer.mark("building_ctx")
 
     # Precompute likely median bus-island station coords so raised concrete medians leave clean cutouts
@@ -1462,6 +1528,8 @@ def main(argv: list[str] | None = None) -> int:
             underpass_portals=underpass_portals,
             brands=osm_brands,
             civic_places=civic_places,
+            concave_by_key=concave_by_key,
+            concave_by_oid=concave_by_oid,
         )
     timer.mark("street_detail")
     print(f"[taipei] Context: terrain={t_tris} tri, rivers={r_tris} tri, bridges={b_tris} tri, landmarks={l_tris} tri, intersections={len(upgraded_aprons)}, floodwalls_obj={s_tris} tri (+{s_inst} TLAS/BLAS prop instances)")
@@ -1477,18 +1545,18 @@ def main(argv: list[str] | None = None) -> int:
     timer.mark("dem_preview")
 
     # Build city-wide road, intersection & elevated-MRT exclusion grids & share bare-earth terrain,
-    # calibration priors, park/water bbox polys, raw buildings, and Phase 2 skybridge docks via fork CoW.
+    # calibration priors, park/water bbox polys, raw buildings, and Phase 2–4 concave plans via fork CoW.
     global _INFILL_BLOCKED_CELLS, _RAIL_CORRIDOR_GRID, _SHARED_TERRAIN, _SHARED_CAL_PRIORS
-    global _SHARED_PARK_BBOX_POLYS, _SHARED_WATER_BBOX_POLYS, _SHARED_SKYBRIDGE_DOCKS
-    global _SHARED_SKYBRIDGE_DOCKS_BY_OID, _SHARED_DISTRICT_RAW_BLDS
+    global _SHARED_PARK_BBOX_POLYS, _SHARED_WATER_BBOX_POLYS, _SHARED_DISTRICT_RAW_BLDS
+    global _SHARED_CONCAVE_BY_KEY, _SHARED_CONCAVE_BY_OID
     _RAIL_CORRIDOR_GRID = _build_rail_corridor_grid(elevated_rails)
     _INFILL_BLOCKED_CELLS = _build_infill_exclusion_cells(roads, upgraded_aprons, elevated_rails=elevated_rails)
     _SHARED_TERRAIN = terrain
     _SHARED_CAL_PRIORS = cal_priors
     _SHARED_PARK_BBOX_POLYS = _with_bboxes(park_polys)
     _SHARED_WATER_BBOX_POLYS = _with_bboxes(water_polys_ctx)
-    _SHARED_SKYBRIDGE_DOCKS = docks_by_bldg
-    _SHARED_SKYBRIDGE_DOCKS_BY_OID = docks_by_oid
+    _SHARED_CONCAVE_BY_KEY = concave_by_key
+    _SHARED_CONCAVE_BY_OID = concave_by_oid
     _SHARED_DISTRICT_RAW_BLDS = district_raw_blds
     timer.mark("infill_grid")
     print(f"[taipei] Infill exclusion grid: {len(_INFILL_BLOCKED_CELLS)} blocked 20 m cells (all hw>=1 roads + {len(upgraded_aprons)} upgraded intersections + {len(elevated_rails)} elevated rail ways)")
@@ -1568,9 +1636,11 @@ def main(argv: list[str] | None = None) -> int:
         f"refined_residential={total_cal['to_residential']}, churches={total_cal['churches']}, parkings={total_cal['parkings']}"
     )
     print(
-        f"[taipei] Concave buildings summary (Phase 1.5 + 2): "
+        f"[taipei] Concave buildings summary (Phases 1.5–4): "
         f"courtyard_buildings={total_cal.get('conc_hole_bldgs', 0)} (rings={total_cal.get('conc_hole_rings', 0)}), "
-        f"colonnade2f={total_cal.get('conc_colonnade2f', 0)}, skybridge_doors={total_cal.get('conc_skybridge_doors', 0)}"
+        f"colonnade2f={total_cal.get('conc_colonnade2f', 0)}, skybridge_doors={total_cal.get('conc_skybridge_doors', 0)}, "
+        f"balcony={total_cal.get('conc_balcony', 0)}, arcade1f={total_cal.get('conc_arcade1f', 0)}, "
+        f"passage_voids={total_cal.get('conc_passage_voids', 0)}, wind_voids={total_cal.get('conc_wind_voids', 0)}"
     )
 
     rim_scene = out_dir / "districts" / "new_taipei_rim.scene"

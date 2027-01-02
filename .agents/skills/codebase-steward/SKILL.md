@@ -15,13 +15,13 @@ Keep the main conversation context lean and focused by delegating four orthogona
 1. **`module-librarian`** (`inherit`) — **on-demand module knowledge & capability service**: understands user/peer queries, searches modules via deterministic tools, and reports exact module context, capabilities, and SSOT ownership.
 2. **`architecture-auditor`** (`inherit`) — **proactive change, deduplication & refactor advisor**: uses `tools/audit_arch.py` AND calls `module-librarian`'s service via `send_message` to propose targeted module changes, deduplication, SSOT consolidations, guards, and refactors (and consults `budget-strategist` on budget impacts).
 3. **`budget-strategist`** (`inherit`) — **universal resource-budget authority & coordinator**: called by the main agent or any peer subagent to check, analyze, discuss, or coordinate resource budgets; calls `code-optimizer` via `send_message` to break tradeoff matrices, optionally granting explicit `Allowed Behavior Flexibility` envelopes.
-4. **`code-optimizer`** (`pro`) — **Pareto-frontier local optimizer**: designs high-leverage local optimizations under strict behavior equivalence (or `budget-strategist`'s explicit flexibility envelope) and counter-proposes `Extended Flexibility Proposals` back to `budget-strategist` when a small behavior relaxation unlocks a major resource win.
+4. **`code-optimizer`** (`inherit`) — **Pareto-frontier local optimizer**: designs high-leverage local optimizations under strict behavior equivalence (or `budget-strategist`'s explicit flexibility envelope) and counter-proposes `Extended Flexibility Proposals` back to `budget-strategist` when a small behavior relaxation unlocks a major resource win.
 
 ## When to Invoke & Keep-Alive Lifecycle
 - **Keep subagents alive and on-demand during implementation:** once invoked, do **not** kill them between steps; reuse their live `conversationId` via `send_message` to offload targeted lookups, reviews, budget checks, or optimization passes with minimal main-context noise.
 - **Before implementing a non-trivial feature:** ask `module-librarian` for reusable helpers/SSOT owners and `budget-strategist` for exact per-feature caps/tradeoffs.
 - **After edits / milestones / releases or when spotting structural smell:** send the relevant scope or `git diff` to `architecture-auditor`.
-- **When a module hits a timing/RAM/FPS outlier:** send the target function/module + measured baseline to `code-optimizer` (`Model: "pro"`).
+- **When a module hits a timing/RAM/FPS outlier:** send the target function/module + measured baseline to `code-optimizer` (`Model: "inherit"`, matching the parent model's reasoning tier).
 - **Model upgrades on demand:** if a deep cross-cutting refactor, budget conflict, or subtle audit would benefit from a smarter reasoning model, let the user know so they can upgrade the subagent's model.
 - **Never dump raw file scans into the main context:** require concise, cited reports within the line caps below, then act only on the highest-leverage items.
 

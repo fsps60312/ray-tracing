@@ -498,6 +498,96 @@
         "distance": 0.052,
         "fov": 48.0
       }
+    },
+    {
+      "id": "taipei_concave_courtyard",
+      "title": "Phase 1.5 — Open OSM Campus Courtyard (AtriumHole)",
+      "lighting": "afternoon_sun",
+      "camera": {
+        "mode": "orbit",
+        "target": [18.998, 0.22, 36.2442],
+        "yaw": 0.45,
+        "pitch": 0.8,
+        "distance": 0.957,
+        "fov": 52.0
+      }
+    },
+    {
+      "id": "taipei_concave_skybridge_dock",
+      "title": "Phase 2 — Flush Pedestrian Overpass SkybridgeDoor & Colonnade2F Dock",
+      "lighting": "afternoon_sun",
+      "camera": {
+        "mode": "orbit",
+        "target": [23.9065, 0.1495, 14.6493],
+        "yaw": 3.5731,
+        "pitch": 0.1,
+        "distance": 0.34,
+        "fov": 54.0
+      }
+    },
+    {
+      "id": "taipei_concave_xinyi_colonnade",
+      "title": "Phase 2 — Xinyi Mall 2F Open-Air Colonnade2F Gallery",
+      "sun": [0.68, 0.56, 0.47],
+      "sky": 0.95,
+      "sun_direct": 3.4,
+      "haze": 0.0008,
+      "exposure": 1.0,
+      "camera": {
+        "mode": "orbit",
+        "target": [47.435, 0.121, 7.6875],
+        "yaw": 1.5718,
+        "pitch": 0.06,
+        "distance": 0.42,
+        "fov": 56.0
+      }
+    },
+    {
+      "id": "taipei_concave_balconies",
+      "title": "Phase 3b — Carved Residential Mid-Rise BalconyGrid Loggias",
+      "lighting": "afternoon_sun",
+      "camera": {
+        "mode": "orbit",
+        "target": [56.1245, 0.1912, 6.1675],
+        "yaw": -1.2514,
+        "pitch": 0.08,
+        "distance": 0.36,
+        "fov": 54.0
+      }
+    },
+    {
+      "id": "taipei_concave_wind_hole",
+      "title": "Phase 3c — Student-Dorm Mid-Tower Ventilation ThroughVoid Wind-Hole",
+      "sun": [0.68, 0.56, 0.47],
+      "sky": 0.95,
+      "sun_direct": 3.4,
+      "haze": 0.0008,
+      "exposure": 1.0,
+      "camera": {
+        "mode": "orbit",
+        "target": [-2.8185, 0.2035, 15.748],
+        "yaw": 0.9725,
+        "pitch": 0.04,
+        "distance": 0.42,
+        "fov": 54.0
+      }
+    },
+    {
+      "id": "taipei_concave_arcade",
+      "title": "Phase 4 — Carved 1F Qilou Arcade1F & 3-Plane Prop Mounting",
+      "sun": [0.68, 0.56, 0.47],
+      "sky": 0.95,
+      "sun_direct": 3.4,
+      "haze": 0.0008,
+      "exposure": 1.0,
+      "camera": {
+        "mode": "orbit",
+        "target": [31.8005, 0.137, 0.42],
+        "yaw": 1.25,
+        "pitch": 0.05,
+        "distance": 0.21,
+        "fov": 56.0
+      }
     }
   ]
 }

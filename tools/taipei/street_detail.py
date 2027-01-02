@@ -12,6 +12,13 @@ import math
 import os
 import pathlib
 
+from .concave_planes import (
+    BuildingConcavePlan,
+    ConcaveAttachmentPlane,
+    DockKey,
+    building_dock_key,
+    canonicalize_building_poly_xz,
+)
 from .coords import meters_to_world, wgs84_to_world_xz
 from .elevated_structures import has_3d_sidewalk
 from .geometry import ObjBuilder, point_in_poly_2d, signed_area_2d
@@ -193,6 +200,8 @@ def build_street_detail_obj(
     underpass_portals: list[UnderpassPortal] | None = None,
     brands: list | None = None,
     civic_places: list | None = None,
+    concave_by_key: dict[DockKey, BuildingConcavePlan] | None = None,
+    concave_by_oid: dict[int, BuildingConcavePlan] | None = None,
 ) -> tuple[int, int, dict[str, str]]:
     """Populate EVERY upgraded intersection and arterial road city-wide using TLAS/BLAS `instance`s.
 
@@ -449,6 +458,98 @@ def build_street_detail_obj(
         lines.append(" ".join(parts))
         inst_count += 1
 
+    # Phase 4 shared 3-plane concave attachment helpers (used across Sections 1, 2d, and 2e).
+    concave_mount_stats = {
+        "arcade_inner_sf": 0,
+        "arcade_outer_fascia": 0,
+        "arcade_floor_props": 0,
+        "replaced_prop_arcades": 0,
+        "skipped_prop_balconies": 0,
+    }
+    _b_plan_cache: dict[int, BuildingConcavePlan | None] = {}
+    _used_arcade_bays: set[tuple[int, int]] = set()
+
+    def _get_b_plan(b_key_id: int, bldg: BuildingFootprint) -> BuildingConcavePlan | None:
+        if concave_by_key is None and concave_by_oid is None:
+            return None
+        if b_key_id in _b_plan_cache:
+            return _b_plan_cache[b_key_id]
+        plan: BuildingConcavePlan | None = None
+        if concave_by_key:
+            cpts = canonicalize_building_poly_xz(bldg.poly_xz)
+            if len(cpts) >= 3:
+                plan = concave_by_key.get(building_dock_key(bldg, cpts))
+        if plan is None and concave_by_oid and bldg.osm_id:
+            plan = concave_by_oid.get(int(bldg.osm_id))
+        _b_plan_cache[b_key_id] = plan
+        return plan
+
+    def _match_arcade_plane(
+        plan: BuildingConcavePlan | None,
+        emx: float,
+        emz: float,
+        nx_e: float,
+        nz_e: float,
+    ) -> tuple[ConcaveAttachmentPlane, float] | None:
+        if plan is None or not plan.arcade_planes:
+            return None
+        for pl in plan.arcade_planes.values():
+            if pl.out_n[0] * nx_e + pl.out_n[1] * nz_e < 0.85:
+                continue
+            dx = emx - pl.p0[0]
+            dz = emz - pl.p0[1]
+            perp = abs(dx * pl.out_n[0] + dz * pl.out_n[1])
+            if perp > 0.015:
+                continue
+            along = (dx * pl.u_hat[0] + dz * pl.u_hat[1]) / max(pl.span_w, 1e-4)
+            if -0.08 <= along <= 1.08:
+                return pl, max(0.10, min(0.90, along))
+        return None
+
+    def _mount_arcade_bay(
+        pl: ConcaveAttachmentPlane,
+        t_along: float,
+        fascia_prop: str | None,
+        f_rot: float,
+        h_seed: int,
+        would_have_placed_prop_arcade: bool,
+        allow_plants: bool = True,
+    ) -> tuple[float, float, float] | None:
+        """Mount storefront awning (Plane 1), hanging fascia (Plane 2), and under-soffit prop (Plane 3) onto a carved Arcade1F bay.
+        Returns (sx_v, sz_v, y_floor) for the caller's vertical sign, or None if this inter-column bay is already occupied.
+        """
+        bay_idx = pl.nearest_bay_index(t_along)
+        bay_key = (id(pl), bay_idx)
+        if bay_key in _used_arcade_bays:
+            return None
+        _used_arcade_bays.add(bay_key)
+        bay_t = pl.nearest_bay_center_t(t_along)
+        y_floor = pl.y0_world
+        # Plane 1 (-depth inner wall): flush 4 cm clearance so awning wall bar never floats
+        ix, iz = pl.point_on_inner_wall(bay_t, extra_out=0.0004)
+        place("shop_awning_unit.obj", ix, y_floor, iz, rot_y=f_rot)
+        concave_mount_stats["arcade_inner_sf"] += 1
+        # Plane 2 (0 outer beam line): hanging brand/commercial fascia
+        if fascia_prop:
+            ox, oz = pl.point_on_outer_line(bay_t, extra_out=0.0045)
+            place(fascia_prop, ox, y_floor, oz, rot_y=f_rot)
+            concave_mount_stats["arcade_outer_fascia"] += 1
+        if would_have_placed_prop_arcade:
+            concave_mount_stats["replaced_prop_arcades"] += 1
+        # Plane 3 ([-depth, 0] covered floor): seat scooter or potted plant directly on flat carved arcade floor y0_world
+        fx_p, fz_p = pl.point_on_covered_floor(bay_t, depth_frac=0.45)
+        if not hits_solid(fx_p, fz_p, 0.012):
+            if (h_seed & 1) == 0:
+                place("scooter_taipei.obj", fx_p, y_floor, fz_p, rot_y=f_rot + 90.0)
+                add_solid(fx_p, fz_p, 0.012)
+                concave_mount_stats["arcade_floor_props"] += 1
+            elif allow_plants:
+                place("potted_plants_tw.obj", fx_p, y_floor, fz_p, rot_y=f_rot)
+                add_solid(fx_p, fz_p, 0.012)
+                concave_mount_stats["arcade_floor_props"] += 1
+        sx_v, sz_v = pl.point_on_outer_line(bay_t, extra_out=0.008)
+        return (sx_v, sz_v, y_floor)
+
     # 1. City-wide upgraded intersections (grounded directly on terrain.obj; surface roads live in RTG1 texture!)
     road_lift = 0.0
     cls_lift = {k: 0.0 for k in CLS_LIFT}
@@ -695,20 +796,36 @@ def build_street_detail_obj(
                                 or not claim_spot(ax_q, az_q, 0.08)):
                             continue
                         by0 = mesh_y(bx, bz) + 0.010
-                        place("shopfront_arcade_unit.obj", ax_q, by0, az_q, rot_y=f_rot)
-                        add_solid(ax_q, az_q, 0.042)
-                        add_solid(ax_q + fx_e * 0.032, az_q + fz_e * 0.032, 0.028)
-                        add_solid(ax_q - fx_e * 0.032, az_q - fz_e * 0.032, 0.028)
+                        b_plan = _get_b_plan(id(b), b)
+                        arc_hit = _match_arcade_plane(b_plan, emx, emz, nx_e, nz_e)
+                        if arc_hit is not None:
+                            pl_s1, t_s1 = arc_hit
+                            mounted = _mount_arcade_bay(
+                                pl_s1, t_s1, "storefront_sign_horiz.obj", f_rot,
+                                _hash_u32(ap_idx, arcades_here, 19), True,
+                            )
+                            if mounted is None:
+                                continue
+                            sx_v, sz_v, by0 = mounted
+                        else:
+                            place("shopfront_arcade_unit.obj", ax_q, by0, az_q, rot_y=f_rot)
+                            add_solid(ax_q, az_q, 0.042)
+                            add_solid(ax_q + fx_e * 0.032, az_q + fz_e * 0.032, 0.028)
+                            add_solid(ax_q - fx_e * 0.032, az_q - fz_e * 0.032, 0.028)
+                            sx_v, sz_v = emx + nx_e * 0.014, emz + nz_e * 0.014
                         sp = sign_palette[_hash_u32(ap_idx, arcades_here, 7) % len(sign_palette)]
                         alb = sp["albedo"]
                         em_v = float(sp["emission"])
-                        sy = by0 + max(0.044, 0.068 + 0.010 * (arcades_here % 3))
-                        place("vertical_sign_frame.obj", emx + nx_e * 0.014, sy, emz + nz_e * 0.014, rot_y=f_rot)
-                        place("vertical_sign_unit.obj", emx + nx_e * 0.014, sy, emz + nz_e * 0.014, rot_y=f_rot,
+                        sy = by0 + max(0.058, 0.068 + 0.010 * (arcades_here % 3))
+                        place("vertical_sign_frame.obj", sx_v, sy, sz_v, rot_y=f_rot)
+                        place("vertical_sign_unit.obj", sx_v, sy, sz_v, rot_y=f_rot,
                               extra=f"mat emissive albedo {alb[0]:.2f} {alb[1]:.2f} {alb[2]:.2f} emission {em_v:.2f}")
                         if b.height_m >= 14.0:
-                            place("balcony_bay_unit.obj", emx + nx_e * 0.002, by0 + 0.068, emz + nz_e * 0.002, rot_y=f_rot)
-                            place("ac_unit_taipei.obj", emx + nx_e * 0.002 + (ex / elen) * 0.012, by0 + 0.072, emz + nz_e * 0.002 + (ez / elen) * 0.012, rot_y=f_rot)
+                            if b_plan is not None and b_plan.balcony_edges:
+                                concave_mount_stats["skipped_prop_balconies"] += 1
+                            else:
+                                place("balcony_bay_unit.obj", emx + nx_e * 0.002, by0 + 0.068, emz + nz_e * 0.002, rot_y=f_rot)
+                                place("ac_unit_taipei.obj", emx + nx_e * 0.002 + (ex / elen) * 0.012, by0 + 0.072, emz + nz_e * 0.002 + (ez / elen) * 0.012, rot_y=f_rot)
                         arcades_here += 1
 
     sign_step = meters_to_world(190.0 if profile == "full" else 280.0)
@@ -1948,6 +2065,8 @@ def build_street_detail_obj(
                     continue
                 f_rot = _rot_neg_z(nx_e, nz_e)
                 by0 = mesh_y(emx, emz) + 0.002
+                b_plan = _get_b_plan(id(b), b)
+                arc_hit = _match_arcade_plane(b_plan, emx, emz, nx_e, nz_e)
                 can_arcade = (
                     elen >= 0.085
                     and not in_any_carriageway(ax_q, az_q, 0.018)
@@ -1956,14 +2075,24 @@ def build_street_detail_obj(
                     and not hits_solid(ax_q + fx_e * 0.030, az_q + fz_e * 0.030, 0.020)
                     and not hits_solid(ax_q - fx_e * 0.030, az_q - fz_e * 0.030, 0.020)
                 )
-                sf_off = 0.0370 if can_arcade else 0.0045
-                if can_arcade:
-                    place("shopfront_arcade_unit.obj", ax_q, by0, az_q, rot_y=f_rot)
-                    add_solid(ax_q, az_q, 0.042)
-                place(bp.prop, emx + nx_e * sf_off, by0, emz + nz_e * sf_off, rot_y=f_rot)
+                if arc_hit is not None:
+                    pl, t_along = arc_hit
+                    mounted = _mount_arcade_bay(
+                        pl, t_along, bp.prop, f_rot, _hash_u32(bi, ei, 53), can_arcade, allow_plants=False,
+                    )
+                    if mounted is None:
+                        continue
+                    sx_v, sz_v, by0 = mounted
+                    can_arcade = False
+                else:
+                    sf_off = 0.0370 if can_arcade else 0.0045
+                    if can_arcade:
+                        place("shopfront_arcade_unit.obj", ax_q, by0, az_q, rot_y=f_rot)
+                        add_solid(ax_q, az_q, 0.042)
+                    place(bp.prop, emx + nx_e * sf_off, by0, emz + nz_e * sf_off, rot_y=f_rot)
+                    sx_v, sz_v = emx + nx_e * (0.014 if can_arcade else 0.008), emz + nz_e * (0.014 if can_arcade else 0.008)
                 raw_sy = min(b.height_m * 0.0055, 0.068 + 0.010 * (_hash_u32(bi, ei, 31) % 3))
                 sy = by0 + max(0.058, min(raw_sy, max(0.058, b.height_m * 0.01 - 0.018)))
-                sx_v, sz_v = emx + nx_e * (0.014 if can_arcade else 0.008), emz + nz_e * (0.014 if can_arcade else 0.008)
                 alb = bp.sign_rgb
                 place("vertical_sign_frame.obj", sx_v, sy, sz_v, rot_y=f_rot)
                 place("vertical_sign_unit.obj", sx_v, sy, sz_v, rot_y=f_rot,
@@ -1976,13 +2105,20 @@ def build_street_detail_obj(
                         place("postbox_taipei.obj", ppx_p, mesh_y(ppx_p, ppz_p), ppz_p, rot_y=f_rot)
                         add_solid(ppx_p, ppz_p, 0.012)
                 if doorplates_placed < max_doorplates:
-                    dp_off = 0.0372 if can_arcade else 0.0022
-                    dp_side = min(0.022, elen * 0.35)
-                    place("doorplate_taipei_green.obj",
-                          emx + nx_e * dp_off + fx_e * dp_side,
-                          by0,
-                          emz + nz_e * dp_off + fz_e * dp_side,
-                          rot_y=f_rot)
+                    if arc_hit is not None:
+                        pl, t_along = arc_hit
+                        # Snap green Taipei doorplate flush onto the nearest perimeter arcade concrete column face
+                        col_t = pl.nearest_column_t(t_along)
+                        dpx, dpz = pl.point_on_outer_line(col_t, extra_out=0.0006)
+                        place("doorplate_taipei_green.obj", dpx, by0, dpz, rot_y=f_rot)
+                    else:
+                        dp_off = 0.0372 if can_arcade else 0.0022
+                        dp_side = min(0.022, elen * 0.35)
+                        place("doorplate_taipei_green.obj",
+                              emx + nx_e * dp_off + fx_e * dp_side,
+                              by0,
+                              emz + nz_e * dp_off + fz_e * dp_side,
+                              rot_y=f_rot)
                     doorplates_placed += 1
                 brand_building_edges.add((bi, ei))
                 claim_spot(ax_q, az_q, 0.085)
@@ -2095,42 +2231,64 @@ def build_street_detail_obj(
                         em_v = float(sp["emission"])
 
                     # Mount commercial fascia 5 cm proud of shopfront_arcade_unit.obj's 0.0365 front edge (zero z-fighting)
-                    sf_off = 0.0370 if can_arcade else 0.0045
-                    if can_arcade:
-                        place("shopfront_arcade_unit.obj", ax_q, by0, az_q, rot_y=f_rot)
-                        add_solid(ax_q, az_q, 0.042)
-                        add_solid(ax_q + fx_e * 0.032, az_q + fz_e * 0.032, 0.028)
-                        add_solid(ax_q - fx_e * 0.032, az_q - fz_e * 0.032, 0.028)
-                        if sf_prop != "storefront_sign_horiz.obj" or best_hw >= 0.065 or b.kind == "commercial":
-                            place(sf_prop, emx + nx_e * sf_off, by0, emz + nz_e * sf_off, rot_y=f_rot)
-                        elif (bh & 1) == 0:
-                            place("shop_awning_unit.obj", emx + nx_e * 0.018, by0, emz + nz_e * 0.018, rot_y=f_rot)
-                    else:
-                        if hits_solid(emx + nx_e * 0.010, emz + nz_e * 0.010, 0.018):
+                    b_plan = _get_b_plan(id(b), b)
+                    arc_hit = _match_arcade_plane(b_plan, emx, emz, nx_e, nz_e)
+                    if arc_hit is not None:
+                        pl, t_along = arc_hit
+                        mounted = _mount_arcade_bay(pl, t_along, sf_prop, f_rot, bh, can_arcade)
+                        if mounted is None:
                             continue
-                        if best_hw < 0.065 and sf_prop == "storefront_sign_horiz.obj":
-                            place("shop_awning_unit.obj", emx + nx_e * sf_off, by0, emz + nz_e * sf_off, rot_y=f_rot)
+                        sx_v, sz_v, by0 = mounted
+                        can_arcade = False
+                    else:
+                        sf_off = 0.0370 if can_arcade else 0.0045
+                        if can_arcade:
+                            place("shopfront_arcade_unit.obj", ax_q, by0, az_q, rot_y=f_rot)
+                            add_solid(ax_q, az_q, 0.042)
+                            add_solid(ax_q + fx_e * 0.032, az_q + fz_e * 0.032, 0.028)
+                            add_solid(ax_q - fx_e * 0.032, az_q - fz_e * 0.032, 0.028)
+                            if sf_prop != "storefront_sign_horiz.obj" or best_hw >= 0.065 or b.kind == "commercial":
+                                place(sf_prop, emx + nx_e * sf_off, by0, emz + nz_e * sf_off, rot_y=f_rot)
+                            elif (bh & 1) == 0:
+                                place("shop_awning_unit.obj", emx + nx_e * 0.018, by0, emz + nz_e * 0.018, rot_y=f_rot)
                         else:
-                            place(sf_prop, emx + nx_e * sf_off, by0, emz + nz_e * sf_off, rot_y=f_rot)
-                        # Doorstep potted-plant cluster on narrow residential/mixed-use walls (Taipei greening/curb motif)
-                        if b.height_m <= 22.0 and (bh % 3) == 0:
-                            ppx_p = emx + nx_e * 0.006 + fx_e * 0.018
-                            ppz_p = emz + nz_e * 0.006 + fz_e * 0.018
-                            if (not inside_building(ppx_p, ppz_p) and not in_any_carriageway(ppx_p, ppz_p, 0.004)
-                                    and not in_no_park_zone(ppx_p, ppz_p) and not hits_solid(ppx_p, ppz_p, 0.008)):
-                                place("potted_plants_tw.obj", ppx_p, by0, ppz_p, rot_y=f_rot)
-                                add_solid(ppx_p, ppz_p, 0.008)
+                            if hits_solid(emx + nx_e * 0.010, emz + nz_e * 0.010, 0.018):
+                                continue
+                            if best_hw < 0.065 and sf_prop == "storefront_sign_horiz.obj":
+                                place("shop_awning_unit.obj", emx + nx_e * sf_off, by0, emz + nz_e * sf_off, rot_y=f_rot)
+                            else:
+                                place(sf_prop, emx + nx_e * sf_off, by0, emz + nz_e * sf_off, rot_y=f_rot)
+                            # Doorstep potted-plant cluster on narrow residential/mixed-use walls (Taipei greening/curb motif)
+                            if b.height_m <= 22.0 and (bh % 3) == 0:
+                                ppx_p = emx + nx_e * 0.006 + fx_e * 0.018
+                                ppz_p = emz + nz_e * 0.006 + fz_e * 0.018
+                                if (not inside_building(ppx_p, ppz_p) and not in_any_carriageway(ppx_p, ppz_p, 0.004)
+                                        and not in_no_park_zone(ppx_p, ppz_p) and not hits_solid(ppx_p, ppz_p, 0.008)):
+                                    place("potted_plants_tw.obj", ppx_p, by0, ppz_p, rot_y=f_rot)
+                                    add_solid(ppx_p, ppz_p, 0.008)
+                        sx_v, sz_v = emx + nx_e * (0.014 if can_arcade else 0.008), emz + nz_e * (0.014 if can_arcade else 0.008)
                     raw_sy = min(b.height_m * 0.0055, 0.068 + 0.010 * (bh % 3))
                     sy = by0 + max(0.058, min(raw_sy, max(0.058, b.height_m * 0.01 - 0.018)))
-                    sx_v, sz_v = emx + nx_e * (0.014 if can_arcade else 0.008), emz + nz_e * (0.014 if can_arcade else 0.008)
                     place("vertical_sign_frame.obj", sx_v, sy, sz_v, rot_y=f_rot)
                     place("vertical_sign_unit.obj", sx_v, sy, sz_v, rot_y=f_rot,
                           extra=f"mat emissive albedo {alb[0]:.2f} {alb[1]:.2f} {alb[2]:.2f} emission {em_v:.2f}")
                     if b.height_m >= 12.0 and (bh & 1) == 0:
-                        place("balcony_bay_unit.obj", emx + nx_e * 0.002, by0 + 0.066, emz + nz_e * 0.002, rot_y=f_rot)
-                        place("ac_unit_taipei.obj", emx + nx_e * 0.002 + fx_e * 0.012, by0 + 0.070, emz + nz_e * 0.002 + fz_e * 0.012, rot_y=f_rot)
+                        if b_plan is not None and b_plan.balcony_edges:
+                            concave_mount_stats["skipped_prop_balconies"] += 1
+                        else:
+                            place("balcony_bay_unit.obj", emx + nx_e * 0.002, by0 + 0.066, emz + nz_e * 0.002, rot_y=f_rot)
+                            place("ac_unit_taipei.obj", emx + nx_e * 0.002 + fx_e * 0.012, by0 + 0.070, emz + nz_e * 0.002 + fz_e * 0.012, rot_y=f_rot)
                     placed_here += 1
                     corridor_facades += 1
+        if concave_mount_stats["replaced_prop_arcades"] > 0 or concave_mount_stats["skipped_prop_balconies"] > 0:
+            print(
+                f"[street_detail] concave_mounted (Phase 4): "
+                f"arcade_inner_sf={concave_mount_stats['arcade_inner_sf']}, "
+                f"arcade_outer_fascia={concave_mount_stats['arcade_outer_fascia']}, "
+                f"arcade_floor_props={concave_mount_stats['arcade_floor_props']}, "
+                f"replaced_prop_arcades={concave_mount_stats['replaced_prop_arcades']}, "
+                f"skipped_prop_balconies={concave_mount_stats['skipped_prop_balconies']}"
+            )
 
         # Shared road-facing edge selector reused by 2b (mega commercial signage) and 2c (tall pylons).
         def _best_road_edge(bb_e: BuildingFootprint, min_elen: float = 0.14, max_elen: float = 1.80, road_pad: float = 0.34) -> tuple[float, float, float, float, float, float, float, float, float, float, float] | None:

@@ -1128,6 +1128,14 @@ class UnderpassPortal:
     name: str = ""
 
 
+@dataclass
+class BuildingPassageWay:
+    pts_xz: list[tuple[float, float]]
+    width_m: float
+    highway: str
+    name: str = ""
+
+
 # Taipei Metro official line colors for elevated & major interchange stations (when OSM lacks colour/line tags)
 _TAIPEI_MRT_STATION_COLORS: dict[str, str] = {
     # Wenhu Line (BR - Brown)
@@ -1384,6 +1392,50 @@ def load_osm_underpasses(
         if not dup:
             out.append(p)
             grid.setdefault((gx, gz), []).append((px, pz))
+    return out
+
+
+def load_osm_building_passages(osm_dir: pathlib.Path) -> list[BuildingPassageWay]:
+    """Load real non-rail OSM ways tagged tunnel=building_passage for Phase 3a ThroughVoid carving."""
+    sources: list[pathlib.Path] = [
+        osm_dir / "taipei_underpasses.json",
+        osm_dir / "taipei_skybridges.json",
+        osm_dir / "taipei_cycleways.json",
+        osm_dir / "taipei_roads_major.json",
+        *sorted(osm_dir.glob("roads_*.json")),
+    ]
+    seen_ways: set[int] = set()
+    out: list[BuildingPassageWay] = []
+    for fp in sources:
+        if not fp.exists():
+            continue
+        data = json.loads(fp.read_text(encoding="utf-8"))
+        for el in data.get("elements", []):
+            if el.get("type") != "way":
+                continue
+            tags = el.get("tags") or {}
+            if "railway" in tags or str(tags.get("tunnel", "")).lower() != "building_passage":
+                continue
+            raw_layer = tags.get("layer")
+            if raw_layer is not None:
+                ml = _NUM_RE.search(str(raw_layer))
+                if ml and float(ml.group(1)) < 0.0:
+                    continue
+            eid = int(el.get("id", -1))
+            if eid >= 0:
+                if eid in seen_ways:
+                    continue
+                seen_ways.add(eid)
+            geom = el.get("geometry")
+            if not geom or len(geom) < 2:
+                continue
+            pts = [wgs84_to_world_xz(float(g["lat"]), float(g["lon"])) for g in geom]
+            length_m = _poly_length_m(pts)
+            if length_m < 3.0 or length_m > 180.0:
+                continue
+            hw = str(tags.get("highway", "")).lower()
+            width_m = 5.2 if hw in ("residential", "unclassified", "living_street", "service", "tertiary") else 3.6
+            out.append(BuildingPassageWay(pts_xz=pts, width_m=width_m, highway=hw, name=str(tags.get("name", ""))))
     return out
 
 

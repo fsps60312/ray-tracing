@@ -110,7 +110,7 @@ Deterministic catalog of reusable C++23 libraries, Wasm C-ABI SSOT exports, Web 
 | `tools/taipei/build_road_labels.py` | `build_road_labels` | Build compact spatially-deduplicated Taipei OSM road labels JSON (v2) for HUD overlays. |
 | `tools/taipei/building_overlap.py` | `resolve_building_overlaps` | Connected-tree search resolver for overlapping OSM building / building:part footprints. |
 | `tools/taipei/cache.py` | `default_cache_dir`, `load_or_build_cache` | Mtime- and size-fingerprinted atomic pickle cache for Taipei City open-data build stages. |
-| `tools/taipei/concave_planes.py` | `canonicalize_building_poly_xz`, `building_dock_key`, `ConcaveRecessSpec`, `ConcaveAttachmentPlane`, `compute_attachment_plane`, `SkybridgeDock` *(+5)* | Single source of truth for concave building edge canonicalization, attachment planes, |
+| `tools/taipei/concave_planes.py` | `canonicalize_building_poly_xz`, `building_dock_key`, `ConcaveRecessSpec`, `ConcaveVoidSpec`, `ConcaveAttachmentPlane`, `compute_attachment_plane` *(+10)* | Single source of truth for concave building edge canonicalization, attachment planes, |
 | `tools/taipei/coords.py` | `wgs84_to_twd97`, `twd97_to_wgs84`, `twd97_to_world_xz`, `wgs84_to_world_xz`, `world_xz_to_twd97`, `world_xz_to_wgs84` *(+1)* | Coordinate transforms: WGS84 (EPSG:4326) <-> TWD97/TM2 (EPSG:3826) <-> Taipei local world. |
 | `tools/taipei/districts.py` | `DistrictInfo` | Metadata for all 12 administrative districts of Taipei City. |
 | `tools/taipei/elevated_structures.py` | `has_3d_sidewalk`, `build_elevated_structures_scene` | Generate compact parametric `.scene` directives for all real elevated Taipei structures. |
@@ -121,7 +121,7 @@ Deterministic catalog of reusable C++23 libraries, Wasm C-ABI SSOT exports, Web 
 | `tools/taipei/geometry.py` | `signed_area_2d`, `clean_polygon_2d`, `ensure_ccw_xz`, `footprint_to_obb_xz`, `triangulate_polygon_xz`, `ObjBuilder` *(+1)* | Pure-Python 2D ear-clipping triangulation, 3D prism extrusion, terrain meshing, and OBJ writer. |
 | `tools/taipei/ground_map.py` | `bake_ground_map`, `write_rtg_ground_map` | Bake a smooth 1024x1024 Taipei ground texture (DEM + slope shading + OSM parks + OSM roads + runway) |
 | `tools/taipei/landmarks.py` | `is_excluded_by_landmark`, `is_excluded_from_park_trees`, `build_landmarks_obj` | Trademark-free architectural silhouettes for Taipei skyline landmarks at exact WGS84 coordinates. |
-| `tools/taipei/loaders.py` | `BuildingFootprint`, `parse_height_m_detailed`, `parse_height_m`, `classify_building`, `classify_civic_role`, `estimate_default_height_m` *(+21)* | Open-data loaders: MOI/NLSC 20m DTM, Mapzen Terrarium DEM tiles, OSM JSON, and GeoJSON. |
+| `tools/taipei/loaders.py` | `BuildingFootprint`, `parse_height_m_detailed`, `parse_height_m`, `classify_building`, `classify_civic_role`, `estimate_default_height_m` *(+23)* | Open-data loaders: MOI/NLSC 20m DTM, Mapzen Terrarium DEM tiles, OSM JSON, and GeoJSON. |
 | `tools/taipei/materials.py` | `generate_taipei_materials` | Procedural zero-trademark Taipei PBR facade/terrain textures and MTL writer. |
 | `tools/taipei/prop_library.py` | `PylonSignSpec`, `generate_prop_library` | Modular, zero-trademark 1 cm-precision reusable 3D street-prop & unit library. |
 | `tools/taipei/prop_textures.py` | `prop_tile_uv`, `generate_prop_atlas` | Zero-dependency procedural texture atlas generator for Taipei street props & MOTC signs. |

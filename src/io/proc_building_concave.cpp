@@ -173,7 +173,8 @@ void emit_recess_box(std::vector<GpuTriangle>& out,
                      float uvs,
                      float uv_v,
                      bool open_back,
-                     bool ramp_floor) {
+                     bool ramp_floor,
+                     bool spandrel_soffit_uv) {
     const Vec2 q0{p0.x + in_n.x * depth, p0.y + in_n.y * depth};
     const Vec2 q1{p1.x + in_n.x * depth, p1.y + in_n.y * depth};
     const float w_len = std::hypot(p1.x - p0.x, p1.y - p0.y);
@@ -181,13 +182,17 @@ void emit_recess_box(std::vector<GpuTriangle>& out,
     const float sd = std::max(0.25f, depth / uvs);
     const float sv = std::max(0.35f, (y1 - y0) / std::max(0.05f, uv_v));
     const float y0_back = ramp_floor ? (y0 - std::min(depth * 0.25f, 0.022f)) : y0;
-    // Floor (+Y normal) & soffit (-Y normal)
+    // Floor (+Y normal) & soffit (-Y normal): sample solid concrete spandrel band when reusing facade wall_mat
+    // so horizontal ceilings/floors never paint lit facade window panes.
+    const float sv0 = spandrel_soffit_uv ? 0.005f : 0.0f;
+    const float sv1 = spandrel_soffit_uv ? 0.035f : sd;
+    const float sv1_s = spandrel_soffit_uv ? 0.035f : su;
     emit_quad_geom(out, soffit_mat,
                    {p0.x, y0, p0.y}, {p1.x, y0, p1.y}, {q1.x, y0_back, q1.y}, {q0.x, y0_back, q0.y},
-                   {0.0f, 0.0f}, {su, 0.0f}, {su, sd}, {0.0f, sd});
+                   {0.0f, sv0}, {su, sv0}, {su, sv1}, {0.0f, sv1});
     emit_quad_geom(out, soffit_mat,
                    {p0.x, y1, p0.y}, {q0.x, y1, q0.y}, {q1.x, y1, q1.y}, {p1.x, y1, p1.y},
-                   {0.0f, 0.0f}, {sd, 0.0f}, {sd, su}, {0.0f, su});
+                   {0.0f, sv0}, {sd, sv0}, {sd, sv1_s}, {0.0f, sv1_s});
     // Left cheek (+u_hat) & right cheek (-u_hat)
     emit_quad_geom(out, wall_mat,
                    {p0.x, y0, p0.y}, {q0.x, y0_back, q0.y}, {q0.x, y1, q0.y}, {p0.x, y1, p0.y},
@@ -233,6 +238,7 @@ void emit_building_recess(std::vector<GpuTriangle>& out,
     const bool open_back = (rc.flags & 1u) != 0u;
     const bool guardrail = (rc.flags & 2u) != 0u;
 
+    const bool spandrel_soffit = (rc.soffit_mat < 0);
     if (rc.kind == RecessKind::BalconyGrid) {
         const float bay_h = 0.031f;
         const int bays = std::max(1, static_cast<int>(std::floor((y1 - y0) / bay_h + 0.1f)));
@@ -244,7 +250,7 @@ void emit_building_recess(std::vector<GpuTriangle>& out,
             const float by_top = by0 + step_h;
             const float by1 = by_top - 0.0028f;
             if (by1 <= by0 + 0.008f) continue;
-            emit_recess_box(out, wmat, smat, p0, p1, in_n, rc.depth, by0, by1, uvs, b.uv_v, false, false);
+            emit_recess_box(out, wmat, smat, p0, p1, in_n, rc.depth, by0, by1, uvs, b.uv_v, false, false, spandrel_soffit);
             // Seal the 28 cm floor-slab edge between bays (matches full [y0,y1] edge_cuts cutout).
             emit_quad_geom(out, smat,
                            {p0.x, by1, p0.y}, {p1.x, by1, p1.y}, {p1.x, by_top, p1.y}, {p0.x, by_top, p0.y},
@@ -259,25 +265,27 @@ void emit_building_recess(std::vector<GpuTriangle>& out,
     }
 
     const bool ramp_floor = (rc.kind == RecessKind::ParkingPortal);
-    emit_recess_box(out, wmat, smat, p0, p1, in_n, rc.depth, y0, y1, uvs, b.uv_v, open_back, ramp_floor);
+    emit_recess_box(out, wmat, smat, p0, p1, in_n, rc.depth, y0, y1, uvs, b.uv_v, open_back, ramp_floor, spandrel_soffit);
 
     if (rc.kind == RecessKind::Arcade1F || rc.kind == RecessKind::Colonnade2F) {
         const float span = std::hypot(p1.x - p0.x, p1.y - p0.y);
         const int col_n = std::max(2, static_cast<int>(std::round(span / 0.050f)) + 1);
         constexpr float kColHalf = 0.0028f;
+        const float cv0 = spandrel_soffit ? 0.005f : 0.0f;
+        const float cv1 = spandrel_soffit ? 0.035f : 1.0f;
         for (int ci = 0; ci < col_n; ++ci) {
             const float t = (col_n == 1) ? 0.5f : (static_cast<float>(ci) / static_cast<float>(col_n - 1));
             const Vec2 cc{p0.x + (p1.x - p0.x) * t + in_n.x * kColHalf,
                           p0.y + (p1.y - p0.y) * t + in_n.y * kColHalf};
-            // Local oriented square pillar (0.56 x 0.56 m) flush inside outer arcade edge
+            // Local oriented square pillar (0.56 x 0.56 m) flush inside outer arcade edge (solid spandrel UV).
             const Vec2 c0{cc.x - u_hat.x * kColHalf - in_n.x * kColHalf, cc.y - u_hat.y * kColHalf - in_n.y * kColHalf};
             const Vec2 c1{cc.x + u_hat.x * kColHalf - in_n.x * kColHalf, cc.y + u_hat.y * kColHalf - in_n.y * kColHalf};
             const Vec2 c2{cc.x + u_hat.x * kColHalf + in_n.x * kColHalf, cc.y + u_hat.y * kColHalf + in_n.y * kColHalf};
             const Vec2 c3{cc.x - u_hat.x * kColHalf + in_n.x * kColHalf, cc.y - u_hat.y * kColHalf + in_n.y * kColHalf};
-            emit_quad_geom(out, smat, {c0.x, y0, c0.y}, {c1.x, y0, c1.y}, {c1.x, y1, c1.y}, {c0.x, y1, c0.y}, {0, 0}, {0.2f, 0}, {0.2f, 1}, {0, 1});
-            emit_quad_geom(out, smat, {c1.x, y0, c1.y}, {c2.x, y0, c2.y}, {c2.x, y1, c2.y}, {c1.x, y1, c1.y}, {0, 0}, {0.2f, 0}, {0.2f, 1}, {0, 1});
-            emit_quad_geom(out, smat, {c2.x, y0, c2.y}, {c3.x, y0, c3.y}, {c3.x, y1, c3.y}, {c2.x, y1, c2.y}, {0, 0}, {0.2f, 0}, {0.2f, 1}, {0, 1});
-            emit_quad_geom(out, smat, {c3.x, y0, c3.y}, {c0.x, y0, c0.y}, {c0.x, y1, c0.y}, {c3.x, y1, c3.y}, {0, 0}, {0.2f, 0}, {0.2f, 1}, {0, 1});
+            emit_quad_geom(out, smat, {c0.x, y0, c0.y}, {c1.x, y0, c1.y}, {c1.x, y1, c1.y}, {c0.x, y1, c0.y}, {0.0f, cv0}, {0.2f, cv0}, {0.2f, cv1}, {0.0f, cv1});
+            emit_quad_geom(out, smat, {c1.x, y0, c1.y}, {c2.x, y0, c2.y}, {c2.x, y1, c2.y}, {c1.x, y1, c1.y}, {0.0f, cv0}, {0.2f, cv0}, {0.2f, cv1}, {0.0f, cv1});
+            emit_quad_geom(out, smat, {c2.x, y0, c2.y}, {c3.x, y0, c3.y}, {c3.x, y1, c3.y}, {c2.x, y1, c2.y}, {0.0f, cv0}, {0.2f, cv0}, {0.2f, cv1}, {0.0f, cv1});
+            emit_quad_geom(out, smat, {c3.x, y0, c3.y}, {c0.x, y0, c0.y}, {c0.x, y1, c0.y}, {c3.x, y1, c3.y}, {0.0f, cv0}, {0.2f, cv0}, {0.2f, cv1}, {0.0f, cv1});
         }
         if (guardrail) {
             const float gy1 = std::min(y1 - 0.005f, y0 + 0.0115f);

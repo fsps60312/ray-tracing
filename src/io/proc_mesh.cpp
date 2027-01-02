@@ -889,7 +889,7 @@ namespace {
             out.push_back(p);
         }
     }
-    if (out.size() >= 2u && std::hypot(out.front().x - out.back().x, out.front().y - out.back().y) < min_edge) {
+    while (out.size() >= 2u && std::hypot(out.front().x - out.back().x, out.front().y - out.back().y) < min_edge) {
         out.pop_back();
     }
     if (out.size() < 3u) return {};
