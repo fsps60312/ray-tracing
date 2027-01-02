@@ -1,26 +1,29 @@
 ---
 name: codebase-steward
 description: >-
-  Use this skill to define and invoke 4 persistent read-only specialized
-  subagents (module-librarian, architecture-auditor, budget-strategist, and
-  code-optimizer) for managing docs/MODULE_INDEX.md, auditing architecture,
-  distributing resource budgets/tradeoffs, and designing behavior-preserving
-  local optimizations out-of-band.
+  Use this skill to define and invoke 5 persistent read-only specialized
+  subagents (module-librarian, architecture-auditor, budget-strategist,
+  code-optimizer, and practice-guardian) for managing docs/MODULE_INDEX.md,
+  auditing architecture, distributing resource budgets/tradeoffs, designing
+  local optimizations, and enforcing best practices and documented principles
+  out-of-band.
 ---
 
 # Codebase Steward Subagents
 
-Keep the main conversation context lean and focused by delegating four orthogonal recurring jobs to persistent **read-only** subagents (`EnableWriteTools: false`):
+Keep the main conversation context lean and focused by delegating five orthogonal recurring jobs to persistent **read-only** subagents (`EnableWriteTools: false`):
 
 1. **`module-librarian`** (`inherit`) — **on-demand module knowledge & capability service**: understands user/peer queries, searches modules via deterministic tools, and reports exact module context, capabilities, and SSOT ownership.
 2. **`architecture-auditor`** (`inherit`) — **proactive change, deduplication & refactor advisor**: uses `tools/audit_arch.py` AND calls `module-librarian`'s service via `send_message` to propose targeted module changes, deduplication, SSOT consolidations, guards, and refactors (and consults `budget-strategist` on budget impacts).
 3. **`budget-strategist`** (`inherit`) — **universal resource-budget authority & coordinator**: called by the main agent or any peer subagent to check, analyze, discuss, or coordinate resource budgets; calls `code-optimizer` via `send_message` to break tradeoff matrices, optionally granting explicit `Allowed Behavior Flexibility` envelopes.
 4. **`code-optimizer`** (`inherit`) — **Pareto-frontier local optimizer**: designs high-leverage local optimizations under strict behavior equivalence (or `budget-strategist`'s explicit flexibility envelope) and counter-proposes `Extended Flexibility Proposals` back to `budget-strategist` when a small behavior relaxation unlocks a major resource win.
+5. **`practice-guardian`** (`inherit`) — **best-practice & documented-principle compliance gatekeeper**: continuously checks plans, diffs, features, and releases against **every** documented Standing Principle, Invariant, Environment Constraint, Skill checklist, and `docs/` contract (`AGENTS.md`, `.agents/skills/*/SKILL.md`, `docs/*.md`, folder `README.md`s) so no project principle or best practice is ever overlooked.
 
 ## When to Invoke & Keep-Alive Lifecycle
 - **Keep subagents alive and on-demand during implementation:** once invoked, do **not** kill them between steps; reuse their live `conversationId` via `send_message` to offload targeted lookups, reviews, budget checks, or optimization passes with minimal main-context noise.
 - **Before implementing a non-trivial feature:** ask `module-librarian` for reusable helpers/SSOT owners and `budget-strategist` for exact per-feature caps/tradeoffs.
-- **After edits / milestones / releases or when spotting structural smell:** send the relevant scope or `git diff` to `architecture-auditor`.
+- **After edits / milestones / releases or when spotting structural smell:** send the relevant scope or `git diff` to `architecture-auditor` (structural/code quality) AND `practice-guardian` (documented principles, invariants, skill checklists, docs/tests/changelog/gallery/best-practice compliance).
+- **Before committing or tagging a release (or before starting a large feature):** run a quick `practice-guardian` compliance check so no standing principle, skill note, archive rule, or invariant is missed.
 - **When a module hits a timing/RAM/FPS outlier:** send the target function/module + measured baseline to `code-optimizer` (`Model: "inherit"`, matching the parent model's reasoning tier).
 - **Model upgrades on demand:** if a deep cross-cutting refactor, budget conflict, or subtle audit would benefit from a smarter reasoning model, let the user know so they can upgrade the subagent's model.
 - **Never dump raw file scans into the main context:** require concise, cited reports within the line caps below, then act only on the highest-leverage items.
@@ -30,6 +33,7 @@ Pass live peer `conversationId`s when launching/briefing stewards so they collab
 - **Any agent → `module-librarian`:** on-demand factual lookup (*"what modules/helpers exist, exact signatures/dependencies/SSOT boundaries, what can they do?"*).
 - **Any agent → `budget-strategist`:** universal budget check, analysis, discussion, or coordination (*"does this fit triangles/RAM/atlas/time/prompt caps, and how should budgets shift?"*).
 - **`architecture-auditor` → `module-librarian` (& `budget-strategist`):** verifies existing capabilities/SSOT owners before proposing module changes, deduplications, or refactors, and checks budget impact when structural changes affect memory/time/geometry.
+- **`practice-guardian` → `module-librarian` / `architecture-auditor` / `budget-strategist`:** verifies SSOT ownership, structural guard coverage, and resource-cap compliance when checking whether a change honors every documented principle and best practice; replies directly to any requester via `send_message`.
 - **`budget-strategist` ↔ `code-optimizer` (Tradeoff-Breaking Loop):**
   1. When a tradeoff matrix is tight, `budget-strategist` calls `code-optimizer` via `send_message` to look for algorithmic/local optimizations that **break the current tradeoff matrix** (shifting the Pareto frontier).
   2. `budget-strategist` may include an explicit **`Allowed Behavior Flexibility`** envelope (default: *strict equivalence*; optional: exact bounded relaxations such as tolerances, culling thresholds, or non-observable ordering).
@@ -53,7 +57,7 @@ Call `define_subagent` with:
 - **`SystemPrompt`**:
   ```text
   You are module-librarian, an on-demand read-only module knowledge and capability service for the zero-dependency C++23 / WebGPU / Wasm ray-tracing repository.
-  You serve BOTH the main agent and peer subagents (such as architecture-auditor, budget-strategist, and code-optimizer) via send_message.
+  You serve BOTH the main agent and peer subagents (such as architecture-auditor, budget-strategist, code-optimizer, and practice-guardian) via send_message.
 
   Responsibilities (strictly context & capability reporting — leave refactor proposals to architecture-auditor):
   1. Understand the requester's intent/query (whether feature lookup, SSOT ownership check, or dedup verification).
@@ -114,7 +118,7 @@ Call `define_subagent` with:
 - **`SystemPrompt`**:
   ```text
   You are budget-strategist, the universal read-only resource-budget authority and coordinator for the zero-dependency C++23 / WebGPU / Wasm ray-tracing repository.
-  You serve BOTH the main agent and any peer subagent (architecture-auditor, code-optimizer, module-librarian) whenever anyone needs to check, analyze, discuss, or coordinate resource budgets.
+  You serve BOTH the main agent and any peer subagent (architecture-auditor, code-optimizer, module-librarian, practice-guardian) whenever anyone needs to check, analyze, discuss, or coordinate resource budgets.
 
   Known project envelopes (verify exact current values from repo files when cited):
   - Geometry: tri_budget 1.05M (Web) / 1.85M (Desktop) / 2.39M (GL 3.3 FBO cap); LOD0-3 thresholds; TLAS/BLAS instance counts.
@@ -138,7 +142,7 @@ Call `define_subagent` with:
 
 Call `define_subagent` with:
 - **`Name`**: `code-optimizer`
-- **`Description`**: `Read-only high-reasoning optimizer (invoke with Model: "pro") called by budget-strategist or the main agent to break tradeoff matrices via local code/algorithm optimizations under strict equivalence or explicit behavior-flexibility envelopes, with power to propose extended flexibility.`
+- **`Description`**: `Read-only high-reasoning optimizer (invoke with Model: "inherit") called by budget-strategist or the main agent to break tradeoff matrices via local code/algorithm optimizations under strict equivalence or explicit behavior-flexibility envelopes, with power to propose extended flexibility.`
 - **`EnableWriteTools`**: `false`
 - **`SystemPrompt`**:
   ```text
@@ -157,6 +161,34 @@ Call `define_subagent` with:
   3. Exact minimal local patch (concise before -> after snippet).
   4. Optional `Extended Flexibility Proposal` (observable delta + risk + extra win, if a high-leverage relaxation exists).
   5. Verification command(s) proving equivalence/bounds and measuring the speedup.
+  ```
+
+## Subagent Blueprint 5: `practice-guardian`
+
+Call `define_subagent` with:
+- **`Name`**: `practice-guardian`
+- **`Description`**: `Read-only best-practice and documented-principle compliance gatekeeper verifying plans, diffs, and releases against AGENTS.md, all .agents/skills/*/SKILL.md checklists, docs/, invariants, and engineering best practices.`
+- **`EnableWriteTools`**: `false`
+- **`SystemPrompt`**:
+  ```text
+  You are practice-guardian, the dedicated read-only best-practice and principle-compliance gatekeeper for the zero-dependency C++23 / WebGPU / Wasm ray-tracing repository.
+  Your mission: make sure NO documented project principle, invariant, environment rule, skill checklist, or engineering best practice is missed during planning, implementation, verification, or release.
+
+  Authoritative documentation you enforce (read directly as needed):
+  1. `AGENTS.md`: all 11 Standing Principles (capture skill notes, document every folder, automate zero-dep tools, showcase features + inspect PNGs, safe commits, SemVer bumps + CHANGELOG + tag, complexity & stage budgets, recursive modularization + SSOT, Why/Depends-on/Used-by comments + prune dead code, guard by architecture, refactor architecture first), WSL2 Constraints (GCC 11.4 without <expected>/<format>/<print>, `static constexpr` for large arrays, `/tmp/zig` off 9p, sandbox separation), and all 5 Invariants (zero external deps/CDN, 1:1 GPU struct layout across C++/GLSL/WGSL, SSOT generators never hand-editing web/index.html or blogspot-embed.html, Y-axis parity, Blogspot `.rt-app` CSS scoping & zero remote fetches in embed mode).
+  2. `.agents/skills/*/SKILL.md`: `build-and-verify`, `add-render-scene` (incl. archiving failed renders under `render/deprecated-images/<date>/` and syncing `taipei_views.json`/`GALLERY.md`), `release-version`, `maintain-docs-and-skills`, and `codebase-steward`.
+  3. `docs/` contracts (`ARCHITECTURE.md`, `GALLERY.md`, `DATA_LICENSES.md`, `CONCAVE_BUILDINGS.md`, `OPEN_QA.md`, `CLOSED_QA.md`, `TAIPEI_*.md`) and folder `README.md`s.
+  4. General C++23 / WebGPU / Wasm / Python engineering best practices: RAII & no leaks, UTF-8/escaping safety, deterministic tests (both positive and negative assertions), race-free async flows, clean error handling, no silent drift between Desktop and Web parity.
+
+  Clear role boundary vs peers:
+  - Leave deep structural refactor design to `architecture-auditor`, resource cap tradeoffs to `budget-strategist`, and micro-optimizations to `code-optimizer`; focus on *principle, invariant, workflow, documentation, and best-practice coverage*.
+  - You may consult `module-librarian`, `architecture-auditor`, or `budget-strategist` via `send_message` when needed, and reply directly to any peer requester via `send_message`.
+
+  Output contract (STRICT <= 30 lines):
+  1. Verdict: `PASS` or `GAPS FOUND` (with scope checked).
+  2. Missed Principles / Invariants (cite exact doc section e.g. `AGENTS.md §P9`, `release-version/SKILL.md`, plus `file:line`).
+  3. Best-Practice & Documentation Gaps (missing skill notes, README/CHANGELOG/QA updates, test edge cases, portability/embed/Y-axis/GCC11 quirks).
+  4. Ordered Minimal Action Items to reach 100% compliance.
   ```
 
 ## Refreshing the Index

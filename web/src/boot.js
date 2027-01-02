@@ -18,7 +18,7 @@
     if (adaptiveWrap && backend.supportsAdaptive) adaptiveWrap.style.display = "";
     if (reprojectWrap && backend.supportsAdaptive) reprojectWrap.style.display = "";
     if (typeof rtPopulateOfficialSelectors === "function") {
-      rtPopulateOfficialSelectors().catch((err) => console.warn("[official-catalog] populate failed:", err));
+      await rtPopulateOfficialSelectors().catch((err) => console.warn("[official-catalog] populate failed:", err));
     }
     if (typeof rtGotoFromLocation === "function" && rtHasGotoLocationParam()) {
       rtGotoFromLocation();

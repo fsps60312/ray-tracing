@@ -187,6 +187,9 @@ struct OfficialCameraView {
 };
 
 // Official camera motion entry parsed from assets/scenes/official_motions.json (SSOT).
+// Why: Shares the single manifest of replayable camera tours across Desktop UI, Web Preview, and tests.
+// Depends on: std::string (pure data descriptor).
+// Used by: src/main.cpp (Official Angles & Motions UI), src/scene/console_cmd.cpp, tests/test_cpu_tracer.cpp.
 struct OfficialCameraMotion {
     std::string id;
     std::string title;

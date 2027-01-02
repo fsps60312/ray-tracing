@@ -45,4 +45,4 @@ make check   # version + docs + test + test-san + test-wasm + linux + win + rend
 - `add-render-scene` — presets, GPU renders, gallery.
 - `release-version` — SemVer, changelog, tag, push.
 - `maintain-docs-and-skills` — READMEs, notes, audits.
-- `codebase-steward` — 4 live subagents (librarian, auditor, budget, optimizer).
+- `codebase-steward` — 5 live subagents (librarian, auditor, budget, optimizer, practice).

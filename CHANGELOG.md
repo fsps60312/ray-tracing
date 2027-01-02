@@ -7,6 +7,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.48.1] - 2027-01-02
+
+### Added
+- **5th persistent read-only steward subagent (`practice-guardian`):** added Blueprint 5 in `.agents/skills/codebase-steward/SKILL.md` (and updated `AGENTS.md` & `.agents/skills/README.md`) to audit plans, diffs, and releases against all Standing Principles, Invariants, Environment Constraints, and Skill checklists out-of-band.
+- **Compliance & parity fixes from `practice-guardian`:** added `src/scene/console_cmd.h` to `tools/check_docs.py` Wasm `#error` guard audit (`14` desktop-only headers), validated both standalone & Blogspot embed bundles in `tools/build_web.py`, awaited `rtPopulateOfficialSelectors()` before URL `?view=`/`?motion=` jumps in `web/src/boot.js`, shifted desktop `Official Angles & Motions` panel below `draw_nav_overlay()` when Nav Overlay (`O`) is active, and cleared active angle/motion highlights on `N`/`R`/console `reset`.
+
 ## [0.48.0] - 2027-01-02
 
 ### Added

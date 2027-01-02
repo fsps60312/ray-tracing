@@ -972,6 +972,8 @@ int main(int argc, char** argv) {
                             sign_cache.reset();
                             sign_assigned_for_scene = false;
                             pending_budget_rebuild = false;
+                            active_official_view = -1;
+                            active_official_motion = -1;
                             last_cam_move_time = -1.0;
                             cam_changed = true;
                         }
@@ -1052,6 +1054,8 @@ int main(int argc, char** argv) {
             sign_cache.reset();
             sign_assigned_for_scene = false;
             pending_budget_rebuild = false;
+            active_official_view = -1;
+            active_official_motion = -1;
             last_cam_move_time = -1.0;
             cam_changed = true;
         }
@@ -1177,7 +1181,11 @@ int main(int argc, char** argv) {
                 } else {
                     scene = presets[preset_idx].build();
                 }
+                sign_cache.reset();
+                sign_assigned_for_scene = false;
                 pending_budget_rebuild = false;
+                active_official_view = -1;
+                active_official_motion = -1;
                 last_cam_move_time = -1.0;
                 cam_changed = true;
             }
@@ -1571,7 +1579,8 @@ int main(int argc, char** argv) {
                               + (!official_motions.empty() ? (28.0f + static_cast<float>(official_motions.size()) * 30.0f) : 0.0f)
                               + 34.0f;
             const float cat_x = std::max(348.0f, static_cast<float>(input.fb_width) - cat_w - 16.0f);
-            ui_begin_panel(ui, "Official Angles & Motions", cat_x, 16.0f, cat_w, cat_h);
+            const float cat_y = show_nav_overlay ? 176.0f : 16.0f;
+            ui_begin_panel(ui, "Official Angles & Motions", cat_x, cat_y, cat_w, cat_h);
 
             const auto fit_btn_label = [](std::string_view prefix, std::string_view s, std::string_view fallback_id) -> std::string {
                 auto append_clean = [](std::string& dst, std::string_view src) {

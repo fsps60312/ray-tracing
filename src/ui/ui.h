@@ -93,6 +93,10 @@ void ui_end_panel(UiContext& ui) noexcept;
 void ui_spacer(UiContext& ui, float pixels) noexcept;
 void ui_label(UiContext& ui, std::string_view text, float r = 0.90f, float g = 0.92f, float b = 0.95f);
 [[gnu::format(printf, 2, 3)]] void ui_labelf(UiContext& ui, const char* fmt, ...);
+// Typed click result for a two-button row inside a UI panel.
+// Why: Eliminates ambiguous bool out-params / positional magic ints for paired navigation controls.
+// Depends on: UiContext (src/ui/ui.h).
+// Used by: src/main.cpp (Official Angles & Motions page prev/next controls).
 struct UiButtonPairResult {
     bool left = false;
     bool right = false;
