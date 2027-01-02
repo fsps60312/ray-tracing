@@ -31,12 +31,226 @@
     return rings;
   }
 
-  // Self-contained WASI preview1 shim + command handlers shared cleanly by the Blob Worker.
+  // Single-source-of-truth command executor shared by BOTH the Blob Web Worker
+  // (serialized via .toString()) and the main-thread fallback (execLocalWasmScene).
+  // Eliminates ~160 lines of duplicate marshaling and keeps Drive Mode parity everywhere.
+  function rtWasmExecSceneCmd(ex, dec, cmd, msg, collectXfer) {
+    const u8 = () => new Uint8Array(ex.memory.buffer);
+    const readErr = () => {
+      const p = ex.rt_last_error();
+      const l = ex.rt_last_error_len();
+      return l > 0 ? dec.decode(u8().subarray(p, p + l)) : "Unknown WASM error";
+    };
+    const copyF32 = (ptr, floatCount, minFloats) => {
+      const out = new Float32Array(Math.max(minFloats, floatCount));
+      if (ptr && floatCount > 0) out.set(new Float32Array(ex.memory.buffer, ptr, floatCount));
+      return out;
+    };
+    const copyU8 = (ptr, byteCount) => {
+      if (!ptr || byteCount <= 0) return new Uint8Array([255, 255, 255, 255]);
+      return new Uint8Array(ex.memory.buffer, ptr, byteCount).slice();
+    };
+    const readDetailRings = (h, forceAll) => {
+      const tmp = ex.rt_alloc(32);
+      const rings = [];
+      const xfer = [];
+      for (let r = 0; r < 3; r++) {
+        if (!forceAll && ex.rt_scene_detail_dirty(h, r) === 0) continue;
+        ex.rt_scene_detail_uv_rect(h, r, tmp);
+        ex.rt_scene_detail_world_rect(h, r, tmp + 16);
+        const uv = Array.from(new Float32Array(ex.memory.buffer, tmp, 4));
+        const wr = Array.from(new Float32Array(ex.memory.buffer, tmp + 16, 4));
+        const w = Math.max(1, ex.rt_scene_detail_w(h, r));
+        const hh = Math.max(1, ex.rt_scene_detail_h(h, r));
+        const dp = ex.rt_scene_detail_ptr(h, r);
+        const data = (dp && uv[2] > 0) ? copyU8(dp, w * hh * 4) : new Uint8Array([255, 255, 255, 255]);
+        ex.rt_scene_clear_detail_dirty(h, r);
+        rings.push({ idx: r, w: uv[2] > 0 ? w : 1, h: uv[2] > 0 ? hh : 1, data, uvRect: uv, worldRect: wr });
+        if (collectXfer) xfer.push(data.buffer);
+      }
+      ex.rt_free(tmp);
+      return {
+        rings,
+        xfer,
+        detailMatIndex: ex.rt_scene_detail_mat_index(h),
+        detailLodTier: ex.rt_scene_detail_lod_tier(h),
+        detailResCurrent: ex.rt_scene_detail_res_current(h)
+      };
+    };
+    const packDriveResult = () => {
+      const triCount = ex.rt_drive_dyn_tri_count() >>> 0;
+      const bvhCount = ex.rt_drive_dyn_bvh_count() >>> 0;
+      const matCount = ex.rt_drive_dyn_mat_count() >>> 0;
+      const telPtr = ex.rt_drive_telemetry_ptr() >>> 0;
+      const geomPtr = ex.rt_drive_dyn_geom_ptr() >>> 0;
+      const shadePtr = ex.rt_drive_dyn_shade_ptr() >>> 0;
+      const bvhPtr = ex.rt_drive_dyn_bvh_ptr() >>> 0;
+      const matsPtr = ex.rt_drive_dyn_mats_ptr() >>> 0;
+      const telemetry = new Float32Array(ex.memory.buffer.slice(telPtr, telPtr + 32 * 4));
+      const geom = new Float32Array(ex.memory.buffer.slice(geomPtr, geomPtr + triCount * 48));
+      const shade = new Float32Array(ex.memory.buffer.slice(shadePtr, shadePtr + triCount * 64));
+      const bvh = new Float32Array(ex.memory.buffer.slice(bvhPtr, bvhPtr + bvhCount * 32));
+      const mats = new Float32Array(ex.memory.buffer.slice(matsPtr, matsPtr + matCount * 64));
+      const xfer = collectXfer ? [telemetry.buffer, geom.buffer, shade.buffer, bvh.buffer, mats.buffer] : [];
+      return { result: { triCount, bvhCount, matCount, telemetry, geom, shade, bvh, mats }, xfer };
+    };
+
+    if (cmd === "loadRtp" || cmd === "loadRtb") {
+      const t0 = performance.now();
+      const bytes = new Uint8Array(msg.buf);
+      const p = ex.rt_alloc(bytes.length);
+      u8().set(bytes, p);
+      const h = (cmd === "loadRtp")
+        ? ex.rt_load_rtp(p, bytes.length, msg.groundRes | 0, msg.triBudget | 0)
+        : ex.rt_load_rtb(p, bytes.length, msg.groundRes | 0);
+      ex.rt_free(p);
+      if (!h) throw new Error(readErr());
+      const mp = ex.rt_alloc(80);
+      ex.rt_scene_get_meta(h, mp);
+      const m = Array.from(new Float32Array(ex.memory.buffer, mp, 20));
+      ex.rt_free(mp);
+      const sphereCount = ex.rt_scene_sphere_count(h);
+      const matCount = ex.rt_scene_mat_count(h);
+      const triCount = ex.rt_scene_tri_count(h);
+      const bvhCount = ex.rt_scene_bvh_count(h);
+      const instCount = ex.rt_scene_inst_count(h);
+      const tlasRoot = ex.rt_scene_tlas_root(h);
+      const aw = Math.max(1, ex.rt_scene_atlas_w(h));
+      const ah = Math.max(1, ex.rt_scene_atlas_h(h));
+      const spheres = copyF32(ex.rt_scene_spheres_ptr(h), sphereCount * 12, 12);
+      const mats = copyF32(ex.rt_scene_mats_ptr(h), matCount * 16, 16);
+      const bvh = copyF32(ex.rt_scene_bvh_ptr(h), bvhCount * 8, 8);
+      const instances = copyF32(ex.rt_scene_insts_ptr(h), instCount * 8, 8);
+      const atlasData = copyU8(ex.rt_scene_atlas_ptr(h), aw * ah * 4);
+      const triGeom = copyF32(ex.rt_scene_tri_geom_ptr(h), triCount * 12, 12);
+      const triShade = copyF32(ex.rt_scene_tri_shade_ptr(h), triCount * 16, 16);
+      const det = readDetailRings(h, true);
+      const xfer = collectXfer
+        ? [spheres.buffer, mats.buffer, bvh.buffer, instances.buffer, atlasData.buffer, triGeom.buffer, triShade.buffer, ...det.xfer]
+        : [];
+      return {
+        result: {
+          wasmHandle: h, elapsedMs: performance.now() - t0,
+          cam: { target: [m[0], m[1], m[2]], yaw: m[3], pitch: m[4], distance: m[5], fov: m[6] },
+          sky: m[7], roughness: m[8], sun: [m[9], m[10], m[11]], haze: m[12], sunDirect: m[13],
+          groundMatIndex: Math.round(m[14]), hasBlueprint: m[19] > 0.5,
+          signAtlasY0: ex.rt_scene_sign_atlas_y0(h),
+          signMatBase: ex.rt_scene_sign_mat_base(h),
+          signCantileverRoot: ex.rt_scene_sign_cantilever_root(h),
+          signPoleRoot: ex.rt_scene_sign_pole_root(h),
+          detailMatIndex: det.detailMatIndex, detailLodTier: det.detailLodTier, detailResCurrent: det.detailResCurrent,
+          detailUpdates: det.rings,
+          prepacked: {
+            spheres, sphereCount, triGeom, triShade, triCount, bvh, bvhCount,
+            mats, matCount, instances, instCount, tlasRoot,
+            atlas: { w: aw, h: ah, data: atlasData }
+          }
+        },
+        xfer
+      };
+    }
+    if (cmd === "stepLod") {
+      const h = msg.handle | 0;
+      ex.rt_scene_set_camera(h, msg.tx, msg.ty, msg.tz, msg.yaw, msg.pitch, msg.dist, msg.fov);
+      const t0 = performance.now();
+      const changed = ex.rt_scene_step_lod(h, msg.triBudget | 0, msg.force ? 1 : 0);
+      if (!changed) return { result: { wasmHandle: h, changed: false, elapsedMs: 0 }, xfer: [] };
+      const triCount = ex.rt_scene_tri_count(h);
+      const bvhCount = ex.rt_scene_bvh_count(h);
+      const instCount = ex.rt_scene_inst_count(h);
+      const tlasRoot = ex.rt_scene_tlas_root(h);
+      const bvh = copyF32(ex.rt_scene_bvh_ptr(h), bvhCount * 8, 8);
+      const instances = copyF32(ex.rt_scene_insts_ptr(h), instCount * 8, 8);
+      const triGeom = copyF32(ex.rt_scene_tri_geom_ptr(h), triCount * 12, 12);
+      const triShade = copyF32(ex.rt_scene_tri_shade_ptr(h), triCount * 16, 16);
+      const xfer = collectXfer ? [bvh.buffer, instances.buffer, triGeom.buffer, triShade.buffer] : [];
+      return {
+        result: {
+          wasmHandle: h, changed: true, elapsedMs: performance.now() - t0,
+          triGeom, triShade, triCount, bvh, bvhCount, instances, instCount, tlasRoot,
+          signCantileverRoot: ex.rt_scene_sign_cantilever_root(h),
+          signPoleRoot: ex.rt_scene_sign_pole_root(h)
+        },
+        xfer
+      };
+    }
+    if (cmd === "stepGround") {
+      const h = msg.handle | 0;
+      ex.rt_scene_set_camera(h, msg.tx, msg.ty, msg.tz, msg.yaw, msg.pitch, msg.dist, msg.fov);
+      const t0 = performance.now();
+      const changed = ex.rt_scene_step_ground_detail(h, msg.draftOnly ? 1 : 0, msg.maxRes | 0, msg.allRings ? 1 : 0);
+      if (!changed) return { result: { wasmHandle: h, changed: false, elapsedMs: 0 }, xfer: [] };
+      const det = readDetailRings(h, false);
+      return {
+        result: {
+          wasmHandle: h, changed: true, elapsedMs: performance.now() - t0,
+          detailMatIndex: det.detailMatIndex, detailLodTier: det.detailLodTier, detailResCurrent: det.detailResCurrent,
+          detailUpdates: det.rings
+        },
+        xfer: det.xfer
+      };
+    }
+    if (cmd === "pickRay") {
+      const p = ex.rt_alloc(28);
+      const ok = ex.rt_scene_pick_ray(
+        msg.handle | 0, msg.sx, msg.sy,
+        msg.tx, msg.ty, msg.tz, msg.yaw, msg.pitch, msg.dist, msg.fov,
+        msg.vpLeft, msg.vpTop, msg.vpW, msg.vpH, p
+      );
+      const out = new Float32Array(ex.memory.buffer, p, 7);
+      const res = {
+        hit: ok > 0, isGround: ok === 1 && out[0] > 0.5,
+        x: out[1], y: out[2], z: out[3], t: out[4],
+        objId: Math.round(out[5]) >>> 0, isInst: out[6] > 0.5, obb: null
+      };
+      ex.rt_free(p);
+      if (ok === 2 && res.objId > 0 && ex.rt_scene_building_obb_by_id) {
+        const op = ex.rt_alloc(32);
+        if (op) {
+          if (ex.rt_scene_building_obb_by_id(msg.handle | 0, res.objId >>> 0, op)) {
+            const ov = new Float32Array(ex.memory.buffer, op, 8);
+            res.obb = [ov[0], ov[1], ov[2], ov[3], ov[4], ov[5], ov[6], ov[7]];
+          }
+          ex.rt_free(op);
+        }
+      }
+      return { result: res, xfer: [] };
+    }
+    if (cmd === "driveInit") {
+      const ok = ex.rt_drive_init(msg.handle | 0, msg.worldScale, msg.x, msg.z, msg.yaw);
+      return ok ? packDriveResult() : { result: null, xfer: [] };
+    }
+    if (cmd === "driveReset") {
+      const ok = ex.rt_drive_reset(msg.handle | 0, msg.x, msg.z, msg.yaw);
+      return ok ? packDriveResult() : { result: null, xfer: [] };
+    }
+    if (cmd === "driveFlip") {
+      const ok = ex.rt_drive_flip(msg.handle | 0, msg.camMode | 0, msg.orbitYaw || 0, msg.orbitPitch || 0.24);
+      return ok ? packDriveResult() : { result: null, xfer: [] };
+    }
+    if (cmd === "driveStep") {
+      const ok = ex.rt_drive_step(
+        msg.handle | 0, msg.dt, msg.throttle, msg.brake, msg.steer,
+        msg.handbrake ? 1 : 0, msg.camMode | 0, msg.orbitYaw || 0, msg.orbitPitch || 0.24
+      );
+      return ok ? packDriveResult() : { result: null, xfer: [] };
+    }
+    if (cmd === "setRoughness") {
+      ex.rt_scene_set_roughness(msg.handle | 0, msg.roughness);
+      return { result: true, xfer: [] };
+    }
+    if (cmd === "destroy") {
+      ex.rt_scene_destroy(msg.handle | 0);
+      return { result: true, xfer: [] };
+    }
+    throw new Error("Unknown WASM scene cmd: " + cmd);
+  }
+
+  // Self-contained WASI preview1 shim delegating all scene/drive commands to rtWasmExecSceneCmd.
   function rtWasmWorkerMain() {
     const dec = new TextDecoder();
     let inst = null;
     let ex = null;
-
     const u8 = () => new Uint8Array(ex.memory.buffer);
     const dv = () => new DataView(ex.memory.buffer);
 
@@ -79,127 +293,6 @@
       }
     });
 
-    const readErr = () => {
-      const p = ex.rt_last_error();
-      const l = ex.rt_last_error_len();
-      return l > 0 ? dec.decode(u8().subarray(p, p + l)) : "Unknown WASM error";
-    };
-
-    const copyF32 = (ptr, floatCount, minFloats) => {
-      const len = Math.max(minFloats, floatCount);
-      const out = new Float32Array(len);
-      if (ptr && floatCount > 0) out.set(new Float32Array(ex.memory.buffer, ptr, floatCount));
-      return out;
-    };
-
-    const copyU8 = (ptr, byteCount) => {
-      if (!ptr || byteCount <= 0) return new Uint8Array([255, 255, 255, 255]);
-      return new Uint8Array(ex.memory.buffer, ptr, byteCount).slice();
-    };
-
-    const readDetailRings = (h, forceAll) => {
-      const tmp = ex.rt_alloc(32);
-      const rings = [];
-      const xfer = [];
-      for (let r = 0; r < 3; r++) {
-        const dirty = ex.rt_scene_detail_dirty(h, r) !== 0;
-        if (!forceAll && !dirty) continue;
-        ex.rt_scene_detail_uv_rect(h, r, tmp);
-        ex.rt_scene_detail_world_rect(h, r, tmp + 16);
-        const uv = Array.from(new Float32Array(ex.memory.buffer, tmp, 4));
-        const wr = Array.from(new Float32Array(ex.memory.buffer, tmp + 16, 4));
-        const w = Math.max(1, ex.rt_scene_detail_w(h, r));
-        const hh = Math.max(1, ex.rt_scene_detail_h(h, r));
-        const dp = ex.rt_scene_detail_ptr(h, r);
-        const data = (dp && uv[2] > 0) ? copyU8(dp, w * hh * 4) : new Uint8Array([255, 255, 255, 255]);
-        ex.rt_scene_clear_detail_dirty(h, r);
-        rings.push({ idx: r, w: uv[2] > 0 ? w : 1, h: uv[2] > 0 ? hh : 1, data, uvRect: uv, worldRect: wr });
-        xfer.push(data.buffer);
-      }
-      ex.rt_free(tmp);
-      return {
-        rings,
-        xfer,
-        detailMatIndex: ex.rt_scene_detail_mat_index(h),
-        detailLodTier: ex.rt_scene_detail_lod_tier(h),
-        detailResCurrent: ex.rt_scene_detail_res_current(h)
-      };
-    };
-
-    const packSceneResult = (h, xfer) => {
-      const mp = ex.rt_alloc(80);
-      ex.rt_scene_get_meta(h, mp);
-      const m = Array.from(new Float32Array(ex.memory.buffer, mp, 20));
-      ex.rt_free(mp);
-
-      const sphereCount = ex.rt_scene_sphere_count(h);
-      const matCount = ex.rt_scene_mat_count(h);
-      const triCount = ex.rt_scene_tri_count(h);
-      const bvhCount = ex.rt_scene_bvh_count(h);
-      const instCount = ex.rt_scene_inst_count(h);
-      const tlasRoot = ex.rt_scene_tlas_root(h);
-      const aw = Math.max(1, ex.rt_scene_atlas_w(h));
-      const ah = Math.max(1, ex.rt_scene_atlas_h(h));
-
-      const spheres = copyF32(ex.rt_scene_spheres_ptr(h), sphereCount * 12, 12);
-      const mats = copyF32(ex.rt_scene_mats_ptr(h), matCount * 16, 16);
-      const bvh = copyF32(ex.rt_scene_bvh_ptr(h), bvhCount * 8, 8);
-      const instances = copyF32(ex.rt_scene_insts_ptr(h), instCount * 8, 8);
-      const atlasData = copyU8(ex.rt_scene_atlas_ptr(h), aw * ah * 4);
-      const triGeom = copyF32(ex.rt_scene_tri_geom_ptr(h), triCount * 12, 12);
-      const triShade = copyF32(ex.rt_scene_tri_shade_ptr(h), triCount * 16, 16);
-      xfer.push(spheres.buffer, mats.buffer, bvh.buffer, instances.buffer, atlasData.buffer, triGeom.buffer, triShade.buffer);
-
-      const det = readDetailRings(h, true);
-      xfer.push(...det.xfer);
-
-      return {
-        wasmHandle: h,
-        cam: { target: [m[0], m[1], m[2]], yaw: m[3], pitch: m[4], distance: m[5], fov: m[6] },
-        sky: m[7],
-        roughness: m[8],
-        sun: [m[9], m[10], m[11]],
-        haze: m[12],
-        sunDirect: m[13],
-        groundMatIndex: Math.round(m[14]),
-        hasBlueprint: m[19] > 0.5,
-        signAtlasY0: ex.rt_scene_sign_atlas_y0(h),
-        signMatBase: ex.rt_scene_sign_mat_base(h),
-        signCantileverRoot: ex.rt_scene_sign_cantilever_root(h),
-        signPoleRoot: ex.rt_scene_sign_pole_root(h),
-        detailMatIndex: det.detailMatIndex,
-        detailLodTier: det.detailLodTier,
-        detailResCurrent: det.detailResCurrent,
-        detailUpdates: det.rings,
-        prepacked: {
-          spheres, sphereCount,
-          triGeom, triShade, triCount,
-          bvh, bvhCount,
-          mats, matCount,
-          instances, instCount,
-          tlasRoot,
-          atlas: { w: aw, h: ah, data: atlasData }
-        }
-      };
-    };
-
-    const packGeometryUpdate = (h, xfer) => {
-      const triCount = ex.rt_scene_tri_count(h);
-      const bvhCount = ex.rt_scene_bvh_count(h);
-      const instCount = ex.rt_scene_inst_count(h);
-      const tlasRoot = ex.rt_scene_tlas_root(h);
-      const bvh = copyF32(ex.rt_scene_bvh_ptr(h), bvhCount * 8, 8);
-      const instances = copyF32(ex.rt_scene_insts_ptr(h), instCount * 8, 8);
-      const triGeom = copyF32(ex.rt_scene_tri_geom_ptr(h), triCount * 12, 12);
-      const triShade = copyF32(ex.rt_scene_tri_shade_ptr(h), triCount * 16, 16);
-      xfer.push(bvh.buffer, instances.buffer, triGeom.buffer, triShade.buffer);
-      return {
-        wasmHandle: h, changed: true, triGeom, triShade, triCount, bvh, bvhCount, instances, instCount, tlasRoot,
-        signCantileverRoot: ex.rt_scene_sign_cantilever_root(h),
-        signPoleRoot: ex.rt_scene_sign_pole_root(h)
-      };
-    };
-
     self.onmessage = async (ev) => {
       const msg = ev.data;
       const { id, cmd } = msg;
@@ -211,147 +304,8 @@
           self.postMessage({ id, ok: true });
           return;
         }
-        if (cmd === "loadRtp" || cmd === "loadRtb") {
-          const t0 = performance.now();
-          const bytes = new Uint8Array(msg.buf);
-          const p = ex.rt_alloc(bytes.length);
-          u8().set(bytes, p);
-          const h = (cmd === "loadRtp")
-            ? ex.rt_load_rtp(p, bytes.length, msg.groundRes | 0, msg.triBudget | 0)
-            : ex.rt_load_rtb(p, bytes.length, msg.groundRes | 0);
-          ex.rt_free(p);
-          if (!h) throw new Error(readErr());
-          const xfer = [];
-          const res = packSceneResult(h, xfer);
-          res.elapsedMs = performance.now() - t0;
-          self.postMessage({ id, ok: true, result: res }, xfer);
-          return;
-        }
-        if (cmd === "stepLod") {
-          const h = msg.handle | 0;
-          ex.rt_scene_set_camera(h, msg.tx, msg.ty, msg.tz, msg.yaw, msg.pitch, msg.dist, msg.fov);
-          const t0 = performance.now();
-          const changed = ex.rt_scene_step_lod(h, msg.triBudget | 0, msg.force ? 1 : 0);
-          if (!changed) {
-            self.postMessage({ id, ok: true, result: { wasmHandle: h, changed: false, elapsedMs: 0 } });
-            return;
-          }
-          const xfer = [];
-          const res = packGeometryUpdate(h, xfer);
-          res.elapsedMs = performance.now() - t0;
-          self.postMessage({ id, ok: true, result: res }, xfer);
-          return;
-        }
-        if (cmd === "stepGround") {
-          const h = msg.handle | 0;
-          ex.rt_scene_set_camera(h, msg.tx, msg.ty, msg.tz, msg.yaw, msg.pitch, msg.dist, msg.fov);
-          const t0 = performance.now();
-          const changed = ex.rt_scene_step_ground_detail(h, msg.draftOnly ? 1 : 0, msg.maxRes | 0, msg.allRings ? 1 : 0);
-          if (!changed) {
-            self.postMessage({ id, ok: true, result: { wasmHandle: h, changed: false, elapsedMs: 0 } });
-            return;
-          }
-          const det = readDetailRings(h, false);
-          self.postMessage({
-            id, ok: true,
-            result: {
-              wasmHandle: h, changed: true, elapsedMs: performance.now() - t0,
-              detailMatIndex: det.detailMatIndex,
-              detailLodTier: det.detailLodTier,
-              detailResCurrent: det.detailResCurrent,
-              detailUpdates: det.rings
-            }
-          }, det.xfer);
-          return;
-        }
-        if (cmd === "pickRay") {
-          const p = ex.rt_alloc(28);
-          const ok = ex.rt_scene_pick_ray(
-            msg.handle | 0, msg.sx, msg.sy,
-            msg.tx, msg.ty, msg.tz, msg.yaw, msg.pitch, msg.dist, msg.fov,
-            msg.vpLeft, msg.vpTop, msg.vpW, msg.vpH, p
-          );
-          const out = new Float32Array(ex.memory.buffer, p, 7);
-          const res = {
-            hit: ok > 0, isGround: ok === 1 && out[0] > 0.5,
-            x: out[1], y: out[2], z: out[3], t: out[4],
-            objId: Math.round(out[5]) >>> 0, isInst: out[6] > 0.5, obb: null
-          };
-          ex.rt_free(p);
-          if (ok === 2 && res.objId > 0 && ex.rt_scene_building_obb_by_id) {
-            const op = ex.rt_alloc(32);
-            if (op) {
-              if (ex.rt_scene_building_obb_by_id(msg.handle | 0, res.objId >>> 0, op)) {
-                const ov = new Float32Array(ex.memory.buffer, op, 8);
-                res.obb = [ov[0], ov[1], ov[2], ov[3], ov[4], ov[5], ov[6], ov[7]];
-              }
-              ex.rt_free(op);
-            }
-          }
-          self.postMessage({ id, ok: true, result: res });
-          return;
-        }
-        const packDriveResult = () => {
-          const triCount = ex.rt_drive_dyn_tri_count() >>> 0;
-          const bvhCount = ex.rt_drive_dyn_bvh_count() >>> 0;
-          const matCount = ex.rt_drive_dyn_mat_count() >>> 0;
-          const telPtr = ex.rt_drive_telemetry_ptr() >>> 0;
-          const geomPtr = ex.rt_drive_dyn_geom_ptr() >>> 0;
-          const shadePtr = ex.rt_drive_dyn_shade_ptr() >>> 0;
-          const bvhPtr = ex.rt_drive_dyn_bvh_ptr() >>> 0;
-          const matsPtr = ex.rt_drive_dyn_mats_ptr() >>> 0;
-          const telemetry = new Float32Array(ex.memory.buffer.slice(telPtr, telPtr + 32 * 4));
-          const geom = new Float32Array(ex.memory.buffer.slice(geomPtr, geomPtr + triCount * 48));
-          const shade = new Float32Array(ex.memory.buffer.slice(shadePtr, shadePtr + triCount * 64));
-          const bvh = new Float32Array(ex.memory.buffer.slice(bvhPtr, bvhPtr + bvhCount * 32));
-          const mats = new Float32Array(ex.memory.buffer.slice(matsPtr, matsPtr + matCount * 64));
-          return {
-            result: { triCount, bvhCount, matCount, telemetry, geom, shade, bvh, mats },
-            xfer: [telemetry.buffer, geom.buffer, shade.buffer, bvh.buffer, mats.buffer]
-          };
-        };
-        if (cmd === "driveInit") {
-          const ok = ex.rt_drive_init(msg.handle | 0, msg.worldScale, msg.x, msg.z, msg.yaw);
-          if (!ok) { self.postMessage({ id, ok: true, result: null }); return; }
-          const pk = packDriveResult();
-          self.postMessage({ id, ok: true, result: pk.result }, pk.xfer);
-          return;
-        }
-        if (cmd === "driveReset") {
-          const ok = ex.rt_drive_reset(msg.handle | 0, msg.x, msg.z, msg.yaw);
-          if (!ok) { self.postMessage({ id, ok: true, result: null }); return; }
-          const pk = packDriveResult();
-          self.postMessage({ id, ok: true, result: pk.result }, pk.xfer);
-          return;
-        }
-        if (cmd === "driveFlip") {
-          const ok = ex.rt_drive_flip(msg.handle | 0, msg.camMode | 0, msg.orbitYaw || 0, msg.orbitPitch || 0.24);
-          if (!ok) { self.postMessage({ id, ok: true, result: null }); return; }
-          const pk = packDriveResult();
-          self.postMessage({ id, ok: true, result: pk.result }, pk.xfer);
-          return;
-        }
-        if (cmd === "driveStep") {
-          const ok = ex.rt_drive_step(
-            msg.handle | 0, msg.dt, msg.throttle, msg.brake, msg.steer,
-            msg.handbrake ? 1 : 0, msg.camMode | 0, msg.orbitYaw || 0, msg.orbitPitch || 0.24
-          );
-          if (!ok) { self.postMessage({ id, ok: true, result: null }); return; }
-          const pk = packDriveResult();
-          self.postMessage({ id, ok: true, result: pk.result }, pk.xfer);
-          return;
-        }
-        if (cmd === "setRoughness") {
-          ex.rt_scene_set_roughness(msg.handle | 0, msg.roughness);
-          self.postMessage({ id, ok: true });
-          return;
-        }
-        if (cmd === "destroy") {
-          ex.rt_scene_destroy(msg.handle | 0);
-          self.postMessage({ id, ok: true });
-          return;
-        }
-        throw new Error("Unknown WASM worker cmd: " + cmd);
+        const out = rtWasmExecSceneCmd(ex, dec, cmd, msg, true);
+        self.postMessage({ id, ok: true, result: out.result }, out.xfer);
       } catch (err) {
         self.postMessage({ id, ok: false, error: (err && err.message) ? err.message : String(err) });
       }
@@ -441,162 +395,7 @@
   }
 
   function execLocalWasmScene(cmd, msg) {
-    const ex = rtWasmExports;
-    const u8 = () => new Uint8Array(ex.memory.buffer);
-    const readErr = () => {
-      const p = ex.rt_last_error(), l = ex.rt_last_error_len();
-      return l > 0 ? rtTextDec.decode(u8().subarray(p, p + l)) : "Unknown WASM error";
-    };
-    const copyF32 = (ptr, count, min) => {
-      const out = new Float32Array(Math.max(min, count));
-      if (ptr && count > 0) out.set(new Float32Array(ex.memory.buffer, ptr, count));
-      return out;
-    };
-    const copyU8 = (ptr, n) => (!ptr || n <= 0) ? new Uint8Array([255, 255, 255, 255]) : new Uint8Array(ex.memory.buffer, ptr, n).slice();
-    const readDet = (h, forceAll) => {
-      const tmp = ex.rt_alloc(32);
-      const rings = [];
-      for (let r = 0; r < DETAIL_RING_COUNT; r++) {
-        if (!forceAll && ex.rt_scene_detail_dirty(h, r) === 0) continue;
-        ex.rt_scene_detail_uv_rect(h, r, tmp);
-        ex.rt_scene_detail_world_rect(h, r, tmp + 16);
-        const uv = Array.from(new Float32Array(ex.memory.buffer, tmp, 4));
-        const wr = Array.from(new Float32Array(ex.memory.buffer, tmp + 16, 4));
-        const w = Math.max(1, ex.rt_scene_detail_w(h, r));
-        const hh = Math.max(1, ex.rt_scene_detail_h(h, r));
-        const dp = ex.rt_scene_detail_ptr(h, r);
-        const data = (dp && uv[2] > 0) ? copyU8(dp, w * hh * 4) : new Uint8Array([255, 255, 255, 255]);
-        ex.rt_scene_clear_detail_dirty(h, r);
-        rings.push({ idx: r, w: uv[2] > 0 ? w : 1, h: uv[2] > 0 ? hh : 1, data, uvRect: uv, worldRect: wr });
-      }
-      ex.rt_free(tmp);
-      return {
-        rings,
-        detailMatIndex: ex.rt_scene_detail_mat_index(h),
-        detailLodTier: ex.rt_scene_detail_lod_tier(h),
-        detailResCurrent: ex.rt_scene_detail_res_current(h)
-      };
-    };
-
-    if (cmd === "loadRtp" || cmd === "loadRtb") {
-      const t0 = performance.now();
-      const bytes = new Uint8Array(msg.buf);
-      const p = ex.rt_alloc(bytes.length);
-      u8().set(bytes, p);
-      const h = (cmd === "loadRtp")
-        ? ex.rt_load_rtp(p, bytes.length, msg.groundRes | 0, msg.triBudget | 0)
-        : ex.rt_load_rtb(p, bytes.length, msg.groundRes | 0);
-      ex.rt_free(p);
-      if (!h) throw new Error(readErr());
-      const mp = ex.rt_alloc(80);
-      ex.rt_scene_get_meta(h, mp);
-      const m = Array.from(new Float32Array(ex.memory.buffer, mp, 20));
-      ex.rt_free(mp);
-      const sphereCount = ex.rt_scene_sphere_count(h), matCount = ex.rt_scene_mat_count(h);
-      const triCount = ex.rt_scene_tri_count(h), bvhCount = ex.rt_scene_bvh_count(h), instCount = ex.rt_scene_inst_count(h);
-      const aw = Math.max(1, ex.rt_scene_atlas_w(h)), ah = Math.max(1, ex.rt_scene_atlas_h(h));
-      const det = readDet(h, true);
-      return {
-        wasmHandle: h, elapsedMs: performance.now() - t0,
-        cam: { target: [m[0], m[1], m[2]], yaw: m[3], pitch: m[4], distance: m[5], fov: m[6] },
-        sky: m[7], roughness: m[8], sun: [m[9], m[10], m[11]], haze: m[12], sunDirect: m[13],
-        groundMatIndex: Math.round(m[14]), hasBlueprint: m[19] > 0.5,
-        signAtlasY0: ex.rt_scene_sign_atlas_y0(h),
-        signMatBase: ex.rt_scene_sign_mat_base(h),
-        signCantileverRoot: ex.rt_scene_sign_cantilever_root(h),
-        signPoleRoot: ex.rt_scene_sign_pole_root(h),
-        detailMatIndex: det.detailMatIndex, detailLodTier: det.detailLodTier, detailResCurrent: det.detailResCurrent,
-        detailUpdates: det.rings,
-        prepacked: {
-          spheres: copyF32(ex.rt_scene_spheres_ptr(h), sphereCount * 12, 12), sphereCount,
-          triGeom: copyF32(ex.rt_scene_tri_geom_ptr(h), triCount * 12, 12),
-          triShade: copyF32(ex.rt_scene_tri_shade_ptr(h), triCount * 16, 16),
-          triCount,
-          bvh: copyF32(ex.rt_scene_bvh_ptr(h), bvhCount * 8, 8), bvhCount,
-          mats: copyF32(ex.rt_scene_mats_ptr(h), matCount * 16, 16), matCount,
-          instances: copyF32(ex.rt_scene_insts_ptr(h), instCount * 8, 8), instCount,
-          tlasRoot: ex.rt_scene_tlas_root(h),
-          atlas: { w: aw, h: ah, data: copyU8(ex.rt_scene_atlas_ptr(h), aw * ah * 4) }
-        }
-      };
-    }
-    if (cmd === "stepLod") {
-      const h = msg.handle | 0;
-      ex.rt_scene_set_camera(h, msg.tx, msg.ty, msg.tz, msg.yaw, msg.pitch, msg.dist, msg.fov);
-      const t0 = performance.now();
-      const changed = ex.rt_scene_step_lod(h, msg.triBudget | 0, msg.force ? 1 : 0);
-      if (!changed) return { wasmHandle: h, changed: false, elapsedMs: 0 };
-      const triCount = ex.rt_scene_tri_count(h), bvhCount = ex.rt_scene_bvh_count(h), instCount = ex.rt_scene_inst_count(h);
-      return {
-        wasmHandle: h, changed: true, elapsedMs: performance.now() - t0,
-        triGeom: copyF32(ex.rt_scene_tri_geom_ptr(h), triCount * 12, 12),
-        triShade: copyF32(ex.rt_scene_tri_shade_ptr(h), triCount * 16, 16),
-        triCount,
-        bvh: copyF32(ex.rt_scene_bvh_ptr(h), bvhCount * 8, 8), bvhCount,
-        instances: copyF32(ex.rt_scene_insts_ptr(h), instCount * 8, 8), instCount,
-        tlasRoot: ex.rt_scene_tlas_root(h),
-        signCantileverRoot: ex.rt_scene_sign_cantilever_root(h),
-        signPoleRoot: ex.rt_scene_sign_pole_root(h)
-      };
-    }
-    if (cmd === "stepGround") {
-      const h = msg.handle | 0;
-      ex.rt_scene_set_camera(h, msg.tx, msg.ty, msg.tz, msg.yaw, msg.pitch, msg.dist, msg.fov);
-      const t0 = performance.now();
-      const changed = ex.rt_scene_step_ground_detail(h, msg.draftOnly ? 1 : 0, msg.maxRes | 0, msg.allRings ? 1 : 0);
-      if (!changed) return { wasmHandle: h, changed: false, elapsedMs: 0 };
-      const det = readDet(h, false);
-      return {
-        wasmHandle: h, changed: true, elapsedMs: performance.now() - t0,
-        detailMatIndex: det.detailMatIndex, detailLodTier: det.detailLodTier, detailResCurrent: det.detailResCurrent,
-        detailUpdates: det.rings
-      };
-    }
-    if (cmd === "pickRay") {
-      const p = ex.rt_alloc(28);
-      const ok = ex.rt_scene_pick_ray(
-        msg.handle | 0, msg.sx, msg.sy,
-        msg.tx, msg.ty, msg.tz, msg.yaw, msg.pitch, msg.dist, msg.fov,
-        msg.vpLeft, msg.vpTop, msg.vpW, msg.vpH, p
-      );
-      const out = new Float32Array(ex.memory.buffer, p, 7);
-      const res = {
-        hit: ok > 0, isGround: ok === 1 && out[0] > 0.5,
-        x: out[1], y: out[2], z: out[3], t: out[4],
-        objId: Math.round(out[5]) >>> 0, isInst: out[6] > 0.5, obb: null
-      };
-      ex.rt_free(p);
-      if (ok === 2 && res.objId > 0 && ex.rt_scene_building_obb_by_id) {
-        const op = ex.rt_alloc(32);
-        if (op) {
-          if (ex.rt_scene_building_obb_by_id(msg.handle | 0, res.objId >>> 0, op)) {
-            const ov = new Float32Array(ex.memory.buffer, op, 8);
-            res.obb = [ov[0], ov[1], ov[2], ov[3], ov[4], ov[5], ov[6], ov[7]];
-          }
-          ex.rt_free(op);
-        }
-      }
-      return res;
-    }
-    if (cmd === "driveFlip") {
-      const ok = ex.rt_drive_flip(msg.handle | 0, msg.camMode | 0, msg.orbitYaw || 0, msg.orbitPitch || 0.24);
-      if (!ok) return null;
-      const triCount = ex.rt_drive_dyn_tri_count() >>> 0;
-      const bvhCount = ex.rt_drive_dyn_bvh_count() >>> 0;
-      const matCount = ex.rt_drive_dyn_mat_count() >>> 0;
-      const telPtr = ex.rt_drive_telemetry_ptr() >>> 0;
-      return {
-        triCount, bvhCount, matCount,
-        telemetry: new Float32Array(ex.memory.buffer.slice(telPtr, telPtr + 32 * 4)),
-        geom: new Float32Array(ex.memory.buffer.slice(ex.rt_drive_dyn_geom_ptr() >>> 0, (ex.rt_drive_dyn_geom_ptr() >>> 0) + triCount * 48)),
-        shade: new Float32Array(ex.memory.buffer.slice(ex.rt_drive_dyn_shade_ptr() >>> 0, (ex.rt_drive_dyn_shade_ptr() >>> 0) + triCount * 64)),
-        bvh: new Float32Array(ex.memory.buffer.slice(ex.rt_drive_dyn_bvh_ptr() >>> 0, (ex.rt_drive_dyn_bvh_ptr() >>> 0) + bvhCount * 32)),
-        mats: new Float32Array(ex.memory.buffer.slice(ex.rt_drive_dyn_mats_ptr() >>> 0, (ex.rt_drive_dyn_mats_ptr() >>> 0) + matCount * 64))
-      };
-    }
-    if (cmd === "setRoughness") { ex.rt_scene_set_roughness(msg.handle | 0, msg.roughness); return true; }
-    if (cmd === "destroy") { ex.rt_scene_destroy(msg.handle | 0); return true; }
-    return null;
+    return rtWasmExecSceneCmd(rtWasmExports, rtTextDec, cmd, msg, false).result;
   }
 
   async function initWasmCore() {
@@ -621,7 +420,7 @@
       if (typeof Worker !== "undefined" && typeof Blob !== "undefined") {
         try {
           const wt0 = performance.now();
-          const workerCode = `(${rtWasmWorkerMain.toString()})();`;
+          const workerCode = `${rtWasmExecSceneCmd.toString()}\n(${rtWasmWorkerMain.toString()})();`;
           const blobUrl = URL.createObjectURL(new Blob([workerCode], { type: "application/javascript" }));
           const worker = new Worker(blobUrl);
           worker.onmessage = (ev) => {

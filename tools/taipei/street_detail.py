@@ -14,7 +14,7 @@ import pathlib
 
 from .coords import meters_to_world, wgs84_to_world_xz
 from .elevated_structures import has_3d_sidewalk
-from .geometry import ObjBuilder, signed_area_2d
+from .geometry import ObjBuilder, point_in_poly_2d, signed_area_2d
 from .loaders import BuildingFootprint, MAJOR_RIVER_CHANNELS, RoadWay, TerrainSampler, TransitNode, UnderpassPortal
 from .road_network import (
     APRON_LIFT,
@@ -90,16 +90,7 @@ def _make_terrain_mesh_sampler(
 
 
 def _point_in_poly_2d(px: float, pz: float, poly: list[tuple[float, float]]) -> bool:
-    inside = False
-    n = len(poly)
-    for i in range(n):
-        x1, z1 = poly[i]
-        x2, z2 = poly[(i + 1) % n]
-        if (z1 > pz) != (z2 > pz):
-            dz = z2 - z1
-            if abs(dz) > 1e-12 and px < (x2 - x1) * (pz - z1) / dz + x1:
-                inside = not inside
-    return inside
+    return point_in_poly_2d(px, pz, poly)
 
 
 def _build_slab_box(ob: ObjBuilder, mat: str, x0: float, x1: float, z0: float, z1: float, y_bot: float, y_top: float) -> None:
@@ -1780,7 +1771,36 @@ def build_street_detail_obj(
 
         pylon_positions: list[tuple[float, float]] = []
         mega_vert_positions: list[tuple[float, float]] = []
+        pylon_grid: dict[tuple[int, int], list[tuple[float, float]]] = {}
+        mega_vert_grid: dict[tuple[int, int], list[tuple[float, float]]] = {}
         pylon_counts = {"retail": 0, "corporate": 0, "fuel": 0}
+        _PYLON_CELL = 0.25
+        _MEGA_CELL = 0.12
+
+        def _grid_near(
+            grid: dict[tuple[int, int], list[tuple[float, float]]],
+            cell_sz: float,
+            px_t: float,
+            pz_t: float,
+            min_sep2: float,
+        ) -> bool:
+            gx = int(math.floor(px_t / cell_sz))
+            gz = int(math.floor(pz_t / cell_sz))
+            for ox in (-1, 0, 1):
+                for oz in (-1, 0, 1):
+                    for qx, qz in grid.get((gx + ox, gz + oz), ()):
+                        if (px_t - qx) ** 2 + (pz_t - qz) ** 2 < min_sep2:
+                            return True
+            return False
+
+        def _grid_add(
+            grid: dict[tuple[int, int], list[tuple[float, float]]],
+            cell_sz: float,
+            px_t: float,
+            pz_t: float,
+        ) -> None:
+            key = (int(math.floor(px_t / cell_sz)), int(math.floor(pz_t / cell_sz)))
+            grid.setdefault(key, []).append((px_t, pz_t))
 
         def try_place_tall_pylon(
             prop: str,
@@ -1799,13 +1819,14 @@ def build_street_detail_obj(
                     or hits_solid(px_t, pz_t, 0.022)
                 ):
                     continue
-                if any((px_t - qx) ** 2 + (pz_t - qz) ** 2 < min_sep2 for qx, qz in pylon_positions):
+                if _grid_near(pylon_grid, _PYLON_CELL, px_t, pz_t, min_sep2):
                     continue
-                if any((px_t - vx_q) ** 2 + (pz_t - vz_q) ** 2 < vert_clr2 for vx_q, vz_q in mega_vert_positions):
+                if _grid_near(mega_vert_grid, _MEGA_CELL, px_t, pz_t, vert_clr2):
                     continue
                 place(prop, px_t, mesh_y(px_t, pz_t), pz_t, rot_y=rot_y, scale=scale)
                 add_solid(px_t, pz_t, 0.020)
                 pylon_positions.append((px_t, pz_t))
+                _grid_add(pylon_grid, _PYLON_CELL, px_t, pz_t)
                 return True
             return False
 
@@ -2199,6 +2220,7 @@ def build_street_detail_obj(
                     if vy + 0.105 * v_sc <= by0 + bh_w + 0.02:
                         place("mall_vertical_sign_mega.obj", vx, vy, vz, rot_y=f_rot, scale=v_sc)
                         mega_vert_positions.append((vx, vz))
+                        _grid_add(mega_vert_grid, _MEGA_CELL, vx, vz)
                         mega_vert_signs += 1
                         did_any = True
 
@@ -2308,9 +2330,8 @@ def build_street_detail_obj(
         place("rooftop_water_tank.obj", bx, ry, bz, rot_y=float((bi * 47) % 360), scale=0.95)
         tanks_added += 1
 
-    # 4. Viaduct piers are now emitted parametrically with exact variable heights by elevated_structures.scene
-    if viaduct_piers:
-        pass
+    # 4. Viaduct piers are emitted parametrically with exact variable heights by elevated_structures.scene
+    # (kept unused parameter `viaduct_piers` for caller compatibility).
 
     # 5. Generic riverside promenades (floodwall levee + instanced lamps, bollards & banyan trees)
     ob = ObjBuilder("taipei_city.mtl", xz_decimals=4, y_decimals=4)

@@ -94,9 +94,14 @@ void platform_show_error(std::string_view title, std::string_view message) {
         case 'M': return Key::M;
         case 'P': return Key::P;
         case 'C': return Key::C;
+        case 'G': return Key::G;
         case 'O': return Key::O;
         case 'V': return Key::V;
         case 'U': return Key::U;
+        case VK_OEM_3: return Key::Grave;
+        case VK_OEM_2: return Key::Slash;
+        case VK_RETURN: return Key::Enter;
+        case VK_BACK: return Key::Backspace;
         case VK_TAB: return Key::Tab;
         case VK_UP: return Key::Up;
         case VK_DOWN: return Key::Down;
@@ -229,6 +234,12 @@ static LRESULT CALLBACK win32_wndproc(HWND hwnd, UINT msg, WPARAM wparam, LPARAM
                 if (const auto k = translate_vk_key(wparam)) {
                     input->set_key(*k, false);
                 }
+            }
+            return 0;
+
+        case WM_CHAR:
+            if (input && wparam >= 32 && wparam <= 126) {
+                input->typed_chars.push_back(static_cast<char>(wparam));
             }
             return 0;
 

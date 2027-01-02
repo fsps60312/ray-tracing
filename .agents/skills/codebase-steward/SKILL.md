@@ -14,9 +14,11 @@ Keep the main conversation context lean and focused by delegating two recurring 
 1. **`module-librarian`** — tracks reusable C++/Wasm/JS/Python modules & SSOT ownership via `docs/MODULE_INDEX.md`.
 2. **`architecture-auditor`** — proactively hunts for modularization, SSOT, compile-time guard, dead-code, and performance improvements.
 
-## When to Invoke
-- **Before implementing a non-trivial feature:** invoke `module-librarian` to find existing helpers, SSOT owners, and clean extension points instead of duplicating logic.
-- **After a milestone/release or when spotting structural smell:** invoke `architecture-auditor` on the relevant subsystem(s) in parallel with other work.
+## When to Invoke & Keep-Alive Lifecycle
+- **Keep subagents alive and on-demand during implementation:** once `module-librarian` and `architecture-auditor` are invoked, do **not** kill them between steps; reuse their live `conversationId` via `send_message` to offload targeted lookups or diff reviews with minimal main-context noise.
+- **Before implementing a non-trivial feature:** ask `module-librarian` to find existing helpers, SSOT owners, and clean extension points instead of duplicating logic.
+- **After edits / milestones / releases or when spotting structural smell:** send the relevant scope or `git diff` to `architecture-auditor` in parallel with other work.
+- **Model upgrades on demand:** if a deep cross-cutting refactor or subtle bug audit would benefit from a smarter reasoning model, let the user know so they can upgrade the subagent's model before delegating heavy analysis.
 - **Never dump raw file scans into the main context:** require concise, cited reports within the line caps below, then act only on the highest-leverage items.
 
 ## Subagent Blueprint 1: `module-librarian`
@@ -56,7 +58,7 @@ Call `define_subagent` with:
   - Recursive modularization (every level: helpers/structs -> files -> subsystems -> tools) + strict SSOT (C++23 + rt_core.wasm, shared Python helpers).
   - Compile/build-time architectural guards (typed parameter structs, static_assert, = delete copy, #ifdef __wasm__ #error desktop headers, -Werror=*, check_docs/build_web gates).
   - Prune dead code, orphaned exports/helpers, stale docs/links, and missing Why / Depends on / Used by comments.
-  - Flag perf/memory hot spots (O(N^2) loops, duplicate large buffers, uncached 9p stat()).
+  - Audit time/memory complexity per algorithm/data structure/module for timeout and resource-constraint risks (spatial indexing vs O(N^2) scans, peak Wasm RAM & buffer copies, tri_budget bounds, GPU warp divergence, uncached 9p stat()).
   - Never invent speculative abstractions or external dependencies.
 
   Output contract (STRICT <= 30 lines):

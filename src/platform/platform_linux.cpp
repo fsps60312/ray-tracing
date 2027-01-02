@@ -82,12 +82,20 @@ void platform_show_error(std::string_view title, std::string_view message) {
         case XK_P: return Key::P;
         case XK_c:
         case XK_C: return Key::C;
+        case XK_g:
+        case XK_G: return Key::G;
         case XK_o:
         case XK_O: return Key::O;
         case XK_v:
         case XK_V: return Key::V;
         case XK_u:
         case XK_U: return Key::U;
+        case XK_grave:
+        case XK_asciitilde: return Key::Grave;
+        case XK_slash: return Key::Slash;
+        case XK_Return:
+        case XK_KP_Enter: return Key::Enter;
+        case XK_BackSpace: return Key::Backspace;
         case XK_Tab: return Key::Tab;
         case XK_Up: return Key::Up;
         case XK_Down: return Key::Down;
@@ -296,6 +304,13 @@ bool platform_poll_events(PlatformWindow& win, InputState& input) {
                 const KeySym sym = XLookupKeysym(&ev.xkey, 0);
                 if (const auto k = translate_keysym(sym)) {
                     input.set_key(*k, true);
+                }
+                char buf[16]{};
+                KeySym mapped = 0;
+                const int len = XLookupString(&ev.xkey, buf, static_cast<int>(sizeof(buf)), &mapped, nullptr);
+                for (int bi = 0; bi < len; ++bi) {
+                    const unsigned char ch = static_cast<unsigned char>(buf[bi]);
+                    if (ch >= 32u && ch <= 126u) input.typed_chars.push_back(static_cast<char>(ch));
                 }
                 break;
             }

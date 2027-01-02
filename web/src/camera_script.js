@@ -434,6 +434,178 @@
     }
   }
 
+  function rtWgs84ToWorldXZ(latDeg, lonDeg) {
+    const a = 6378137.0, f = 1.0 / 298.257222101;
+    const e2 = 2 * f - f * f, ep2 = e2 / (1 - e2), k0 = 0.9999;
+    const lon0 = 121.0 * Math.PI / 180.0, fe = 250000.0;
+    const arc = (phi) => {
+      const e4 = e2 * e2, e6 = e4 * e2;
+      return a * (
+        (1 - e2 / 4 - 3 * e4 / 64 - 5 * e6 / 256) * phi
+        - (3 * e2 / 8 + 3 * e4 / 32 + 45 * e6 / 1024) * Math.sin(2 * phi)
+        + (15 * e4 / 256 + 45 * e6 / 1024) * Math.sin(4 * phi)
+        - (35 * e6 / 3072) * Math.sin(6 * phi)
+      );
+    };
+    const proj = (lat, lon) => {
+      const phi = lat * Math.PI / 180.0, lam = lon * Math.PI / 180.0;
+      const sp = Math.sin(phi), cp = Math.cos(phi), tp = Math.tan(phi);
+      const n = a / Math.sqrt(1 - e2 * sp * sp);
+      const t = tp * tp, c = ep2 * cp * cp;
+      const aa = (lam - lon0) * cp, a2 = aa * aa, a3 = a2 * aa, a4 = a2 * a2, a5 = a4 * aa, a6 = a4 * a2;
+      const m = arc(phi);
+      const east = fe + k0 * n * (aa + (1 - t + c) * a3 / 6 + (5 - 18 * t + t * t + 72 * c - 58 * ep2) * a5 / 120);
+      const north = k0 * (m + n * tp * (a2 / 2 + (5 - t + 9 * c + 4 * c * c) * a4 / 24 + (61 - 58 * t + t * t + 600 * c - 330 * ep2) * a6 / 720));
+      return [east, north];
+    };
+    const [oe, on] = proj(25.0478, 121.5170);
+    const [e, n] = proj(latDeg, lonDeg);
+    return [(e - oe) / 100.0, -(n - on) / 100.0];
+  }
+
+  function rtFormatCurrentCliCommand() {
+    const isTaipei = state.sceneId === "taipei_city" || state.sceneId === "__real_taipei";
+    const bin = isTaipei ? "./build/raytracer assets/taipei/taipei_city.rtp"
+      : (state.sceneId === "crystal_shrine" ? "./build/raytracer assets/scenes/crystal_shrine.scene" : "./build/raytracer");
+    const cam = `${state.target[0].toFixed(4)},${state.target[1].toFixed(4)},${state.target[2].toFixed(4)},${state.yaw.toFixed(4)},${state.pitch.toFixed(4)},${state.distance.toFixed(4)},${state.fov.toFixed(1)}`;
+    const sun = `${state.sunDir[0].toFixed(4)},${state.sunDir[1].toFixed(4)},${state.sunDir[2].toFixed(4)}`;
+    let cmd = `${bin} --cam ${cam} --sun ${sun} --sky ${Number(state.sky).toFixed(2)}`;
+    if (state.sunDirect > 0) cmd += ` --sun-direct ${Number(state.sunDirect).toFixed(2)}`;
+    if (state.haze > 0) cmd += ` --haze ${Number(state.haze).toFixed(4)}`;
+    if (Math.abs(state.exposure - 1.0) > 1e-3) cmd += ` --exposure ${Number(state.exposure).toFixed(2)}`;
+    return cmd;
+  }
+
+  async function rtRunCommand(rawInput) {
+    const raw = String(rawInput || "").trim();
+    if (!raw) return "";
+    const toks = raw.split(/\s+/);
+    const verb = toks[0].toLowerCase();
+
+    if (verb === "help" || verb === "?") {
+      return "view id | --cam ... | tp x [y] z | gps lat lon [alt_m] | fov | speed | bounces | sky | exp | haze | sun | sun_direct | scene | drive | overlay | reset | copy";
+    }
+    if (verb === "copy") {
+      const cmd = rtFormatCurrentCliCommand();
+      if (navigator.clipboard && navigator.clipboard.writeText) {
+        await navigator.clipboard.writeText(cmd).catch(() => {});
+      }
+      return `Copied: ${cmd}`;
+    }
+    if (verb === "drive") {
+      toggleDriveMode();
+      return state.driveMode ? "Drive Mode ON" : "Drive Mode OFF";
+    }
+    if (verb === "overlay" || verb === "hud") {
+      toggleOverlay();
+      return state.overlayEnabled ? "Overlay ON" : "Overlay OFF";
+    }
+    if (verb === "reset") {
+      loadScene(state.sceneId);
+      return "Reset camera";
+    }
+    if (verb === "scene" && toks.length === 2) {
+      const sid = toks[1];
+      if (!["showcase", "cornell_orbs", "crystal_shrine", "taipei_city"].includes(sid)) {
+        throw new Error(`Unknown scene '${sid}'`);
+      }
+      sceneSel.value = sid;
+      loadScene(sid);
+      return `Loading scene: ${sid}`;
+    }
+    const refreshSceneAfterCmd = async (rebuildLod) => {
+      if (rebuildLod && state.wasmHandle > 0) {
+        const lp = wasmStepLod(state, false, 1000, true);
+        if (lp) await lp;
+        const gp = wasmStepGroundDetail(state, false, 1000, true);
+        if (gp) await gp;
+      }
+      state.frame = 0;
+      state.sceneResetSeq++;
+      syncSliders();
+    };
+    if (verb === "tp" && (toks.length === 3 || toks.length === 4)) {
+      const x = Number(toks[1]);
+      const y = toks.length === 4 ? Number(toks[2]) : state.target[1];
+      const z = toks.length === 4 ? Number(toks[3]) : Number(toks[2]);
+      if (![x, y, z].every(Number.isFinite)) throw new Error("Usage: tp <x> [y] <z>");
+      stopTourIfPlaying();
+      state.target = [x, y, z];
+      await refreshSceneAfterCmd(true);
+      return `TP (${x.toFixed(2)}, ${y.toFixed(2)}, ${z.toFixed(2)})`;
+    }
+    if (verb === "gps" && (toks.length === 3 || toks.length === 4)) {
+      const lat = Number(toks[1]), lon = Number(toks[2]);
+      const altM = toks.length === 4 ? Number(toks[3]) : state.target[1] * 100.0;
+      if (![lat, lon, altM].every(Number.isFinite)) throw new Error("Usage: gps <lat> <lon> [alt_m]");
+      stopTourIfPlaying();
+      const [wx, wz] = rtWgs84ToWorldXZ(lat, lon);
+      state.target = [wx, altM * 0.01, wz];
+      await refreshSceneAfterCmd(true);
+      return `GPS ${lat.toFixed(5)},${lon.toFixed(5)} -> (${wx.toFixed(2)}, ${(altM * 0.01).toFixed(2)}, ${wz.toFixed(2)})`;
+    }
+    if (verb === "fov" && toks.length === 2) {
+      const v = Number(toks[1]);
+      if (!Number.isFinite(v)) throw new Error("Usage: fov <deg>");
+      state.fov = Math.max(10, Math.min(120, v));
+      await refreshSceneAfterCmd(false);
+      return `FOV ${state.fov.toFixed(1)}`;
+    }
+    if (verb === "speed" && toks.length === 2) {
+      const v = Number(toks[1]);
+      if (!Number.isFinite(v)) throw new Error("Usage: speed <val>");
+      setMoveSpeed(Math.max(0.05, Math.min(50, v)), false);
+      return `Speed ${state.moveSpeed.toFixed(2)}`;
+    }
+    if (verb === "bounces" && toks.length === 2) {
+      const v = parseInt(toks[1], 10);
+      if (!Number.isFinite(v)) throw new Error("Usage: bounces <1..12>");
+      state.bounces = Math.max(1, Math.min(12, v));
+      await refreshSceneAfterCmd(false);
+      return `Bounces ${state.bounces}`;
+    }
+    if (verb === "sky" && toks.length === 2) {
+      const v = Number(toks[1]);
+      if (!Number.isFinite(v)) throw new Error("Usage: sky <val>");
+      state.sky = Math.max(0, Math.min(5, v));
+      await refreshSceneAfterCmd(false);
+      return `Sky ${state.sky.toFixed(2)}`;
+    }
+    if ((verb === "exposure" || verb === "exp") && toks.length === 2) {
+      const v = Number(toks[1]);
+      if (!Number.isFinite(v)) throw new Error("Usage: exposure <val>");
+      state.exposure = Math.max(0.05, Math.min(10, v));
+      await refreshSceneAfterCmd(false);
+      return `Exposure ${state.exposure.toFixed(2)}`;
+    }
+    if (verb === "haze" && toks.length === 2) {
+      const v = Number(toks[1]);
+      if (!Number.isFinite(v)) throw new Error("Usage: haze <val>");
+      state.haze = Math.max(0, v);
+      await refreshSceneAfterCmd(false);
+      return `Haze ${state.haze.toFixed(4)}`;
+    }
+    if (verb === "sun_direct" && toks.length === 2) {
+      const v = Number(toks[1]);
+      if (!Number.isFinite(v)) throw new Error("Usage: sun_direct <val>");
+      state.sunDirect = Math.max(0, Math.min(20, v));
+      await refreshSceneAfterCmd(false);
+      return `Sun direct ${state.sunDirect.toFixed(2)}`;
+    }
+    if (verb === "sun" && (toks.length === 2 || toks.length === 4)) {
+      const vec = toks.length === 2 ? _parseNumCsv(toks[1], 3, 3) : [Number(toks[1]), Number(toks[2]), Number(toks[3])];
+      if (!vec || !vec.every(Number.isFinite)) throw new Error("Usage: sun <x> <y> <z> (or x,y,z)");
+      const len = Math.hypot(vec[0], vec[1], vec[2]);
+      if (len <= 1e-6) throw new Error("Sun direction cannot be zero");
+      state.sunDir = [vec[0] / len, vec[1] / len, vec[2] / len];
+      await refreshSceneAfterCmd(false);
+      return `Sun (${state.sunDir.map(n => n.toFixed(2)).join(", ")})`;
+    }
+    await rtGotoCamera(raw);
+    return `Jumped: ${raw.slice(0, 48)}`;
+  }
+
   if (typeof window !== "undefined") {
     window.rtGoto = rtGotoCamera;
+    window.rtCmd = rtRunCommand;
   }

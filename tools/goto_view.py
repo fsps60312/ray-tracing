@@ -30,6 +30,7 @@ ROOT = pathlib.Path(__file__).resolve().parent.parent
 if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
+from tools.build_web import extract_marked_raw_string as _bw_extract_raw, parse_scene_manifest as _bw_parse_manifest
 from tools.taipei.coords import world_xz_to_wgs84
 
 WEB_PREVIEW_BASE = "https://fsps60312.github.io/ray-tracing/web/"
@@ -136,36 +137,21 @@ def camera_dict_to_orbit(cam: dict) -> tuple[tuple[float, float, float], float, 
 
 
 def _extract_marked_raw_string(text: str, begin_marker: str, end_marker: str) -> str:
-    block = text.split(begin_marker, 1)[1].split(end_marker, 1)[0]
-    m = re.search(r'R"\((.*?)\)";', block, re.S)
-    if not m:
-        raise ValueError(f"Missing raw string literal inside {begin_marker}")
-    return m.group(1)
+    return _bw_extract_raw(text, begin_marker, end_marker, "src/scene/preset_scenes.h")
 
 
 def _parse_manifest_camera_and_lighting(text: str) -> tuple[dict, float | None]:
-    cam = {"mode": "orbit", "target": [0.0, 0.0, 0.0], "yaw": 0.0, "pitch": 0.0, "distance": 6.0, "fov": 45.0}
-    sky: float | None = None
-    for raw in text.splitlines():
-        line = raw.split("#", 1)[0].strip()
-        if not line:
-            continue
-        toks = shlex.split(line)
-        if toks[0] == "camera":
-            i = 1
-            while i < len(toks):
-                k = toks[i]
-                if k == "target" and i + 3 < len(toks):
-                    cam["target"] = [float(toks[i + 1]), float(toks[i + 2]), float(toks[i + 3])]
-                    i += 4
-                elif k in ("yaw", "pitch", "distance", "fov") and i + 1 < len(toks):
-                    cam[k] = float(toks[i + 1])
-                    i += 2
-                else:
-                    i += 1
-        elif toks[0] == "sky" and len(toks) >= 2:
-            sky = float(toks[1])
-    return cam, sky
+    parsed = _bw_parse_manifest(text)
+    cam_in = parsed.get("cam", {})
+    cam = {
+        "mode": "orbit",
+        "target": list(cam_in.get("target", [0.0, 0.0, 0.0])),
+        "yaw": float(cam_in.get("yaw", 0.0)),
+        "pitch": float(cam_in.get("pitch", 0.0)),
+        "distance": float(cam_in.get("distance", 6.0)),
+        "fov": float(cam_in.get("fov", 45.0)),
+    }
+    return cam, (float(parsed["sky"]) if "sky" in parsed else None)
 
 
 def _load_json_views(path: pathlib.Path, source: str) -> dict[str, GalleryView]:

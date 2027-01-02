@@ -30,6 +30,14 @@
   const speedPresetBtn = root.querySelector('[data-role="speed-preset"]');
   const overlayBtn = root.querySelector('[data-role="overlay-btn"]');
   const driveBtn = root.querySelector('[data-role="drive-btn"]');
+  const cmdBtn = root.querySelector('[data-role="cmd-btn"]');
+  const cmdBarEl = root.querySelector('[data-role="cmd-bar"]');
+  const cmdInputEl = root.querySelector('[data-role="cmd-input"]');
+  const cmdRunBtn = root.querySelector('[data-role="cmd-run"]');
+  const cmdPasteBtn = root.querySelector('[data-role="cmd-paste"]');
+  const cmdCloseBtn = root.querySelector('[data-role="cmd-close"]');
+  const cmdChipsEl = root.querySelector('[data-role="cmd-chips"]');
+  const cmdHintEl = root.querySelector('[data-role="cmd-hint"]');
   const toggleDriveBtn = root.querySelector('[data-role="toggle-drive"]');
   const driveHudEl = root.querySelector('[data-role="drive-hud"]');
   const driveTouchEl = root.querySelector('[data-role="drive-touch"]');
@@ -203,7 +211,6 @@
       drvGEl.textContent = `G ${fmtG(t[8])}/${fmtG(t[9])}`;
     }
     if (drvGasEl) drvGasEl.style.height = `${Math.round(Math.max(0, Math.min(1, t[5])) * 100)}%`;
-    if (drvBrkEl) drvBrkEl.textContent = "";
     if (drvBrkEl) drvBrkEl.style.height = `${Math.round(Math.max(0, Math.min(1, t[6])) * 100)}%`;
     for (let i = 0; i < 4; i++) {
       const el = drvWheelEls[i];

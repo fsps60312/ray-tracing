@@ -820,6 +820,15 @@ def _district_owns_point(slug: str, cx: float, cz: float) -> bool:
     return best_slug == slug
 
 
+def _format_building_holes(b: BuildingFootprint, use_obb: bool) -> str:
+    if use_obb or not getattr(b, "holes_xz", None):
+        return ""
+    return " " + " ".join(
+        "hole " + ";".join(f"{hx:.3f},{hz:.3f}" for hx, hz in hr) + " hole_parapet"
+        for hr in b.holes_xz
+    )
+
+
 def _build_district_worker(args: tuple[str, str, str]) -> tuple[str, int, int, int, dict[str, int]]:
     slug, profile, out_dir_str = args
     out_dir = pathlib.Path(out_dir_str)
@@ -949,9 +958,7 @@ def _build_district_worker(args: tuple[str, str, str]) -> tuple[str, int, int, i
         y_top = ground_y + meters_to_world(b.height_m)
         if y_top <= y_base + 0.005:
             continue
-        poly_use = b.poly_xz if not use_obb else b.poly_xz
-        # Compact parametric building directive consumed on the fly by C++ proc_mesh.cpp (4-tier LODs!)
-        pts_s = ";".join(f"{px:.3f},{pz:.3f}" for px, pz in poly_use)
+        pts_s = ";".join(f"{px:.3f},{pz:.3f}" for px, pz in b.poly_xz)
         rs = roof_map.get(b.roof_shape.lower(), "flat")
         if b.kind == "tower":
             uv_u, uv_v = 0.28, 0.42
@@ -964,17 +971,12 @@ def _build_district_worker(args: tuple[str, str, str]) -> tuple[str, int, int, i
             flags_s += " crown"
         if is_elev_bldg:
             flags_s += " cap_bot"
-        hole_s = ""
-        if not use_obb and getattr(b, "holes_xz", None):
-            hole_s = " " + " ".join(
-                "hole " + ";".join(f"{hx:.3f},{hz:.3f}" for hx, hz in hr) + " hole_parapet"
-                for hr in b.holes_xz
-            )
+        hole_s = _format_building_holes(b, use_obb)
         lines.append(
             f"building y0 {y_base:.4f} y1 {y_top:.4f} roof {rs} wall {_pick_facade_mat(b)} "
             f"roof_mat {_pick_roof_mat(b)} uv_u {uv_u:.2f} uv_v {uv_v:.2f}{flags_s} pts {pts_s}{hole_s}"
         )
-        b_tris_est += max(10, len(poly_use) * 3)
+        b_tris_est += max(10, len(b.poly_xz) * 3)
 
     out_sc = out_dir / "districts" / f"{slug}.scene"
     out_sc.write_text("\n".join(lines) + "\n", encoding="utf-8")
@@ -1034,12 +1036,7 @@ def _build_new_taipei_rim(out_dir: pathlib.Path, terrain: TerrainSampler, profil
         pts_s = ";".join(f"{px:.3f},{pz:.3f}" for px, pz in b.poly_xz)
         uv_u = 0.28 if b.kind == "tower" else (0.22 if b.kind == "commercial" else 0.19)
         uv_v = 0.42 if b.kind == "tower" else (0.34 if b.kind == "commercial" else 0.26)
-        hole_s = ""
-        if getattr(b, "holes_xz", None):
-            hole_s = " " + " ".join(
-                "hole " + ";".join(f"{hx:.3f},{hz:.3f}" for hx, hz in hr) + " hole_parapet"
-                for hr in b.holes_xz
-            )
+        hole_s = _format_building_holes(b, False)
         lines.append(
             f"building y0 {y0:.4f} y1 {y1:.4f} roof flat wall {_pick_facade_mat(b)} "
             f"roof_mat {_pick_roof_mat(b)} uv_u {uv_u:.2f} uv_v {uv_v:.2f} pts {pts_s}{hole_s}"

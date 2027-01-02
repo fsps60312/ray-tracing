@@ -68,6 +68,7 @@ CORE_SRCS := \
 	src/ui/ui.cpp \
 	src/ui/ttf_font.cpp \
 	src/ui/nav_overlay.cpp \
+	src/scene/console_cmd.cpp \
 	$(PHYSICS_SRCS) \
 	$(SCENE_IO_SRCS) \
 	src/tracer/gpu_tracer.cpp \
@@ -75,7 +76,7 @@ CORE_SRCS := \
 
 WIN_SRCS := $(CORE_SRCS) src/platform/platform_win32.cpp
 LINUX_SRCS := $(CORE_SRCS) src/platform/platform_linux.cpp
-TEST_SRCS := tests/test_cpu_tracer.cpp src/ui/ttf_font.cpp $(PHYSICS_SRCS) $(SCENE_IO_SRCS) src/tracer/cpu_tracer.cpp
+TEST_SRCS := tests/test_cpu_tracer.cpp src/ui/ttf_font.cpp src/scene/console_cmd.cpp $(PHYSICS_SRCS) $(SCENE_IO_SRCS) src/tracer/cpu_tracer.cpp
 RENDER_CLI_SRCS := tools/render_cli.cpp tools/render_egl.cpp src/ui/ttf_font.cpp $(SCENE_IO_SRCS) src/tracer/cpu_tracer.cpp
 PACK_RTB_SRCS := tools/pack_rtb.cpp $(SCENE_IO_SRCS)
 

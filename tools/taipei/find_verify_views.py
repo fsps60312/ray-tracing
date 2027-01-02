@@ -35,6 +35,7 @@ if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
 from tools.taipei.coords import world_xz_to_wgs84
+from tools.taipei.geometry import point_in_poly_2d
 
 # Deterministic rank overrides chosen after visual inspection via read_file
 DEFAULT_OVERRIDES: dict[str, int] = {
@@ -72,20 +73,7 @@ def _cell(x: float, z: float, cs: float) -> tuple[int, int]:
 
 
 def _point_in_poly_2d(px: float, pz: float, poly: list[tuple[float, float]]) -> bool:
-    inside = False
-    n = len(poly)
-    if n < 3:
-        return False
-    j = n - 1
-    for i in range(n):
-        xi, zi = poly[i]
-        xj, zj = poly[j]
-        if (zi > pz) != (zj > pz):
-            t = (pz - zi) / ((zj - zi) if abs(zj - zi) > 1e-12 else 1e-12)
-            if px < xi + (xj - xi) * t:
-                inside = not inside
-        j = i
-    return inside
+    return point_in_poly_2d(px, pz, poly)
 
 
 def _dist_seg_sq(px: float, pz: float, ax: float, az: float, bx: float, bz: float) -> float:

@@ -7,6 +7,7 @@
 #include <array>
 #include <cstddef>
 #include <memory>
+#include <string>
 #include <string_view>
 #include <utility>
 
@@ -24,9 +25,14 @@ enum class Key : size_t {
     M,
     P,
     C,
+    G,
     O,
     V,
     U,
+    Grave,
+    Slash,
+    Enter,
+    Backspace,
     Tab,
     Up,
     Down,
@@ -64,6 +70,7 @@ struct InputState {
     std::array<bool, std::to_underlying(MouseButton::Count)> mouse_released_bits{};
     std::array<bool, std::to_underlying(Key::Count)> key_down_bits{};
     std::array<bool, std::to_underlying(Key::Count)> key_pressed_bits{};
+    std::string typed_chars;
     bool resized = false;
     int fb_width = 1280;
     int fb_height = 720;
@@ -119,6 +126,7 @@ struct InputState {
         mouse_pressed_bits.fill(false);
         mouse_released_bits.fill(false);
         key_pressed_bits.fill(false);
+        typed_chars.clear();
     }
 };
 

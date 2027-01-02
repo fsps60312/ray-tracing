@@ -5,6 +5,7 @@
 #include "io/proc_mesh.h"
 
 #include <algorithm>
+#include <cmath>
 #include <cstdint>
 #include <cstring>
 #ifndef __wasm__
@@ -89,6 +90,9 @@ struct DiskPropInst {
 static_assert(sizeof(DiskPropInst) == 28);
 
 // Optional trailing "CONC" chunk for concave buildings (keeps RtpHeader 144 B & backward compatible).
+// Why: Serializes LOD0 concave modifiers without breaking legacy RTP1 v1 readers.
+// Depends on: BuildingHoleDesc / RecessKind / BuildingRecessDesc / BuildingThroughVoidDesc (src/io/proc_mesh.h).
+// Used by: write_rtp_raw() and load_rtp_bytes() in src/io/rtp_loader.cpp.
 struct DiskConcHdr {
     char tag[4]; // "CONC"
     uint32_t hole_count;
@@ -565,7 +569,7 @@ std::optional<Scene> load_rtp_bytes(std::span<const uint8_t> bytes,
         }
         for (uint32_t i = 0u; i < ch.hole_count; ++i) {
             DiskHoleHdr dh{};
-            if (!r.read_pod(dh) || dh.building_index >= bp->buildings.size()) {
+            if (!r.read_pod(dh) || dh.building_index >= bp->buildings.size() || !std::isfinite(dh.y_floor_rel)) {
                 if (out_error) *out_error = "Corrupt RTP1 CONC hole";
                 return std::nullopt;
             }
@@ -580,17 +584,26 @@ std::optional<Scene> load_rtp_bytes(std::span<const uint8_t> bytes,
                 if (out_error) *out_error = "Corrupt RTP1 CONC hole polygon";
                 return std::nullopt;
             }
+            for (const Vec2& p : hd.poly_xz) {
+                if (!std::isfinite(p.x) || !std::isfinite(p.y)) {
+                    if (out_error) *out_error = "Corrupt RTP1 CONC hole vertex";
+                    return std::nullopt;
+                }
+            }
             bp->buildings[dh.building_index].holes.push_back(std::move(hd));
         }
         for (uint32_t i = 0u; i < ch.recess_count; ++i) {
             DiskRecess dr{};
-            if (!r.read_pod(dr) || dr.building_index >= bp->buildings.size()) {
+            if (!r.read_pod(dr) || dr.building_index >= bp->buildings.size() ||
+                dr.kind >= static_cast<uint8_t>(RecessKind::Count) ||
+                !std::isfinite(dr.u0_frac) || !std::isfinite(dr.u1_frac) ||
+                !std::isfinite(dr.y0_rel) || !std::isfinite(dr.y1_rel) || !std::isfinite(dr.depth)) {
                 if (out_error) *out_error = "Corrupt RTP1 CONC recess";
                 return std::nullopt;
             }
             bp->buildings[dr.building_index].recesses.push_back(BuildingRecessDesc{
                 .edge_index = dr.edge_index,
-                .kind = static_cast<RecessKind>(std::min<uint8_t>(dr.kind, 5u)),
+                .kind = static_cast<RecessKind>(dr.kind),
                 .flags = dr.flags,
                 .u0_frac = dr.u0_frac,
                 .u1_frac = dr.u1_frac,
@@ -603,7 +616,10 @@ std::optional<Scene> load_rtp_bytes(std::span<const uint8_t> bytes,
         }
         for (uint32_t i = 0u; i < ch.void_count; ++i) {
             DiskThroughVoid dv{};
-            if (!r.read_pod(dv) || dv.building_index >= bp->buildings.size()) {
+            if (!r.read_pod(dv) || dv.building_index >= bp->buildings.size() ||
+                !std::isfinite(dv.u0_a) || !std::isfinite(dv.u1_a) ||
+                !std::isfinite(dv.u0_b) || !std::isfinite(dv.u1_b) ||
+                !std::isfinite(dv.y0_rel) || !std::isfinite(dv.y1_rel)) {
                 if (out_error) *out_error = "Corrupt RTP1 CONC void";
                 return std::nullopt;
             }

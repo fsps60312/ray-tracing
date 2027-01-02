@@ -5,6 +5,7 @@
 #include "io/rtp_loader.h"
 
 #include <algorithm>
+#include <cerrno>
 #include <cmath>
 #include <cstdlib>
 #include <fstream>
@@ -46,6 +47,38 @@ using PathCache = std::unordered_map<std::string, std::filesystem::path>;
         (*cache)[std::move(key)] = resolved;
     }
     return resolved;
+}
+
+void ensure_default_material(Scene& scene) {
+    if (!scene.materials.empty()) return;
+    scene.materials.push_back(GpuMaterial{
+        .albedo_type = Vec4(0.62f, 0.63f, 0.65f, static_cast<float>(std::to_underlying(MaterialType::Diffuse))),
+        .params = Vec4(0.8f, 1.5f, 0.0f, 0.0f),
+        .tex_rect = Vec4(0.0f, 0.0f, 1.0f, 1.0f),
+        .emissive_rect = Vec4(0.0f, 0.0f, 0.0f, 0.0f),
+    });
+    scene.material_tex_index.push_back(-1);
+    scene.material_emissive_tex_index.push_back(-1);
+}
+
+void parse_optional_u32(std::istringstream& iss, uint32_t& out) {
+    const std::streampos saved = iss.tellg();
+    std::string maybe_num;
+    if (iss >> maybe_num) {
+        errno = 0;
+        char* endp = nullptr;
+        const unsigned long v = std::strtoul(maybe_num.c_str(), &endp, 10);
+        if (errno == 0 && endp != maybe_num.c_str() && *endp == '\0' &&
+            !maybe_num.empty() && maybe_num.front() != '-' &&
+            v <= std::numeric_limits<uint32_t>::max()) {
+            out = static_cast<uint32_t>(v);
+        } else {
+            iss.clear();
+            iss.seekg(saved);
+        }
+    } else {
+        iss.clear();
+    }
 }
 
 [[nodiscard]] std::optional<MaterialType> parse_mat_type(std::string_view name) noexcept {
@@ -312,67 +345,39 @@ void auto_frame_scene(Scene& scene) noexcept {
                     uint32_t ei = 0u, fl = 0u;
                     float u0 = 0.0f, u1 = 1.0f, y0r = 0.0f, y1r = 0.038f, dp = 0.036f;
                     if (iss >> ks >> ei >> u0 >> u1 >> y0r >> y1r >> dp) {
-                        // Optional flags token; rewind stream pos if next token is a keyword
-                        const std::streampos saved = iss.tellg();
-                        std::string maybe_fl;
-                        if (iss >> maybe_fl) {
-                            char* endp = nullptr;
-                            const unsigned long v = std::strtoul(maybe_fl.c_str(), &endp, 10);
-                            if (endp != maybe_fl.c_str() && *endp == '\0') {
-                                fl = static_cast<uint32_t>(v);
-                            } else {
-                                iss.clear();
-                                iss.seekg(saved);
-                            }
-                        } else {
-                            iss.clear();
+                        parse_optional_u32(iss, fl);
+                        const auto k = parse_recess_kind(ks);
+                        if (k && ei <= 65535u && fl <= 255u) {
+                            b.recesses.push_back(BuildingRecessDesc{
+                                .edge_index = static_cast<uint16_t>(ei),
+                                .kind = *k,
+                                .flags = static_cast<uint8_t>(fl),
+                                .u0_frac = u0,
+                                .u1_frac = u1,
+                                .y0_rel = y0r,
+                                .y1_rel = y1r,
+                                .depth = dp,
+                            });
                         }
-                        RecessKind k = RecessKind::Arcade1F;
-                        if (ks == "colonnade2f") k = RecessKind::Colonnade2F;
-                        else if (ks == "balcony") k = RecessKind::BalconyGrid;
-                        else if (ks == "parking") k = RecessKind::ParkingPortal;
-                        else if (ks == "skybridge") k = RecessKind::SkybridgeDoor;
-                        else if (ks == "passage") k = RecessKind::PassagePortal;
-                        b.recesses.push_back(BuildingRecessDesc{
-                            .edge_index = static_cast<uint16_t>(ei),
-                            .kind = k,
-                            .flags = static_cast<uint8_t>(fl),
-                            .u0_frac = u0,
-                            .u1_frac = u1,
-                            .y0_rel = y0r,
-                            .y1_rel = y1r,
-                            .depth = dp,
-                        });
                     }
                 } else if (tok == "void") {
                     uint32_t ea = 0u, eb = 0u, fl = 0u;
                     float u0a = 0.0f, u1a = 1.0f, u0b = 0.0f, u1b = 1.0f, y0r = 0.0f, y1r = 0.045f;
                     if (iss >> ea >> u0a >> u1a >> eb >> u0b >> u1b >> y0r >> y1r) {
-                        const std::streampos saved = iss.tellg();
-                        std::string maybe_fl;
-                        if (iss >> maybe_fl) {
-                            char* endp = nullptr;
-                            const unsigned long v = std::strtoul(maybe_fl.c_str(), &endp, 10);
-                            if (endp != maybe_fl.c_str() && *endp == '\0') {
-                                fl = static_cast<uint32_t>(v);
-                            } else {
-                                iss.clear();
-                                iss.seekg(saved);
-                            }
-                        } else {
-                            iss.clear();
+                        parse_optional_u32(iss, fl);
+                        if (ea <= 65535u && eb <= 65535u && fl <= 255u) {
+                            b.through_voids.push_back(BuildingThroughVoidDesc{
+                                .edge_a = static_cast<uint16_t>(ea),
+                                .edge_b = static_cast<uint16_t>(eb),
+                                .flags = static_cast<uint8_t>(fl),
+                                .u0_a = u0a,
+                                .u1_a = u1a,
+                                .u0_b = u0b,
+                                .u1_b = u1b,
+                                .y0_rel = y0r,
+                                .y1_rel = y1r,
+                            });
                         }
-                        b.through_voids.push_back(BuildingThroughVoidDesc{
-                            .edge_a = static_cast<uint16_t>(ea),
-                            .edge_b = static_cast<uint16_t>(eb),
-                            .flags = static_cast<uint8_t>(fl),
-                            .u0_a = u0a,
-                            .u1_a = u1a,
-                            .u0_b = u0b,
-                            .u1_b = u1b,
-                            .y0_rel = y0r,
-                            .y1_rel = y1r,
-                        });
                     }
                 }
             }
@@ -383,16 +388,7 @@ void auto_frame_scene(Scene& scene) noexcept {
             }
         } else if (cmd == "sweep") {
             ProcSweepDesc d{};
-            if (scene.materials.empty()) {
-                scene.materials.push_back(GpuMaterial{
-                    .albedo_type = Vec4(0.62f, 0.63f, 0.65f, static_cast<float>(std::to_underlying(MaterialType::Diffuse))),
-                    .params = Vec4(0.8f, 1.5f, 0.0f, 0.0f),
-                    .tex_rect = Vec4(0.0f, 0.0f, 1.0f, 1.0f),
-                    .emissive_rect = Vec4(0.0f, 0.0f, 0.0f, 0.0f),
-                });
-                scene.material_tex_index.push_back(-1);
-                scene.material_emissive_tex_index.push_back(-1);
-            }
+            if (scene.materials.empty()) ensure_default_material(scene);
             std::string tok;
             while (iss >> tok) {
                 if (tok == "profile") {
@@ -439,16 +435,7 @@ void auto_frame_scene(Scene& scene) noexcept {
             has_proc = true;
         } else if (cmd == "pillar") {
             ProcPillarDesc p{};
-            if (scene.materials.empty()) {
-                scene.materials.push_back(GpuMaterial{
-                    .albedo_type = Vec4(0.62f, 0.63f, 0.65f, static_cast<float>(std::to_underlying(MaterialType::Diffuse))),
-                    .params = Vec4(0.8f, 1.5f, 0.0f, 0.0f),
-                    .tex_rect = Vec4(0.0f, 0.0f, 1.0f, 1.0f),
-                    .emissive_rect = Vec4(0.0f, 0.0f, 0.0f, 0.0f),
-                });
-                scene.material_tex_index.push_back(-1);
-                scene.material_emissive_tex_index.push_back(-1);
-            }
+            if (scene.materials.empty()) ensure_default_material(scene);
             std::string tok;
             while (iss >> tok) {
                 if (tok == "style") {
@@ -469,16 +456,7 @@ void auto_frame_scene(Scene& scene) noexcept {
             has_proc = true;
         } else if (cmd == "station") {
             ProcStationDesc st{};
-            if (scene.materials.empty()) {
-                scene.materials.push_back(GpuMaterial{
-                    .albedo_type = Vec4(0.62f, 0.63f, 0.65f, static_cast<float>(std::to_underlying(MaterialType::Diffuse))),
-                    .params = Vec4(0.8f, 1.5f, 0.0f, 0.0f),
-                    .tex_rect = Vec4(0.0f, 0.0f, 1.0f, 1.0f),
-                    .emissive_rect = Vec4(0.0f, 0.0f, 0.0f, 0.0f),
-                });
-                scene.material_tex_index.push_back(-1);
-                scene.material_emissive_tex_index.push_back(-1);
-            }
+            if (scene.materials.empty()) ensure_default_material(scene);
             std::string tok;
             while (iss >> tok) {
                 if (tok == "pos") iss >> st.ground_pos.x >> st.ground_pos.y >> st.ground_pos.z;

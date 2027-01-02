@@ -548,3 +548,21 @@ class ObjBuilder:
                 tri_count += len(face) - 2
         path.write_text("\n".join(lines) + "\n", encoding="utf-8")
         return tri_count
+
+
+def point_in_poly_2d(px: float, pz: float, poly: list[tuple[float, float]]) -> bool:
+    """Ray-casting 2D point-in-polygon in world XZ (safe abs(dz) guard)."""
+    inside = False
+    n = len(poly)
+    if n < 3:
+        return False
+    j = n - 1
+    for i in range(n):
+        x1, z1 = poly[i]
+        x2, z2 = poly[j]
+        if (z1 > pz) != (z2 > pz):
+            dz = z2 - z1
+            if abs(dz) > 1e-12 and px < (x2 - x1) * (pz - z1) / dz + x1:
+                inside = not inside
+        j = i
+    return inside

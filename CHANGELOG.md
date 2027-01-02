@@ -7,6 +7,27 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.45.0] - 2027-01-02
+
+### Added
+- **Live touchscreen-first Command Console / Hack Commands (Web Preview & C++ Desktop):**
+  - **Web Preview (`web/src/{markup.html,styles.css,app.js,camera_script.js,controls.js,overlay.js}`):** added 1-thumb **`CMD`** button in `.rt-speed-hud` (works in mobile & fullscreen), `Cmd (G)` panel button, `G` / `/` / `` ` `` keyboard shortcuts, translucent top-center docked console bar (`.rt-app .rt-cmd-bar`, `z-index: 30`), horizontal scrollable quick-jump & prefix chip strip (`101 Street`, `Pylon`, `Mall`, `Ximending`, `STOP Sign`, `Sunset`, `tp …`, `gps …`, `fov …`, `sky …`, `Copy Cmd`, `Help`), `Paste` / `Run` / `✕` touch buttons, `16 px` input on touch (prevents iOS auto-zoom), native mobile long-press Paste allowed inside `.rt-cmd-bar`, `↑↓` history, and `rtRunCommand()` (`window.rtCmd`) with TWD97 `gps` projection and clipboard `copy`.
+  - **C++ Desktop (`src/scene/console_cmd.{h,cpp}`, `src/platform/platform*.{h,cpp}`, `src/main.cpp`):** added desktop-only `#error`-guarded command executor supporting pasted CLI `--cam`/`--sun`/`--sky`/`--sun-direct`/`--haze`/`--exposure`/`--bounces` lines, `tp`, `gps`, `fov`, `speed`, `bounces`, `sky`, `exposure`/`exp`, `haze`, `sun`, `sun_direct`, `drive`, `overlay`, `reset`, and `help`; added `Key::G`/`Grave`/`Slash`/`Enter`/`Backspace` + `InputState::typed_chars` (X11 `XLookupString` / Win32 `WM_CHAR`); added `Cmd / Jump (G)` button and blinking-cursor HUD input bar; added unit test #28 in `tests/test_cpu_tracer.cpp`.
+
+### Changed
+- **SSOT & `O(N^2)` complexity fixes (`web/src/wasm_bridge.js`, `tools/`):**
+  - Unified `rtWasmWorkerMain` and `execLocalWasmScene` into one shared `rtWasmExecSceneCmd()` factory serialized into the Blob Worker (**`-201` lines net**; fixes missing `driveInit`/`driveReset`/`driveStep` in the main-thread fallback).
+  - Extracted canonical `point_in_poly_2d()` in `tools/taipei/geometry.py` (reused by `street_detail.py`, `loaders.py`, `sample_taipei_view.py`, `find_verify_views.py`), reused `camera_dict_to_orbit` in `tools/render_views.py` and `extract_marked_raw_string`/`parse_scene_manifest` in `tools/goto_view.py`.
+  - Spatial-hashed `pylon_grid`/`mega_vert_grid` (`tools/taipei/street_detail.py`) and `bus_grid` (`tools/taipei/elevated_structures.py`) to eliminate `O(N^2)` city-scale linear scans.
+  - Refactored `src/io/scene_loader.cpp` with `ensure_default_material()` and `parse_optional_u32()`; pruned dead code in `tools/taipei/build_city.py`, `tools/taipei/street_detail.py`, and `web/src/app.js`.
+- **Keep-alive subagents & complexity discipline (`AGENTS.md`, `.agents/skills/{maintain-docs-and-skills,codebase-steward}/SKILL.md`, `docs/MODULE_INDEX.md`):** codified keeping `module-librarian` and `architecture-auditor` alive on demand (with optional model upgrades for deep audits) and actively watching time/memory complexity and resource bounds per module (`AGENTS.md <= 4096 B`).
+
+### Fixed
+- **P0 concave & audit guards (`src/io/`, `src/main.cpp`, `src/platform/platform.h`, `src/scene/console_cmd.cpp`, `web/src/styles.css`):**
+  - Sealed `BalconyGrid` `28 cm` horizontal floor-slab slits with outward fascia quads (`src/io/proc_mesh.cpp`) and added LOD0 concave triangle estimates to `est_bld_tris`.
+  - Added `RecessKind::Count`, `parse_recess_kind()`, `errno`/range-checked `parse_optional_u32()` & `parse_int()`, and `std::isfinite` + strict enum rejection on `RTP1` `"CONC"` records (`src/io/rtp_loader.cpp`), extended unit test #27.
+  - Fixed live-auditor catches: `Esc` closing console instead of quitting app, `Key::P` suppression while typing, missing `#include <string>` in `platform.h`, `reset` inside `drive_mode`, case-insensitive `help` keep-open + `cmd_hist_idx` reset, `struct Scene;` `-Wmismatched-tags`, and `.rt-cmd-bar` `z-index: 30`.
+
 ## [0.44.0] - 2027-01-02
 
 ### Added

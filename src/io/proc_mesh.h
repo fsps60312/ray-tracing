@@ -4,7 +4,9 @@
 #include "scene/scene.h"
 
 #include <cstdint>
+#include <optional>
 #include <string>
+#include <string_view>
 #include <unordered_map>
 #include <vector>
 
@@ -94,6 +96,7 @@ enum class RecessKind : uint8_t {
     ParkingPortal = 3,  // Ground-floor cutout + sloped downward ramp tunnel
     SkybridgeDoor = 4,  // Upper-floor doorway cutout docking an outbound Skybridge sweep
     PassagePortal = 5,  // Ground-level alcove / through-passage
+    Count = 6,
 };
 static_assert(static_cast<uint8_t>(RecessKind::Arcade1F) == 0u);
 static_assert(static_cast<uint8_t>(RecessKind::Colonnade2F) == 1u);
@@ -101,6 +104,18 @@ static_assert(static_cast<uint8_t>(RecessKind::BalconyGrid) == 2u);
 static_assert(static_cast<uint8_t>(RecessKind::ParkingPortal) == 3u);
 static_assert(static_cast<uint8_t>(RecessKind::SkybridgeDoor) == 4u);
 static_assert(static_cast<uint8_t>(RecessKind::PassagePortal) == 5u);
+static_assert(static_cast<uint8_t>(RecessKind::Count) == 6u);
+
+// Canonical SSOT parser for .scene `recess <kind>` tokens (rejects unknown kinds).
+[[nodiscard]] constexpr std::optional<RecessKind> parse_recess_kind(std::string_view sv) noexcept {
+    if (sv == "arcade1f") return RecessKind::Arcade1F;
+    if (sv == "colonnade2f") return RecessKind::Colonnade2F;
+    if (sv == "balcony") return RecessKind::BalconyGrid;
+    if (sv == "parking") return RecessKind::ParkingPortal;
+    if (sv == "skybridge") return RecessKind::SkybridgeDoor;
+    if (sv == "passage") return RecessKind::PassagePortal;
+    return std::nullopt;
+}
 
 struct BuildingRecessDesc {
     uint16_t edge_index = 0u;

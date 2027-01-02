@@ -30,6 +30,7 @@ if str(ROOT) not in sys.path:
 
 from tools.taipei.coords import wgs84_to_world_xz, world_xz_to_wgs84
 from tools.taipei.districts import DISTRICT_MAP, DISTRICTS
+from tools.taipei.geometry import point_in_poly_2d
 
 MODES_AUTO: tuple[tuple[str, float], ...] = (
     ("street", 0.35),
@@ -42,16 +43,7 @@ MODES_AUTO: tuple[tuple[str, float], ...] = (
 
 
 def _point_in_poly(px: float, pz: float, poly: list[tuple[float, float]]) -> bool:
-    inside = False
-    n = len(poly)
-    for i in range(n):
-        x1, z1 = poly[i]
-        x2, z2 = poly[(i + 1) % n]
-        if (z1 > pz) != (z2 > pz):
-            dz = z2 - z1
-            if abs(dz) > 1e-12 and px < (x2 - x1) * (pz - z1) / dz + x1:
-                inside = not inside
-    return inside
+    return point_in_poly_2d(px, pz, poly)
 
 
 def _load_rtg(path: pathlib.Path) -> dict:

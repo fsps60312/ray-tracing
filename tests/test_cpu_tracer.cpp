@@ -12,6 +12,7 @@
 #include "platform/platform.h"
 #include "scene/async_updater.h"
 #include "scene/camera_script.h"
+#include "scene/console_cmd.h"
 #include "scene/scene.h"
 #include "tracer/adaptive_budget.h"
 #include "tracer/tracer.h"
@@ -23,6 +24,8 @@
 #include <chrono>
 #include <cmath>
 #include <cstdio>
+#include <fstream>
+#include <iterator>
 #include <cstdlib>
 #include <span>
 #include <thread>
@@ -1509,6 +1512,11 @@ int main() {
         require(h_solid.hit && h_solid.obj_id == 1u && h_solid.pos.x < -0.19f,
                 "Solid facade above ThroughVoid blocks ray");
 
+        // BalconyGrid slab fascia seals the 28 cm horizontal seam between bay 0 and bay 1 (y=[0.1172, 0.1200] at z=-0.20)
+        const SceneRayHit h_bal_slab = cs.raycast_primary({0.0f, 0.1186f, -0.40f}, {0.0f, 0.0f, 1.0f});
+        require(h_bal_slab.hit && h_bal_slab.obj_id == 1u && h_bal_slab.pos.z < -0.195f,
+                "BalconyGrid slab fascia seals seam between floors");
+
         // LOD2 collapses cleanly to solid OBB (roof covers center)
         std::vector<GpuTriangle> lod2_tris;
         generate_proc_building(lod2_tris, cb, 2, 1u);
@@ -1519,9 +1527,26 @@ int main() {
         std::string rtp_err;
         require(write_rtp_raw(tmp_rtp, cs, &rtp_err), "write_rtp_raw with CONC chunk succeeds");
         const auto rt_loaded = load_rtp_file(tmp_rtp, &rtp_err, 256, 200000, false);
-        std::filesystem::remove(tmp_rtp);
         require(rt_loaded.has_value() && rt_loaded->blueprint && rt_loaded->blueprint->buildings.size() == 1u,
                 "load_rtp_file reads CONC chunk");
+        // Verify corrupt RecessKind byte (>= RecessKind::Count) is rejected instead of silently clamped
+        {
+            std::ifstream fin(tmp_rtp, std::ios::binary);
+            std::vector<uint8_t> raw((std::istreambuf_iterator<char>(fin)), std::istreambuf_iterator<char>());
+            bool mutated = false;
+            for (size_t i = 0u; i + 16u + 20u + 32u + 8u < raw.size(); ++i) {
+                if (raw[i] == 'C' && raw[i + 1u] == 'O' && raw[i + 2u] == 'N' && raw[i + 3u] == 'C') {
+                    // DiskConcHdr(16) + DiskHoleHdr(20) + 4*Vec2(32) + offsetof(DiskRecess::kind)=6
+                    raw[i + 16u + 20u + 32u + 6u] = 99u;
+                    mutated = true;
+                    break;
+                }
+            }
+            require(mutated, "Located CONC chunk for corrupt-enum test");
+            const auto bad = load_rtp_bytes(raw, &rtp_err, 256, 200000, false);
+            require(!bad.has_value(), "load_rtp_bytes rejects corrupt CONC RecessKind >= Count");
+        }
+        std::filesystem::remove(tmp_rtp);
         const auto& rb = rt_loaded->blueprint->buildings[0];
         require(rb.holes.size() == 1u && rb.holes[0].poly_xz.size() == 4u && (rb.holes[0].flags & 2u) != 0u,
                 "CONC hole round-trip matches");
@@ -1533,6 +1558,40 @@ int main() {
         require(rb.through_voids.size() == 1u && rb.through_voids[0].edge_a == 0u && rb.through_voids[0].edge_b == 2u,
                 "CONC through_void round-trip matches");
         std::printf("[test] Concave 2.5D building primitives + RTP1 CONC round-trip OK (tris=%zu)\n", cs.triangles.size());
+    }
+
+    // 28. Live console / hack-command parser (CLI flags, tp, gps, tweaks, help, errors)
+    {
+        auto near = [](float a, float b, float eps) noexcept { return std::fabs(a - b) <= eps; };
+        Scene sc{};
+        float exp_v = 1.0f;
+        float spd_v = 3.5f;
+        int bnc_v = 6;
+        ConsoleCommandContext ctx{.scene = &sc, .exposure = &exp_v, .move_speed = &spd_v, .max_bounces = &bnc_v};
+        const auto r_cli = execute_console_command(
+            "./build/raytracer assets/taipei/taipei_city.rtp --cam 60.2658,0.0909,-17.9243,0.2955,-0.1147,0.2359,56.0 --sun 0.68,0.56,0.47 --sky 1.1 --sun-direct 1.35 --haze 0.0007 --exposure 1.25 --bounces 4",
+            ctx);
+        require(r_cli.ok && r_cli.camera_changed && r_cli.lighting_changed, "Console CLI paste succeeds");
+        require(near(sc.camera.target.x, 60.2658f, 1e-3f) && near(sc.camera.fov_deg, 56.0f, 1e-2f) &&
+                near(sc.sky_intensity, 1.1f, 1e-3f) && near(sc.sun_direct, 1.35f, 1e-3f) &&
+                near(exp_v, 1.25f, 1e-3f) && bnc_v == 4, "Console CLI applies all camera/lighting overrides");
+        const auto r_tp3 = execute_console_command("tp 10.5 0.25 -4.5", ctx);
+        require(r_tp3.ok && r_tp3.camera_changed && near(sc.camera.target.x, 10.5f, 1e-3f) &&
+                near(sc.camera.target.y, 0.25f, 1e-3f) && near(sc.camera.target.z, -4.5f, 1e-3f), "Console tp x y z");
+        const auto r_tp2 = execute_console_command("tp 12.0 -5.0", ctx);
+        require(r_tp2.ok && near(sc.camera.target.x, 12.0f, 1e-3f) && near(sc.camera.target.y, 0.25f, 1e-3f) &&
+                near(sc.camera.target.z, -5.0f, 1e-3f), "Console tp x z keeps y");
+        const auto r_gps = execute_console_command("gps 25.0478 121.5170 50", ctx);
+        require(r_gps.ok && near(sc.camera.target.x, 0.0f, 0.02f) && near(sc.camera.target.y, 0.5f, 1e-3f) &&
+                near(sc.camera.target.z, 0.0f, 0.02f), "Console gps maps Taipei Main Station origin");
+        require(execute_console_command("fov 60", ctx).ok && near(sc.camera.fov_deg, 60.0f, 1e-3f), "Console fov");
+        require(execute_console_command("speed 8.5", ctx).ok && near(spd_v, 8.5f, 1e-3f), "Console speed");
+        require(execute_console_command("bounces 3", ctx).ok && bnc_v == 3, "Console bounces");
+        require(execute_console_command("exp 1.4", ctx).ok && near(exp_v, 1.4f, 1e-3f), "Console exp");
+        require(execute_console_command("sun 0,1,0", ctx).ok && near(sc.sun_dir.y, 1.0f, 1e-3f), "Console sun");
+        require(execute_console_command("help", ctx).ok, "Console help");
+        require(!execute_console_command("bogus_cmd_xyz", ctx).ok, "Console rejects unknown command");
+        std::printf("[test] Live console command executor OK\n");
     }
 
     std::printf("ALL TESTS PASSED\n");

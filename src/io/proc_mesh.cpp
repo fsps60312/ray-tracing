@@ -1392,16 +1392,23 @@ void emit_building_recess(std::vector<GpuTriangle>& out,
         const float bay_h = 0.031f;
         const int bays = std::max(1, static_cast<int>(std::floor((y1 - y0) / bay_h + 0.1f)));
         const float step_h = (y1 - y0) / static_cast<float>(bays);
+        const float span = std::hypot(p1.x - p0.x, p1.y - p0.y);
+        const float su_slab = std::max(0.25f, span / uvs);
         for (int bi = 0; bi < bays; ++bi) {
             const float by0 = y0 + step_h * static_cast<float>(bi);
-            const float by1 = by0 + step_h - 0.0028f;
+            const float by_top = by0 + step_h;
+            const float by1 = by_top - 0.0028f;
             if (by1 <= by0 + 0.008f) continue;
             emit_recess_box(out, wmat, smat, p0, p1, in_n, rc.depth, by0, by1, uvs, b.uv_v, false, false);
+            // Seal the 28 cm floor-slab edge between bays (matches full [y0,y1] edge_cuts cutout).
+            emit_quad(out, smat,
+                      {p0.x, by1, p0.y}, {p1.x, by1, p1.y}, {p1.x, by_top, p1.y}, {p0.x, by_top, p0.y},
+                      {0.0f, 0.005f}, {su_slab, 0.005f}, {su_slab, 0.035f}, {0.0f, 0.035f});
             // Front low balustrade (~1.05 m) along outer edge
             const float rail_y1 = std::min(by1 - 0.004f, by0 + 0.0105f);
             emit_quad(out, smat,
                       {p0.x, by0, p0.y}, {p1.x, by0, p1.y}, {p1.x, rail_y1, p1.y}, {p0.x, rail_y1, p0.y},
-                      {0.0f, 0.005f}, {1.0f, 0.005f}, {1.0f, 0.035f}, {0.0f, 0.035f});
+                      {0.0f, 0.005f}, {su_slab, 0.005f}, {su_slab, 0.035f}, {0.0f, 0.035f});
         }
         return;
     }
@@ -2190,6 +2197,33 @@ void rebuild_scene_from_blueprint(Scene& scene, int tri_budget) {
         if (lod == 0 && (b.y_top - b.y_base) >= 0.075f) t += n * 2u;
         if (lod == 0 && (b.y_top - b.y_base) >= 0.48f) t += n * 2u;
         if (lod == 0 && (b.flags & 1u) != 0u && (b.y_top - b.y_base) >= 0.26f) t += 10u;
+        if (lod == 0) {
+            const float bh = std::max(0.0f, b.y_top - b.y_base);
+            for (const auto& hd : b.holes) {
+                const size_t hm = hd.poly_xz.size();
+                if (hm < 3u) continue;
+                t += hm * 3u; // inward walls + bridge-cut roof delta
+                if ((hd.flags & 2u) != 0u) t += hm * 4u;
+                if (hd.y_floor_rel > 0.001f || (hd.flags & 1u) != 0u) t += hm - 2u;
+            }
+            for (const auto& rc : b.recesses) {
+                if (rc.edge_index >= n) continue;
+                const float dy = std::max(0.0f, std::min(bh, rc.y1_rel) - std::max(0.0f, rc.y0_rel));
+                if (rc.kind == RecessKind::BalconyGrid) {
+                    const size_t bays = static_cast<size_t>(std::max(1, static_cast<int>(std::floor(dy / 0.031f + 0.1f))));
+                    t += bays * 14u + 6u;
+                } else if (rc.kind == RecessKind::Arcade1F || rc.kind == RecessKind::Colonnade2F) {
+                    const Vec2& a = b.poly_xz[rc.edge_index];
+                    const Vec2& c = b.poly_xz[(rc.edge_index + 1u) % n];
+                    const float span = std::hypot(c.x - a.x, c.y - a.y) * std::max(0.0f, rc.u1_frac - rc.u0_frac);
+                    const size_t col_n = static_cast<size_t>(std::max(2, static_cast<int>(std::round(span / 0.050f)) + 1));
+                    t += 18u + col_n * 8u + ((rc.flags & 2u) != 0u ? 2u : 0u);
+                } else {
+                    t += 16u;
+                }
+            }
+            t += b.through_voids.size() * 16u;
+        }
         if ((b.flags & 2u) != 0u) t += (n - 2u);
         return t;
     };

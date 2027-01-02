@@ -18,29 +18,15 @@ import sys
 import time
 
 ROOT = pathlib.Path(__file__).resolve().parent.parent
+if str(ROOT) not in sys.path:
+    sys.path.insert(0, str(ROOT))
+
+from tools.goto_view import camera_dict_to_orbit
 
 
 def _camera_to_arg(cam: dict) -> str:
-    mode = cam.get("mode", "orbit")
-    fov = float(cam.get("fov", 45.0))
-    if mode == "orbit":
-        tx, ty, tz = (float(v) for v in cam["target"])
-        yaw = float(cam["yaw"])
-        pitch = float(cam["pitch"])
-        dist = float(cam["distance"])
-        return f"{tx:.4f},{ty:.4f},{tz:.4f},{yaw:.4f},{pitch:.4f},{dist:.4f},{fov:.1f}"
-    if mode == "look_at":
-        ex, ey, ez = (float(v) for v in cam["eye"])
-        tx, ty, tz = (float(v) for v in cam["target"])
-        dx, dy, dz = tx - ex, ty - ey, tz - ez
-        dist = math.sqrt(dx * dx + dy * dy + dz * dz)
-        if dist < 1e-6:
-            raise ValueError("look_at camera eye and target must differ")
-        ux, uy, uz = dx / dist, dy / dist, dz / dist
-        pitch = -math.asin(max(-1.0, min(1.0, uy)))
-        yaw = math.atan2(-ux, -uz)
-        return f"{tx:.4f},{ty:.4f},{tz:.4f},{yaw:.4f},{pitch:.4f},{dist:.4f},{fov:.1f}"
-    raise ValueError(f"Unsupported camera mode: {mode}")
+    (tx, ty, tz), yaw, pitch, dist, fov = camera_dict_to_orbit(cam)
+    return f"{tx:.4f},{ty:.4f},{tz:.4f},{yaw:.4f},{pitch:.4f},{dist:.4f},{fov:.1f}"
 
 
 def _resolve_scene_file(cfg: dict) -> pathlib.Path:

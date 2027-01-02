@@ -10,9 +10,9 @@ Modular source files bundled by `tools/build_web.py` (`make web`) into the self-
 | `scenes.js` | Built-in presets (reading injected `PRESET_DATA`) + procedural `crystal_shrine` meshes/textures |
 | `obj_loader.js` | Client-side `.obj` / `.mtl` / `.png` / `.rtb` / `.rtp` / `.json` camera script loader |
 | `wasm_bridge.js` | C++23 Wasm SSOT bridge (inline Blob Web Worker for `RTB1`/`RTP1`/`RTG1`, LOD, BVH, SIMD `TriGeom`/`TriShade` split, 3-ring ground detail + main-thread instance for `CameraScript`) |
-| `camera_script.js` | Thin synchronous Wasm wrapper over `src/scene/camera_script.cpp` (`parse`/`eval`/`export`), built-in preset tours, gallery view catalog loader, and live `rtGotoCamera` (`?view=`, `#view=`, `--cam`, `window.rtGoto`) |
+| `camera_script.js` | Thin synchronous Wasm wrapper over `src/scene/camera_script.cpp` (`parse`/`eval`/`export`), built-in preset tours, gallery view catalog loader, `rtGotoCamera`, and live `rtRunCommand` hack-command console (`window.rtGoto`, `window.rtCmd`) |
 | `app.js` | DOM refs, scene state, `loadScene`, `computeCamera`, slider sync |
 | `overlay.js` | Navigation HUD overlay (TWD97→WGS84 GPS, compass/heading/pitch, spatial-hashed nearest road + cross-street, pooled 3D-projected road labels) |
-| `controls.js` | Mouse, keyboard (`G` go to view, `O` overlay, `F` fullscreen), inverted 1F touch rotation, multi-touch speed/pinch, and touchpad handlers |
+| `controls.js` | Mouse, keyboard (`G`/`/`/`` ` `` command console, `O` overlay, `F` fullscreen), touchscreen `CMD` bar w/ quick chips & native long-press paste, inverted 1F touch rotation, multi-touch speed/pinch, and touchpad handlers |
 | `backend_webgpu.js` | WebGPU WGSL compute path-tracing backend (hot/cold triangle split, adaptive 60 FPS sparse Pull-Push + temporal reprojection, `inFlight < 2` backpressure) |
 | `boot.js` | WebGPU initialization (parallel Wasm compile/worker boot), URL `?view=`/`#cam=` auto-jump & `hashchange` listener, and `requestAnimationFrame` loop |

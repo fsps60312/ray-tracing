@@ -13,5 +13,5 @@ Zero-dependency loaders for open/portable 3D scene formats (`.png`, `.obj`, `.mt
 - `scene_loader.h/.cpp` — `load_scene_from_text()` (in-memory `.scene` manifest parser with recursive `include` + `terrain_dem` + `building` [incl. `hole`, `hole_y0`, `hole_skylight`, `hole_parapet`, `recess`, `void`] + `sweep` + `pillar` + `station` + shared `ObjAssetCache`) and `load_scene_from_file()` (standalone `.obj`, `.scene`, `.rtb`, or `.rtp` files).
 
 ## Invariants
-- Bounds-check every input byte/index so corrupt files return `std::nullopt` / `false` safely under ASan+UBSan.
+- Bounds-check every input byte/index (and reject unknown `RecessKind >= RecessKind::Count` values in trailing `RTP1` `"CONC"` chunks) so corrupt files return `std::nullopt` / `false` safely under ASan+UBSan.
 - Keep zero external dependencies (no `stb_image`, no `tinyobjloader`).

@@ -22,20 +22,122 @@
     showToast(`Exported ${fname}`);
     statsEl.textContent = `Exported ${fname}`;
   }
-  async function promptGotoCamera() {
-    const val = window.prompt(
-      "Jump to gallery view ID (e.g. taipei_pylon_retail), --cam CLI command, URL, or CameraScript JSON:",
-      ""
-    );
-    if (!val || !val.trim()) return;
+  const cmdHistory = [];
+  let cmdHistIdx = -1;
+  function isCmdBarOpen() {
+    return !!(cmdBarEl && cmdBarEl.style.display !== "none");
+  }
+  function setCmdHint(msg, isErr) {
+    if (!cmdHintEl) return;
+    cmdHintEl.textContent = msg;
+    cmdHintEl.style.color = isErr ? "#fca5a5" : "#94a3b8";
+  }
+  function openCmdBar(prefill) {
+    if (!cmdBarEl || !cmdInputEl) return;
+    cmdBarEl.style.display = "";
+    if (cmdBtn) cmdBtn.setAttribute("aria-pressed", "true");
+    if (typeof prefill === "string") cmdInputEl.value = prefill;
+    setCmdHint("Enter/Run to execute · Esc/✕ to close · ↑↓ history", false);
+    cmdInputEl.focus({ preventScroll: true });
+    const len = cmdInputEl.value.length;
+    try { cmdInputEl.setSelectionRange(len, len); } catch {}
+  }
+  function closeCmdBar() {
+    if (!cmdBarEl) return;
+    cmdBarEl.style.display = "none";
+    if (cmdBtn) cmdBtn.setAttribute("aria-pressed", "false");
+    canvas.focus({ preventScroll: true });
+  }
+  function toggleCmdBar() {
+    if (isCmdBarOpen()) closeCmdBar();
+    else openCmdBar();
+  }
+  async function execCmdString(raw, fromInput) {
+    const val = String(raw || "").trim();
+    if (!val) return;
+    if (cmdHistory[cmdHistory.length - 1] !== val) cmdHistory.push(val);
+    if (cmdHistory.length > 40) cmdHistory.shift();
+    cmdHistIdx = -1;
     try {
-      await rtGotoCamera(val.trim());
-      showToast(`Jumped: ${val.trim().slice(0, 42)}`);
+      const msg = await rtRunCommand(val);
+      setCmdHint(msg || "OK", false);
+      showToast(msg || "OK");
+      const keepOpen = /^(help|\?|copy)$/i.test(val.split(/\s+/)[0]);
+      if (fromInput && !keepOpen) {
+        cmdInputEl.value = "";
+        closeCmdBar();
+      }
     } catch (err) {
-      showToast(`Go To error: ${err.message || err}`);
+      const em = (err && err.message) ? err.message : String(err);
+      setCmdHint(em, true);
+      showToast(`Cmd error: ${em}`);
     }
   }
-  if (btnGotoCam) btnGotoCam.addEventListener("click", promptGotoCamera);
+  if (cmdBtn) cmdBtn.addEventListener("click", toggleCmdBar);
+  if (btnGotoCam) btnGotoCam.addEventListener("click", toggleCmdBar);
+  if (cmdCloseBtn) cmdCloseBtn.addEventListener("click", closeCmdBar);
+  if (cmdRunBtn) cmdRunBtn.addEventListener("click", () => execCmdString(cmdInputEl ? cmdInputEl.value : "", true));
+  if (cmdPasteBtn) {
+    cmdPasteBtn.addEventListener("click", async () => {
+      if (!cmdInputEl) return;
+      try {
+        const txt = await navigator.clipboard.readText();
+        if (txt) {
+          cmdInputEl.value = txt.trim();
+          setCmdHint("Pasted clipboard — tap Run or press Enter", false);
+        } else {
+          setCmdHint("Clipboard empty — long-press input box to paste", false);
+        }
+      } catch {
+        setCmdHint("Long-press inside the input box to paste", false);
+      }
+      cmdInputEl.focus({ preventScroll: true });
+    });
+  }
+  if (cmdChipsEl) {
+    cmdChipsEl.addEventListener("click", (e) => {
+      const chip = e.target && e.target.closest ? e.target.closest(".rt-cmd-chip") : null;
+      if (!chip) return;
+      const runCmd = chip.getAttribute("data-cmd");
+      const fill = chip.getAttribute("data-fill");
+      if (runCmd) {
+        if (cmdInputEl) cmdInputEl.value = runCmd;
+        execCmdString(runCmd, true);
+      } else if (fill && cmdInputEl) {
+        cmdInputEl.value = fill;
+        cmdInputEl.focus({ preventScroll: true });
+        try { cmdInputEl.setSelectionRange(fill.length, fill.length); } catch {}
+      }
+    });
+  }
+  if (cmdBarEl) {
+    const stopOnly = (e) => { e.stopPropagation(); };
+    for (const ev of ["pointerdown", "pointermove", "pointerup", "touchstart", "touchmove", "touchend", "wheel", "dblclick"]) {
+      cmdBarEl.addEventListener(ev, stopOnly, { passive: true });
+    }
+    cmdBarEl.addEventListener("keydown", (e) => {
+      e.stopPropagation();
+      if (e.key === "Escape") {
+        e.preventDefault();
+        closeCmdBar();
+      } else if (e.key === "Enter") {
+        e.preventDefault();
+        execCmdString(cmdInputEl ? cmdInputEl.value : "", true);
+      } else if (e.key === "ArrowUp" && cmdHistory.length > 0 && cmdInputEl) {
+        e.preventDefault();
+        cmdHistIdx = cmdHistIdx < 0 ? cmdHistory.length - 1 : Math.max(0, cmdHistIdx - 1);
+        cmdInputEl.value = cmdHistory[cmdHistIdx];
+      } else if (e.key === "ArrowDown" && cmdHistory.length > 0 && cmdInputEl) {
+        e.preventDefault();
+        if (cmdHistIdx >= 0) {
+          cmdHistIdx++;
+          if (cmdHistIdx >= cmdHistory.length) { cmdHistIdx = -1; cmdInputEl.value = ""; }
+          else cmdInputEl.value = cmdHistory[cmdHistIdx];
+        }
+      }
+    });
+    for (const ev of ["keyup", "keypress"]) cmdBarEl.addEventListener(ev, stopOnly);
+  }
   if (btnExportCam) btnExportCam.addEventListener("click", exportCameraJson);
   btnResetCam.addEventListener("click", () => loadScene(state.sceneId));
   btnResetAccum.addEventListener("click", () => { state.frame = 0; state.sceneResetSeq++; });
@@ -336,8 +438,9 @@
       prev3MidY = sy / arr.length;
     }
   };
-  stage.addEventListener("contextmenu", e => { e.preventDefault(); e.stopPropagation(); }, { capture: true });
-  stage.addEventListener("selectstart", e => e.preventDefault());
+  const isInsideCmdBar = (el) => !!(el && el.closest && el.closest(".rt-cmd-bar"));
+  stage.addEventListener("contextmenu", e => { if (isInsideCmdBar(e.target)) return; e.preventDefault(); e.stopPropagation(); }, { capture: true });
+  stage.addEventListener("selectstart", e => { if (isInsideCmdBar(e.target)) return; e.preventDefault(); });
   stage.addEventListener("dragstart", e => e.preventDefault());
   canvas.addEventListener("touchstart", e => e.preventDefault(), { passive: false });
   canvas.addEventListener("dblclick", () => loadScene(state.sceneId));
@@ -432,16 +535,16 @@
       syncFullscreenUi();
       return;
     }
-    const ok = ["arrowup","arrowdown","arrowleft","arrowright","w","a","s","d","q","e","v","u","tab"," ","+","=","-","_","[","]","r","n","p","c","g","o","f","1","2","3","4","0"].includes(k);
+    const ok = ["arrowup","arrowdown","arrowleft","arrowright","w","a","s","d","q","e","v","u","tab"," ","+","=","-","_","[","]","r","n","p","c","g","/","`","o","f","1","2","3","4","0"].includes(k);
     if (!ok) return;
-    if (k.startsWith("arrow") || k === "+" || k === "=" || k === "-" || k === "[" || k === "]" || (state.driveMode && (k === " " || k === "tab"))) e.preventDefault();
+    if (k.startsWith("arrow") || k === "+" || k === "=" || k === "-" || k === "[" || k === "]" || k === "g" || k === "/" || k === "`" || (state.driveMode && (k === " " || k === "tab"))) e.preventDefault();
     if (k === "v") { toggleDriveMode(); return; }
     if (k === "u" && state.driveMode) { flipDriveCar(); return; }
     if (k === "tab" && state.driveMode) { cycleDriveCam(); return; }
     if (k === "o") { toggleOverlay(); return; }
     if (k === "f") { toggleFullscreen(); return; }
     if (k === "p") { toggleTour(); return; }
-    if (k === "g") { promptGotoCamera(); return; }
+    if (k === "g" || k === "/" || k === "`") { openCmdBar(); return; }
     if (k === "c") { exportCameraJson(); return; }
     if (k === "[" || k === "]") {
       setMoveSpeed(k === "[" ? state.moveSpeed / 1.5 : state.moveSpeed * 1.5, true);

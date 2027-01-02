@@ -7,6 +7,7 @@
 #include "platform/platform.h"
 #include "scene/async_updater.h"
 #include "scene/camera_script.h"
+#include "scene/console_cmd.h"
 #include "scene/scene.h"
 #include "tracer/adaptive_budget.h"
 #include "tracer/tracer.h"
@@ -590,6 +591,12 @@ int main(int argc, char** argv) {
     };
 
     std::string last_export_msg;
+    bool cmd_open = false;
+    std::string cmd_buf;
+    std::string cmd_status;
+    double cmd_status_until = 0.0;
+    std::vector<std::string> cmd_history;
+    int cmd_hist_idx = -1;
     double last_export_time = -10.0;
     const auto export_camera_json = [&]() {
         const std::time_t tt = std::time(nullptr);
@@ -646,7 +653,7 @@ int main(int argc, char** argv) {
             fps_timer = now;
         }
 
-        if (input.key_pressed(Key::Escape)) {
+        if (input.key_pressed(Key::Escape) && !cmd_open) {
             break;
         }
 
@@ -709,16 +716,116 @@ int main(int argc, char** argv) {
             }
         }
 
-        if (input.key_pressed(Key::BracketLeft)) {
+        // Live command console input box (G, /, ` to summon; Enter runs; Esc closes)
+        bool cmd_opened_this_frame = false;
+        if (!cmd_open && (input.key_pressed(Key::G) || input.key_pressed(Key::Slash) || input.key_pressed(Key::Grave))) {
+            cmd_open = true;
+            cmd_opened_this_frame = true;
+            cmd_hist_idx = -1;
+            cmd_buf.clear();
+        }
+        if (cmd_open && !cmd_opened_this_frame) {
+            if (input.key_pressed(Key::Escape)) {
+                cmd_open = false;
+            } else if (input.key_pressed(Key::Backspace)) {
+                if (!cmd_buf.empty()) cmd_buf.pop_back();
+            } else if (input.key_pressed(Key::Up) && !cmd_history.empty()) {
+                cmd_hist_idx = (cmd_hist_idx < 0)
+                    ? static_cast<int>(cmd_history.size()) - 1
+                    : std::max(0, cmd_hist_idx - 1);
+                cmd_buf = cmd_history[static_cast<size_t>(cmd_hist_idx)];
+            } else if (input.key_pressed(Key::Down) && !cmd_history.empty()) {
+                if (cmd_hist_idx >= 0) {
+                    ++cmd_hist_idx;
+                    if (cmd_hist_idx >= static_cast<int>(cmd_history.size())) {
+                        cmd_hist_idx = -1;
+                        cmd_buf.clear();
+                    } else {
+                        cmd_buf = cmd_history[static_cast<size_t>(cmd_hist_idx)];
+                    }
+                }
+            } else if (input.key_pressed(Key::Enter)) {
+                if (!cmd_buf.empty()) {
+                    if (cmd_history.empty() || cmd_history.back() != cmd_buf) {
+                        cmd_history.push_back(cmd_buf);
+                        if (cmd_history.size() > 40u) cmd_history.erase(cmd_history.begin());
+                    }
+                    ConsoleCommandContext cctx{
+                        .scene = &scene,
+                        .exposure = &settings.exposure,
+                        .move_speed = &move_speed,
+                        .max_bounces = &settings.max_bounces,
+                    };
+                    const ConsoleCommandResult cr = execute_console_command(cmd_buf, cctx);
+                    cmd_status = cr.message;
+                    cmd_status_until = now + 4.5;
+                    if (cr.toggle_drive) {
+                        if (!drive_mode) enter_drive();
+                        else exit_drive();
+                        cam_changed = true;
+                    }
+                    if (cr.toggle_overlay) {
+                        show_nav_overlay = !show_nav_overlay;
+                    }
+                    if (cr.reset_cam) {
+                        if (drive_mode) {
+                            start_or_reset_drive();
+                            cam_changed = true;
+                        } else {
+                            async_updater.invalidate();
+                            if (!custom_scene_path.empty()) {
+                                if (auto reloaded = load_scene_from_file(custom_scene_path)) scene = std::move(*reloaded);
+                            } else {
+                                scene = presets[preset_idx].build();
+                            }
+                            sign_cache.reset();
+                            sign_assigned_for_scene = false;
+                            pending_budget_rebuild = false;
+                            last_cam_move_time = -1.0;
+                            cam_changed = true;
+                        }
+                    } else if (cr.camera_changed) {
+                        script_playing = false;
+                        if (scene.blueprint) (void)scene.rebuild_adaptive_lod(scene.tri_budget);
+                        if (scene.ground_mat_index >= 0 && !scene.ground_rtg_bytes.empty()) (void)scene.update_ground_detail(2048);
+                        last_cam_move_time = -1.0;
+                        cam_changed = true;
+                        reset_all_accum();
+                    } else if (cr.lighting_changed) {
+                        reset_all_accum();
+                    }
+                    std::string cmd_lc = cmd_buf;
+                    while (!cmd_lc.empty() && cmd_lc.front() == ' ') cmd_lc.erase(cmd_lc.begin());
+                    while (!cmd_lc.empty() && cmd_lc.back() == ' ') cmd_lc.pop_back();
+                    for (char& ch : cmd_lc) {
+                        if (ch >= 'A' && ch <= 'Z') ch = static_cast<char>(ch + ('a' - 'A'));
+                    }
+                    const bool keep_open = !cr.ok || cmd_lc == "help" || cmd_lc == "?";
+                    cmd_hist_idx = -1;
+                    if (!keep_open) {
+                        cmd_buf.clear();
+                        cmd_open = false;
+                    }
+                } else {
+                    cmd_open = false;
+                }
+            } else {
+                for (char ch : input.typed_chars) {
+                    if (cmd_buf.size() < 256u) cmd_buf.push_back(ch);
+                }
+            }
+        }
+
+        if (!cmd_open && input.key_pressed(Key::BracketLeft)) {
             move_speed = clampf(move_speed / 1.5f, 0.02f, 50.0f);
         }
-        if (input.key_pressed(Key::BracketRight)) {
+        if (!cmd_open && input.key_pressed(Key::BracketRight)) {
             move_speed = clampf(move_speed * 1.5f, 0.02f, 50.0f);
         }
 
         const float speed_mul = input.key_down(Key::Shift) ? 2.0f : 1.0f;
         const float step_dist = move_speed * dt * speed_mul;
-        if (!drive_mode) {
+        if (!drive_mode && !cmd_open) {
             const float fwd = (input.key_down(Key::W) ? 1.0f : 0.0f) - (input.key_down(Key::S) ? 1.0f : 0.0f);
             const float rgt = (input.key_down(Key::D) ? 1.0f : 0.0f) - (input.key_down(Key::A) ? 1.0f : 0.0f);
             const float up  = (input.key_down(Key::E) ? 1.0f : 0.0f) - (input.key_down(Key::Q) ? 1.0f : 0.0f);
@@ -728,7 +835,7 @@ int main(int argc, char** argv) {
             }
         }
 
-        if (!drive_mode) {
+        if (!drive_mode && !cmd_open) {
             const float look_px = 220.0f * dt * speed_mul;
             const float o_x = (input.key_down(Key::Right) ? 1.0f : 0.0f) - (input.key_down(Key::Left) ? 1.0f : 0.0f);
             const float o_y = (input.key_down(Key::Down) ? 1.0f : 0.0f) - (input.key_down(Key::Up) ? 1.0f : 0.0f);
@@ -744,7 +851,7 @@ int main(int argc, char** argv) {
             }
         }
 
-        if (input.key_pressed(Key::N)) {
+        if (!cmd_open && input.key_pressed(Key::N)) {
             if (drive_mode) exit_drive();
             async_updater.invalidate();
             custom_scene_path.clear();
@@ -757,15 +864,15 @@ int main(int argc, char** argv) {
             cam_changed = true;
         }
 
-        if (input.key_pressed(Key::M)) {
+        if (!cmd_open && input.key_pressed(Key::M)) {
             settings.mode = (settings.mode == TracerMode::GPU) ? TracerMode::CPU : TracerMode::GPU;
         }
 
-        if (input.key_pressed(Key::O)) {
+        if (!cmd_open && input.key_pressed(Key::O)) {
             show_nav_overlay = !show_nav_overlay;
         }
 
-        if (input.key_pressed(Key::V)) {
+        if (!cmd_open && input.key_pressed(Key::V)) {
             if (!drive_mode) {
                 enter_drive();
             } else {
@@ -774,12 +881,12 @@ int main(int argc, char** argv) {
             cam_changed = true;
         }
 
-        if (drive_mode && input.key_pressed(Key::U)) {
+        if (!cmd_open && drive_mode && input.key_pressed(Key::U)) {
             flip_drive_car();
             cam_changed = true;
         }
 
-        if (drive_mode) {
+        if (drive_mode && !cmd_open) {
             if (input.key_pressed(Key::Tab)) {
                 drive_cam_mode = static_cast<VehicleCameraMode>(
                     (static_cast<int>(drive_cam_mode) + 1) % static_cast<int>(VehicleCameraMode::Count));
@@ -825,7 +932,7 @@ int main(int argc, char** argv) {
             }
         }
 
-        if (input.key_pressed(Key::P) && camera_script) {
+        if (!cmd_open && input.key_pressed(Key::P) && camera_script) {
             if (!script_playing && !script_loop && script_time >= camera_script->duration() - 1e-4f) {
                 script_time = 0.0f;
             }
@@ -856,16 +963,16 @@ int main(int argc, char** argv) {
             cam_changed = true;
         }
 
-        if (input.key_pressed(Key::Space)) {
+        if (!cmd_open && input.key_pressed(Key::Space)) {
             inspect_screen_pixel(static_cast<float>(input.fb_width) * 0.5f,
                                  static_cast<float>(input.fb_height) * 0.5f);
         }
 
-        if (input.key_pressed(Key::C)) {
+        if (!cmd_open && input.key_pressed(Key::C)) {
             export_camera_json();
         }
 
-        if (input.key_pressed(Key::R)) {
+        if (!cmd_open && input.key_pressed(Key::R)) {
             if (drive_mode) {
                 start_or_reset_drive();
                 cam_changed = true;
@@ -1040,7 +1147,7 @@ int main(int argc, char** argv) {
                       "Ray Tracer v%.*s",
                       static_cast<int>(kVersionString.size()), kVersionString.data());
         const bool show_export_msg = !last_export_msg.empty() && (now - last_export_time) < 4.0;
-        const float panel_h = (camera_script.has_value() ? 1010.0f : 866.0f)
+        const float panel_h = (camera_script.has_value() ? 1038.0f : 894.0f)
                             + (show_export_msg ? 20.0f : 0.0f)
                             + (drive_mode ? 28.0f : 0.0f);
         ui_begin_panel(ui, panel_title.data(), 16.0f, 16.0f, 320.0f, panel_h);
@@ -1189,6 +1296,10 @@ int main(int argc, char** argv) {
             pending_budget_rebuild = false;
             last_cam_move_time = -1.0;
             reset_all_accum();
+        }
+        if (ui_button(ui, "Cmd / Jump (G)")) {
+            cmd_open = !cmd_open;
+            if (cmd_open) { cmd_buf.clear(); cmd_hist_idx = -1; }
         }
         if (ui_button(ui, "Export Cam JSON (C)")) {
             export_camera_json();
@@ -1378,6 +1489,26 @@ int main(int argc, char** argv) {
                     .hovered_nid = hovered_nid,
                     .hovered_place_id = hovered_place_id,
                 });
+            }
+        }
+        if (cmd_open || (!cmd_status.empty() && now < cmd_status_until)) {
+            const float bw = std::min(760.0f, static_cast<float>(input.fb_width) - 380.0f);
+            const float bx = std::max(352.0f, (static_cast<float>(input.fb_width) - bw) * 0.5f);
+            const float by = 18.0f;
+            if (cmd_open) {
+                ui_draw_rect(ui, bx, by, bw, 58.0f, 0.04f, 0.06f, 0.11f, 0.92f);
+                ui_draw_rect(ui, bx, by, bw, 2.0f, 0.22f, 0.74f, 0.97f, 0.90f);
+                const bool blink = (static_cast<int>(now * 2.0) & 1) == 0;
+                const std::string line = std::string("> ") + cmd_buf + (blink ? "_" : "");
+                const std::string_view shown = (line.size() > 78u) ? std::string_view(line).substr(line.size() - 78u) : std::string_view(line);
+                ui_draw_text(ui, shown, bx + 12.0f, by + 11.0f, 1.45f, 0.94f, 0.97f, 1.0f);
+                ui_draw_text(ui, "Cmds: --cam ... | tp x [y] z | gps lat lon | fov | sky | exp | help (Esc closes)",
+                             bx + 12.0f, by + 35.0f, 1.15f, 0.62f, 0.72f, 0.84f);
+            }
+            if (!cmd_status.empty() && now < cmd_status_until) {
+                const float ty = cmd_open ? (by + 64.0f) : by;
+                ui_draw_rect(ui, bx, ty, bw, 28.0f, 0.05f, 0.10f, 0.15f, 0.88f);
+                ui_draw_text(ui, cmd_status, bx + 12.0f, ty + 7.0f, 1.25f, 0.55f, 0.92f, 0.72f);
             }
         }
         ui_end(ui, *gfx, input.fb_width, input.fb_height);

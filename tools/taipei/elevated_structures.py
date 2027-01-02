@@ -580,6 +580,11 @@ def build_elevated_structures_scene(
         stats["floodwall_sweeps"] += 1
 
     # 5. Raised Boulevard Medians on surface dual-carriageway arterials (outside upgraded intersections)
+    bus_grid: dict[tuple[int, int], list[tuple[float, float]]] = {}
+    if bus_island_zones:
+        for bx_z, bz_z in bus_island_zones:
+            key = (int(math.floor(bx_z / ap_cell)), int(math.floor(bz_z / ap_cell)))
+            bus_grid.setdefault(key, []).append((bx_z, bz_z))
     med_eps = 0.015 if profile == "full" else 0.025
     med_seg = 0.70 if profile == "full" else 1.00
     for rw in roads:
@@ -609,10 +614,17 @@ def build_elevated_structures_scene(
                         rc = ap.apron_r + 0.09
                         if ap.cx + rc >= mnx and ap.cx - rc <= mxx and ap.cz + rc >= mnz and ap.cz - rc <= mxz:
                             circles.append((ap.cx, ap.cz, rc))
-            if bus_island_zones:
-                for bx_z, bz_z in bus_island_zones:
-                    if mnx <= bx_z <= mxx and mnz <= bz_z <= mxz:
-                        circles.append((bx_z, bz_z, 0.11))
+            if bus_grid:
+                seen_bus: set[tuple[float, float]] = set()
+                for gx in range(int(math.floor(mnx / ap_cell)), int(math.floor(mxx / ap_cell)) + 1):
+                    for gz in range(int(math.floor(mnz / ap_cell)), int(math.floor(mxz / ap_cell)) + 1):
+                        for bpt in bus_grid.get((gx, gz), ()):
+                            if bpt in seen_bus:
+                                continue
+                            seen_bus.add(bpt)
+                            bx_z, bz_z = bpt
+                            if mnx <= bx_z <= mxx and mnz <= bz_z <= mxz:
+                                circles.append((bx_z, bz_z, 0.11))
             for t0, t1 in _clip_segment_outside_circles(ax, az, bx, bz, circles):
                 p0 = (ax + (bx - ax) * t0, az + (bz - az) * t0)
                 p1 = (ax + (bx - ax) * t1, az + (bz - az) * t1)

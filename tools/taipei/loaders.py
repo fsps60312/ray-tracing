@@ -21,6 +21,7 @@ from .coords import (
     world_xz_to_twd97,
     world_xz_to_wgs84,
 )
+from .geometry import point_in_poly_2d
 
 # Major river centerlines (world XZ) used to keep channels cleanly recessed below SRTM surface noise.
 MAJOR_RIVER_CHANNELS: tuple[tuple[list[tuple[float, float]], float], ...] = (
@@ -268,21 +269,6 @@ def _assemble_relation_outer_inner(
             s += ax * bz - bx * az
         return 0.5 * s
 
-    def _pt_in_poly(p: tuple[float, float], poly: list[tuple[float, float]]) -> bool:
-        px, pz = p
-        ins = False
-        n = len(poly)
-        j = n - 1
-        for i in range(n):
-            ax, az = poly[i]
-            bx, bz = poly[j]
-            if (az > pz) != (bz > pz):
-                denom = bz - az
-                if abs(denom) > 1e-12 and px < (bx - ax) * (pz - az) / denom + ax:
-                    ins = not ins
-            j = i
-        return ins
-
     valid_holes: list[list[tuple[float, float]]] = []
     for hr in inners_raw:
         if len(hr) > 3 and abs(hr[0][0] - hr[-1][0]) < 1e-4 and abs(hr[0][1] - hr[-1][1]) < 1e-4:
@@ -296,7 +282,7 @@ def _assemble_relation_outer_inner(
             hr = list(reversed(hr))  # CW in +Y-up XZ => inward courtyard normals
         cx = sum(p[0] for p in hr) / len(hr)
         cz = sum(p[1] for p in hr) / len(hr)
-        if _pt_in_poly((cx, cz), outer):
+        if point_in_poly_2d(cx, cz, outer):
             valid_holes.append(hr)
     return outer, valid_holes
 

@@ -350,16 +350,16 @@
         navSearchInputEl.blur();
       } else if (e.key === "Enter") {
         const q = (navSearchInputEl.value || "").trim();
-        const isGoto = /^(?:--cam|\.?\/?build\/|\{|\?|#|https?:\/\/)/i.test(q) ||
+        const isGoto = /^(?:--cam|\.?\/?build\/|\{|\?|#|https?:\/\/|(?:tp|gps|fov|speed|bounces|sky|sun|sun_direct|exp|exposure|haze|scene)\s+)/i.test(q) ||
           /^[+-]?\d+(?:\.\d+)?(?:\s*,\s*[+-]?\d+(?:\.\d+)?){5,6}$/.test(q) ||
-          /^(?:taipei_|verify_|showcase$|crystal_shrine$|cornell_orbs$)/i.test(q);
-        if (isGoto && typeof rtGotoCamera === "function") {
+          /^(?:taipei_|verify_|showcase$|crystal_shrine$|cornell_orbs$|copy$|help$|reset$|drive$|overlay$)/i.test(q);
+        if (isGoto && typeof rtRunCommand === "function") {
           e.preventDefault();
           navSearchListEl.style.display = "none";
-          rtGotoCamera(q).then(() => {
-            if (typeof showToast === "function") showToast(`Jumped: ${q.slice(0, 42)}`);
+          rtRunCommand(q).then((msg) => {
+            if (typeof showToast === "function") showToast(msg || `OK: ${q.slice(0, 42)}`);
           }).catch((err) => {
-            if (typeof showToast === "function") showToast(`Go To error: ${err.message || err}`);
+            if (typeof showToast === "function") showToast(`Cmd error: ${err.message || err}`);
           });
         }
       }
