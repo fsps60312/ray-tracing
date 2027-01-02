@@ -829,7 +829,10 @@ void gfx_blit_sparse_tonemapped(GfxContext& ctx,
                                 const GpuTexture* const decal_tex[3],
                                 const Vec4 decal_rect[3],
                                 const GpuCamera* cam,
-                                bool decal_enabled) {
+                                bool decal_enabled,
+                                const Vec4* hover_bld_box,
+                                const Vec4* hover_bld_rot,
+                                bool hover_bld_enabled) {
     if (!present_prog || !sparse_ssbo || src_w <= 0 || src_h <= 0 ||
         fb_width <= 0 || fb_height <= 0) {
         return;
@@ -863,6 +866,15 @@ void gfx_blit_sparse_tonemapped(GfxContext& ctx,
 
     const bool use_decals = decal_enabled && depth_tex && *depth_tex && cam != nullptr;
     rt_gl::glUniform1i(rt_gl::glGetUniformLocation(pid, "u_decal_enabled"), use_decals ? 1 : 0);
+    const bool use_hb = hover_bld_enabled && hover_bld_box != nullptr && hover_bld_rot != nullptr &&
+                          depth_tex && *depth_tex && cam != nullptr;
+    rt_gl::glUniform1i(rt_gl::glGetUniformLocation(pid, "u_hover_bld_enabled"), use_hb ? 1 : 0);
+    if (use_hb) {
+        rt_gl::glUniform4f(rt_gl::glGetUniformLocation(pid, "u_hover_bld_box"),
+                           hover_bld_box->x, hover_bld_box->y, hover_bld_box->z, hover_bld_box->w);
+        rt_gl::glUniform4f(rt_gl::glGetUniformLocation(pid, "u_hover_bld_rot"),
+                           hover_bld_rot->x, hover_bld_rot->y, hover_bld_rot->z, hover_bld_rot->w);
+    }
     if (cam != nullptr) {
         rt_gl::glUniform4f(rt_gl::glGetUniformLocation(pid, "u_cam_origin_fov"),
                            cam->origin_fov.x, cam->origin_fov.y, cam->origin_fov.z, cam->origin_fov.w);

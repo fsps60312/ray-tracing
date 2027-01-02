@@ -67,6 +67,9 @@ struct GpuTracer::Impl {
     int decal_tex_h[Scene::kDetailRingCount]{0, 0, 0};
     Vec4 decal_rect[Scene::kDetailRingCount]{};
     bool decals_enabled = false;
+    Vec4 hover_bld_box{0.0f, 0.0f, 0.0f, 0.0f};
+    Vec4 hover_bld_rot{1.0f, 0.0f, 0.010f, 0.0f};
+    bool hover_bld_enabled = false;
     GpuTexture accum_tex;
     GpuTexture nav_tex;
     std::vector<PyrLevel> pyr;
@@ -295,6 +298,9 @@ struct GpuTracer::Impl {
         }
         // Sync deferred world-space surface decals WITHOUT resetting accumulation!
         decals_enabled = scene.decals_enabled;
+        hover_bld_box = scene.hover_bld_box;
+        hover_bld_rot = scene.hover_bld_rot;
+        hover_bld_enabled = scene.hover_bld_enabled;
         for (int r = 0; r < Scene::kDetailRingCount; ++r) {
             auto& dr = scene.decal_rings[static_cast<size_t>(r)];
             if (dr.world_rect.z > dr.world_rect.x && dr.world_rect.w > dr.world_rect.y) {
@@ -750,7 +756,10 @@ void GpuTracer::present_sparse(GfxContext& gfx, int fb_width, int fb_height, flo
                                dtex,
                                impl_->decal_rect,
                                impl_->has_prev_cam ? &impl_->prev_cam : nullptr,
-                               impl_->decals_enabled);
+                               impl_->decals_enabled,
+                               &impl_->hover_bld_box,
+                               &impl_->hover_bld_rot,
+                               impl_->hover_bld_enabled);
 }
 
 const GpuTexture& GpuTracer::texture() const noexcept {

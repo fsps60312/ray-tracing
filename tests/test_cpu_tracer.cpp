@@ -1237,10 +1237,33 @@ int main() {
             require(places.center_of(hits[0], cx, cz, cr) && cr > 0.0f, "PlaceIndex center_of valid");
             const uint32_t picked = places.pick_at_world_xz(cx, cz, 0.25f);
             require(picked != UINT32_MAX, "PlaceIndex pick_at_world_xz hits searched record");
-            std::printf("[test] PlaceIndex RTPL OK (count=%zu sample='%.*s' store='%.*s')\n",
+            // Verify Taipei 101 hero landmark lookup & resolve_hover_building_obb() (AABB fallback + blueprint OBB)
+            std::vector<uint32_t> lm_hits;
+            require(places.search("Taipei 101", lm_hits, 4u) > 0u,
+                    "PlaceIndex search finds Taipei 101 hero landmark");
+            float obb6[6]{};
+            require(rt::resolve_hover_building_obb(nullptr, places, lm_hits[0], cx, cz, obb6) &&
+                        obb6[2] > 0.0f && obb6[3] > 0.0f &&
+                        std::fabs(std::hypot(obb6[4], obb6[5]) - 1.0f) < 1e-4f,
+                    "resolve_hover_building_obb AABB fallback valid");
+            rt::Scene mock_sc;
+            mock_sc.blueprint = std::make_shared<rt::SceneBlueprint>();
+            rt::ProcBuildingDesc mb{};
+            mb.poly_xz = {{cx - 0.10f, cz - 0.15f}, {cx + 0.10f, cz - 0.15f},
+                          {cx + 0.10f, cz + 0.15f}, {cx - 0.10f, cz + 0.15f}};
+            rt::compute_building_obb_and_center(mb);
+            mock_sc.blueprint->buildings.push_back(mb);
+            float bp_obb6[6]{};
+            require(rt::resolve_hover_building_obb(&mock_sc, places, picked, cx, cz, bp_obb6) &&
+                        std::min(bp_obb6[2], bp_obb6[3]) >= 0.08f &&
+                        std::max(bp_obb6[2], bp_obb6[3]) >= 0.12f &&
+                        std::fabs(std::hypot(bp_obb6[4], bp_obb6[5]) - 1.0f) < 1e-4f,
+                    "resolve_hover_building_obb blueprint OBB path valid");
+            std::printf("[test] PlaceIndex RTPL OK (count=%zu sample='%.*s' store='%.*s' lm='%.*s')\n",
                         places.count(),
                         static_cast<int>(places.addr_of(hits[0]).size()), places.addr_of(hits[0]).data(),
-                        static_cast<int>(places.store_of(hits[0]).size()), places.store_of(hits[0]).data());
+                        static_cast<int>(places.store_of(hits[0]).size()), places.store_of(hits[0]).data(),
+                        static_cast<int>(places.store_of(lm_hits[0]).size()), places.store_of(lm_hits[0]).data());
         } else {
             std::printf("[test] PlaceIndex skipped (taipei_places.bin not present)\n");
         }

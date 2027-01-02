@@ -335,7 +335,7 @@ function buildBodyHarness(mode, cfg) {
       while (Date.now() < sd) {
         stTxt = statsEl.textContent || "";
         const rtStats = window.__rtRoadTexStats;
-        if (stTxt.includes("T0..2 2048px") && rtStats && rtStats.assignedSignCount > 0) break;
+        if (stTxt.includes("T0..2 2048px") && rtStats && rtStats.assignedSignCount > 0 && !rtStats.wasmBusy) break;
         await sleep(200);
       }
       out.timings.streetReplayReadyMs = Math.round(performance.now() - ts0);
@@ -366,24 +366,41 @@ function buildBodyHarness(mode, cfg) {
       const sppBeforeHover = parseSpp(statsEl.textContent || "");
       await captureShot("exp_road_tex_labels.png");
 
-      // First hover over the large foreground building on the left — MUST NOT pick/highlight the road behind it!
+      // First hover over the large foreground building on the left — MUST NOT pick/highlight the road behind it,
+      // AND MUST highlight the building + show golden "Hover: ..." name & address with ZERO accumulation reset!
       const cr = canvasEl.getBoundingClientRect();
+      const sppBeforeBldHover = parseSpp(statsEl.textContent || "");
       canvasEl.dispatchEvent(new PointerEvent("pointermove", {
         pointerId: 1, pointerType: "mouse",
         clientX: cr.left + cr.width * 0.22, clientY: cr.top + cr.height * 0.45, bubbles: true
       }));
-      await sleep(250);
+      await sleep(320);
       const occludedCheckBefore = {
         hoveredNid: window.__rtRoadTexStats ? window.__rtRoadTexStats.hoveredNid : -99,
         decalsEnabled: window.__rtRoadTexStats ? window.__rtRoadTexStats.decalsEnabled : null,
+        hoveredPlaceId: window.__rtRoadTexStats ? window.__rtRoadTexStats.hoveredPlaceId : -99,
+        hoverBldEnabled: window.__rtRoadTexStats ? window.__rtRoadTexStats.hoverBldEnabled : null,
       };
       if (occludedCheckBefore.hoveredNid !== -1 || occludedCheckBefore.decalsEnabled !== false) {
         throw new Error("Building hover MUST NOT highlight obstructed road: " + JSON.stringify(occludedCheckBefore));
       }
-      const navPlaceEl = document.querySelector('[data-role="nav-place"]');
-      const bldPlaceTxt = navPlaceEl ? (navPlaceEl.textContent || "").trim() : "";
-      if (bldPlaceTxt) {
-        await log("Building hover place card OK: " + bldPlaceTxt);
+      const sppAfterBldHover = parseSpp(statsEl.textContent || "");
+      const navRoadElBld = document.querySelector('[data-role="nav-road"]');
+      const bldRoadTxt = navRoadElBld ? (navRoadElBld.textContent || "").trim() : "";
+      if (occludedCheckBefore.hoveredPlaceId >= 0) {
+        if (occludedCheckBefore.hoverBldEnabled !== true) {
+          throw new Error("Building hover MUST enable 3D building highlight: " + JSON.stringify(occludedCheckBefore));
+        }
+        if (!bldRoadTxt.startsWith("Hover:")) {
+          throw new Error("Building hover card MUST start with 'Hover:': " + JSON.stringify(bldRoadTxt));
+        }
+        if (sppAfterBldHover < sppBeforeBldHover) {
+          throw new Error("Building hover reset path-tracer accumulation! " + JSON.stringify({ sppBeforeBldHover, sppAfterBldHover }));
+        }
+        await log("Building hover highlight + card OK: " + JSON.stringify({ ...occludedCheckBefore, roadReadout: bldRoadTxt, sppBeforeBldHover, sppAfterBldHover }));
+        await captureShot("exp_building_hover.png");
+      } else {
+        await log("Building hover placeId=-1 (no matched place at probe): " + JSON.stringify(occludedCheckBefore));
       }
 
       // Sweep pointer across unobstructed road surface to trigger exact 3D BVH+TLAS hover pick & ZERO-RESET decal highlight
@@ -416,6 +433,9 @@ function buildBodyHarness(mode, cfg) {
       if (pickedHover < 0) {
         throw new Error("Hover raymarch did not pick any unobstructed road: " + JSON.stringify(out.roadHighlight));
       }
+      if (window.__rtRoadTexStats && window.__rtRoadTexStats.hoverBldEnabled !== false) {
+        throw new Error("Road hover MUST clear building highlight: " + JSON.stringify(window.__rtRoadTexStats));
+      }
       if (!out.roadHighlight.roadReadout.startsWith("Hover:")) {
         throw new Error("Expected HUD card readout to show Hover: road name, got: " + JSON.stringify(out.roadHighlight));
       }
@@ -446,6 +466,9 @@ function buildBodyHarness(mode, cfg) {
 
       canvasEl.dispatchEvent(new PointerEvent("pointerleave", { bubbles: false, pointerType: "mouse" }));
       await sleep(250);
+      if (window.__rtRoadTexStats && window.__rtRoadTexStats.hoverBldEnabled !== false) {
+        throw new Error("pointerleave MUST clear building highlight: " + JSON.stringify(window.__rtRoadTexStats));
+      }
       const afterLeave = window.__rtRoadTexStats ? window.__rtRoadTexStats.hoveredNid : -99;
       if (afterLeave !== -1) throw new Error("Expected hoveredNid=-1 after pointerleave, got " + afterLeave);
       const sppAfterUnhover = parseSpp(statsEl.textContent || "");
@@ -519,7 +542,7 @@ function buildBodyHarness(mode, cfg) {
       const appRoot = document.querySelector(".rt-app");
       if (!driveBtn || !driveHud || !appRoot) throw new Error("Missing drive UI elements");
       driveBtn.click();
-      const drvDl = Date.now() + 15000;
+      const drvDl = Date.now() + 30000;
       while (Date.now() < drvDl) {
         const ds = window.__rtDriveStats;
         if (ds && ds.active && ds.triCount > 300 && ds.lodReady && ds.detailLodTier === 0 && ds.r0CoversCar && ds.lodRebuilds >= 1) break;

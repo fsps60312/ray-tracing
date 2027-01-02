@@ -148,6 +148,9 @@
       } else {
         statsEl.textContent = `SPP: ${state.frame}${nav ? " (nav)" : ""} | FPS: ${fps.toFixed(1)} | ${state.triCount} tri${gndTag}`;
       }
+      if (typeof window !== "undefined" && window.__rtRoadTexStats) {
+        window.__rtRoadTexStats.wasmBusy = isWasmLodBusy() || isWasmGroundBusy();
+      }
       requestAnimationFrame(tick);
     };
     requestAnimationFrame(tick);

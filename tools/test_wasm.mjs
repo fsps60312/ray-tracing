@@ -273,8 +273,19 @@ async function main() {
     assert(ex.rt_nav_place_center(firstPid, cp) === 1, "rt_nav_place_center failed");
     const cv = new Float32Array(ex.memory.buffer, cp, 3);
     const pickPid = ex.rt_nav_pick_place_xz(cv[0], cv[1], 0.25);
+    const hitX = cv[0], hitZ = cv[1];
     ex.rt_free(cp);
     assert(pickPid >= 0, `Expected rt_nav_pick_place_xz hit, got ${pickPid}`);
+    if (typeof ex.rt_nav_place_obb === "function") {
+      const op = ex.rt_alloc(24);
+      const okObb = ex.rt_nav_place_obb(0, pickPid >>> 0, hitX, hitZ, op);
+      const ov = new Float32Array(ex.memory.buffer, op, 6);
+      const hx = ov[2], hz = ov[3], ca = ov[4], sa = ov[5];
+      ex.rt_free(op);
+      assert(okObb === 1, `Expected rt_nav_place_obb == 1, got ${okObb}`);
+      assert(hx > 0 && hz > 0, `Expected positive OBB half-extents, got ${hx}, ${hz}`);
+      assert(Math.abs(Math.hypot(ca, sa) - 1.0) < 1e-4, `Expected unit rotation, got ${ca}, ${sa}`);
+    }
     report.places = { loadMs: Number(pLoadMs.toFixed(1)), count: pCount, sampleAddr: aName, sampleStore: sName };
   }
 

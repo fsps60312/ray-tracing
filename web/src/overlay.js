@@ -40,6 +40,8 @@
       hoveredNid: -1,
       lastPickMs: 0,
       decalsEnabled: false,
+      hoveredPlaceId: -1,
+      hoverBldEnabled: false,
       assignedSignCount: 0,
       signSlotsUsed: 0
     };
@@ -353,10 +355,17 @@
   function rtClearHoveredRoad() {
     rtPickSeq++;
     rtPendingPickClient = null;
-    if (rtHoveredRoadNid !== -1 || rtHoveredPlaceId !== -1) {
+    if (rtHoveredRoadNid !== -1 || rtHoveredPlaceId !== -1 || state.hoverBldEnabled) {
       rtHoveredRoadNid = -1;
       rtHoveredPlaceId = -1;
-      if (typeof window !== "undefined" && window.__rtRoadTexStats) window.__rtRoadTexStats.hoveredNid = -1;
+      state.hoverBldEnabled = false;
+      state.hoverBldBox = [0, 0, 0, 0];
+      state.hoverBldRot = [1, 0, 0.010, 0];
+      if (typeof window !== "undefined" && window.__rtRoadTexStats) {
+        window.__rtRoadTexStats.hoveredNid = -1;
+        window.__rtRoadTexStats.hoveredPlaceId = -1;
+        window.__rtRoadTexStats.hoverBldEnabled = false;
+      }
       rtSyncRoadTextureOverlay(true, true);
     }
   }
@@ -509,11 +518,26 @@
           ? rtWasmExports.rt_nav_pick_road_xz(res.x, res.z, res.t)
           : -1;
         const pid = (res && res.hit && !res.isGround && rtPlacesLoadState === "ready" && rtWasmExports.rt_nav_pick_place_xz)
-          ? rtWasmExports.rt_nav_pick_place_xz(res.x, res.z, 0.16)
+          ? rtWasmExports.rt_nav_pick_place_xz(res.x, res.z, 0.06)
           : -1;
+        if (pid >= 0 && rtWasmExports.rt_nav_place_obb) {
+          const out6Ptr = rtNavPosePtr; // reuse scratch buffer (96 bytes >= 24 bytes)
+          const ok = rtWasmExports.rt_nav_place_obb(state.wasmHandle | 0, pid >>> 0, res.x, res.z, out6Ptr);
+          if (ok) {
+            const obb = new Float32Array(rtWasmExports.memory.buffer, out6Ptr, 6);
+            state.hoverBldBox = [obb[0], obb[1], obb[2], obb[3]];
+            state.hoverBldRot = [obb[4], obb[5], 0.010, 0];
+            state.hoverBldEnabled = true;
+          } else {
+            state.hoverBldEnabled = false;
+          }
+        } else {
+          state.hoverBldEnabled = false;
+        }
         if (typeof window !== "undefined" && window.__rtRoadTexStats) {
           window.__rtRoadTexStats.lastPickMs = Number((performance.now() - t0).toFixed(2));
           window.__rtRoadTexStats.hoveredPlaceId = pid;
+          window.__rtRoadTexStats.hoverBldEnabled = !!state.hoverBldEnabled;
         }
         const changed = (nid !== rtHoveredRoadNid) || (pid !== rtHoveredPlaceId);
         if (changed) {
@@ -679,7 +703,24 @@
         navPosEl.textContent = `${lat.toFixed(5)}\u00b0N, ${lon.toFixed(5)}\u00b0E \u00b7 Alt ${Math.round(altM)}m (${eyeX.toFixed(1)}, ${eyeY.toFixed(2)}, ${eyeZ.toFixed(1)})`;
       }
       if (navRoadEl) {
-        if (rtHoveredRoadNid >= 0) {
+        if (rtHoveredPlaceId >= 0 && rtPlacesLoadState === "ready") {
+          const [pAddr, pStore] = rtReadPlace(rtHoveredPlaceId);
+          navRoadEl.style.color = "#fde047";
+          if (pStore && pAddr) {
+            navRoadEl.textContent = `Hover: ${pStore}`;
+            const sub = document.createElement("span");
+            sub.className = "rt-nav-road-en";
+            sub.style.color = "#fef08a";
+            sub.textContent = `\u{1F4CD} ${pAddr}`;
+            navRoadEl.appendChild(sub);
+          } else if (pAddr) {
+            navRoadEl.textContent = `Hover: ${pAddr}`;
+          } else if (pStore) {
+            navRoadEl.textContent = `Hover: ${pStore}`;
+          } else {
+            navRoadEl.textContent = "Hover: Building";
+          }
+        } else if (rtHoveredRoadNid >= 0) {
           const [hz, he] = rtReadNavName(rtHoveredRoadNid);
           navRoadEl.style.color = "#fde047";
           navRoadEl.textContent = `Hover: ${hz || he}`;
@@ -708,13 +749,15 @@
         }
       }
       if (rtPlacesLoadState === "ready" && ex.rt_nav_pick_place_xz) {
-        let pid = rtHoveredPlaceId;
-        let isHov = pid >= 0;
-        if (pid < 0 && altM < 90.0) {
-          pid = ex.rt_nav_pick_place_xz(eyeX, eyeZ, 0.35);
-          isHov = false;
+        if (rtHoveredPlaceId >= 0) {
+          rtRenderPlaceEl(-1, false);
+        } else {
+          let pid = -1;
+          if (altM < 90.0) {
+            pid = ex.rt_nav_pick_place_xz(eyeX, eyeZ, 0.35);
+          }
+          rtRenderPlaceEl(pid, false);
         }
-        rtRenderPlaceEl(pid, isHov);
         if (navSearchWrapEl) navSearchWrapEl.style.display = "";
       } else {
         rtRenderPlaceEl(-1, false);

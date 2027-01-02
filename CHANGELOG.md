@@ -7,6 +7,19 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.40.1] - 2027-01-02
+
+### Added
+- **Zero-accumulation-reset 3D building hover highlight & unified golden hover card (`src/ui/nav_overlay.{h,cpp}`, `src/wasm/wasm_api.cpp`, `src/scene/scene.h`, `src/tracer/shader_sources.h`, `src/gfx/gfx.{h}`, `src/gfx/gfx_gl.cpp`, `src/tracer/gpu_tracer.cpp`, `src/main.cpp`, `web/src/*`):**
+  - Added shared C++23 & Wasm SSOT `resolve_hover_building_obb()` (`rt_nav_place_obb`) resolving oriented building footprints (`obb_xz`) from `SceneBlueprint` with `PlaceEntry` AABB fallback.
+  - Added 3D-occlusion-aware display-shader building highlight (warm translucent golden interior wash + crisp 2 px bright-gold silhouette rim, skipping sky & `(db & 1u)` ground/road pixels) in both OpenGL and WebGPU (`DU` uniform extended `144 → 176 B`) with **zero path-tracer accumulation reset**.
+  - Unified Web & C++ desktop hover cards to display golden **`Hover: <name>`** + **`📍 <address>`** on building hover (matching road hover), hiding the duplicate passive `nav-place` line while actively hovering, and tightened building pick snap (`0.16 → 0.06`).
+- **Enriched `assets/taipei/taipei_places.bin` (`tools/taipei/addresses.py` — now `1.94 MB`, `72,663` records):**
+  - Joined **`7,798`** real OSM building names (prepended ahead of ground-floor chain stores, preserving `name:en` for ASCII desktop HUD) and all **`21`** Taipei hero landmarks (Taipei 101, Taipei Dome, Taipei Main Station, CKS Memorial Hall, Presidential Office, Grand Hotel, Longshan Temple, etc.).
+
+### Fixed
+- **Deterministic `bench_web.mjs` readiness checks (`web/src/boot.js`, `tools/bench_web.mjs`):** Exposed `window.__rtRoadTexStats.wasmBusy`, waited for idle Wasm LOD/ground refinement before zero-reset hover assertions, raised Drive Mode initial LOD wait (`15 s → 30 s`), and added `exp_building_hover.png` capture + `hoverBldEnabled` assertions.
+
 ## [0.40.0] - 2027-01-02
 
 ### Added

@@ -1,6 +1,7 @@
 #include "ui/nav_overlay.h"
 #include "io/deflate.h"
 #include "io/ground_gen.h"
+#include "io/proc_mesh.h"
 #ifndef __wasm__
 #include "ui/font8x8.h"
 #endif
@@ -1872,6 +1873,99 @@ size_t PlaceIndex::search(std::string_view query, std::vector<uint32_t>& out_ids
     return out_ids.size();
 }
 
+namespace {
+
+[[nodiscard]] bool point_in_poly_xz(float px, float pz, const std::vector<Vec2>& poly) noexcept {
+    const size_t n = poly.size();
+    if (n < 3u) return false;
+    bool inside = false;
+    size_t j = n - 1u;
+    for (size_t i = 0u; i < n; ++i) {
+        const float xi = poly[i].x, zi = poly[i].y;
+        const float xj = poly[j].x, zj = poly[j].y;
+        if ((zi > pz) != (zj > pz)) {
+            const float dz = zj - zi;
+            if (std::fabs(dz) > 1e-12f && px < xi + (xj - xi) * ((pz - zi) / dz)) {
+                inside = !inside;
+            }
+        }
+        j = i;
+    }
+    return inside;
+}
+
+} // namespace
+
+bool resolve_hover_building_obb(const Scene* scene,
+                                const PlaceIndex& places,
+                                uint32_t place_id,
+                                float hit_x,
+                                float hit_z,
+                                float out6[6]) noexcept {
+    if (!out6) return false;
+    const PlaceEntry* pe = places.entry(place_id);
+    if (!pe) return false;
+
+    const ProcBuildingDesc* best_bld = nullptr;
+    if (scene != nullptr && scene->blueprint != nullptr) {
+        float best_d2 = 0.06f * 0.06f;
+        const float pad = 0.12f;
+        const float bx0 = pe->x0 - pad, bx1 = pe->x1 + pad;
+        const float bz0 = pe->z0 - pad, bz1 = pe->z1 + pad;
+        for (const auto& b : scene->blueprint->buildings) {
+            if (b.poly_xz.size() < 3u) continue;
+            if (b.center_xz.x < bx0 - 1.5f || b.center_xz.x > bx1 + 1.5f ||
+                b.center_xz.y < bz0 - 1.5f || b.center_xz.y > bz1 + 1.5f) {
+                continue;
+            }
+            const float cdx = hit_x - b.center_xz.x;
+            const float cdz = hit_z - b.center_xz.y;
+            if (cdx * cdx + cdz * cdz > 2.25f) continue;
+            if (point_in_poly_xz(hit_x, hit_z, b.poly_xz)) {
+                best_bld = &b;
+                break;
+            }
+            const float d2 = cdx * cdx + cdz * cdz;
+            if (b.center_xz.x >= bx0 && b.center_xz.x <= bx1 &&
+                b.center_xz.y >= bz0 && b.center_xz.y <= bz1 && d2 < best_d2) {
+                best_d2 = d2;
+                best_bld = &b;
+            }
+        }
+    }
+
+    if (best_bld != nullptr) {
+        const Vec2& p0 = best_bld->obb_xz[0];
+        const Vec2& p1 = best_bld->obb_xz[1];
+        const Vec2& p3 = best_bld->obb_xz[3];
+        const float e0x = p1.x - p0.x, e0z = p1.y - p0.y;
+        const float e1x = p3.x - p0.x, e1z = p3.y - p0.y;
+        const float len0 = std::hypot(e0x, e0z);
+        const float len1 = std::hypot(e1x, e1z);
+        if (len0 > 1e-4f && len1 > 1e-4f) {
+            const float cx = 0.25f * (best_bld->obb_xz[0].x + best_bld->obb_xz[1].x +
+                                      best_bld->obb_xz[2].x + best_bld->obb_xz[3].x);
+            const float cz = 0.25f * (best_bld->obb_xz[0].y + best_bld->obb_xz[1].y +
+                                      best_bld->obb_xz[2].y + best_bld->obb_xz[3].y);
+            out6[0] = cx;
+            out6[1] = cz;
+            out6[2] = std::max(0.03f, 0.5f * len0);
+            out6[3] = std::max(0.03f, 0.5f * len1);
+            out6[4] = e0x / len0; // cos_a
+            out6[5] = e0z / len0; // sin_a
+            return true;
+        }
+    }
+
+    out6[0] = 0.5f * (pe->x0 + pe->x1);
+    out6[1] = 0.5f * (pe->z0 + pe->z1);
+    out6[2] = std::max(0.04f, 0.5f * (pe->x1 - pe->x0));
+    out6[3] = std::max(0.04f, 0.5f * (pe->z1 - pe->z0));
+    out6[4] = 1.0f;
+    out6[5] = 0.0f;
+    return true;
+}
+
 #if !defined(RT_NAV_NO_UI) && !defined(__wasm__)
 static void stamp_capsule_rgba(uint8_t* rgba, int w, int h,
                                float x0, float y0, float x1, float y1,
@@ -2046,8 +2140,22 @@ void draw_nav_overlay(UiContext& ui,
     ui_draw_text(ui, line2, tx, kCardY + 32.0f, 1.22f, 0.82f, 0.86f, 0.92f);
 
     std::string line3;
+    std::string line4_text;
     bool is_hov_line = false;
-    if (is_taipei && roads != nullptr && roads->loaded()) {
+    bool is_hov_place = false;
+    if (is_taipei && hovered_place_id != UINT32_MAX && places != nullptr &&
+        places->loaded() && !places->ascii_of(hovered_place_id).empty()) {
+        is_hov_line = true;
+        is_hov_place = true;
+        const std::string_view asc = places->ascii_of(hovered_place_id);
+        const size_t sep = asc.find(" | ");
+        if (sep != std::string_view::npos) {
+            line3 = truncate_ascii("Hover: " + std::string(asc.substr(0u, sep)), 38u);
+            line4_text = truncate_ascii(asc.substr(sep + 3u), 38u);
+        } else {
+            line3 = truncate_ascii("Hover: " + std::string(asc), 38u);
+        }
+    } else if (is_taipei && roads != nullptr && roads->loaded()) {
         const auto& names = roads->names();
         if (hovered_nid != UINT32_MAX && hovered_nid < names.size()) {
             is_hov_line = true;
@@ -2081,7 +2189,9 @@ void draw_nav_overlay(UiContext& ui,
     }
     ui_draw_text(ui, line3, tx, kCardY + 52.0f, 1.20f,
                  is_hov_line ? 0.99f : 0.49f, is_hov_line ? 0.85f : 0.82f, is_hov_line ? 0.35f : 0.99f);
-    if (show_place_line) {
+    if (is_hov_place && !line4_text.empty()) {
+        ui_draw_text(ui, line4_text, tx, kCardY + 72.0f, 1.15f, 0.99f, 0.94f, 0.62f);
+    } else if (!is_hov_place && show_place_line) {
         const std::string line4 = truncate_ascii(places->ascii_of(show_pid), 38u);
         ui_draw_text(ui, line4, tx, kCardY + 72.0f, 1.15f, 0.52f, 0.94f, 0.68f);
     }

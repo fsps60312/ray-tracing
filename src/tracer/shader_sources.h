@@ -1429,12 +1429,44 @@ void main() {
                     "uniform vec4 u_cam_right;\n"
                     "uniform vec4 u_cam_up;\n"
                     "uniform int u_decal_enabled;\n"
+                    "uniform int u_hover_bld_enabled;\n"
+                    "uniform vec4 u_hover_bld_box;\n"
+                    "uniform vec4 u_hover_bld_rot;\n"
                     "uniform int u_width;\n"
                     "uniform int u_height;\n"
                     "uniform float u_exposure;\n"
                     "uniform int u_use_coarse;\n";
     s += kGlslAcesTonemap;
-    s += R"(void main() {
+    s += R"(bool in_hover_bld(ivec2 q) {
+    ivec2 cq = clamp(q, ivec2(0), ivec2(u_width - 1, u_height - 1));
+    uint db = texelFetch(u_depth, cq, 0).r;
+    if (db == 0x7F800000u) {
+        for (int dy = -1; dy <= 1; ++dy) {
+            int sy = clamp(cq.y + dy, 0, u_height - 1);
+            for (int dx = -1; dx <= 1; ++dx) {
+                int sx = clamp(cq.x + dx, 0, u_width - 1);
+                uint nb = texelFetch(u_depth, ivec2(sx, sy), 0).r;
+                if (nb < db) db = nb;
+            }
+        }
+    }
+    if (db == 0x7F800000u || (db & 1u) != 0u) return false;
+    float hit_t = uintBitsToFloat(db & 0xFFFFFFFEu);
+    vec2 uv_cam = (vec2(cq) + 0.5) / vec2(float(u_width), float(u_height));
+    vec2 ndc = uv_cam * 2.0 - 1.0;
+    float hh = tan(radians(u_cam_origin_fov.w) * 0.5);
+    float hw = hh * u_cam_forward_aspect.w;
+    vec3 rd = normalize(u_cam_forward_aspect.xyz +
+                        u_cam_right.xyz * (ndc.x * hw) +
+                        u_cam_up.xyz * (ndc.y * hh));
+    vec3 wp = u_cam_origin_fov.xyz + rd * hit_t;
+    vec2 d_xz = wp.xz - u_hover_bld_box.xy;
+    float lx = d_xz.x * u_hover_bld_rot.x + d_xz.y * u_hover_bld_rot.y;
+    float lz = -d_xz.x * u_hover_bld_rot.y + d_xz.y * u_hover_bld_rot.x;
+    float pad = u_hover_bld_rot.z;
+    return abs(lx) <= u_hover_bld_box.z + pad && abs(lz) <= u_hover_bld_box.w + pad;
+}
+void main() {
     ivec2 px = clamp(ivec2(v_uv * vec2(float(u_width), float(u_height))),
                      ivec2(0), ivec2(u_width - 1, u_height - 1));
     uvec4 cur = accum_px[px.y * u_width + px.x];
@@ -1545,6 +1577,17 @@ void main() {
                 float shade = clamp(0.48 + lum * 1.40, 0.48, 1.15);
                 srgb = srgb * (1.0 - clamp(dec.a, 0.0, 1.0)) + clamp(dec.rgb * shade, vec3(0.0), vec3(1.0));
             }
+        }
+    }
+    if (u_hover_bld_enabled != 0 && in_hover_bld(px)) {
+        bool is_edge = !in_hover_bld(px + ivec2(-2, 0)) ||
+                       !in_hover_bld(px + ivec2(2, 0)) ||
+                       !in_hover_bld(px + ivec2(0, -2)) ||
+                       !in_hover_bld(px + ivec2(0, 2));
+        vec3 tint = vec3(1.0, 0.84, 0.30);
+        srgb = clamp(mix(srgb, tint, 0.24) + tint * 0.06, vec3(0.0), vec3(1.0));
+        if (is_edge) {
+            srgb = mix(srgb, vec3(1.0, 0.94, 0.48), 0.82);
         }
     }
     frag_color = vec4(srgb, 1.0);

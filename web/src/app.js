@@ -87,6 +87,9 @@
     detailRings: createEmptyDetailRings(),
     decalRings: createEmptyDecalRings(),
     decalsEnabled: false,
+    hoverBldEnabled: false,
+    hoverBldBox: [0, 0, 0, 0],
+    hoverBldRot: [1, 0, 0.010, 0],
     signAtlasY0: -1,
     signMatBase: -1,
     signCantileverRoot: -1,
@@ -395,6 +398,9 @@
     })) : createEmptyDetailRings();
     state.decalRings = createEmptyDecalRings();
     state.decalsEnabled = false;
+    state.hoverBldEnabled = false;
+    state.hoverBldBox = [0, 0, 0, 0];
+    state.hoverBldRot = [1, 0, 0.010, 0];
     state.signAtlasY0 = (typeof sc.signAtlasY0 === "number") ? sc.signAtlasY0 : -1;
     state.signMatBase = (typeof sc.signMatBase === "number") ? sc.signMatBase : -1;
     state.signCantileverRoot = (typeof sc.signCantileverRoot === "number") ? sc.signCantileverRoot : -1;

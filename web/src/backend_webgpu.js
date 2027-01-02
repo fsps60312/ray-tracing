@@ -909,7 +909,8 @@ struct DU {
   w: u32, h: u32, exp: f32, use_coarse: u32,
   cam_o: vec4<f32>, cam_f: vec4<f32>, cam_r: vec4<f32>, cam_u: vec4<f32>,
   decal_r0: vec4<f32>, decal_r1: vec4<f32>, decal_r2: vec4<f32>,
-  decal_flags: vec4<u32>
+  decal_flags: vec4<u32>,
+  hover_bld_box: vec4<f32>, hover_bld_rot: vec4<f32>
 };
 @group(0) @binding(0) var<uniform> d : DU;
 @group(0) @binding(1) var<storage, read> accum_px : array<vec4<u32>>;
@@ -922,6 +923,37 @@ struct DU {
 @vertex fn vs(@builtin(vertex_index) vid: u32) -> @builtin(position) vec4<f32> {
   let pos = array<vec2<f32>, 3>(vec2<f32>(-1.0,-1.0), vec2<f32>(3.0,-1.0), vec2<f32>(-1.0,3.0));
   return vec4<f32>(pos[vid], 0.0, 1.0);
+}
+fn in_hover_bld(qx: i32, qy: i32) -> bool {
+  let iw = i32(d.w) - 1;
+  let ih = i32(d.h) - 1;
+  let cx = u32(clamp(qx, 0, iw));
+  let cy = u32(clamp(qy, 0, ih));
+  var db = depth_buf[cy * d.w + cx];
+  if (db == 0x7F800000u) {
+    let icx = i32(cx); let icy = i32(cy);
+    for (var dy = -1; dy <= 1; dy++) {
+      let sy = u32(clamp(icy + dy, 0, ih));
+      let row = sy * d.w;
+      for (var dx = -1; dx <= 1; dx++) {
+        let nb = depth_buf[row + u32(clamp(icx + dx, 0, iw))];
+        if (nb < db) { db = nb; }
+      }
+    }
+  }
+  if (db == 0x7F800000u || (db & 1u) != 0u) { return false; }
+  let hit_t = bitcast<f32>(db & 0xFFFFFFFEu);
+  let uv_cam = vec2<f32>((f32(cx) + 0.5) / f32(d.w), 1.0 - (f32(cy) + 0.5) / f32(d.h));
+  let ndc = uv_cam * 2.0 - 1.0;
+  let hh = tan(d.cam_o.w * (3.14159265359 / 360.0));
+  let hw = hh * d.cam_f.w;
+  let rd = normalize(d.cam_f.xyz + d.cam_r.xyz * (ndc.x * hw) + d.cam_u.xyz * (ndc.y * hh));
+  let wp = d.cam_o.xyz + rd * hit_t;
+  let d_xz = wp.xz - d.hover_bld_box.xy;
+  let lx = d_xz.x * d.hover_bld_rot.x + d_xz.y * d.hover_bld_rot.y;
+  let lz = -d_xz.x * d.hover_bld_rot.y + d_xz.y * d.hover_bld_rot.x;
+  let pad = d.hover_bld_rot.z;
+  return abs(lx) <= d.hover_bld_box.z + pad && abs(lz) <= d.hover_bld_box.w + pad;
 }
 @fragment fn fs(@builtin(position) p: vec4<f32>) -> @location(0) vec4<f32> {
   let px = min(u32(max(p.x, 0.0)), d.w - 1u);
@@ -1043,6 +1075,19 @@ struct DU {
       }
     }
   }
+  if (d.decal_flags.y != 0u) {
+    let ipx = i32(px);
+    let ipy = i32(py);
+    if (in_hover_bld(ipx, ipy)) {
+      let is_edge = !in_hover_bld(ipx - 2, ipy) || !in_hover_bld(ipx + 2, ipy) ||
+                    !in_hover_bld(ipx, ipy - 2) || !in_hover_bld(ipx, ipy + 2);
+      let tint = vec3<f32>(1.0, 0.84, 0.30);
+      srgb = clamp(mix(srgb, tint, 0.24) + tint * 0.06, vec3<f32>(0.0), vec3<f32>(1.0));
+      if (is_edge) {
+        srgb = mix(srgb, vec3<f32>(1.0, 0.94, 0.48), 0.82);
+      }
+    }
+  }
   return vec4<f32>(srgb, 1.0);
 }
 `;
@@ -1065,7 +1110,7 @@ struct DU {
     const uBuf = device.createBuffer({ size: 208, usage: GPUBufferUsage.UNIFORM | GPUBufferUsage.COPY_DST });
     const clearUBuf = device.createBuffer({ size: 16, usage: GPUBufferUsage.UNIFORM | GPUBufferUsage.COPY_DST });
     const reprojUBuf = device.createBuffer({ size: 144, usage: GPUBufferUsage.UNIFORM | GPUBufferUsage.COPY_DST });
-    const dBuf = device.createBuffer({ size: 144, usage: GPUBufferUsage.UNIFORM | GPUBufferUsage.COPY_DST });
+    const dBuf = device.createBuffer({ size: 176, usage: GPUBufferUsage.UNIFORM | GPUBufferUsage.COPY_DST });
 
     const accumBuf = [
       device.createBuffer({ size: totalPx * 16, usage: GPUBufferUsage.STORAGE }),
@@ -1394,7 +1439,7 @@ struct DU {
 
     const uF = new Float32Array(52), uU = new Uint32Array(uF.buffer);
     const reprojF = new Float32Array(36), reprojU = new Uint32Array(reprojF.buffer);
-    const dA = new ArrayBuffer(144), dU = new Uint32Array(dA), dF = new Float32Array(dA);
+    const dA = new ArrayBuffer(176), dU = new Uint32Array(dA), dF = new Float32Array(dA);
 
     // Adaptive 60 FPS state + ping-pong + GPU queue backpressure
     let curIdx = 0;
@@ -1571,7 +1616,13 @@ struct DU {
             dF[base + 0] = 0; dF[base + 1] = 0; dF[base + 2] = 0; dF[base + 3] = 0;
           }
         }
-        dU[32] = state.decalsEnabled ? 1 : 0; dU[33] = 0; dU[34] = 0; dU[35] = 0;
+        dU[32] = state.decalsEnabled ? 1 : 0;
+        dU[33] = state.hoverBldEnabled ? 1 : 0;
+        dU[34] = 0; dU[35] = 0;
+        const hb = state.hoverBldBox || [0, 0, 0, 0];
+        const hr = state.hoverBldRot || [1, 0, 0.010, 0];
+        dF[36] = hb[0]; dF[37] = hb[1]; dF[38] = hb[2]; dF[39] = hb[3];
+        dF[40] = hr[0]; dF[41] = hr[1]; dF[42] = hr[2]; dF[43] = hr[3];
         device.queue.writeBuffer(dBuf, 0, dA);
 
         const enc = device.createCommandEncoder();

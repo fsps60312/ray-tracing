@@ -1068,6 +1068,14 @@ int32_t rt_nav_place_center(uint32_t id, float* out3) {
     return 1;
 }
 
+RT_EXPORT(rt_nav_place_obb)
+int32_t rt_nav_place_obb(int32_t handle, uint32_t place_id, float hit_x, float hit_z, float* out6) {
+    if (!out6 || !g_nav_places.loaded()) return 0;
+    const WasmSceneSlot* slot = (handle > 0) ? get_scene_slot(handle) : nullptr;
+    const rt::Scene* sc = slot ? &slot->scene : nullptr;
+    return rt::resolve_hover_building_obb(sc, g_nav_places, place_id, hit_x, hit_z, out6) ? 1 : 0;
+}
+
 RT_EXPORT(rt_nav_search_places)
 uint32_t rt_nav_search_places(const uint8_t* ptr, uint32_t len, uint32_t max_results) {
     if (!ptr || len == 0u || !g_nav_places.loaded()) {

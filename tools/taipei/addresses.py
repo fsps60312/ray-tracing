@@ -363,6 +363,33 @@ def _clean_brand_ascii(s: str) -> str:
     return out
 
 
+# Exact hero landmarks excluded from OSM buildings in tools/taipei/landmarks.py
+HERO_LANDMARKS: tuple[tuple[str, float, float, float, str, str, str], ...] = (
+    # (zh_name, lat, lon, excl_r_world, zh_addr, en_name, en_addr)
+    ("台北101", 25.033964, 121.564468, 1.35, "信義區信義路五段7號", "Taipei 101", "Xinyi #7 Sec 5 Xinyi Rd"),
+    ("南山廣場", 25.034250, 121.567350, 0.85, "信義區松仁路100號", "Nan Shan Plaza", "Xinyi #100 Songren Rd"),
+    ("台北天空塔", 25.035900, 121.565300, 0.80, "信義區松智路/松壽路口", "Taipei Sky Tower", "Xinyi Songzhi/Songshou"),
+    ("富邦A25總部", 25.038750, 121.569400, 0.85, "信義區松高路77號", "Fubon A25", "Xinyi #77 Songgao Rd"),
+    ("國泰置地廣場", 25.039850, 121.566450, 0.78, "信義區忠孝東路五段68號", "Cathay Landmark", "Xinyi #68 Sec 5 Zhongxiao E Rd"),
+    ("新光人壽保險摩天大樓", 25.046170, 121.515290, 0.72, "中正區忠孝西路一段66號", "Shin Kong Life Tower", "Zhongzheng #66 Sec 1 Zhongxiao W Rd"),
+    ("臺北大巨蛋", 25.042200, 121.560000, 1.65, "信義區忠孝東路四段515號", "Taipei Dome", "Xinyi #515 Sec 4 Zhongxiao E Rd"),
+    ("國父紀念館", 25.040000, 121.560200, 0.72, "信義區仁愛路四段505號", "Sun Yat-sen Memorial Hall", "Xinyi #505 Sec 4 Ren'ai Rd"),
+    ("艋舺龍山寺", 25.037200, 121.499900, 0.50, "萬華區廣州街211號", "Longshan Temple", "Wanhua #211 Guangzhou St"),
+    ("國立中正紀念堂", 25.034810, 121.521520, 1.30, "中正區中山南路21號", "CKS Memorial Hall", "Zhongzheng #21 Zhongshan S Rd"),
+    ("國家音樂廳", 25.036990, 121.519260, 0.92, "中正區中山南路21-1號", "National Concert Hall", "Zhongzheng #21-1 Zhongshan S Rd"),
+    ("國家戲劇院", 25.035320, 121.518250, 0.92, "中正區中山南路21-1號", "National Theater", "Zhongzheng #21-1 Zhongshan S Rd"),
+    ("自由廣場牌樓", 25.036650, 121.517720, 0.65, "中正區中山南路21號", "Liberty Square Paifang", "Zhongzheng #21 Zhongshan S Rd"),
+    ("臺北府城北門 (承恩門)", 25.047720, 121.511210, 0.28, "中正區忠孝西路一段", "Beimen North Gate", "Zhongzheng Sec 1 Zhongxiao W Rd"),
+    ("圓山大飯店", 25.078550, 121.526200, 1.30, "中山區中山北路四段1號", "Grand Hotel", "Zhongshan #1 Sec 4 Zhongshan N Rd"),
+    ("美麗華摩天輪", 25.083600, 121.557200, 0.75, "中山區敬業三路20號", "Miramar Ferris Wheel", "Zhongshan #20 Jingye 3rd Rd"),
+    ("中華民國總統府", 25.040000, 121.511900, 1.05, "中正區重慶南路一段122號", "Presidential Office", "Zhongzheng #122 Sec 1 Chongqing S Rd"),
+    ("臺北車站", 25.047800, 121.517000, 1.10, "中正區北平西路3號", "Taipei Main Station", "Zhongzheng #3 Beiping W Rd"),
+    ("臺北表演藝術中心", 25.085000, 121.524170, 0.72, "士林區劍潭路1號", "Taipei Performing Arts Center", "Shilin #1 Jiantan Rd"),
+    ("臺北流行音樂中心", 25.052600, 121.607900, 1.00, "南港區市民大道八段99號", "Taipei Music Center", "Nangang #99 Sec 8 Civic Blvd"),
+    ("臺北松山機場航廈", 25.063700, 121.551700, 1.00, "松山區敦化北路340-9號", "Songshan Airport Terminal", "Songshan #340-9 Dunhua N Rd"),
+)
+
+
 def build_places_bin(
     csv_path: pathlib.Path = CSV_PATH,
     districts_dir: pathlib.Path = DISTRICTS_DIR,
@@ -477,7 +504,86 @@ def build_places_bin(
 
     # 2. Join real OSM store/chain names from brand_locations.json
     bld_stores: dict[int, list[str]] = {}
+    bld_en_names: dict[int, str] = {}
     standalone: list[tuple[float, float, float, float, str, str, str]] = []
+
+    def _add_bld_name(bi: int, name: str, prepend: bool = False, en_hint: str = "") -> None:
+        if not name:
+            return
+        nl = name.lower()
+        lst = bld_stores.setdefault(bi, [])
+        if any(x.lower() == nl for x in lst):
+            if en_hint and bi not in bld_en_names:
+                bld_en_names[bi] = en_hint
+            return
+        if prepend:
+            lst.insert(0, name)
+            if len(lst) > 3:
+                del lst[3:]
+        elif len(lst) < 3:
+            lst.append(name)
+        if en_hint and bi not in bld_en_names:
+            bld_en_names[bi] = en_hint
+
+    # 1b. Join real OSM building names (prepend ahead of ground-floor chain stores)
+    osm_dir = _ROOT / "data" / "taipei" / "osm"
+    named_blds_matched = 0
+    if osm_dir.exists():
+        seen_osm_bld: set[int] = set()
+        for df in sorted(osm_dir.glob("*_full.json")):
+            if df.name.startswith(("taipei_", "new_taipei_")):
+                continue
+            try:
+                odata = json.loads(df.read_text(encoding="utf-8"))
+            except Exception:
+                continue
+            nodes_ll: dict[int, tuple[float, float]] = {}
+            for el in odata.get("elements", []):
+                if el.get("type") == "node" and "lat" in el and "lon" in el:
+                    nodes_ll[int(el["id"])] = (float(el["lat"]), float(el["lon"]))
+            for el in odata.get("elements", []):
+                eid = int(el.get("id", -1))
+                if eid >= 0 and eid in seen_osm_bld:
+                    continue
+                tags = el.get("tags") or {}
+                if "building" not in tags and "building:part" not in tags:
+                    continue
+                name = str(tags.get("name") or tags.get("name:zh") or tags.get("name:en") or "").strip()
+                if not name:
+                    continue
+                en_name = str(tags.get("name:en") or "").strip()
+                lat = lon = None
+                geom = el.get("geometry")
+                if geom:
+                    lat = sum(g["lat"] for g in geom) / len(geom)
+                    lon = sum(g["lon"] for g in geom) / len(geom)
+                elif el.get("center"):
+                    lat = el["center"].get("lat")
+                    lon = el["center"].get("lon")
+                elif el.get("nodes"):
+                    pts_ll = [nodes_ll[n] for n in el["nodes"] if n in nodes_ll]
+                    if pts_ll:
+                        lat = sum(p[0] for p in pts_ll) / len(pts_ll)
+                        lon = sum(p[1] for p in pts_ll) / len(pts_ll)
+                if lat is None or lon is None:
+                    continue
+                if eid >= 0:
+                    seen_osm_bld.add(eid)
+                wx, wz = wgs84_to_world_xz(float(lat), float(lon))
+                bi = match_building(wx, wz, snap_w=0.06)
+                if bi >= 0:
+                    _add_bld_name(bi, name, prepend=True, en_hint=_clean_brand_ascii(en_name))
+                    named_blds_matched += 1
+        print(f"[addresses] Joined OSM building names: matched_to_bld={named_blds_matched}")
+
+    # 1c. Add all 21 Taipei hero landmarks (excluded from OSM buildings in landmarks.py)
+    for zh_name, lat, lon, excl_r, zh_addr, en_name, en_addr in HERO_LANDMARKS:
+        wx, wz = wgs84_to_world_xz(lat, lon)
+        hw = excl_r * 0.65
+        asc = f"{en_name} | {en_addr}" if en_addr else en_name
+        standalone.append((wx - hw, wz - hw, wx + hw, wz + hw, zh_addr, zh_name, asc))
+    print(f"[addresses] Added hero landmarks: {len(HERO_LANDMARKS)}")
+
     if brands_json.exists():
         bdata = json.loads(brands_json.read_text(encoding="utf-8"))
         b_matched = 0
@@ -492,9 +598,7 @@ def build_places_bin(
             wx, wz = float(xz[0]), float(xz[1])
             bi = match_building(wx, wz, snap_w=0.18)
             if bi >= 0:
-                lst = bld_stores.setdefault(bi, [])
-                if name not in lst and len(lst) < 3:
-                    lst.append(name)
+                _add_bld_name(bi, name, prepend=False)
                 b_matched += 1
             else:
                 # Fuel stations / standalone kiosks
@@ -539,9 +643,7 @@ def build_places_bin(
             cp_seen.add(dk)
             bi = match_building(wx, wz, snap_w=0.16)
             if bi >= 0 and kind_en == "Church":
-                lst = bld_stores.setdefault(bi, [])
-                if name not in lst and len(lst) < 3:
-                    lst.append(name)
+                _add_bld_name(bi, name, prepend=True)
                 cp_matched += 1
             else:
                 standalone.append((wx - 0.05, wz - 0.05, wx + 0.05, wz + 0.05, "", name, f"{kind_en}: {_clean_brand_ascii(name)}".strip(": ")))
@@ -572,9 +674,9 @@ def build_places_bin(
         dist_zh = bld_dist_zh.get(bi, "")
         addr_zh, addr_asc = _format_address_group(dist_zh, dist_en, bld_addrs.get(bi, []))
         store_zh = " · ".join(bld_stores.get(bi, []))
-        store_asc = _clean_brand_ascii(store_zh)
-        if addr_asc and store_asc:
-            asc = f"{addr_asc} | {store_asc}"
+        store_asc = bld_en_names.get(bi, "") or _clean_brand_ascii(store_zh)
+        if store_asc and addr_asc:
+            asc = f"{store_asc} | {addr_asc}"
         elif store_asc:
             asc = store_asc
         else:

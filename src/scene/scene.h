@@ -228,6 +228,9 @@ struct Scene {
     std::array<GroundDetailRing, kDetailRingCount> detail_rings{};
     std::array<SurfaceDecalRing, kDetailRingCount> decal_rings{};
     bool decals_enabled = false;
+    Vec4 hover_bld_box{0.0f, 0.0f, 0.0f, 0.0f}; // cx, cz, hx, hz in world units
+    Vec4 hover_bld_rot{1.0f, 0.0f, 0.010f, 0.0f}; // cos_a, sin_a, pad, unused
+    bool hover_bld_enabled = false;
     int detail_mat_index = -1;
     int detail_lod_tier = -1;     // finest active ring 0..2, or 3 = global-only
     int detail_res_current = 0;   // resolution of finest active ring

@@ -1259,13 +1259,34 @@ int main(int argc, char** argv) {
                         if (is_ground && road_labels.loaded()) {
                             hovered_nid = road_labels.pick_road_at_world_xz(rh.pos.x, rh.pos.z, rh.t);
                         } else if (!is_ground && place_index.loaded()) {
-                            hovered_place_id = place_index.pick_at_world_xz(rh.pos.x, rh.pos.z, 0.14f);
+                            hovered_place_id = place_index.pick_at_world_xz(rh.pos.x, rh.pos.z, 0.06f);
+                            if (hovered_place_id != UINT32_MAX) {
+                                float obb6[6]{};
+                                if (resolve_hover_building_obb(&scene, place_index, hovered_place_id,
+                                                               rh.pos.x, rh.pos.z, obb6)) {
+                                    scene.hover_bld_box = {obb6[0], obb6[1], obb6[2], obb6[3]};
+                                    scene.hover_bld_rot = {obb6[4], obb6[5], 0.010f, 0.0f};
+                                    scene.hover_bld_enabled = true;
+                                } else {
+                                    scene.hover_bld_enabled = false;
+                                }
+                            } else {
+                                scene.hover_bld_enabled = false;
+                            }
+                        } else {
+                            scene.hover_bld_enabled = false;
                         }
+                    } else {
+                        scene.hover_bld_enabled = false;
                     }
+                } else {
+                    scene.hover_bld_enabled = false;
                 }
                 if (road_labels.loaded()) {
                     (void)update_road_texture_overlay(scene, road_labels, show_nav_overlay, hovered_nid);
                 }
+            } else {
+                scene.hover_bld_enabled = false;
             }
             if (show_nav_overlay) {
                 const std::string_view disp_name = custom_scene_path.empty()
