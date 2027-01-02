@@ -12,7 +12,10 @@
 #   make wasm            - Build optimized wasm32-wasi core (build/rt_core.wasm)
 #   make dashboard       - Run local dev progress web dashboard (http://127.0.0.1:8765)
 #   make check           - Auto-parallel gate: version sync, docs audit, test, test-san, test-wasm, linux, win, render-cli, wasm, web
-#   make clean           - Remove build/
+#   make check-fast      - Fast inner-loop gate: docs audit + incremental unit test (supports TEST_FILTER=substr)
+#   make taipei-fast     - Fast scoped Taipei rebuild (reuses static layers & caches, e.g. DISTRICTS=xinyi,daan)
+#   make qa-render       - Fast first-pass QA render (640x360 @ 32 SPP by default)
+#   make clean           - Remove build/ and intermediate OBJ_ROOT
 
 CXX_LINUX := g++
 PYTHON := python3
@@ -22,11 +25,14 @@ DEPFLAGS := -MMD -MP
 COMMON_FLAGS := -std=c++23 -O3 -fno-math-errno -Wall -Wextra -Wshadow -Wconversion -Wsign-conversion -Wnull-dereference -Werror=return-type -Werror=switch -Werror=unused-result -Werror=format -Werror=non-virtual-dtor $(DEPFLAGS) -Isrc
 SAN_FLAGS := -std=c++23 -O1 -g -Wall -Wextra -Wshadow -Wconversion -Wsign-conversion -Wnull-dereference -Werror=return-type -Werror=switch -Werror=unused-result -Werror=format -Werror=non-virtual-dtor -fsanitize=address,undefined -fno-omit-frame-pointer $(DEPFLAGS) -Isrc
 
-OBJ_LINUX := build/obj/linux
-OBJ_SAN := build/obj/san
-OBJ_WIN := build/obj/win
-OBJ_WIN_CLI := build/obj/win_cli
-OBJ_WASM := build/obj/wasm
+# Place intermediate .o/.d files on fast Linux ext4 (/tmp/rt-obj) on WSL2 while keeping final
+# binaries in build/ so Windows Explorer and tools/dev_dashboard.py keep exact paths.
+OBJ_ROOT ?= $(if $(wildcard /tmp),/tmp/rt-obj,build/obj)
+OBJ_LINUX := $(OBJ_ROOT)/linux
+OBJ_SAN := $(OBJ_ROOT)/san
+OBJ_WIN := $(OBJ_ROOT)/win
+OBJ_WIN_CLI := $(OBJ_ROOT)/win_cli
+OBJ_WASM := $(OBJ_ROOT)/wasm
 
 PHYSICS_SRCS := \
 	src/physics/rigid_body_3d.cpp \
@@ -45,6 +51,7 @@ WASM_SRCS := \
 	src/io/ground_gen.cpp \
 	src/io/png_loader.cpp \
 	src/io/proc_mesh.cpp \
+	src/io/proc_building_concave.cpp \
 	src/io/rtb_loader.cpp \
 	src/io/rtp_loader.cpp
 
@@ -58,6 +65,7 @@ SCENE_IO_SRCS := \
 	src/io/png_loader.cpp \
 	src/io/obj_loader.cpp \
 	src/io/proc_mesh.cpp \
+	src/io/proc_building_concave.cpp \
 	src/io/rtb_loader.cpp \
 	src/io/rtp_loader.cpp \
 	src/io/scene_loader.cpp
@@ -89,7 +97,7 @@ PACK_RTB_OBJS := $(patsubst %.cpp,$(OBJ_LINUX)/%.o,$(PACK_RTB_SRCS))
 WIN_OBJS := $(patsubst %.cpp,$(OBJ_WIN)/%.o,$(WIN_SRCS))
 WASM_OBJS := $(patsubst %.cpp,$(OBJ_WASM)/%.o,$(WASM_SRCS))
 
-ALL_DEPS := $(sort $(LINUX_OBJS:.o=.d) $(TEST_OBJS:.o=.d) $(SAN_OBJS:.o=.d) $(RENDER_CLI_OBJS:.o=.d) $(WIN_CLI_OBJS:.o=.d) $(PACK_RTB_OBJS:.o=.d) $(WIN_OBJS:.o=.d) $(WASM_OBJS:.o=.d) build/obj/linux/tests/nav_overlay_noui.d build/obj/san/tests/nav_overlay_noui.d build/obj/win_cli/tests/nav_overlay_noui.d)
+ALL_DEPS := $(sort $(LINUX_OBJS:.o=.d) $(TEST_OBJS:.o=.d) $(SAN_OBJS:.o=.d) $(RENDER_CLI_OBJS:.o=.d) $(WIN_CLI_OBJS:.o=.d) $(PACK_RTB_OBJS:.o=.d) $(WIN_OBJS:.o=.d) $(WASM_OBJS:.o=.d) $(OBJ_LINUX)/tests/nav_overlay_noui.d $(OBJ_SAN)/tests/nav_overlay_noui.d $(OBJ_WIN_CLI)/tests/nav_overlay_noui.d)
 
 WIN_LIBS := -lopengl32 -lgdi32 -luser32
 LINUX_LIBS := -lX11 -lGL -lm -pthread
@@ -145,10 +153,12 @@ ifneq ($(ZIG_BIN),)
 else
 	WASM_CXX :=
 endif
-WASM_FLAGS := -std=c++23 -O3 -fno-math-errno -fno-exceptions -fno-rtti -msimd128 -mbulk-memory -mnontrapping-fptoint -msign-ext -flto -ffunction-sections -fdata-sections -Wall -Wextra -Wshadow -Wconversion -Wsign-conversion -Wnull-dereference -Werror=return-type -Werror=switch -Werror=unused-result -Werror=format -Werror=non-virtual-dtor $(DEPFLAGS) -Isrc
-WASM_LDFLAGS := -mexec-model=reactor -flto -Wl,-z,stack-size=1048576 -Wl,--gc-sections -Wl,--strip-all -Wl,--initial-memory=2097152 -Wl,--max-memory=2147483648
+WASM_LTO ?= 1
+WASM_LTO_FLAG := $(if $(filter 1,$(WASM_LTO)),-flto,)
+WASM_FLAGS := -std=c++23 -O3 -fno-math-errno -fno-exceptions -fno-rtti -msimd128 -mbulk-memory -mnontrapping-fptoint -msign-ext $(WASM_LTO_FLAG) -ffunction-sections -fdata-sections -Wall -Wextra -Wshadow -Wconversion -Wsign-conversion -Wnull-dereference -Werror=return-type -Werror=switch -Werror=unused-result -Werror=format -Werror=non-virtual-dtor $(DEPFLAGS) -Isrc
+WASM_LDFLAGS := -mexec-model=reactor $(WASM_LTO_FLAG) -Wl,-z,stack-size=1048576 -Wl,--gc-sections -Wl,--strip-all -Wl,--initial-memory=2097152 -Wl,--max-memory=2147483648
 
-.PHONY: all win linux test test-san test-wasm test-web render-cli render-cli-win pack-rtb render-examples render-video taipei-fetch taipei-showcase taipei-full taipei-road-labels taipei-places sample-taipei-view wasm web dashboard check-version check-docs check-all check clean
+.PHONY: all win linux test test-san test-wasm test-web render-cli render-cli-win pack-rtb render-examples render-video taipei-fetch taipei-showcase taipei-full taipei-fast taipei-road-labels taipei-places sample-taipei-view qa-render wasm web dashboard check-version check-docs check-fast check-all check clean
 
 all: win
 
@@ -203,36 +213,36 @@ build/raytracer.exe: $(WIN_OBJS)
 	$(WIN_CXX) $(WIN_OBJS) -o $@ $(WIN_LDFLAGS) $(WIN_LIBS)
 	@echo "[win] Done: $@"
 
-build/test_cpu_tracer: $(TEST_OBJS) build/obj/linux/tests/nav_overlay_noui.o
+build/test_cpu_tracer: $(TEST_OBJS) $(OBJ_LINUX)/tests/nav_overlay_noui.o
 	@mkdir -p $(dir $@)
 	@echo "[test] Linking $@..."
-	$(CXX_LINUX) $(TEST_OBJS) build/obj/linux/tests/nav_overlay_noui.o -o $@ $(TEST_LIBS)
+	$(CXX_LINUX) $(TEST_OBJS) $(OBJ_LINUX)/tests/nav_overlay_noui.o -o $@ $(TEST_LIBS)
 
-build/test_cpu_tracer_san: $(SAN_OBJS) build/obj/san/tests/nav_overlay_noui.o
+build/test_cpu_tracer_san: $(SAN_OBJS) $(OBJ_SAN)/tests/nav_overlay_noui.o
 	@mkdir -p $(dir $@)
 	@echo "[test-san] Linking $@..."
-	$(CXX_LINUX) $(SAN_OBJS) build/obj/san/tests/nav_overlay_noui.o -o $@ -fsanitize=address,undefined $(TEST_LIBS)
+	$(CXX_LINUX) $(SAN_OBJS) $(OBJ_SAN)/tests/nav_overlay_noui.o -o $@ -fsanitize=address,undefined $(TEST_LIBS)
 
-build/obj/linux/tests/nav_overlay_noui.o: src/ui/nav_overlay.cpp
+$(OBJ_LINUX)/tests/nav_overlay_noui.o: src/ui/nav_overlay.cpp
 	@mkdir -p $(dir $@)
 	$(CXX_LINUX) $(COMMON_FLAGS) -DRT_NAV_NO_UI -c $< -o $@
 
-build/obj/san/tests/nav_overlay_noui.o: src/ui/nav_overlay.cpp
+$(OBJ_SAN)/tests/nav_overlay_noui.o: src/ui/nav_overlay.cpp
 	@mkdir -p $(dir $@)
 	$(CXX_LINUX) $(SAN_FLAGS) -DRT_NAV_NO_UI -c $< -o $@
 
-build/render_cli: $(RENDER_CLI_OBJS) build/obj/linux/tests/nav_overlay_noui.o
+build/render_cli: $(RENDER_CLI_OBJS) $(OBJ_LINUX)/tests/nav_overlay_noui.o
 	@mkdir -p $(dir $@)
 	@echo "[render] Linking $@ (EGL=$(if $(HAS_EGL),on,off))..."
-	$(CXX_LINUX) $(RENDER_CLI_OBJS) build/obj/linux/tests/nav_overlay_noui.o -o $@ $(RENDER_CLI_LIBS)
+	$(CXX_LINUX) $(RENDER_CLI_OBJS) $(OBJ_LINUX)/tests/nav_overlay_noui.o -o $@ $(RENDER_CLI_LIBS)
 
-build/render_cli.exe: $(WIN_CLI_OBJS) build/obj/win_cli/tests/nav_overlay_noui.o
+build/render_cli.exe: $(WIN_CLI_OBJS) $(OBJ_WIN_CLI)/tests/nav_overlay_noui.o
 	@mkdir -p $(dir $@)
 	@echo "[render-win] Linking $@..."
-	$(WIN_CXX) $(WIN_CLI_OBJS) build/obj/win_cli/tests/nav_overlay_noui.o -o $@ -Wl,--subsystem,console -static $(WIN_LIBS)
+	$(WIN_CXX) $(WIN_CLI_OBJS) $(OBJ_WIN_CLI)/tests/nav_overlay_noui.o -o $@ -Wl,--subsystem,console -static $(WIN_LIBS)
 	@echo "[render-win] Done: $@"
 
-build/obj/win_cli/tests/nav_overlay_noui.o: src/ui/nav_overlay.cpp
+$(OBJ_WIN_CLI)/tests/nav_overlay_noui.o: src/ui/nav_overlay.cpp
 	@mkdir -p $(dir $@)
 	$(WIN_CXX) $(COMMON_FLAGS) -g -DRT_NAV_NO_UI -c $< -o $@
 
@@ -255,13 +265,14 @@ render-cli-win: build/render_cli.exe
 pack-rtb: build/pack_rtb
 wasm: build/rt_core.wasm
 
+TEST_FILTER ?=
 test: build/test_cpu_tracer
-	@echo "[test] Running build/test_cpu_tracer..."
-	./build/test_cpu_tracer
+	@echo "[test] Running build/test_cpu_tracer$(if $(TEST_FILTER), --only $(TEST_FILTER),)..."
+	./build/test_cpu_tracer$(if $(TEST_FILTER), --only $(TEST_FILTER),)
 
 test-san: build/test_cpu_tracer_san
-	@echo "[test-san] Running build/test_cpu_tracer_san (ASan+UBSan)..."
-	./build/test_cpu_tracer_san
+	@echo "[test-san] Running build/test_cpu_tracer_san (ASan+UBSan)$(if $(TEST_FILTER), --only $(TEST_FILTER),)..."
+	./build/test_cpu_tracer_san$(if $(TEST_FILTER), --only $(TEST_FILTER),)
 
 test-wasm: wasm
 	@echo "[test-wasm] Running tools/test_wasm.mjs..."
@@ -292,6 +303,23 @@ taipei-full: pack-rtb
 	$(PYTHON) tools/taipei/build_city.py --profile full --out-dir build/taipei --scene-out build/taipei/taipei_city.scene
 	./build/pack_rtb --rtp build/taipei/taipei_city.scene build/taipei/taipei_city.rtp
 	$(PYTHON) tools/compress_rtb.py build/taipei/taipei_city.rtp
+
+DISTRICTS ?= xinyi,daan
+taipei-fast: pack-rtb
+	$(PYTHON) tools/taipei/build_city.py --profile full --out-dir build/taipei --scene-out build/taipei/taipei_city.scene --reuse-static --skip-street-detail --only-districts $(DISTRICTS)
+	./build/pack_rtb --rtp build/taipei/taipei_city.scene build/taipei/taipei_city.rtp
+
+SCENE ?= build/taipei/taipei_city.rtp
+QA_W ?= 640
+QA_H ?= 360
+QA_SPP ?= 32
+QA_BOUNCES ?= 4
+QA_OUT ?= build/taipei/qa_audit
+QA_NAME ?= qa_view
+CAM ?=
+qa-render: render-cli
+	./build/render_cli --file $(SCENE) --backend auto --width $(QA_W) --height $(QA_H) --spp $(QA_SPP) --bounces $(QA_BOUNCES) $(if $(CAM),--cam $(CAM),) --out-dir $(QA_OUT) --out-name $(QA_NAME)
+	$(PYTHON) tools/ppm_to_png.py --remove-ppm $(QA_OUT)
 
 taipei-road-labels:
 	$(PYTHON) tools/taipei/build_road_labels.py
@@ -324,6 +352,9 @@ check-version: web
 check-docs:
 	$(PYTHON) tools/check_docs.py
 
+check-fast: check-docs test
+	@echo "[check-fast] OK"
+
 check-all: check-version check-docs test test-san test-wasm linux win render-cli pack-rtb wasm web
 
 check:
@@ -331,6 +362,6 @@ check:
 	@echo "[check] ALL CHECKS PASSED (jobs=$(JOBS))"
 
 clean:
-	rm -rf build
+	rm -rf build $(OBJ_ROOT)
 
 -include $(ALL_DEPS)

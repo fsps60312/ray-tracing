@@ -16,6 +16,7 @@ from __future__ import annotations
 
 import argparse
 from concurrent.futures import ProcessPoolExecutor, as_completed
+import dataclasses
 import json
 import math
 import os
@@ -28,6 +29,16 @@ if str(_ROOT) not in sys.path:
     sys.path.insert(0, str(_ROOT))
 
 from tools.taipei.bridges import build_bridges_obj, is_excluded_by_bridge
+from tools.taipei.cache import load_or_build_cache
+from tools.taipei.concave_planes import (
+    ConcaveRecessSpec,
+    DockKey,
+    SkybridgeDock,
+    building_dock_key,
+    canonicalize_building_poly_xz,
+    match_skybridge_docks,
+    synthesize_phase2_recesses,
+)
 from tools.taipei.coords import meters_to_world, wgs84_to_world_xz
 from tools.taipei.districts import DISTRICTS, DistrictInfo
 from tools.taipei.elevated_structures import build_elevated_structures_scene
@@ -342,6 +353,11 @@ _INFILL_BLOCKED_CELLS: set[tuple[int, int]] = set()
 _RAIL_CORRIDOR_GRID: dict[tuple[int, int], list[tuple[float, float, float, float, float]]] = {}
 _SHARED_TERRAIN: TerrainSampler | None = None
 _SHARED_CAL_PRIORS: dict | None = None
+_SHARED_PARK_BBOX_POLYS: list[tuple[tuple[float, float, float, float], list[tuple[float, float]]]] | None = None
+_SHARED_WATER_BBOX_POLYS: list[tuple[tuple[float, float, float, float], list[tuple[float, float]]]] | None = None
+_SHARED_SKYBRIDGE_DOCKS: dict[DockKey, list[SkybridgeDock]] | None = None
+_SHARED_SKYBRIDGE_DOCKS_BY_OID: dict[int, list[SkybridgeDock]] | None = None
+_SHARED_DISTRICT_RAW_BLDS: dict[str, list[BuildingFootprint]] | None = None
 
 _MAJOR_COMMERCIAL_CATS = frozenset({"bank", "supermarket", "retail_3c", "fastfood", "drugstore"})
 _INSTITUTIONAL_ROLES = frozenset({"hospital", "school", "police", "fire_station", "post_library"})
@@ -674,6 +690,30 @@ def _build_infill_exclusion_cells(roads: list, aprons: list, elevated_rails: lis
     return blocked
 
 
+def _with_bboxes(polys: list[list[tuple[float, float]]]) -> list[tuple[tuple[float, float, float, float], list[tuple[float, float]]]]:
+    out: list[tuple[tuple[float, float, float, float], list[tuple[float, float]]]] = []
+    for p in polys:
+        if len(p) < 3:
+            continue
+        xs = [q[0] for q in p]
+        zs = [q[1] for q in p]
+        out.append(((min(xs), min(zs), max(xs), max(zs)), p))
+    return out
+
+
+def _build_poly_grid(
+    items: list[tuple[tuple[float, float, float, float], list[tuple[float, float]]]],
+) -> dict[tuple[int, int], list[tuple[tuple[float, float, float, float], list[tuple[float, float]]]]]:
+    """Unit-cell (1.0 world unit = 100 m) spatial grid for O(k) bbox-filtered polygon checks."""
+    g: dict[tuple[int, int], list[tuple[tuple[float, float, float, float], list[tuple[float, float]]]]] = {}
+    for it in items:
+        b0, b1, b2, b3 = it[0]
+        for gz in range(int(math.floor(b1)), int(math.floor(b3)) + 1):
+            for gx in range(int(math.floor(b0)), int(math.floor(b2)) + 1):
+                g.setdefault((gx, gz), []).append(it)
+    return g
+
+
 def _synthesize_urban_infill(
     existing: list[BuildingFootprint],
     bbox_xz: tuple[float, float, float, float],
@@ -722,6 +762,8 @@ def _synthesize_urban_infill(
     ap_x0, ap_z1 = wgs84_to_world_xz(25.062, 121.535)
     ap_x1, ap_z0 = wgs84_to_world_xz(25.075, 121.569)
 
+    park_g = _build_poly_grid(park_polys)
+    water_g = _build_poly_grid(water_polys)
     slug_seed = sum(ord(ch) * (i + 17) for i, ch in enumerate(slug))
     out: list[BuildingFootprint] = []
     candidates = sorted(near_real - real_cells)
@@ -737,33 +779,6 @@ def _synthesize_urban_infill(
             continue
         if _point_near_river(cx, cz, pad=1.55):
             continue
-        park_probes = (
-            (cx, cz),
-            (cx - 0.14, cz - 0.14),
-            (cx + 0.14, cz - 0.14),
-            (cx + 0.14, cz + 0.14),
-            (cx - 0.14, cz + 0.14),
-        )
-        water_probes = (
-            (cx, cz),
-            (cx - 0.50, cz),
-            (cx + 0.50, cz),
-            (cx, cz - 0.50),
-            (cx, cz + 0.50),
-            (cx - 0.35, cz - 0.35),
-            (cx + 0.35, cz + 0.35),
-        )
-        if any(pb[0] <= qx <= pb[2] and pb[1] <= qz <= pb[3] and _point_in_poly_2d(qx, qz, poly) for qx, qz in park_probes for pb, poly in park_polys):
-            continue
-        if any(wb[0] <= qx <= wb[2] and wb[1] <= qz <= wb[3] and _point_in_poly_2d(qx, qz, poly) for qx, qz in water_probes for wb, poly in water_polys):
-            continue
-        yc = terrain.sample_y(cx, cz)
-        if yc >= 0.36:
-            continue
-        sx = abs(terrain.sample_y(cx + 0.12, cz) - terrain.sample_y(cx - 0.12, cz)) / 0.24
-        sz = abs(terrain.sample_y(cx, cz + 0.12) - terrain.sample_y(cx, cz - 0.12)) / 0.24
-        if math.hypot(sx, sz) >= 0.16:
-            continue
         h = ((ix * 374761393) ^ (iz * 668265263) ^ slug_seed) & 0xFFFF
         hw = 0.065 + 0.030 * ((h & 0xFF) / 255.0)
         hd = 0.065 + 0.030 * (((h >> 8) & 0xFF) / 255.0)
@@ -777,12 +792,48 @@ def _synthesize_urban_infill(
             (ox + hw, oz + hd),
             (ox - hw, oz + hd),
         )
+        # Hoist O(1) cell checks above polygon/DEM probes (zero mutations, bit-identical output).
         if any((int(math.floor(qx * occ_inv)), int(math.floor(qz * occ_inv))) in occ_grid for qx, qz in sample_pts):
             continue
         if blocked_cells and any(
             (int(math.floor(qx / _INFILL_CELL)), int(math.floor(qz / _INFILL_CELL))) in blocked_cells
             for qx, qz in sample_pts
         ):
+            continue
+        park_probes = (
+            (cx, cz),
+            (cx - 0.14, cz - 0.14),
+            (cx + 0.14, cz - 0.14),
+            (cx + 0.14, cz + 0.14),
+            (cx - 0.14, cz + 0.14),
+        )
+        if any(
+            pb[0] <= qx <= pb[2] and pb[1] <= qz <= pb[3] and _point_in_poly_2d(qx, qz, poly)
+            for qx, qz in park_probes
+            for pb, poly in park_g.get((int(math.floor(qx)), int(math.floor(qz))), ())
+        ):
+            continue
+        water_probes = (
+            (cx, cz),
+            (cx - 0.50, cz),
+            (cx + 0.50, cz),
+            (cx, cz - 0.50),
+            (cx, cz + 0.50),
+            (cx - 0.35, cz - 0.35),
+            (cx + 0.35, cz + 0.35),
+        )
+        if any(
+            wb[0] <= qx <= wb[2] and wb[1] <= qz <= wb[3] and _point_in_poly_2d(qx, qz, poly)
+            for qx, qz in water_probes
+            for wb, poly in water_g.get((int(math.floor(qx)), int(math.floor(qz))), ())
+        ):
+            continue
+        yc = terrain.sample_y(cx, cz)
+        if yc >= 0.36:
+            continue
+        sx = abs(terrain.sample_y(cx + 0.12, cz) - terrain.sample_y(cx - 0.12, cz)) / 0.24
+        sz = abs(terrain.sample_y(cx, cz + 0.12) - terrain.sample_y(cx, cz - 0.12)) / 0.24
+        if math.hypot(sx, sz) >= 0.16:
             continue
         poly = [(ox - hw, oz - hd), (ox + hw, oz - hd), (ox + hw, oz + hd), (ox - hw, oz + hd)]
         out.append(
@@ -829,6 +880,12 @@ def _format_building_holes(b: BuildingFootprint, use_obb: bool) -> str:
     )
 
 
+def _format_building_recesses(recesses: list[ConcaveRecessSpec]) -> str:
+    if not recesses:
+        return ""
+    return " " + " ".join(rc.to_scene_token() for rc in recesses)
+
+
 def _build_district_worker(args: tuple[str, str, str]) -> tuple[str, int, int, int, dict[str, int]]:
     slug, profile, out_dir_str = args
     out_dir = pathlib.Path(out_dir_str)
@@ -836,12 +893,15 @@ def _build_district_worker(args: tuple[str, str, str]) -> tuple[str, int, int, i
     terrain = _SHARED_TERRAIN if _SHARED_TERRAIN is not None else TerrainSampler(DTM_DIR, DEM_DIR)
 
     blds: list[BuildingFootprint] = []
-    full_osm = OSM_DIR / f"{slug}_full.json"
-    sum_osm = OSM_DIR / f"{slug}_summary.json"
-    if full_osm.exists() and (profile == "full" or not sum_osm.exists()):
-        blds.extend(load_osm_buildings(full_osm, d.default_height_m))
-    elif sum_osm.exists():
-        blds.extend(load_osm_buildings(sum_osm, d.default_height_m))
+    if _SHARED_DISTRICT_RAW_BLDS is not None and slug in _SHARED_DISTRICT_RAW_BLDS:
+        blds.extend(_SHARED_DISTRICT_RAW_BLDS[slug])
+    else:
+        full_osm = OSM_DIR / f"{slug}_full.json"
+        sum_osm = OSM_DIR / f"{slug}_summary.json"
+        if full_osm.exists() and (profile == "full" or not sum_osm.exists()):
+            blds.extend(load_osm_buildings(full_osm, d.default_height_m))
+        elif sum_osm.exists():
+            blds.extend(load_osm_buildings(sum_osm, d.default_height_m))
 
     if GOV_DIR.exists():
         for gj in sorted(GOV_DIR.glob(f"{slug}*.geojson")):
@@ -851,28 +911,35 @@ def _build_district_worker(args: tuple[str, str, str]) -> tuple[str, int, int, i
     bx0, bz1 = wgs84_to_world_xz(s, w)
     bx1, bz0 = wgs84_to_world_xz(n, e)
 
-    # Exact park & water polygon exclusion (bbox-accelerated) loaded BEFORE building filter so river-encroaching buildings drop too
+    # Exact park & water polygon exclusion (fork-shared + bbox/grid-accelerated) loaded BEFORE building filter
     park_polys: list[tuple[tuple[float, float, float, float], list[tuple[float, float]]]] = []
-    park_path = OSM_DIR / "taipei_parks.json"
-    if park_path.exists():
-        for p in load_osm_polygons(park_path, lambda t: t.get("leisure") == "park"):
-            pxs = [pt[0] for pt in p]
-            pzs = [pt[1] for pt in p]
-            px0, px1, pz0, pz1 = min(pxs), max(pxs), min(pzs), max(pzs)
+    if _SHARED_PARK_BBOX_POLYS is not None:
+        for (px0, pz0, px1, pz1), p in _SHARED_PARK_BBOX_POLYS:
             if px1 >= bx0 and px0 <= bx1 and pz1 >= bz0 and pz0 <= bz1:
                 park_polys.append(((px0, pz0, px1, pz1), p))
+    else:
+        park_path = OSM_DIR / "taipei_parks.json"
+        if park_path.exists():
+            for (px0, pz0, px1, pz1), p in _with_bboxes(load_osm_polygons(park_path, lambda t: t.get("leisure") == "park")):
+                if px1 >= bx0 and px0 <= bx1 and pz1 >= bz0 and pz0 <= bz1:
+                    park_polys.append(((px0, pz0, px1, pz1), p))
     water_polys: list[tuple[tuple[float, float, float, float], list[tuple[float, float]]]] = []
-    water_path = OSM_DIR / "taipei_water.json"
-    if water_path.exists():
-        for p in load_osm_polygons(water_path, lambda t: t.get("natural") == "water" or t.get("water") == "river" or t.get("waterway") == "riverbank"):
-            pxs = [pt[0] for pt in p]
-            pzs = [pt[1] for pt in p]
-            px0, px1, pz0, pz1 = min(pxs), max(pxs), min(pzs), max(pzs)
+    if _SHARED_WATER_BBOX_POLYS is not None:
+        for (px0, pz0, px1, pz1), p in _SHARED_WATER_BBOX_POLYS:
             if px1 >= bx0 and px0 <= bx1 and pz1 >= bz0 and pz0 <= bz1:
                 water_polys.append(((px0, pz0, px1, pz1), p))
+    else:
+        water_path = OSM_DIR / "taipei_water.json"
+        if water_path.exists():
+            for (px0, pz0, px1, pz1), p in _with_bboxes(
+                load_osm_polygons(water_path, lambda t: t.get("natural") == "water" or t.get("water") == "river" or t.get("waterway") == "riverbank")
+            ):
+                if px1 >= bx0 and px0 <= bx1 and pz1 >= bz0 and pz0 <= bz1:
+                    water_polys.append(((px0, pz0, px1, pz1), p))
+    water_g = _build_poly_grid(water_polys)
 
     def _pt_in_water(px: float, pz: float) -> bool:
-        for (wx0, wz0, wx1, wz1), wp in water_polys:
+        for (wx0, wz0, wx1, wz1), wp in water_g.get((int(math.floor(px)), int(math.floor(pz))), ()):
             if wx0 <= px <= wx1 and wz0 <= pz <= wz1 and _point_in_water_poly(px, pz, wp):
                 return True
         return False
@@ -951,6 +1018,8 @@ def _build_district_worker(args: tuple[str, str, str]) -> tuple[str, int, int, i
     ]
     roof_map = {"pyramidal": "pyramidal", "hipped": "hipped", "dome": "dome"}
     b_tris_est = 0
+    docks_map = _SHARED_SKYBRIDGE_DOCKS or {}
+    docks_by_oid = _SHARED_SKYBRIDGE_DOCKS_BY_OID or {}
     for b, use_obb in tier_items:
         ground_y = terrain.sample_y(b.center_xz[0], b.center_xz[1])
         is_elev_bldg = b.min_height_m > 0.5
@@ -958,7 +1027,23 @@ def _build_district_worker(args: tuple[str, str, str]) -> tuple[str, int, int, i
         y_top = ground_y + meters_to_world(b.height_m)
         if y_top <= y_base + 0.005:
             continue
-        pts_s = ";".join(f"{px:.3f},{pz:.3f}" for px, pz in b.poly_xz)
+        canon_pts = canonicalize_building_poly_xz(b.poly_xz)
+        if len(canon_pts) < 3:
+            continue
+        if b.source != "infill":
+            b_docks = docks_map.get(building_dock_key(b, canon_pts))
+            if not b_docks and b.osm_id:
+                cand = docks_by_oid.get(int(b.osm_id))
+                if cand and all(0 <= dk.edge_index < len(canon_pts) for dk in cand):
+                    b_docks = cand
+            recesses = synthesize_phase2_recesses(b, canon_pts, ground_y, y_base, y_top, b_docks or [])
+        else:
+            recesses = []
+        # Phase 1.5 + Phase 2: never drop real courtyards, Colonnade2F, or SkybridgeDoor via OBB fallback.
+        has_holes = bool(getattr(b, "holes_xz", None))
+        if has_holes or recesses:
+            use_obb = False
+        pts_s = ";".join(f"{px:.3f},{pz:.3f}" for px, pz in canon_pts)
         rs = roof_map.get(b.roof_shape.lower(), "flat")
         if b.kind == "tower":
             uv_u, uv_v = 0.28, 0.42
@@ -972,11 +1057,20 @@ def _build_district_worker(args: tuple[str, str, str]) -> tuple[str, int, int, i
         if is_elev_bldg:
             flags_s += " cap_bot"
         hole_s = _format_building_holes(b, use_obb)
+        rec_s = _format_building_recesses(recesses)
+        if has_holes:
+            cal_stats["conc_hole_bldgs"] = cal_stats.get("conc_hole_bldgs", 0) + 1
+            cal_stats["conc_hole_rings"] = cal_stats.get("conc_hole_rings", 0) + len(b.holes_xz)
+        for rc in recesses:
+            if rc.kind == "colonnade2f":
+                cal_stats["conc_colonnade2f"] = cal_stats.get("conc_colonnade2f", 0) + 1
+            elif rc.kind == "skybridge":
+                cal_stats["conc_skybridge_doors"] = cal_stats.get("conc_skybridge_doors", 0) + 1
         lines.append(
             f"building y0 {y_base:.4f} y1 {y_top:.4f} roof {rs} wall {_pick_facade_mat(b)} "
-            f"roof_mat {_pick_roof_mat(b)} uv_u {uv_u:.2f} uv_v {uv_v:.2f}{flags_s} pts {pts_s}{hole_s}"
+            f"roof_mat {_pick_roof_mat(b)} uv_u {uv_u:.2f} uv_v {uv_v:.2f}{flags_s} pts {pts_s}{hole_s}{rec_s}"
         )
-        b_tris_est += max(10, len(b.poly_xz) * 3)
+        b_tris_est += max(10, len(canon_pts) * 3)
 
     out_sc = out_dir / "districts" / f"{slug}.scene"
     out_sc.write_text("\n".join(lines) + "\n", encoding="utf-8")
@@ -1113,55 +1207,140 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument("--out-dir", default="assets/taipei")
     ap.add_argument("--scene-out", default="assets/scenes/taipei_city.scene")
     ap.add_argument("--street-config", default="tools/taipei/street_config.json")
+    ap.add_argument("--only-districts", default="", help="Comma-separated district slugs to rebuild (reuses existing others)")
+    ap.add_argument("--reuse-static", action="store_true", help="Skip regenerating unchanged static materials/props/RTG/rivers/bridges/landmarks/arterials/rim")
+    ap.add_argument("--skip-street-detail", action="store_true", help="Reuse existing street_instances.scene and street_detail.obj")
     args = ap.parse_args(argv)
+
+    valid_slugs = {d.slug for d in DISTRICTS}
+    only_slugs: set[str] | None = None
+    if args.only_districts.strip():
+        parsed = [s.strip().lower() for s in args.only_districts.split(",") if s.strip()]
+        bad = [s for s in parsed if s not in valid_slugs]
+        if bad:
+            raise SystemExit(f"[taipei] Unknown district slug(s) in --only-districts: {', '.join(bad)}")
+        only_slugs = set(parsed)
 
     timer = _StageTimer()
     out_dir = _ROOT / args.out_dir
     scene_out = _ROOT / args.scene_out
     street_cfg = _ROOT / args.street_config
     (out_dir / "districts").mkdir(parents=True, exist_ok=True)
+    taipei_src_dir = _ROOT / "tools" / "taipei"
 
     terrain = TerrainSampler(DTM_DIR, DEM_DIR)
     timer.mark("terrain")
     print(f"[taipei] Terrain source: {terrain.mode}")
-    generate_taipei_materials(out_dir, tex_size=256)
+    if args.reuse_static and (out_dir / "taipei_city.mtl").exists():
+        print("[taipei] Reusing existing materials (taipei_city.mtl)")
+    else:
+        generate_taipei_materials(out_dir, tex_size=256)
     timer.mark("materials")
-    prop_stats = generate_prop_library(_ROOT / "assets" / "props")
+    props_dir = _ROOT / "assets" / "props"
+    if args.reuse_static and (props_dir / "prop_atlas.png").exists():
+        print("[taipei] Reusing existing prop library (assets/props)")
+    else:
+        prop_stats = generate_prop_library(props_dir)
+        print(f"[taipei] Prop library: {len(prop_stats)} reusable OBJ units ({sum(prop_stats.values())} unique tri)")
     timer.mark("props")
-    print(f"[taipei] Prop library: {len(prop_stats)} reusable OBJ units ({sum(prop_stats.values())} unique tri)")
 
-    park_polys: list[list[tuple[float, float]]] = []
-    park_path = OSM_DIR / "taipei_parks.json"
-    if park_path.exists():
-        park_polys = load_osm_polygons(park_path, lambda t: t.get("leisure") == "park")
-    roads = load_detailed_osm_roads(OSM_DIR)
-    cycleways = load_osm_cycleways(OSM_DIR)
-    timer.mark("osm_roads_parks")
-    print(f"[taipei] Packing RTG1 vector ground map: {len(park_polys)} parks, {len(roads)} detailed roads, {len(cycleways)} cycleways...")
-    write_rtg_ground_map(
-        out_dir / "taipei_ground.rtg",
-        terrain,
-        TERRAIN_X0, TERRAIN_X1, TERRAIN_Z0, TERRAIN_Z1,
-        park_polys=park_polys,
-        roads=roads,
-        river_channels=MAJOR_RIVER_CHANNELS,
-        dem_size=256,
-        cycleways=cycleways,
+    # Cache parsed OSM roads, parks, water, cycleways, elevated structures, transit, brands & civic POIs.
+    osm_vec_deps = [
+        taipei_src_dir / "loaders.py",
+        taipei_src_dir / "brands.py",
+        taipei_src_dir / "coords.py",
+        OSM_DIR / "taipei_parks.json",
+        OSM_DIR / "taipei_water.json",
+        *sorted(OSM_DIR.glob("roads_*.json")),
+        *sorted(OSM_DIR.glob("*elevated*.json")),
+        *sorted(OSM_DIR.glob("*skybridge*.json")),
+        *sorted(OSM_DIR.glob("*floodwall*.json")),
+        *sorted(OSM_DIR.glob("*transit*.json")),
+        *sorted(OSM_DIR.glob("*underpass*.json")),
+        *sorted(OSM_DIR.glob("*brand*.json")),
+        *sorted(OSM_DIR.glob("*civic*.json")),
+        *sorted(OSM_DIR.glob("*cycle*.json")),
+    ]
+    osm_vec = load_or_build_cache(
+        "osm_vec_bundle",
+        osm_vec_deps,
+        lambda: {
+            "park_polys": load_osm_polygons(OSM_DIR / "taipei_parks.json", lambda t: t.get("leisure") == "park")
+            if (OSM_DIR / "taipei_parks.json").exists()
+            else [],
+            "water_polys_ctx": load_osm_polygons(
+                OSM_DIR / "taipei_water.json",
+                lambda t: t.get("natural") == "water" or t.get("water") == "river" or t.get("waterway") == "riverbank",
+            )
+            if (OSM_DIR / "taipei_water.json").exists()
+            else [],
+            "roads": load_detailed_osm_roads(OSM_DIR),
+            "cycleways": load_osm_cycleways(OSM_DIR),
+            "elevated_rails": load_osm_elevated_rail(OSM_DIR),
+            "skybridges": load_osm_skybridges(OSM_DIR),
+            "floodwalls": load_osm_floodwalls(OSM_DIR),
+            "transit_data": load_osm_transit(OSM_DIR),
+            "osm_brands": load_osm_brands(OSM_DIR),
+            "civic_places": load_osm_civic_places(OSM_DIR),
+        },
+        version=1,
     )
+    park_polys = osm_vec["park_polys"]
+    water_polys_ctx = osm_vec["water_polys_ctx"]
+    roads = osm_vec["roads"]
+    cycleways = osm_vec["cycleways"]
+    elevated_rails = osm_vec["elevated_rails"]
+    skybridges = osm_vec["skybridges"]
+    floodwalls = osm_vec["floodwalls"]
+    transit_data = osm_vec["transit_data"]
+    mrt_stations, mrt_entrances, bus_stops, bus_stations = transit_data
+    underpass_portals = load_osm_underpasses(OSM_DIR, mrt_entrances=mrt_entrances)
+    osm_brands = osm_vec["osm_brands"]
+    civic_places = osm_vec["civic_places"]
+    timer.mark("osm_roads_parks")
+
+    rtg_path = out_dir / "taipei_ground.rtg"
+    if args.reuse_static and rtg_path.exists():
+        print("[taipei] Reusing existing taipei_ground.rtg")
+    else:
+        print(f"[taipei] Packing RTG1 vector ground map: {len(park_polys)} parks, {len(roads)} detailed roads, {len(cycleways)} cycleways...")
+        write_rtg_ground_map(
+            rtg_path,
+            terrain,
+            TERRAIN_X0, TERRAIN_X1, TERRAIN_Z0, TERRAIN_Z1,
+            park_polys=park_polys,
+            roads=roads,
+            river_channels=MAJOR_RIVER_CHANNELS,
+            dem_size=256,
+            cycleways=cycleways,
+        )
     timer.mark("rtg_pack")
 
     t_nx = 96 if args.profile == "showcase" else 160
     t_nz = 120 if args.profile == "showcase" else 200
-    # Terrain mesh is now generated on the fly in C++ via `terrain_dem` from taipei_ground.rtg!
     t_tris = t_nx * t_nz * 2
     mesh_y = _make_terrain_mesh_sampler(terrain, 255, 255, TERRAIN_X0, TERRAIN_X1, TERRAIN_Z0, TERRAIN_Z1)
-    r_tris = _build_rivers(out_dir, terrain, mesh_y, args.profile)
+    if args.reuse_static and (out_dir / "rivers.obj").exists():
+        r_tris = 0
+    else:
+        r_tris = _build_rivers(out_dir, terrain, mesh_y, args.profile)
     timer.mark("rivers")
-    b_tris = build_bridges_obj(out_dir, terrain)
+    if args.reuse_static and (out_dir / "bridges.obj").exists():
+        b_tris = 0
+    else:
+        b_tris = build_bridges_obj(out_dir, terrain)
     timer.mark("bridges")
-    l_tris = build_landmarks_obj(out_dir, terrain)
+    if args.reuse_static and (out_dir / "landmarks.obj").exists():
+        l_tris = 0
+    else:
+        l_tris = build_landmarks_obj(out_dir, terrain)
     timer.mark("landmarks")
-    intersections = build_road_graph(roads, min_hw_class=2)
+    intersections = load_or_build_cache(
+        f"road_graph_{args.profile}",
+        [taipei_src_dir / "road_network.py", taipei_src_dir / "loaders.py", *sorted(OSM_DIR.glob("roads_*.json"))],
+        lambda: build_road_graph(roads, min_hw_class=2),
+        version=1,
+    )
     timer.mark("road_graph")
     print(f"[taipei] Road graph: {len(intersections)} merged surface intersections across 12 districts")
     from tools.taipei.street_detail import load_street_config
@@ -1169,63 +1348,121 @@ def main(argv: list[str] | None = None) -> int:
     _, upgraded_aprons, _ = build_city_arterial_roads_obj(out_dir, roads, intersections, mesh_y, args.profile, scfg.get("rules"))
     timer.mark("arterials")
 
-    elevated_rails = load_osm_elevated_rail(OSM_DIR)
-    skybridges = load_osm_skybridges(OSM_DIR)
-    floodwalls = load_osm_floodwalls(OSM_DIR)
-    transit_data = load_osm_transit(OSM_DIR)
-    mrt_stations, mrt_entrances, bus_stops, bus_stations = transit_data
-    underpass_portals = load_osm_underpasses(OSM_DIR, mrt_entrances=mrt_entrances)
+    # Cache parsed per-district raw buildings (also fork-shared into district workers so OSM JSONs parse ONCE).
+    from tools.taipei.addresses import CSV_PATH as ADDR_CSV_PATH, load_building_calibration_priors
+    dist_osm_files: list[pathlib.Path] = []
+    for d_info in DISTRICTS:
+        p_full = OSM_DIR / f"{d_info.slug}_full.json"
+        p_sum = OSM_DIR / f"{d_info.slug}_summary.json"
+        if p_full.exists() and (args.profile == "full" or not p_sum.exists()):
+            dist_osm_files.append(p_full)
+        elif p_sum.exists():
+            dist_osm_files.append(p_sum)
+
+    def _load_district_raw_blds() -> dict[str, list[BuildingFootprint]]:
+        out_map: dict[str, list[BuildingFootprint]] = {}
+        for d_info in DISTRICTS:
+            p_full = OSM_DIR / f"{d_info.slug}_full.json"
+            p_sum = OSM_DIR / f"{d_info.slug}_summary.json"
+            if p_full.exists() and (args.profile == "full" or not p_sum.exists()):
+                out_map[d_info.slug] = load_osm_buildings(p_full, d_info.default_height_m)
+            elif p_sum.exists():
+                out_map[d_info.slug] = load_osm_buildings(p_sum, d_info.default_height_m)
+            else:
+                out_map[d_info.slug] = []
+        return out_map
+
+    district_raw_blds: dict[str, list[BuildingFootprint]] = load_or_build_cache(
+        f"district_raw_blds_{args.profile}",
+        [taipei_src_dir / "loaders.py", taipei_src_dir / "districts.py", *dist_osm_files],
+        _load_district_raw_blds,
+        extra_key=args.profile,
+        version=1,
+    )
+    timer.mark("osm_buildings")
+
+    cal_priors = load_or_build_cache(
+        f"cal_priors_{args.profile}",
+        [
+            taipei_src_dir / "addresses.py",
+            taipei_src_dir / "brands.py",
+            taipei_src_dir / "loaders.py",
+            ADDR_CSV_PATH,
+            *sorted(OSM_DIR.glob("*brand*.json")),
+            *sorted(OSM_DIR.glob("*civic*.json")),
+        ],
+        lambda: load_building_calibration_priors(ADDR_CSV_PATH, osm_brands, civic_places),
+        extra_key=args.profile,
+        version=1,
+    )
+
+    def _build_resolved_all_blds() -> tuple[list[BuildingFootprint], dict, dict]:
+        combined: list[BuildingFootprint] = []
+        for d_info in DISTRICTS:
+            # Shallow-copy dataclass fields so in-place calibration never mutates cached district_raw_blds.
+            combined.extend(dataclasses.replace(b) for b in district_raw_blds.get(d_info.slug, ()))
+        resolved, ov_st = resolve_building_overlaps(combined)
+        cal_st = calibrate_buildings(resolved, cal_priors)
+        return resolved, ov_st, cal_st
+
+    all_osm_blds, ctx_ov_stats, ctx_cal_stats = load_or_build_cache(
+        f"all_osm_blds_resolved_{args.profile}",
+        [
+            taipei_src_dir / "building_overlap.py",
+            taipei_src_dir / "addresses.py",
+            taipei_src_dir / "loaders.py",
+            taipei_src_dir / "districts.py",
+            ADDR_CSV_PATH,
+            *dist_osm_files,
+        ],
+        _build_resolved_all_blds,
+        extra_key=args.profile,
+        version=1,
+    )
+    print(f"[taipei] Chained-brand OSM POIs loaded: {len(osm_brands)} | civic_places={len(civic_places)} | ctx_ov={ctx_ov_stats} | ctx_cal={ctx_cal_stats}")
+
+    docks_by_sb_end, docks_by_bldg = match_skybridge_docks(skybridges, all_osm_blds)
+    docks_by_oid: dict[int, list[SkybridgeDock]] = {}
+    for dk_list in docks_by_bldg.values():
+        for dk in dk_list:
+            # Find building osm_id from key tuple (osm_id, cx100, cz100, n_pts)
+            oid = dk.building_key[0]
+            if oid:
+                docks_by_oid.setdefault(oid, []).append(dk)
+    print(f"[taipei] Phase 2 skybridge docks: {len(docks_by_sb_end)} endpoints docked to {len(docks_by_bldg)} host buildings")
+    timer.mark("building_ctx")
+
     # Precompute likely median bus-island station coords so raised concrete medians leave clean cutouts
     bus_island_zones = [n.pos_xz for n in bus_stations]
     bus_island_zones.extend(n.pos_xz for n in bus_stops if n.has_shelter)
     elev_stats = build_elevated_structures_scene(
         out_dir, roads, elevated_rails, skybridges, floodwalls, upgraded_aprons, mesh_y, args.profile,
         mrt_stations=mrt_stations, bus_island_zones=bus_island_zones,
+        skybridge_docks=docks_by_sb_end,
     )
     timer.mark("elevated")
     print(
         f"[taipei] Elevated structures (proc_mesh): "
         f"expressways={elev_stats['expressway_sweeps']}, mrt={elev_stats['mrt_sweeps']} (stations={elev_stats['mrt_stations']}), "
-        f"skybridges={elev_stats['skybridge_sweeps']}, floodwalls={elev_stats['floodwall_sweeps']}, "
+        f"skybridges={elev_stats['skybridge_sweeps']} (docked={elev_stats.get('skybridges_docked', 0)}), floodwalls={elev_stats['floodwall_sweeps']}, "
         f"medians={elev_stats['median_sweeps']}, sidewalks_3d={elev_stats['sidewalk_sweeps']}, pillars={elev_stats['pillars']}"
     )
     print(f"[taipei] Transit OSM: mrt_stations={len(mrt_stations)}, entrances={len(mrt_entrances)}, bus_stops={len(bus_stops)}, bus_stations={len(bus_stations)}, underpass_portals={len(underpass_portals)}")
 
-    # Gather real OSM buildings across all 12 districts for O(1) collision avoidance & street-facing dressing
-    all_osm_blds: list[BuildingFootprint] = []
-    for d_info in DISTRICTS:
-        p_full = OSM_DIR / f"{d_info.slug}_full.json"
-        p_sum = OSM_DIR / f"{d_info.slug}_summary.json"
-        if p_full.exists() and (args.profile == "full" or not p_sum.exists()):
-            all_osm_blds.extend(load_osm_buildings(p_full, d_info.default_height_m))
-        elif p_sum.exists():
-            all_osm_blds.extend(load_osm_buildings(p_sum, d_info.default_height_m))
-
-    water_polys_ctx: list[list[tuple[float, float]]] = []
-    water_p = OSM_DIR / "taipei_water.json"
-    if water_p.exists():
-        water_polys_ctx = load_osm_polygons(
-            water_p,
-            lambda t: t.get("natural") == "water" or t.get("water") == "river" or t.get("waterway") == "riverbank",
+    if args.skip_street_detail and (out_dir / "street_instances.scene").exists() and (out_dir / "street_detail.obj").exists():
+        print("[taipei] Skipping street_detail (--skip-street-detail; reusing existing files)")
+        s_tris, s_inst, cam_hints = 0, 0, {}
+    else:
+        s_tris, s_inst, cam_hints = build_street_detail_obj(
+            out_dir, _ROOT / "assets" / "props", terrain, 255, 255, TERRAIN_X0, TERRAIN_X1, TERRAIN_Z0, TERRAIN_Z1,
+            roads=roads, aprons=upgraded_aprons, all_buildings=all_osm_blds, profile=args.profile, config_path=street_cfg,
+            viaduct_piers=None, transit_data=transit_data,
+            park_polys=park_polys, water_polys=water_polys_ctx, cycleways=cycleways,
+            skybridge_terminals=elev_stats.get("skybridge_terminals"),
+            underpass_portals=underpass_portals,
+            brands=osm_brands,
+            civic_places=civic_places,
         )
-    timer.mark("osm_buildings")
-    osm_brands: list[BrandPOI] = load_osm_brands(OSM_DIR)
-    civic_places = load_osm_civic_places(OSM_DIR)
-    from tools.taipei.addresses import CSV_PATH as ADDR_CSV_PATH, load_building_calibration_priors
-    cal_priors = load_building_calibration_priors(ADDR_CSV_PATH, osm_brands, civic_places)
-    all_osm_blds, ctx_ov_stats = resolve_building_overlaps(all_osm_blds)
-    ctx_cal_stats = calibrate_buildings(all_osm_blds, cal_priors)
-    print(f"[taipei] Chained-brand OSM POIs loaded: {len(osm_brands)} | civic_places={len(civic_places)} | ctx_ov={ctx_ov_stats} | ctx_cal={ctx_cal_stats}")
-    s_tris, s_inst, cam_hints = build_street_detail_obj(
-        out_dir, _ROOT / "assets" / "props", terrain, 255, 255, TERRAIN_X0, TERRAIN_X1, TERRAIN_Z0, TERRAIN_Z1,
-        roads=roads, aprons=upgraded_aprons, all_buildings=all_osm_blds, profile=args.profile, config_path=street_cfg,
-        viaduct_piers=None, transit_data=transit_data,
-        park_polys=park_polys, water_polys=water_polys_ctx, cycleways=cycleways,
-        skybridge_terminals=elev_stats.get("skybridge_terminals"),
-        underpass_portals=underpass_portals,
-        brands=osm_brands,
-        civic_places=civic_places,
-    )
     timer.mark("street_detail")
     print(f"[taipei] Context: terrain={t_tris} tri, rivers={r_tris} tri, bridges={b_tris} tri, landmarks={l_tris} tri, intersections={len(upgraded_aprons)}, floodwalls_obj={s_tris} tri (+{s_inst} TLAS/BLAS prop instances)")
     rd_tris = 0
@@ -1233,20 +1470,40 @@ def main(argv: list[str] | None = None) -> int:
         print(f"[taipei] Street-view hint ({cid}): --cam {cstr}")
 
     # Export compact real-DEM preview grid for offline Web preview bundling
-    dem_preview = export_dem_grid(terrain, 32, 36, TERRAIN_X0, TERRAIN_X1, TERRAIN_Z0, TERRAIN_Z1)
-    (out_dir / "dem_preview.json").write_text(json.dumps(dem_preview, separators=(",", ":")), encoding="utf-8")
+    dem_preview_path = out_dir / "dem_preview.json"
+    if not (args.reuse_static and dem_preview_path.exists()):
+        dem_preview = export_dem_grid(terrain, 32, 36, TERRAIN_X0, TERRAIN_X1, TERRAIN_Z0, TERRAIN_Z1)
+        dem_preview_path.write_text(json.dumps(dem_preview, separators=(",", ":")), encoding="utf-8")
     timer.mark("dem_preview")
 
-    # Build city-wide road, intersection & elevated-MRT exclusion grids & share bare-earth terrain + calibration priors via fork
+    # Build city-wide road, intersection & elevated-MRT exclusion grids & share bare-earth terrain,
+    # calibration priors, park/water bbox polys, raw buildings, and Phase 2 skybridge docks via fork CoW.
     global _INFILL_BLOCKED_CELLS, _RAIL_CORRIDOR_GRID, _SHARED_TERRAIN, _SHARED_CAL_PRIORS
+    global _SHARED_PARK_BBOX_POLYS, _SHARED_WATER_BBOX_POLYS, _SHARED_SKYBRIDGE_DOCKS
+    global _SHARED_SKYBRIDGE_DOCKS_BY_OID, _SHARED_DISTRICT_RAW_BLDS
     _RAIL_CORRIDOR_GRID = _build_rail_corridor_grid(elevated_rails)
     _INFILL_BLOCKED_CELLS = _build_infill_exclusion_cells(roads, upgraded_aprons, elevated_rails=elevated_rails)
     _SHARED_TERRAIN = terrain
     _SHARED_CAL_PRIORS = cal_priors
+    _SHARED_PARK_BBOX_POLYS = _with_bboxes(park_polys)
+    _SHARED_WATER_BBOX_POLYS = _with_bboxes(water_polys_ctx)
+    _SHARED_SKYBRIDGE_DOCKS = docks_by_bldg
+    _SHARED_SKYBRIDGE_DOCKS_BY_OID = docks_by_oid
+    _SHARED_DISTRICT_RAW_BLDS = district_raw_blds
     timer.mark("infill_grid")
     print(f"[taipei] Infill exclusion grid: {len(_INFILL_BLOCKED_CELLS)} blocked 20 m cells (all hw>=1 roads + {len(upgraded_aprons)} upgraded intersections + {len(elevated_rails)} elevated rail ways)")
 
-    tasks = [(d.slug, args.profile, str(out_dir)) for d in DISTRICTS]
+    selected_districts = [d for d in DISTRICTS if only_slugs is None or d.slug in only_slugs]
+    if only_slugs is not None:
+        missing = [
+            d.slug for d in DISTRICTS
+            if d.slug not in only_slugs and not (out_dir / "districts" / f"{d.slug}.scene").exists()
+        ]
+        if missing:
+            raise SystemExit(
+                f"[taipei] --only-districts requires existing scenes for untouched districts; missing: {', '.join(missing)}"
+            )
+    tasks = [(d.slug, args.profile, str(out_dir)) for d in selected_districts]
     workers = min(len(tasks), os.cpu_count() or 4)
     total_blds = 0
     total_d_tris = 0
@@ -1269,7 +1526,7 @@ def main(argv: list[str] | None = None) -> int:
                     f"elapsed_s={el:.1f} eta_s={eta:.1f} label=District {slug} ({done_n}/{total_tasks})",
                     flush=True,
                 )
-        results = [results_map[d.slug] for d in DISTRICTS]
+        results = [results_map[d.slug] for d in selected_districts]
     except (OSError, PermissionError):
         results = []
         for done_n, t in enumerate(tasks, start=1):
@@ -1310,10 +1567,20 @@ def main(argv: list[str] | None = None) -> int:
         f"upgraded_commercial={total_cal['to_commercial']}, upgraded_tower={total_cal['to_tower']}, "
         f"refined_residential={total_cal['to_residential']}, churches={total_cal['churches']}, parkings={total_cal['parkings']}"
     )
+    print(
+        f"[taipei] Concave buildings summary (Phase 1.5 + 2): "
+        f"courtyard_buildings={total_cal.get('conc_hole_bldgs', 0)} (rings={total_cal.get('conc_hole_rings', 0)}), "
+        f"colonnade2f={total_cal.get('conc_colonnade2f', 0)}, skybridge_doors={total_cal.get('conc_skybridge_doors', 0)}"
+    )
 
-    rim_nb, rim_nt = _build_new_taipei_rim(out_dir, terrain, args.profile)
+    rim_scene = out_dir / "districts" / "new_taipei_rim.scene"
+    if args.reuse_static and rim_scene.exists():
+        rim_nb, rim_nt = 1, 0
+        print("[taipei] Reusing existing new_taipei_rim.scene")
+    else:
+        rim_nb, rim_nt = _build_new_taipei_rim(out_dir, terrain, args.profile)
     timer.mark("new_taipei_rim")
-    if rim_nb > 0:
+    if rim_nb > 0 and not (args.reuse_static and rim_scene.exists() and rim_nt == 0):
         total_blds += rim_nb
         total_d_tris += rim_nt
         print(f"  - {'new_taipei':11s}: {rim_nb:4d} buildings, {rim_nt:5d} tri")

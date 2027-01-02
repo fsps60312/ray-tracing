@@ -20,8 +20,12 @@
 #include "ui/ttf_font.h"
 #include "ui/font8x8.h"
 
+#include <algorithm>
 #include <array>
+#include <cctype>
 #include <chrono>
+#include <string>
+#include <string_view>
 #include <cmath>
 #include <cstdio>
 #include <fstream>
@@ -38,9 +42,60 @@ static void require(bool cond, const char* msg) {
     }
 }
 
-int main() {
+int main(int argc, char** argv) {
     using namespace rt;
 
+    bool list_only = false;
+    std::string filter;
+    for (int ai = 1; ai < argc; ++ai) {
+        const std::string_view arg = argv[ai];
+        if (arg == "--list") {
+            list_only = true;
+        } else if (arg == "--only" && ai + 1 < argc) {
+            filter = argv[++ai];
+        } else if (arg.starts_with("--only=")) {
+            filter = std::string(arg.substr(7));
+        } else {
+            std::fprintf(stderr, "Usage: %s [--list] [--only <substr>]\n", argv[0]);
+            return 2;
+        }
+    }
+    auto to_lower = [](std::string_view sv) {
+        std::string out(sv);
+        for (char& ch : out) ch = static_cast<char>(std::tolower(static_cast<unsigned char>(ch)));
+        return out;
+    };
+    const std::string filter_lc = to_lower(filter);
+    int matched_cases = 0;
+    auto run_case = [&](const char* name, auto&& fn) {
+        if (list_only) {
+            std::printf("  %s\n", name);
+            ++matched_cases;
+            return;
+        }
+        if (!filter_lc.empty() && to_lower(name).find(filter_lc) == std::string::npos) return;
+        ++matched_cases;
+        fn();
+    };
+
+    // Shared baseline scene/tracer (lazily built only when a case needing them runs).
+    bool core_ready = false;
+    Scene scene{};
+    constexpr int kW = 64;
+    constexpr int kH = 36;
+    constexpr size_t kCount = static_cast<size_t>(kW) * static_cast<size_t>(kH);
+    CpuTracer tracer;
+    auto ensure_core_scene = [&]() {
+        if (core_ready) return;
+        core_ready = true;
+        scene = create_default_scene();
+        require(!scene.spheres.empty(), "default scene has spheres");
+        tracer.resize(kW, kH);
+        tracer.trace_full_frame(scene, 6);
+        tracer.trace_full_frame(scene, 6);
+    };
+
+    run_case("core_scene_render", [&]() {
     // 1. Compile-time layout, math, and constexpr font atlas verification
     static_assert(std::is_trivially_copyable_v<GpuSphere>);
     static_assert(std::is_standard_layout_v<GpuSphere>);
@@ -79,20 +134,11 @@ int main() {
     static_assert(kAtlas[0] == 0u);
 
     // 2. Build default scene and trace 2 full frames at 64x36
-    const Scene scene = create_default_scene();
-    require(!scene.spheres.empty(), "default scene has spheres");
-
-    constexpr int kW = 64;
-    constexpr int kH = 36;
-    CpuTracer tracer;
-    tracer.resize(kW, kH);
-    tracer.trace_full_frame(scene, 6);
-    tracer.trace_full_frame(scene, 6);
+    ensure_core_scene();
     require(tracer.frame_index() == 2, "frame_index increments after 2 full frames");
 
     // 3. Verify all pixels are finite and have non-trivial luminance variance
     const std::span<const float> px = tracer.pixels();
-    constexpr size_t kCount = static_cast<size_t>(kW) * static_cast<size_t>(kH);
     require(px.size() == kCount * 4u, "pixel span size matches width * height * 4");
 
     double sum = 0.0;
@@ -123,6 +169,10 @@ int main() {
     require(std::fabs(nlen - 1.0f) < 0.01f, "hit normal is unit length");
     require(is_finite_vec3(res->color), "inspected color is finite");
 
+    });
+
+    run_case("orbit_camera", [&]() {
+    ensure_core_scene();
     // 5. Verify OrbitCamera maneuvers & InputState multi-device state
     OrbitCamera cam = scene.camera;
     const float init_dist = cam.distance;
@@ -148,6 +198,9 @@ int main() {
     require(in.scroll_x == 0.0f && in.scroll_y == 0.0f && !in.key_pressed(Key::Space),
             "InputState::begin_frame resets per-frame scroll and pressed flags");
 
+    });
+
+    run_case("png_decoder", [&]() {
     // 6. Zero-dependency PNG decoder tests (valid + corrupt inputs)
     const auto marble = load_png_rgba("assets/textures/checker_marble.png");
     require(marble.has_value() && marble->width == 256 && marble->height == 256 &&
@@ -162,6 +215,9 @@ int main() {
     static constexpr std::array<uint8_t, 12> kBadPng = {0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A, 0, 0, 0, 1};
     require(!decode_png_rgba(kBadPng).has_value(), "corrupt PNG safely returns nullopt");
 
+    });
+
+    run_case("scene_obj", [&]() {
     // 7. Portable .scene & standalone .obj + BVH + texture atlas tests
     const auto shrine = load_scene_from_file("assets/scenes/crystal_shrine.scene");
     require(shrine.has_value(), "load crystal_shrine.scene");
@@ -199,6 +255,9 @@ int main() {
     require(solo_obj.has_value() && !solo_obj->triangles.empty() && !solo_obj->bvh_nodes.empty(),
             "load standalone torus_knot.obj with auto-framing");
 
+    });
+
+    run_case("taipei_showcase_rtb_emissive", [&]() {
     // 8. City-scale Taipei City open-data 12-district showcase (SAH BVH + atlas)
     const auto taipei = load_scene_from_file("assets/scenes/taipei_city.scene");
     require(taipei.has_value(), "load taipei_city.scene");
@@ -264,6 +323,9 @@ int main() {
     }
     require(has_emissive_map, "taipei_city uses generic map_Ke emissive textures");
 
+    });
+
+    run_case("camera_look_jitter", [&]() {
     // 11. Eye-fixed camera look() + camera-relative move_target() + R2 sub-pixel jitter
     {
         OrbitCamera look_cam;
@@ -312,6 +374,9 @@ int main() {
         }
     }
 
+    });
+
+    run_case("tlas_blas", [&]() {
     // 12. Generic 2-level TLAS/BLAS instancing + RTB v3 round-trip
     {
         static_assert(sizeof(GpuInstance) == 32);
@@ -362,6 +427,9 @@ int main() {
                     isc->instances.size(), isc->tlas_root, isc->triangles.size(), isc->bvh_nodes.size(), imean, ivar);
     }
 
+    });
+
+    run_case("proc_mesh", [&]() {
     // 13. On-the-fly procedural elevated geometry (sweep profiles + quantized BLAS pillars)
     {
         const std::string proc_text =
@@ -408,6 +476,9 @@ int main() {
                     psc->instances.size(), psc->triangles.size(), psc->bvh_nodes.size(), pmean);
     }
 
+    });
+
+    run_case("blueprint_rtp", [&]() {
     // 14. On-the-fly multi-LOD SceneBlueprint + z-fight texture fallback + adaptive budget + RTP1 round-trip
     {
         std::string bp_text =
@@ -456,6 +527,9 @@ int main() {
                     bsc->lod_stats.bld_culled, bsc->lod_stats.sweep_tex_only, bsc->lod_stats.inst_culled);
     }
 
+    });
+
+    run_case("clipmap_async", [&]() {
     // 15. Multi-LOD ground detail, strip-parallel RTG rasterization, & AsyncSceneUpdater worker
     {
         std::string rerr;
@@ -570,6 +644,9 @@ int main() {
         std::printf("[test] 3-ring ground detail clipmap + AsyncSceneUpdater OK (R0=2048/150m, R1=1536/600m, R2=1024/2.2km)\n");
     }
 
+    });
+
+    run_case("camera_script", [&]() {
     // 16. CameraScript JSON parsing, hold, shortest-angle yaw unwrap, cut isolation, and lighting interpolation
     {
         const char* kScriptJson = R"({
@@ -666,6 +743,9 @@ int main() {
         require(std::fabs(snap_eval.exposure - 1.25f) < 1e-3f, "snapshot round-trip exposure");
     }
 
+    });
+
+    run_case("catmull_rom", [&]() {
     // 17. Adaptive centripetal Catmull-Rom smoothing on procedural sweeps
     {
         auto make_sweep_scene = [](const std::vector<Vec3>& pts, ProcSweepDesc::Profile prof) -> Scene {
@@ -720,6 +800,9 @@ int main() {
                     sc_corner.triangles.size(), sc_lod1.triangles.size());
     }
 
+    });
+
+    run_case("sparse_budget", [&]() {
     // 18. AdaptiveRayBudget closed-loop controller + CpuTracer sparse random-FOV interpolation
     {
         AdaptiveRayBudget budget{};
@@ -780,6 +863,9 @@ int main() {
                     known1, mean_l, min_l, max_l);
     }
 
+    });
+
+    run_case("checkpoints", [&]() {
     // 19. Continuous multi-checkpoint arc-length camera paths (centripetal Catmull-Rom + cruise ease)
     {
         std::string err;
@@ -869,6 +955,9 @@ int main() {
                     static_cast<double>(min_cruise_v), static_cast<double>(max_cruise_v));
     }
 
+    });
+
+    run_case("nav_overlay", [&]() {
     // 20. Navigation overlay: TWD97->WGS84 inverse, heading cardinals & Taipei road label spatial index
     {
         const auto orig = rt::world_xz_to_wgs84(0.0f, 0.0f);
@@ -1211,6 +1300,9 @@ int main() {
                     phys_sc.dyn_tri_geom.size(), phys_sc.dyn_bvh_nodes.size());
     }
 
+    });
+
+    run_case("places_rtpl", [&]() {
     // 24. Official Taipei addresses + store/church/parking PlaceIndex (RTPL v1)
     {
         rt::PlaceIndex places;
@@ -1252,6 +1344,9 @@ int main() {
         }
     }
 
+    });
+
+    run_case("obj_id_hover", [&]() {
     // 25. Exact per-building obj_id stamping, raycast isolation from instanced props, and O(1) OBB lookup
     {
         auto make_bld = [](float x0, float x1, float z0, float z1, float y_top) {
@@ -1375,6 +1470,9 @@ int main() {
         std::printf("[test] Building obj_id isolation, O(1) OBB lookup & resolve_hover_pick OK\n");
     }
 
+    });
+
+    run_case("ttf_cjk", [&]() {
     // 26. Embedded Traditional Chinese TrueType parser & rasterizer + cross-platform street signs
     {
         const rt::TtfFont& cjk = rt::TtfFont::shared_cjk();
@@ -1418,6 +1516,9 @@ int main() {
         std::printf("[test] Embedded CJK TrueType parser & rasterizer OK (white_px=%d)\n", white_px);
     }
 
+    });
+
+    run_case("concave", [&]() {
     // 27. Concave building 2.5D LOD0 primitives (AtriumHole, ParkingPortal, Arcade1F, Colonnade2F, BalconyGrid, ThroughVoid) + RTP1 "CONC" round-trip
     {
         // 40 m x 40 m x 20 m CCW building centered at origin (world units: 0.40 x 0.40 x 0.20)
@@ -1522,6 +1623,39 @@ int main() {
         generate_proc_building(lod2_tris, cb, 2, 1u);
         require(lod2_tris.size() <= 16u, "LOD2 collapses concave building to compact solid OBB");
 
+        // Concave LOD0 distance tiers: d=0.5*q expands all (hole+recesses+void), d=1.4*q collapses BalconyGrid only, d=2.5*q collapses all concave to solid LOD0 polygon
+        {
+            const float q_ref = cs.lod_stats.quality_scale;
+            const std::vector<float> dist_mults = {0.5f, 1.4f, 2.5f};
+            std::vector<size_t> tri_counts;
+            for (const float dm : dist_mults) {
+                Scene sc_lod{};
+                sc_lod.materials = cs.materials;
+                sc_lod.material_tex_index = cs.material_tex_index;
+                sc_lod.material_emissive_tex_index = cs.material_emissive_tex_index;
+                sc_lod.blueprint = bp;
+                sc_lod.camera.target = {0.0f, 0.1f, -dm * q_ref};
+                sc_lod.camera.distance = 0.01f;
+                sc_lod.camera.pitch = 0.0f;
+                sc_lod.camera.yaw = 0.0f;
+                sc_lod.rebuild_adaptive_lod(200000);
+                tri_counts.push_back(sc_lod.triangles.size());
+                if (dm == 1.4f) {
+                    const SceneRayHit h_hole_lod = sc_lod.raycast_primary({0.0f, 0.50f, -0.11f}, {0.0f, -1.0f, 0.0f});
+                    require(!h_hole_lod.hit, "Concave hole stays open at d=1.4*q");
+                    const SceneRayHit h_bal_lod = sc_lod.raycast_primary({0.0f, 0.105f, -0.40f}, {0.0f, 0.0f, 1.0f});
+                    require(h_bal_lod.hit && std::fabs(h_bal_lod.pos.z + 0.20f) < 1e-3f,
+                            "BalconyGrid collapses to flat outer wall at d=1.4*q");
+                } else if (dm == 2.5f) {
+                    const SceneRayHit h_roof_lod = sc_lod.raycast_primary({0.0f, 0.50f, -0.11f}, {0.0f, -1.0f, 0.0f});
+                    require(h_roof_lod.hit && std::fabs(h_roof_lod.pos.y - 0.20f) < 1e-3f,
+                            "All concave modifiers collapse to solid LOD0 roof at d=2.5*q");
+                }
+            }
+            require(tri_counts[0] > tri_counts[1] && tri_counts[1] > tri_counts[2],
+                    "Concave LOD0 distance tiers strictly reduce triangle count (0.5*q > 1.4*q > 2.5*q)");
+        }
+
         // RTP1 "CONC" trailing chunk round-trip
         const std::filesystem::path tmp_rtp = std::filesystem::temp_directory_path() / "rt_test_concave.rtp";
         std::string rtp_err;
@@ -1560,6 +1694,9 @@ int main() {
         std::printf("[test] Concave 2.5D building primitives + RTP1 CONC round-trip OK (tris=%zu)\n", cs.triangles.size());
     }
 
+    });
+
+    run_case("console_cmd", [&]() {
     // 28. Live console / hack-command parser (CLI flags, tp, gps, tweaks, help, errors)
     {
         auto near = [](float a, float b, float eps) noexcept { return std::fabs(a - b) <= eps; };
@@ -1594,6 +1731,20 @@ int main() {
         std::printf("[test] Live console command executor OK\n");
     }
 
-    std::printf("ALL TESTS PASSED\n");
+    });
+
+    if (matched_cases == 0) {
+        std::fprintf(stderr, "[FAIL] No test cases matched --only '%s'\n", filter.c_str());
+        return 1;
+    }
+    if (list_only) {
+        std::printf("[test] Listed %d test cases\n", matched_cases);
+        return 0;
+    }
+    if (filter_lc.empty()) {
+        std::printf("ALL TESTS PASSED\n");
+    } else {
+        std::printf("MATCHED %d TEST CASE(S) PASSED\n", matched_cases);
+    }
     return 0;
 }

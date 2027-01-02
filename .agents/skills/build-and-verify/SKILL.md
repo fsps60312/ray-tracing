@@ -14,9 +14,17 @@ Run the single-command auto-parallel check (zero warnings required under strict 
 make check
 ```
 `make check` runs `check-all` with `-j$(JOBS) --output-sync=target` (`JOBS` defaults to `nproc`) over incremental shared-object directories:
-- `build/obj/linux/` — shared across `raytracer`, `test_cpu_tracer`, and `render_cli` (with `-DRT_USE_EGL` scoped to `tools/render_cli.o` and `tools/render_egl.o`).
-- `build/obj/san/` — ASan + UBSan objects for `test_cpu_tracer_san`.
-- `build/obj/win/` — Zig/MinGW cross-compiled objects for `raytracer.exe`.
+- `OBJ_ROOT` defaults to `/tmp/rt-obj` (fast Linux ext4 on WSL2, keeping final binaries in `build/` for Windows Explorer & `dev_dashboard.py`):
+  - `$(OBJ_ROOT)/linux/` — shared across `raytracer`, `test_cpu_tracer`, and `render_cli` (with `-DRT_USE_EGL` scoped to `tools/render_cli.o` and `tools/render_egl.o`).
+  - `$(OBJ_ROOT)/san/` — ASan + UBSan objects for `test_cpu_tracer_san`.
+  - `$(OBJ_ROOT)/win/` — Zig/MinGW cross-compiled objects for `raytracer.exe`.
+  - `$(OBJ_ROOT)/wasm/` — Zig `wasm32-wasi` objects (`WASM_LTO=0` disables LTO for fast inner-loop dev builds; keep `WASM_LTO=1` for `make check`/release).
+
+### Fast Inner-Loop Targets (Day-to-Day Iteration)
+- `make check-fast` — docs audit + incremental `test_cpu_tracer` (skip Win/ASan/Wasm LTO).
+- `make test TEST_FILTER=concave` (or `./build/test_cpu_tracer --list` / `--only <substr>`) — run only matching test cases (`< 0.5 s`).
+- `make taipei-fast DISTRICTS=xinyi,daan` — rebuild only named districts while reusing static assets/street detail and skipping level-9 `compress_rtb.py`. Backed by `tools/taipei/cache.py` (`TAIPEI_CACHE_DIR=/tmp/rt-taipei-cache`, `TAIPEI_NO_CACHE=1` to bypass).
+- `make qa-render CAM=... QA_NAME=...` — fast first-pass `640×360 @ 32 SPP` render + PNG conversion; bump `QA_W`/`QA_H`/`QA_SPP` only after geometry passes visual inspection.
 - Automatic `-MMD -MP` header dependency tracking (`-include $(ALL_DEPS)`).
 - `check-version` depends on `web` (and `tools/build_web.py` uses atomic temp+`os.replace` writes) to avoid races with `bump_version.py --check`.
 

@@ -24,7 +24,8 @@ Zero-dependency developer automation scripts and headless utilities (C++23 + Pyt
 - `bump_version.py` — SemVer 2.0.0 version bumper & drift checker (`--check`); invokes `build_web.py` on bump.
 - `taipei/` — modular zero-dep open-data pipeline for all 12 Taipei City districts (`taipei/README.md`).
 - `check_docs.py` — verifies every repo directory has a non-empty `README.md` (`.github/ABOUT.md` for `.github/`, forbidding `.github/README.md`; `SKILL.md` for skill leaf folders), `AGENTS.md <= 4096 B`, 100% `RT_EXPORT` liveness, C++↔GLSL↔WGSL GPU struct parity, Python stdlib-only AST imports, GCC 11/ASan C++ safety, and desktop-only Wasm `#error` header guards.
-- `gen_module_index.py` — zero-dep deterministic generator (`--check` drift mode) for `docs/MODULE_INDEX.md`, indexing C++23 headers, `RT_EXPORT` Wasm C-ABI exports, `web/src/` modules, Python/C++ tools via AST, and `assets/` catalogs.
+- `gen_module_index.py` — zero-dep deterministic generator (`--check` drift mode) and shared context-free search/dedup CLI (`--shards`, `--domain <shard>`, `--query <term>`, `--dedup`) for `docs/MODULE_INDEX.md` and hierarchical `module-librarian` subagents, indexing C++23 headers, `RT_EXPORT` Wasm C-ABI exports, `web/src/` modules, Python/C++ tools via AST, and `assets/` catalogs.
+- `audit_arch.py` — zero-dep deterministic architectural health & smell scanner (`--shards`, `--domain <shard>`, `--diff [base]`, `--top N`) sharing `_scan_all_symbols()` from `gen_module_index.py` so hierarchical `architecture-auditor` subagents share context-free hotspot, guard, and cross-layer dedup truth.
 
 ## Notes
 - Add new repetitive workflows here and wire them into `Makefile` (`make check`) to save time and AI tokens.

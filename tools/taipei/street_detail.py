@@ -1240,17 +1240,24 @@ def build_street_detail_obj(
                     return True
             return False
 
-        w_bboxes: list[tuple[float, float, float, float, list[tuple[float, float]]]] = []
+        w_grid: dict[tuple[int, int], list[tuple[float, float, float, float, list[tuple[float, float]]]]] = {}
         if water_polys:
             for wp in water_polys:
                 if len(wp) < 3:
                     continue
                 xs = [q[0] for q in wp]
                 zs = [q[1] for q in wp]
-                w_bboxes.append((min(xs), min(zs), max(xs), max(zs), wp))
+                wb0, wb1, wb2, wb3 = min(xs), min(zs), max(xs), max(zs)
+                ent = (wb0, wb1, wb2, wb3, wp)
+                for gz in range(int(math.floor(wb1)), int(math.floor(wb3)) + 1):
+                    for gx in range(int(math.floor(wb0)), int(math.floor(wb2)) + 1):
+                        w_grid.setdefault((gx, gz), []).append(ent)
 
         def _in_water(px: float, pz: float) -> bool:
-            return any(wb0 <= px <= wb2 and wb1 <= pz <= wb3 and _point_in_poly_2d(px, pz, wp) for wb0, wb1, wb2, wb3, wp in w_bboxes)
+            return any(
+                wb0 <= px <= wb2 and wb1 <= pz <= wb3 and _point_in_poly_2d(px, pz, wp)
+                for wb0, wb1, wb2, wb3, wp in w_grid.get((int(math.floor(px)), int(math.floor(pz))), ())
+            )
 
         def _near_water(px: float, pz: float, pad: float = 0.025) -> bool:
             if _in_water(px, pz):

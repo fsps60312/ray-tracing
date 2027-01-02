@@ -16,6 +16,7 @@ Deterministic catalog of reusable C++23 libraries, Wasm C-ABI SSOT exports, Web 
 | `io/` | `src/io/ground_gen.h` | Desktop + Wasm | `RtgHeader`, `RtgPoly`, `RtgRiver`, `RtgRoad`, `RtgDecoded` | — |
 | `io/` | `src/io/obj_loader.h` | Desktop only (`#error` on Wasm) | `MeshTransform`, `MaterialOverride`, `ObjAssetCache` | — |
 | `io/` | `src/io/png_loader.h` | Desktop + Wasm | `ImageRgba8` | — |
+| `io/` | `src/io/proc_building_concave.h` | Desktop + Wasm | `EdgeCutout2D`, `ConcaveLodMask`, `ConcaveScratch` | — |
 | `io/` | `src/io/proc_mesh.h` | Desktop + Wasm | `ProcSweepDesc`, `Profile`, `ProcPillarDesc`, `Style`, `ProcStationDesc`, `BuildingHoleDesc`, `RecessKind`, `BuildingRecessDesc`, `BuildingThroughVoidDesc`, `ProcBuildingDesc`, `ProcTerrainDemDesc`, `SceneBlueprint`, `ProcBlasCache` | — |
 | `io/` | `src/io/rtb_loader.h` | Desktop + Wasm | `RtbHeader`, `RtbVertex`, `RtbTriIdx` | — |
 | `io/` | `src/io/rtp_loader.h` | Desktop + Wasm | `RtpHeader` | — |
@@ -80,6 +81,7 @@ Deterministic catalog of reusable C++23 libraries, Wasm C-ABI SSOT exports, Web 
 
 | Script | Public API (`class` / `def`) | Summary |
 | :--- | :--- | :--- |
+| `tools/audit_arch.py` | `ArchFinding` | Zero-dependency deterministic architectural health & smell scanner. |
 | `tools/build_cjk_font.py` | `TtfReader`, `collect_required_codepoints`, `build_subset_ttf`, `measure_ttf_text_width`, `rasterize_ttf_text_rgb`, `write_cpp_header` *(+1)* | Zero-dependency TrueType (.ttf) subsetter & rasterizer for Taipei Traditional Chinese. |
 | `tools/build_web.py` | `extract_marked_raw_string`, `parse_scene_manifest`, `build_injected_js`, `validate_css_scoped`, `validate_wgsl_and_zero_cdn`, `build_web` | Builds self-contained web/index.html and web/blogspot-embed.html from web/src/. |
 | `tools/bump_version.py` | `parse_semver`, `render_version_header`, `check_consistency`, `bump_version` | SemVer 2.0.0 version manager and consistency checker. |
@@ -87,7 +89,7 @@ Deterministic catalog of reusable C++23 libraries, Wasm C-ABI SSOT exports, Web 
 | `tools/compress_rtb.py` | `compress_zlib_parallel`, `compress_rtp`, `compress_rtb` | Compress a raw flags=0 RTB1 scene file (parallel PNG atlas + RFC 1950 chunked zlib payload). |
 | `tools/dev_dashboard.py` | `JobRecord`, `SystemMonitor`, `DashboardState`, `make_handler`, `ReusableThreadingHTTPServer` | Zero-dependency local web dashboard for inspecting dev tasks, logs, and renders. |
 | `tools/gen_assets.py` | `clamp_byte`, `gen_checker_marble_png`, `gen_wood_plinth_png`, `append_box`, `write_obj`, `gen_shrine_floor` *(+4)* | Generate curated portable 3D showcase assets (.obj, .mtl, .png, .scene) using Python stdlib only. |
-| `tools/gen_module_index.py` | `generate_index` | Zero-dependency deterministic module & library index generator. |
+| `tools/gen_module_index.py` | `generate_index`, `SymbolEntry` | Zero-dependency deterministic module & library index generator. |
 | `tools/goto_view.py` | `GalleryView`, `camera_dict_to_orbit`, `load_gallery_views`, `format_gallery_view_footer` | Zero-dependency gallery view locator & replayable switch-camera launcher. |
 | `tools/live_preview.py` | `read_ppm_rgb`, `read_live_meta`, `open_preview_window`, `ReusableThreadingHTTPServer`, `serve_standalone` | Zero-dependency live halfway-rendered preview window & standalone server. |
 | `tools/png_util.py` | `encode_png_rgb`, `encode_png_rgba`, `write_png_rgb`, `decode_png_rgb` | Zero-dependency RGB PNG encoder & decoder shared by tools/ Python scripts (stdlib only). |
@@ -107,6 +109,8 @@ Deterministic catalog of reusable C++23 libraries, Wasm C-ABI SSOT exports, Web 
 | `tools/taipei/build_city.py` | `calibrate_buildings` | Build modular 3D Taipei City (.obj/.mtl/.png/.scene) from open data. |
 | `tools/taipei/build_road_labels.py` | `build_road_labels` | Build compact spatially-deduplicated Taipei OSM road labels JSON (v2) for HUD overlays. |
 | `tools/taipei/building_overlap.py` | `resolve_building_overlaps` | Connected-tree search resolver for overlapping OSM building / building:part footprints. |
+| `tools/taipei/cache.py` | `default_cache_dir`, `load_or_build_cache` | Mtime- and size-fingerprinted atomic pickle cache for Taipei City open-data build stages. |
+| `tools/taipei/concave_planes.py` | `canonicalize_building_poly_xz`, `building_dock_key`, `ConcaveRecessSpec`, `ConcaveAttachmentPlane`, `compute_attachment_plane`, `SkybridgeDock` *(+5)* | Single source of truth for concave building edge canonicalization, attachment planes, |
 | `tools/taipei/coords.py` | `wgs84_to_twd97`, `twd97_to_wgs84`, `twd97_to_world_xz`, `wgs84_to_world_xz`, `world_xz_to_twd97`, `world_xz_to_wgs84` *(+1)* | Coordinate transforms: WGS84 (EPSG:4326) <-> TWD97/TM2 (EPSG:3826) <-> Taipei local world. |
 | `tools/taipei/districts.py` | `DistrictInfo` | Metadata for all 12 administrative districts of Taipei City. |
 | `tools/taipei/elevated_structures.py` | `has_3d_sidewalk`, `build_elevated_structures_scene` | Generate compact parametric `.scene` directives for all real elevated Taipei structures. |

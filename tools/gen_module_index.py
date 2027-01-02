@@ -9,12 +9,17 @@ and SSOT boundaries without reading dozens of files into context.
 Usage:
   python3 tools/gen_module_index.py
   python3 tools/gen_module_index.py --check
+  python3 tools/gen_module_index.py --shards
+  python3 tools/gen_module_index.py --domain cpp-io
+  python3 tools/gen_module_index.py --query concave
+  python3 tools/gen_module_index.py --dedup
 """
 
 from __future__ import annotations
 
 import argparse
 import ast
+from dataclasses import dataclass
 import pathlib
 import re
 import sys
@@ -285,10 +290,265 @@ def generate_index() -> str:
     return "\n".join(parts)
 
 
+_CPP_FREE_FN_RE = re.compile(
+    r"^(?:\[\[[^\]]+\]\]\s*)*(?:inline\s+|constexpr\s+|static\s+|extern\s+)*"
+    r"(?:const\s+)?[A-Za-z_][A-Za-z0-9_:<>,\s*&]*?\s+([A-Za-z_][A-Za-z0-9_]*)\s*\("
+)
+_CPP_FN_SKIP = frozenset({"if", "for", "while", "switch", "return", "catch", "sizeof", "alignof", "static_assert", "decltype"})
+_DEDUP_IGNORE = frozenset({
+    "main", "init", "reset", "update", "render", "draw", "load", "save", "clear", "size",
+    "empty", "close", "open", "run", "parse", "format", "read", "write", "get", "set",
+    "near", "clamp", "clampf", "lerp", "cross", "dot", "length", "normalize", "min", "max",
+    "resize", "step", "apply", "build", "check", "test", "summary", "status", "info",
+    "tojson", "fromjson", "tostring", "fromstring", "helper", "dispatch", "handle",
+})
+
+_DOMAIN_ORDER = (
+    "cpp-core",
+    "cpp-io",
+    "cpp-scene-physics",
+    "cpp-ui-gfx",
+    "wasm-web",
+    "tools-root",
+    "tools-taipei",
+)
+
+
+@dataclass(frozen=True)
+class SymbolEntry:
+    domain: str
+    lang: str
+    rel_path: str
+    line_no: int
+    kind: str
+    name: str
+    norm_key: str
+    is_public: bool
+    summary: str
+
+
+def _normalize_sym(name: str) -> str:
+    s = name.strip()
+    if s.startswith("window."):
+        s = s[7:]
+    if s.startswith("rt_"):
+        s = s[3:]
+    s = s.lstrip("_")
+    return re.sub(r"[^a-z0-9]", "", s.lower())
+
+
+def _cpp_domain_for(sub: str) -> str:
+    if sub in ("math", "tracer", ""):
+        return "cpp-core"
+    if sub == "io":
+        return "cpp-io"
+    if sub in ("scene", "physics"):
+        return "cpp-scene-physics"
+    return "cpp-ui-gfx"
+
+
+def _scan_all_symbols() -> list[SymbolEntry]:
+    """Deterministic full-repo symbol scan shared by --shards, --domain, --query, and --dedup."""
+    entries: list[SymbolEntry] = []
+
+    # 1. C++ headers
+    src_root = ROOT / "src"
+    hdrs: list[tuple[str, pathlib.Path]] = []
+    if (src_root / "version.h").exists():
+        hdrs.append(("", src_root / "version.h"))
+    for sub in _SRC_ORDER:
+        d = src_root / sub
+        if d.is_dir():
+            for hdr in sorted(d.glob("*.h")):
+                hdrs.append((sub, hdr))
+    for sub, hdr in hdrs:
+        rel = hdr.relative_to(ROOT).as_posix()
+        dom = _cpp_domain_for(sub)
+        txt = hdr.read_text(encoding="utf-8", errors="ignore")
+        doc = _first_doc_comment_cpp(txt) or "—"
+        in_anon = False
+        brace_depth = 0
+        for lineno, raw in enumerate(txt.splitlines(), start=1):
+            s = raw.strip()
+            if s.startswith("//") or s.startswith("#") or not s:
+                continue
+            if s == "namespace {":
+                in_anon = True
+                continue
+            if not in_anon:
+                ms = _STRUCT_RE.match(raw)
+                if ms and not s.endswith(";"):
+                    nm = ms.group(1)
+                    if not nm.startswith("k"):
+                        entries.append(SymbolEntry(dom, "cpp", rel, lineno, "type", nm, _normalize_sym(nm), True, doc))
+                elif brace_depth <= 1 and not raw.startswith("    "):
+                    mf = _CPP_FREE_FN_RE.match(s)
+                    if mf:
+                        nm = mf.group(1)
+                        if nm not in _CPP_FN_SKIP and not nm.startswith("operator"):
+                            entries.append(SymbolEntry(dom, "cpp", rel, lineno, "fn", nm, _normalize_sym(nm), True, doc))
+            brace_depth += raw.count("{") - raw.count("}")
+            if brace_depth <= 0:
+                brace_depth = 0
+                in_anon = False
+
+    # 2. Wasm RT_EXPORT C-ABI surface
+    api_p = src_root / "wasm" / "wasm_api.cpp"
+    if api_p.exists():
+        rel = api_p.relative_to(ROOT).as_posix()
+        for lineno, raw in enumerate(api_p.read_text(encoding="utf-8", errors="ignore").splitlines(), start=1):
+            for nm in _EXPORT_RE.findall(raw):
+                entries.append(SymbolEntry("wasm-web", "wasm", rel, lineno, "wasm_export", nm, _normalize_sym(nm), True, "Wasm C-ABI export"))
+
+    # 3. Web JS modules
+    web_src = ROOT / "web" / "src"
+    web_descs = _parse_web_readme_descs()
+    if web_src.is_dir():
+        for js in sorted(web_src.glob("*.js")):
+            rel = js.relative_to(ROOT).as_posix()
+            desc = web_descs.get(js.name, "Web Preview module")
+            for lineno, raw in enumerate(js.read_text(encoding="utf-8", errors="ignore").splitlines(), start=1):
+                mf = re.match(r"^\s*(?:async\s+)?function\s+([A-Za-z_][A-Za-z0-9_]*)\s*\(", raw)
+                if mf:
+                    nm = mf.group(1)
+                    entries.append(SymbolEntry("wasm-web", "js", rel, lineno, "js_fn", nm, _normalize_sym(nm), not nm.startswith("_"), desc))
+                for wn in _JS_WIN_RE.findall(raw):
+                    entries.append(SymbolEntry("wasm-web", "js", rel, lineno, "js_global", f"window.{wn}", _normalize_sym(wn), True, desc))
+
+    # 4. Python tools (root + taipei)
+    for dom, d in (("tools-root", ROOT / "tools"), ("tools-taipei", ROOT / "tools" / "taipei")):
+        if not d.is_dir():
+            continue
+        for py in sorted(d.glob("*.py")):
+            if py.name == "__init__.py":
+                continue
+            rel = py.relative_to(ROOT).as_posix()
+            src = py.read_text(encoding="utf-8", errors="ignore")
+            try:
+                tree = ast.parse(src, filename=rel)
+            except SyntaxError:
+                continue
+            doc_lines = (ast.get_docstring(tree) or "").splitlines()
+            doc = doc_lines[0].strip()[:100] if doc_lines else "—"
+            for node in tree.body:
+                if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef)):
+                    nm = node.name
+                    if nm.startswith("__") and nm.endswith("__"):
+                        continue
+                    kind = "py_class" if isinstance(node, ast.ClassDef) else "py_def"
+                    entries.append(SymbolEntry(dom, "py", rel, node.lineno, kind, nm, _normalize_sym(nm), not nm.startswith("_"), doc))
+
+    return entries
+
+
+def _print_shards(entries: list[SymbolEntry]) -> None:
+    print("| Domain Shard | Files | Public Syms | All Syms |")
+    print("| :--- | ---: | ---: | ---: |")
+    for dom in _DOMAIN_ORDER:
+        sub = [e for e in entries if e.domain == dom]
+        files = len({e.rel_path for e in sub})
+        pub = sum(1 for e in sub if e.is_public)
+        print(f"| `{dom}` | {files} | {pub} | {len(sub)} |")
+
+
+def _print_domain(entries: list[SymbolEntry], domain: str) -> int:
+    if domain not in _DOMAIN_ORDER:
+        print(f"[module_index] Unknown domain {domain!r}; valid: {', '.join(_DOMAIN_ORDER)}", file=sys.stderr)
+        return 2
+    sub = [e for e in entries if e.domain == domain]
+    by_file: dict[str, list[SymbolEntry]] = {}
+    for e in sub:
+        by_file.setdefault(e.rel_path, []).append(e)
+    print(f"# Domain Shard: `{domain}` ({len(by_file)} files, {len(sub)} symbols)")
+    for rel, syms in sorted(by_file.items()):
+        pub = [s for s in syms if s.is_public]
+        shown = pub if pub else syms
+        names = ", ".join(f"`{s.name}`:{s.line_no}" for s in shown[:12])
+        if len(shown) > 12:
+            names += f" *(+{len(shown) - 12})*"
+        print(f"- `{rel}` — {names}")
+    return 0
+
+
+def _print_query(entries: list[SymbolEntry], term: str, limit: int) -> None:
+    q_raw = term.strip().lower()
+    q_norm = _normalize_sym(term)
+    scored: list[tuple[int, SymbolEntry]] = []
+    for e in entries:
+        nm_l = e.name.lower()
+        path_l = e.rel_path.lower()
+        sum_l = e.summary.lower()
+        score = 0
+        if nm_l == q_raw or (q_norm and e.norm_key == q_norm):
+            score = 100
+        elif nm_l.startswith(q_raw) or (q_norm and e.norm_key.startswith(q_norm)):
+            score = 75
+        elif q_raw in nm_l or (q_norm and q_norm in e.norm_key):
+            score = 50
+        elif q_raw in path_l:
+            score = 35
+        elif q_raw in sum_l:
+            score = 20
+        if score > 0:
+            if e.is_public:
+                score += 5
+            scored.append((score, e))
+    scored.sort(key=lambda t: (-t[0], t[1].domain, t[1].rel_path, t[1].line_no))
+    print(f"# Query `{term}`: {len(scored)} match(es) (showing <= {limit})")
+    for _, e in scored[:limit]:
+        print(f"- [{e.domain}] `{e.rel_path}:{e.line_no}` ({e.kind}) `{e.name}` — {e.summary[:80]}")
+
+
+def _print_dedup(entries: list[SymbolEntry], min_files: int, limit: int) -> None:
+    groups: dict[str, list[SymbolEntry]] = {}
+    for e in entries:
+        if len(e.norm_key) < 4 or e.norm_key in _DEDUP_IGNORE:
+            continue
+        groups.setdefault(e.norm_key, []).append(e)
+    dups: list[tuple[int, int, str, list[SymbolEntry]]] = []
+    for nk, items in groups.items():
+        # Deduplicate multiple lines in same file
+        by_file: dict[str, SymbolEntry] = {}
+        for it in items:
+            by_file.setdefault(it.rel_path, it)
+        if len(by_file) >= min_files:
+            uniq = sorted(by_file.values(), key=lambda x: (x.domain, x.rel_path, x.line_no))
+            langs = len({u.lang for u in uniq})
+            dups.append((langs, len(uniq), nk, uniq))
+    dups.sort(key=lambda t: (-t[0], -t[1], t[2]))
+    print(f"# Cross-File / Cross-Layer Symbol Overlaps (min_files={min_files}, total={len(dups)}, showing <= {limit})")
+    for langs, nfiles, nk, uniq in dups[:limit]:
+        locs = ", ".join(f"`{u.rel_path}:{u.line_no}` (`{u.name}`)" for u in uniq[:6])
+        if len(uniq) > 6:
+            locs += f" *(+{len(uniq) - 6})*"
+        tag = f"{langs} langs" if langs > 1 else f"{uniq[0].lang}"
+        print(f"- `{nk}` ({nfiles} files, {tag}): {locs}")
+
+
 def main(argv: list[str] | None = None) -> int:
-    ap = argparse.ArgumentParser(description="Generate or verify docs/MODULE_INDEX.md.")
+    ap = argparse.ArgumentParser(description="Generate, verify, or query docs/MODULE_INDEX.md.")
     ap.add_argument("--check", action="store_true", help="Exit non-zero if docs/MODULE_INDEX.md is out of date.")
+    ap.add_argument("--shards", action="store_true", help="Print compact hierarchical domain shard table.")
+    ap.add_argument("--domain", default="", help="Print all symbols in a single domain shard (for leaf librarians).")
+    ap.add_argument("--query", default="", help="Deterministic ranked symbol/file search across all domains.")
+    ap.add_argument("--dedup", action="store_true", help="Detect normalized duplicate/overlapping symbols across files and languages.")
+    ap.add_argument("--limit", type=int, default=30, help="Max results for --query / --dedup.")
+    ap.add_argument("--min-files", type=int, default=2, help="Minimum distinct files for --dedup.")
     args = ap.parse_args(argv)
+
+    if args.shards or args.domain or args.query or args.dedup:
+        entries = _scan_all_symbols()
+        if args.shards:
+            _print_shards(entries)
+            return 0
+        if args.domain:
+            return _print_domain(entries, args.domain)
+        if args.query:
+            _print_query(entries, args.query, max(1, args.limit))
+            return 0
+        if args.dedup:
+            _print_dedup(entries, max(2, args.min_files), max(1, args.limit))
+            return 0
 
     rendered = generate_index()
     if args.check:

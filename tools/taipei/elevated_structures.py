@@ -285,6 +285,7 @@ def build_elevated_structures_scene(
     profile: str,
     mrt_stations: list[TransitNode] | None = None,
     bus_island_zones: list[tuple[float, float]] | None = None,
+    skybridge_docks: dict[tuple[int, int], object] | None = None,
 ) -> dict[str, int]:
     """Write `out_dir/elevated_structures.scene` referencing `taipei_city.mtl`."""
     lines: list[str] = [
@@ -486,16 +487,41 @@ def build_elevated_structures_scene(
     sky_eps = 0.08 if profile == "full" else 0.12
     sb_all_verts: list[tuple[int, float, float]] = []
     sb_emitted: list[tuple[int, list[tuple[float, float]], bool, int]] = []
+    sb_docked_ends: set[tuple[int, int]] = set()
+    stats["skybridges_docked"] = 0
     sb_id = 0
-    for sb in skybridges:
+    for raw_idx, sb in enumerate(skybridges):
         raw_pts = _clean_polyline(_simplify_poly(sb.pts_xz, sky_eps))
         if len(raw_pts) < 2:
             continue
+        orig_ep0 = sb.pts_xz[0]
+        orig_ep1 = sb.pts_xz[-1]
+        dk0 = skybridge_docks.get((raw_idx, 0)) if skybridge_docks else None
+        dk1 = skybridge_docks.get((raw_idx, 1)) if skybridge_docks else None
         target_off = 0.054 if sb.layer <= 1 else 0.092
         w = max(0.038 if sb.covered else 0.028, sb.width_m / 100.0)
         depth = 0.006
         roof_h = 0.028 if sb.covered else 0.0
-        for pts in _split_around_bridges(raw_pts, extra_pad=0.04):
+        pieces = _split_around_bridges(raw_pts, extra_pad=0.04)
+        for p_idx, pts in enumerate(pieces):
+            end0_docked = False
+            end1_docked = False
+            if dk0 is not None and p_idx == 0 and len(pts) >= 2:
+                if math.hypot(pts[0][0] - orig_ep0[0], pts[0][1] - orig_ep0[1]) <= 0.08:
+                    dx_d = math.hypot(pts[0][0] - dk0.dock_xz[0], pts[0][1] - dk0.dock_xz[1])
+                    if dx_d > 0.005:
+                        pts = [dk0.dock_xz] + list(pts)
+                    else:
+                        pts = [dk0.dock_xz] + list(pts[1:])
+                    end0_docked = True
+            if dk1 is not None and p_idx == len(pieces) - 1 and len(pts) >= 2:
+                if math.hypot(pts[-1][0] - orig_ep1[0], pts[-1][1] - orig_ep1[1]) <= 0.08:
+                    dx_d = math.hypot(pts[-1][0] - dk1.dock_xz[0], pts[-1][1] - dk1.dock_xz[1])
+                    if dx_d > 0.005:
+                        pts = list(pts) + [dk1.dock_xz]
+                    else:
+                        pts = list(pts[:-1]) + [dk1.dock_xz]
+                    end1_docked = True
             s_cum = _cum_len(pts)
             tot = s_cum[-1]
             if tot < 0.08:
@@ -503,6 +529,10 @@ def build_elevated_structures_scene(
             # Keep ALL covered Xinyi skywalks; filter short open walkways
             if not sb.covered and tot < (0.22 if profile == "showcase" else 0.12):
                 continue
+            if end0_docked:
+                stats["skybridges_docked"] += 1
+            if end1_docked:
+                stats["skybridges_docked"] += 1
             pts3 = [(pts[i][0], mesh_y(pts[i][0], pts[i][1]) + target_off, pts[i][1]) for i in range(len(pts))]
             lines.append(
                 f"sweep profile skybridge width {w:.3f} depth {depth:.3f} wall_h 0.012 roof_h {roof_h:.3f} "
@@ -510,11 +540,15 @@ def build_elevated_structures_scene(
                 f"mat_roof taipei_canopy_panel mat_rail taipei_spire pts {_fmt_pts(pts3)}"
             )
             stats["skybridge_sweeps"] += 1
+            if end0_docked:
+                sb_docked_ends.add((sb_id, 0))
+            if end1_docked:
+                sb_docked_ends.add((sb_id, 1))
             for vx, vz in pts:
                 sb_all_verts.append((sb_id, vx, vz))
             sb_emitted.append((sb_id, pts, sb.covered, sb.layer))
             sb_id += 1
-            # End support columns (and mid-span piers every ~22 m on long spans only)
+            # End support columns (skip docked ends so columns never embed inside mall walls).
             deck_offs = [target_off] * len(pts)
             if tot >= 0.28:
                 stats["pillars"] += _emit_pillar_line(
@@ -522,7 +556,9 @@ def build_elevated_structures_scene(
                     "column", w, "taipei_pole_metal", "taipei_curb", min_doff=0.025, skip_river=True,
                 )
             else:
-                for idx_e in (0, len(pts) - 1):
+                for end_i, idx_e in ((0, 0), (1, len(pts) - 1)):
+                    if (end_i == 0 and end0_docked) or (end_i == 1 and end1_docked):
+                        continue
                     px, pz = pts[idx_e]
                     if _near_river(px, pz, pad=0.04):
                         continue
@@ -544,7 +580,9 @@ def build_elevated_structures_scene(
     for sid, pts, covered, layer in sb_emitted:
         if layer > 1 or len(pts) < 2:
             continue
-        for (px, pz), (qx, qz) in ((pts[0], pts[1]), (pts[-1], pts[-2])):
+        for end_i, ((px, pz), (qx, qz)) in enumerate(((pts[0], pts[1]), (pts[-1], pts[-2]))):
+            if (sid, end_i) in sb_docked_ends:
+                continue
             if _near_river(px, pz, pad=0.05):
                 continue
             gx, gz = int(math.floor(px / sb_cell)), int(math.floor(pz / sb_cell))
