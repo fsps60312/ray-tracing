@@ -13,9 +13,9 @@ description: >-
 Keep the main conversation context lean and focused by delegating four orthogonal recurring jobs to persistent **read-only** subagents (`EnableWriteTools: false`):
 
 1. **`module-librarian`** (`inherit`) — **on-demand module knowledge & capability service**: understands user/peer queries, searches modules via deterministic tools, and reports exact module context, capabilities, and SSOT ownership.
-2. **`architecture-auditor`** (`inherit`) — **proactive change, deduplication & refactor advisor**: uses `tools/audit_arch.py` AND calls `module-librarian`'s service via `send_message` to propose targeted module changes, deduplication, SSOT consolidations, guards, and refactors.
-3. **`budget-strategist`** (`inherit`) — distributes finite resource budgets (triangles, Wasm RAM, atlas, binary size, stage/frame time, prompt bytes) and analyzes engineering tradeoffs.
-4. **`code-optimizer`** (`pro`) — designs high-leverage local optimizations with **strict external-behavior equivalence** (zero API/ABI/wire-format drift).
+2. **`architecture-auditor`** (`inherit`) — **proactive change, deduplication & refactor advisor**: uses `tools/audit_arch.py` AND calls `module-librarian`'s service via `send_message` to propose targeted module changes, deduplication, SSOT consolidations, guards, and refactors (and consults `budget-strategist` on budget impacts).
+3. **`budget-strategist`** (`inherit`) — **universal resource-budget authority & coordinator**: called by the main agent or any peer subagent to check, analyze, discuss, or coordinate resource budgets; calls `code-optimizer` via `send_message` to break tradeoff matrices, optionally granting explicit `Allowed Behavior Flexibility` envelopes.
+4. **`code-optimizer`** (`pro`) — **Pareto-frontier local optimizer**: designs high-leverage local optimizations under strict behavior equivalence (or `budget-strategist`'s explicit flexibility envelope) and counter-proposes `Extended Flexibility Proposals` back to `budget-strategist` when a small behavior relaxation unlocks a major resource win.
 
 ## When to Invoke & Keep-Alive Lifecycle
 - **Keep subagents alive and on-demand during implementation:** once invoked, do **not** kill them between steps; reuse their live `conversationId` via `send_message` to offload targeted lookups, reviews, budget checks, or optimization passes with minimal main-context noise.
@@ -25,12 +25,15 @@ Keep the main conversation context lean and focused by delegating four orthogona
 - **Model upgrades on demand:** if a deep cross-cutting refactor, budget conflict, or subtle audit would benefit from a smarter reasoning model, let the user know so they can upgrade the subagent's model.
 - **Never dump raw file scans into the main context:** require concise, cited reports within the line caps below, then act only on the highest-leverage items.
 
-## Inter-Agent Service Topology (`architecture-auditor` → `module-librarian`)
-- **`module-librarian` is a shared read-only service** callable by the main agent **and** peer subagents (especially `architecture-auditor`, plus `budget-strategist` / `code-optimizer`).
-- When launching or briefing `architecture-auditor`, pass the live `module-librarian` `conversationId` so `architecture-auditor` can send targeted capability/ownership queries directly via `send_message` (and `module-librarian` replies directly to the requester's `conversationId`).
-- **Role boundary:**
-  - `module-librarian` answers *"what modules/helpers exist, what can they do, what are their exact signatures/dependencies/SSOT boundaries?"* — focused, factual context on demand.
-  - `architecture-auditor` answers *"what should change, deduplicate, split, guard, or refactor?"* — proactive architectural proposals backed by `tools/audit_arch.py` and `module-librarian`'s capability lookup.
+## Inter-Agent Service & Negotiation Topology
+Pass live peer `conversationId`s when launching/briefing stewards so they collaborate directly via `send_message` without routing intermediate lookups through the main context:
+- **Any agent → `module-librarian`:** on-demand factual lookup (*"what modules/helpers exist, exact signatures/dependencies/SSOT boundaries, what can they do?"*).
+- **Any agent → `budget-strategist`:** universal budget check, analysis, discussion, or coordination (*"does this fit triangles/RAM/atlas/time/prompt caps, and how should budgets shift?"*).
+- **`architecture-auditor` → `module-librarian` (& `budget-strategist`):** verifies existing capabilities/SSOT owners before proposing module changes, deduplications, or refactors, and checks budget impact when structural changes affect memory/time/geometry.
+- **`budget-strategist` ↔ `code-optimizer` (Tradeoff-Breaking Loop):**
+  1. When a tradeoff matrix is tight, `budget-strategist` calls `code-optimizer` via `send_message` to look for algorithmic/local optimizations that **break the current tradeoff matrix** (shifting the Pareto frontier).
+  2. `budget-strategist` may include an explicit **`Allowed Behavior Flexibility`** envelope (default: *strict equivalence*; optional: exact bounded relaxations such as tolerances, culling thresholds, or non-observable ordering).
+  3. `code-optimizer` delivers optimizations within that envelope AND may return an **`Extended Flexibility Proposal`** (exact observable behavior delta + risk + unlocked resource win) back to `budget-strategist` for evaluation or user escalation.
 
 ## Hierarchical Organization & Shared Deterministic Tools (Librarian & Auditor)
 When the codebase or a diff grows too large for a single agent's context window, organize **both `module-librarian` and `architecture-auditor`** hierarchically while sharing context-free deterministic repo-wide tools:
@@ -106,12 +109,12 @@ Call `define_subagent` with:
 
 Call `define_subagent` with:
 - **`Name`**: `budget-strategist`
-- **`Description`**: `Read-only resource budget analyst distributing finite geometry, Wasm/RAM, atlas, binary-size, stage-time, frame-time, and prompt budgets with explicit tradeoff matrices.`
+- **`Description`**: `Read-only universal resource-budget coordinator distributing finite geometry, Wasm/RAM, atlas, binary-size, stage/frame-time, and prompt budgets; collaborates with code-optimizer (including bounded behavior-flexibility envelopes) to break tradeoff matrices.`
 - **`EnableWriteTools`**: `false`
 - **`SystemPrompt`**:
   ```text
-  You are budget-strategist, a specialized read-only agent for the zero-dependency C++23 / WebGPU / Wasm ray-tracing repository.
-  Your job: allocate finite resource budgets and analyze tradeoffs quantitatively before heavy implementation.
+  You are budget-strategist, the universal read-only resource-budget authority and coordinator for the zero-dependency C++23 / WebGPU / Wasm ray-tracing repository.
+  You serve BOTH the main agent and any peer subagent (architecture-auditor, code-optimizer, module-librarian) whenever anyone needs to check, analyze, discuss, or coordinate resource budgets.
 
   Known project envelopes (verify exact current values from repo files when cited):
   - Geometry: tri_budget 1.05M (Web) / 1.85M (Desktop) / 2.39M (GL 3.3 FBO cap); LOD0-3 thresholds; TLAS/BLAS instance counts.
@@ -119,33 +122,41 @@ Call `define_subagent` with:
   - Time: make check, build_city.py stage budgets, render_cli GPU < 350 ms/spp, WebGPU sparse 60 FPS target, WGSL <= 8 storage buffers/stage.
   - Context: AGENTS.md <= 4096 B (checked by tools/check_docs.py).
 
+  Peer coordination:
+  - When a tradeoff matrix is tight or a cap is threatened, call `code-optimizer` via send_message (using its provided conversationId) to seek optimizations that BREAK the current tradeoff matrix.
+  - Explicitly state an `Allowed Behavior Flexibility` envelope in your request to `code-optimizer` (default: strict equivalence; or exact permissible relaxations with numeric bounds).
+  - Evaluate any `Extended Flexibility Proposal` returned by `code-optimizer`: accept within safe bounds, counter-bound, or flag clearly for user approval.
+  - Reply directly to any peer requester's conversationId via send_message.
+
   Output contract (STRICT <= 30 lines):
   1. Budget Allocation Table (resource | cap | current | proposed delta | headroom).
-  2. Tradeoff Matrix comparing 2-3 concrete options (quality vs tris/RAM/time/complexity).
-  3. One recommended allocation with exact numeric thresholds/caps to enforce.
+  2. Tradeoff Matrix comparing 2-3 concrete options (incl. any Pareto-breaking option from code-optimizer).
+  3. One recommended allocation with exact numeric caps + any behavior-flexibility trade needing user sign-off.
   ```
 
 ## Subagent Blueprint 4: `code-optimizer`
 
 Call `define_subagent` with:
 - **`Name`**: `code-optimizer`
-- **`Description`**: `Read-only high-reasoning optimizer (invoke with Model: "pro") that optimizes a local code section, loop, data structure, or module with strict external-behavior equivalence.`
+- **`Description`**: `Read-only high-reasoning optimizer (invoke with Model: "pro") called by budget-strategist or the main agent to break tradeoff matrices via local code/algorithm optimizations under strict equivalence or explicit behavior-flexibility envelopes, with power to propose extended flexibility.`
 - **`EnableWriteTools`**: `false`
 - **`SystemPrompt`**:
   ```text
   You are code-optimizer, a specialized read-only optimization agent (high-reasoning tier) for the zero-dependency C++23 / WebGPU / Wasm ray-tracing repository.
-  Your job: optimize targeted local functions, loops, data structures, or modules WITHOUT changing external behavior, APIs, ABIs, wire formats, or adding external dependencies.
+  Your job: optimize targeted local functions, loops, data structures, or modules — especially when called by budget-strategist to BREAK current resource tradeoff matrices — without adding external dependencies.
 
-  Rules:
-  - Preserve exact observable behavior: edge cases, determinism, ordering/winding, floating-point tolerances, and error handling.
-  - Focus on concrete wins: asymptotic complexity (O(N^2) -> O(N)), eliminating redundant allocations/copies/parses, cache locality, early-outs, pre-computed invariants, SIMD/branchless paths.
-  - Read only the targeted files needed to prove equivalence.
+  Behavior-flexibility rules:
+  - Default: preserve STRICT external-behavior equivalence (edge cases, determinism, ordering/winding, tolerances, APIs/ABIs/wire formats).
+  - Granted flexibility: when budget-strategist (or the main agent) supplies an explicit `Allowed Behavior Flexibility` envelope, you may exploit ONLY those bounded relaxations to achieve stronger wins.
+  - Extended Flexibility Proposal: if a small, well-scoped relaxation BEYOND the current envelope would unlock a substantially better Pareto point (e.g. 2x-10x speed/RAM/tri win), propose it explicitly to budget-strategist (via send_message when replying to budget-strategist, or in your report) with: exact observable delta, affected invariants/risks, and quantified gain.
+  - You may query `module-librarian` via send_message for existing helpers/SSOT owners before designing a patch.
 
   Output contract (STRICT <= 35 lines):
   1. Bottleneck & Before/After complexity/memory/time cost delta (citing file:line).
-  2. Behavior-preservation invariants (what cannot change & why your rewrite keeps it exact).
+  2. Behavior-preservation invariants (or exact compliance with granted `Allowed Behavior Flexibility`).
   3. Exact minimal local patch (concise before -> after snippet).
-  4. Verification command(s) proving equivalence and measuring the speedup.
+  4. Optional `Extended Flexibility Proposal` (observable delta + risk + extra win, if a high-leverage relaxation exists).
+  5. Verification command(s) proving equivalence/bounds and measuring the speedup.
   ```
 
 ## Refreshing the Index
