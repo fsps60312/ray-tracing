@@ -1825,8 +1825,10 @@ uint32_t PlaceIndex::pick_at_world_xz(float wx, float wz, float max_dist_w) cons
     const int gx = static_cast<int>(std::floor(wx / kCellSize));
     const int gz = static_cast<int>(std::floor(wz / kCellSize));
     const float max_d2 = max_dist_w * max_dist_w;
-    uint32_t best_id = UINT32_MAX;
-    float best_score = 1e30f;
+    uint32_t best_in_id = UINT32_MAX;
+    float best_in_score = 1e30f;
+    uint32_t best_out_id = UINT32_MAX;
+    float best_out_d2 = max_d2 + 1e-6f;
     for (int dz = -1; dz <= 1; ++dz) {
         for (int dx = -1; dx <= 1; ++dx) {
             const auto it = grid_.find(cell_key(gx + dx, gz + dz));
@@ -1838,18 +1840,29 @@ uint32_t PlaceIndex::pick_at_world_xz(float wx, float wz, float max_dist_w) cons
                 const float ex = wx - clx;
                 const float ez = wz - clz;
                 const float d2 = ex * ex + ez * ez;
-                if (d2 > max_d2) continue;
-                // Slightly prefer records with a store/church/parking name on near ties
-                const float bonus = (e.store_off != 0u) ? 0.0020f : 0.0f;
-                const float score = d2 - bonus;
-                if (score < best_score) {
-                    best_score = score;
-                    best_id = id;
+                if (d2 == 0.0f) {
+                    const float area = std::max(0.0f, e.x1 - e.x0) * std::max(0.0f, e.z1 - e.z0);
+                    const float cx = 0.5f * (e.x0 + e.x1);
+                    const float cz = 0.5f * (e.z0 + e.z1);
+                    const float cd2 = (wx - cx) * (wx - cx) + (wz - cz) * (wz - cz);
+                    const float bonus = (e.store_off != 0u) ? 1e-5f : 0.0f;
+                    const float score = area * 0.5f + cd2 - bonus;
+                    if (score < best_in_score - 1e-7f ||
+                        (std::fabs(score - best_in_score) <= 1e-7f && id < best_in_id)) {
+                        best_in_score = score;
+                        best_in_id = id;
+                    }
+                } else if (d2 <= max_d2) {
+                    if (d2 < best_out_d2 - 1e-7f ||
+                        (std::fabs(d2 - best_out_d2) <= 1e-7f && id < best_out_id)) {
+                        best_out_d2 = d2;
+                        best_out_id = id;
+                    }
                 }
             }
         }
     }
-    return best_id;
+    return (best_in_id != UINT32_MAX) ? best_in_id : best_out_id;
 }
 
 size_t PlaceIndex::search(std::string_view query, std::vector<uint32_t>& out_ids, size_t max_results) const {
@@ -1896,73 +1909,70 @@ namespace {
 
 } // namespace
 
+static bool write_proc_building_obb(const ProcBuildingDesc& b, float out8[8]) noexcept {
+    const Vec2& p0 = b.obb_xz[0];
+    const Vec2& p1 = b.obb_xz[1];
+    const Vec2& p3 = b.obb_xz[3];
+    const float e0x = p1.x - p0.x, e0z = p1.y - p0.y;
+    const float e1x = p3.x - p0.x, e1z = p3.y - p0.y;
+    const float len0 = std::hypot(e0x, e0z);
+    const float len1 = std::hypot(e1x, e1z);
+    if (len0 <= 1e-4f || len1 <= 1e-4f) return false;
+    out8[0] = 0.25f * (b.obb_xz[0].x + b.obb_xz[1].x + b.obb_xz[2].x + b.obb_xz[3].x);
+    out8[1] = 0.25f * (b.obb_xz[0].y + b.obb_xz[1].y + b.obb_xz[2].y + b.obb_xz[3].y);
+    out8[2] = std::max(0.03f, 0.5f * len0);
+    out8[3] = std::max(0.03f, 0.5f * len1);
+    out8[4] = e0x / len0;
+    out8[5] = e0z / len0;
+    out8[6] = b.y_base;
+    out8[7] = b.y_top;
+    return true;
+}
+
+bool find_blueprint_building_obb(const Scene* scene,
+                                 float hit_x,
+                                 float hit_z,
+                                 float out8[8]) noexcept {
+    if (!out8 || scene == nullptr || scene->blueprint == nullptr) return false;
+    const ProcBuildingDesc* best_bld = nullptr;
+    float best_d2 = 0.06f * 0.06f;
+    for (const auto& b : scene->blueprint->buildings) {
+        if (b.poly_xz.size() < 3u) continue;
+        const float cdx = hit_x - b.center_xz.x;
+        const float cdz = hit_z - b.center_xz.y;
+        const float d2 = cdx * cdx + cdz * cdz;
+        if (d2 > 2.25f) continue;
+        if (point_in_poly_xz(hit_x, hit_z, b.poly_xz)) {
+            if (write_proc_building_obb(b, out8)) return true;
+        }
+        if (d2 < best_d2) {
+            best_d2 = d2;
+            best_bld = &b;
+        }
+    }
+    return best_bld != nullptr && write_proc_building_obb(*best_bld, out8);
+}
+
 bool resolve_hover_building_obb(const Scene* scene,
                                 const PlaceIndex& places,
                                 uint32_t place_id,
                                 float hit_x,
                                 float hit_z,
-                                float out6[6]) noexcept {
-    if (!out6) return false;
+                                float out8[8]) noexcept {
+    if (!out8) return false;
     const PlaceEntry* pe = places.entry(place_id);
     if (!pe) return false;
 
-    const ProcBuildingDesc* best_bld = nullptr;
-    if (scene != nullptr && scene->blueprint != nullptr) {
-        float best_d2 = 0.06f * 0.06f;
-        const float pad = 0.12f;
-        const float bx0 = pe->x0 - pad, bx1 = pe->x1 + pad;
-        const float bz0 = pe->z0 - pad, bz1 = pe->z1 + pad;
-        for (const auto& b : scene->blueprint->buildings) {
-            if (b.poly_xz.size() < 3u) continue;
-            if (b.center_xz.x < bx0 - 1.5f || b.center_xz.x > bx1 + 1.5f ||
-                b.center_xz.y < bz0 - 1.5f || b.center_xz.y > bz1 + 1.5f) {
-                continue;
-            }
-            const float cdx = hit_x - b.center_xz.x;
-            const float cdz = hit_z - b.center_xz.y;
-            if (cdx * cdx + cdz * cdz > 2.25f) continue;
-            if (point_in_poly_xz(hit_x, hit_z, b.poly_xz)) {
-                best_bld = &b;
-                break;
-            }
-            const float d2 = cdx * cdx + cdz * cdz;
-            if (b.center_xz.x >= bx0 && b.center_xz.x <= bx1 &&
-                b.center_xz.y >= bz0 && b.center_xz.y <= bz1 && d2 < best_d2) {
-                best_d2 = d2;
-                best_bld = &b;
-            }
-        }
-    }
+    if (find_blueprint_building_obb(scene, hit_x, hit_z, out8)) return true;
 
-    if (best_bld != nullptr) {
-        const Vec2& p0 = best_bld->obb_xz[0];
-        const Vec2& p1 = best_bld->obb_xz[1];
-        const Vec2& p3 = best_bld->obb_xz[3];
-        const float e0x = p1.x - p0.x, e0z = p1.y - p0.y;
-        const float e1x = p3.x - p0.x, e1z = p3.y - p0.y;
-        const float len0 = std::hypot(e0x, e0z);
-        const float len1 = std::hypot(e1x, e1z);
-        if (len0 > 1e-4f && len1 > 1e-4f) {
-            const float cx = 0.25f * (best_bld->obb_xz[0].x + best_bld->obb_xz[1].x +
-                                      best_bld->obb_xz[2].x + best_bld->obb_xz[3].x);
-            const float cz = 0.25f * (best_bld->obb_xz[0].y + best_bld->obb_xz[1].y +
-                                      best_bld->obb_xz[2].y + best_bld->obb_xz[3].y);
-            out6[0] = cx;
-            out6[1] = cz;
-            out6[2] = std::max(0.03f, 0.5f * len0);
-            out6[3] = std::max(0.03f, 0.5f * len1);
-            out6[4] = e0x / len0; // cos_a
-            out6[5] = e0z / len0; // sin_a
-            return true;
-        }
-    }
-
-    out6[0] = 0.5f * (pe->x0 + pe->x1);
-    out6[1] = 0.5f * (pe->z0 + pe->z1);
-    out6[2] = std::max(0.04f, 0.5f * (pe->x1 - pe->x0));
-    out6[3] = std::max(0.04f, 0.5f * (pe->z1 - pe->z0));
-    out6[4] = 1.0f;
-    out6[5] = 0.0f;
+    out8[0] = 0.5f * (pe->x0 + pe->x1);
+    out8[1] = 0.5f * (pe->z0 + pe->z1);
+    out8[2] = std::max(0.04f, 0.5f * (pe->x1 - pe->x0));
+    out8[3] = std::max(0.04f, 0.5f * (pe->z1 - pe->z0));
+    out8[4] = 1.0f;
+    out8[5] = 0.0f;
+    out8[6] = 0.0f;
+    out8[7] = 0.0f;
     return true;
 }
 
@@ -2099,16 +2109,72 @@ void draw_nav_overlay(UiContext& ui,
     const float gy = is_taipei ? ground.sample_y(eye.x, eye.z) : 0.0f;
     const float alt_m = std::max(0.0f, (eye.y - gy) * 100.0f);
 
-    uint32_t show_pid = hovered_place_id;
-    if (is_taipei && places != nullptr && places->loaded() && show_pid == UINT32_MAX && alt_m < 90.0f) {
-        show_pid = places->pick_at_world_xz(eye.x, eye.z, 0.35f);
+    uint32_t near_pid = UINT32_MAX;
+    if (is_taipei && places != nullptr && places->loaded() && alt_m < 90.0f) {
+        near_pid = places->pick_at_world_xz(eye.x, eye.z, 0.35f);
     }
-    const bool show_place_line = (is_taipei && places != nullptr && show_pid != UINT32_MAX &&
-                                  !places->ascii_of(show_pid).empty());
 
-    // Top-right glassmorphic HUD card geometry (road names & hover highlight live directly in road texture!)
-    constexpr float kCardW = 456.0f;
-    const float card_h = show_place_line ? 96.0f : 78.0f;
+    std::string cur_line;
+    if (is_taipei && roads != nullptr && roads->loaded()) {
+        const auto& names = roads->names();
+        const NearestRoadResult nr = roads->find_nearest(eye.x, eye.z);
+        if (nr.found) {
+            const std::string p_ascii = (nr.primary_name_idx < names.size())
+                                            ? pick_ascii_road_label(names[nr.primary_name_idx])
+                                            : normalize_ascii_punctuation(nr.primary);
+            char buf[160]{};
+            if (nr.has_cross) {
+                const std::string c_ascii = (nr.cross_name_idx < names.size())
+                                                ? pick_ascii_road_label(names[nr.cross_name_idx])
+                                                : normalize_ascii_punctuation(nr.cross);
+                std::snprintf(buf, sizeof(buf), "Cur: %s x %s (%.0fm)",
+                              p_ascii.c_str(), c_ascii.c_str(),
+                              static_cast<double>(nr.primary_dist_m));
+            } else {
+                std::snprintf(buf, sizeof(buf), "Cur: %s (%.0fm)",
+                              p_ascii.c_str(),
+                              static_cast<double>(nr.primary_dist_m));
+            }
+            cur_line = truncate_ascii(buf, 42u);
+        } else {
+            cur_line = "Cur: Taipei City";
+        }
+    } else {
+        cur_line = truncate_ascii(scene_name, 42u);
+    }
+
+    std::string hov_loc_line;
+    std::string hov_name_line;
+    if (is_taipei && hovered_place_id != UINT32_MAX && places != nullptr &&
+        places->loaded() && !places->ascii_of(hovered_place_id).empty()) {
+        const std::string_view asc = places->ascii_of(hovered_place_id);
+        const bool has_name = !places->store_of(hovered_place_id).empty();
+        const size_t sep = asc.find(" | ");
+        if (sep != std::string_view::npos) {
+            hov_name_line = truncate_ascii("Hover Name: " + std::string(asc.substr(0u, sep)), 42u);
+            hov_loc_line = truncate_ascii("Hover Loc: " + std::string(asc.substr(sep + 3u)), 42u);
+        } else if (has_name) {
+            hov_name_line = truncate_ascii("Hover Name: " + std::string(asc), 42u);
+        } else {
+            hov_loc_line = truncate_ascii("Hover Loc: " + std::string(asc), 42u);
+        }
+    } else if (is_taipei && roads != nullptr && roads->loaded() &&
+               hovered_nid != UINT32_MAX && hovered_nid < roads->names().size()) {
+        hov_loc_line = truncate_ascii(
+            "Hover Loc: " + abbreviate_taipei_road_en(pick_ascii_road_label(roads->names()[hovered_nid])), 42u);
+    }
+
+    const bool show_near_line = (hov_loc_line.empty() && hov_name_line.empty() &&
+                                 is_taipei && places != nullptr && near_pid != UINT32_MAX &&
+                                 !places->ascii_of(near_pid).empty());
+    int extra_lines = 0;
+    if (!hov_loc_line.empty()) ++extra_lines;
+    if (!hov_name_line.empty()) ++extra_lines;
+    if (show_near_line) ++extra_lines;
+
+    // Top-right glassmorphic HUD card geometry (road names & hover highlight live directly in shaders!)
+    constexpr float kCardW = 472.0f;
+    const float card_h = 78.0f + static_cast<float>(extra_lines) * 19.0f;
     const float card_x = std::max(left_panel_right_x + 12.0f, static_cast<float>(fb_width) - kCardW - 16.0f);
     constexpr float kCardY = 16.0f;
 
@@ -2139,61 +2205,20 @@ void draw_nav_overlay(UiContext& ui,
     }
     ui_draw_text(ui, line2, tx, kCardY + 32.0f, 1.22f, 0.82f, 0.86f, 0.92f);
 
-    std::string line3;
-    std::string line4_text;
-    bool is_hov_line = false;
-    bool is_hov_place = false;
-    if (is_taipei && hovered_place_id != UINT32_MAX && places != nullptr &&
-        places->loaded() && !places->ascii_of(hovered_place_id).empty()) {
-        is_hov_line = true;
-        is_hov_place = true;
-        const std::string_view asc = places->ascii_of(hovered_place_id);
-        const size_t sep = asc.find(" | ");
-        if (sep != std::string_view::npos) {
-            line3 = truncate_ascii("Hover: " + std::string(asc.substr(0u, sep)), 38u);
-            line4_text = truncate_ascii(asc.substr(sep + 3u), 38u);
-        } else {
-            line3 = truncate_ascii("Hover: " + std::string(asc), 38u);
-        }
-    } else if (is_taipei && roads != nullptr && roads->loaded()) {
-        const auto& names = roads->names();
-        if (hovered_nid != UINT32_MAX && hovered_nid < names.size()) {
-            is_hov_line = true;
-            line3 = truncate_ascii("Hover: " + abbreviate_taipei_road_en(pick_ascii_road_label(names[hovered_nid])), 38u);
-        } else {
-            const NearestRoadResult nr = roads->find_nearest(eye.x, eye.z);
-            if (nr.found) {
-                const std::string p_ascii = (nr.primary_name_idx < names.size())
-                                                ? pick_ascii_road_label(names[nr.primary_name_idx])
-                                                : normalize_ascii_punctuation(nr.primary);
-                char buf[160]{};
-                if (nr.has_cross) {
-                    const std::string c_ascii = (nr.cross_name_idx < names.size())
-                                                    ? pick_ascii_road_label(names[nr.cross_name_idx])
-                                                    : normalize_ascii_punctuation(nr.cross);
-                    std::snprintf(buf, sizeof(buf), "%s x %s (%.0fm)",
-                                  p_ascii.c_str(), c_ascii.c_str(),
-                                  static_cast<double>(nr.primary_dist_m));
-                } else {
-                    std::snprintf(buf, sizeof(buf), "%s (%.0fm)",
-                                  p_ascii.c_str(),
-                                  static_cast<double>(nr.primary_dist_m));
-                }
-                line3 = truncate_ascii(buf, 38u);
-            } else {
-                line3 = "Taipei City";
-            }
-        }
-    } else {
-        line3 = truncate_ascii(scene_name, 38u);
+    float ry = kCardY + 52.0f;
+    ui_draw_text(ui, cur_line, tx, ry, 1.18f, 0.49f, 0.82f, 0.99f);
+    ry += 19.0f;
+    if (!hov_loc_line.empty()) {
+        ui_draw_text(ui, hov_loc_line, tx, ry, 1.16f, 0.99f, 0.88f, 0.28f);
+        ry += 19.0f;
     }
-    ui_draw_text(ui, line3, tx, kCardY + 52.0f, 1.20f,
-                 is_hov_line ? 0.99f : 0.49f, is_hov_line ? 0.85f : 0.82f, is_hov_line ? 0.35f : 0.99f);
-    if (is_hov_place && !line4_text.empty()) {
-        ui_draw_text(ui, line4_text, tx, kCardY + 72.0f, 1.15f, 0.99f, 0.94f, 0.62f);
-    } else if (!is_hov_place && show_place_line) {
-        const std::string line4 = truncate_ascii(places->ascii_of(show_pid), 38u);
-        ui_draw_text(ui, line4, tx, kCardY + 72.0f, 1.15f, 0.52f, 0.94f, 0.68f);
+    if (!hov_name_line.empty()) {
+        ui_draw_text(ui, hov_name_line, tx, ry, 1.16f, 0.99f, 0.83f, 0.30f);
+        ry += 19.0f;
+    }
+    if (show_near_line) {
+        const std::string near_line = truncate_ascii("Near: " + std::string(places->ascii_of(near_pid)), 42u);
+        ui_draw_text(ui, near_line, tx, ry, 1.14f, 0.52f, 0.94f, 0.68f);
     }
 }
 #endif

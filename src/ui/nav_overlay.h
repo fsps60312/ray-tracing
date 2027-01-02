@@ -289,14 +289,20 @@ private:
     std::unordered_map<int64_t, std::vector<uint32_t>> grid_;
 };
 
-// Shared C++23 & Wasm SSOT: resolves the oriented bounding box (cx, cz, hx, hz, cos_a, sin_a)
-// of a hovered building/place for zero-reset 3D silhouette highlighting.
+// Shared C++23 & Wasm SSOT: resolves the 3D oriented bounding box
+// (cx, cz, hx, hz, cos_a, sin_a, y_base, y_top) of a hovered building/place
+// for flicker-free, zero-reset 3D silhouette highlighting.
+bool find_blueprint_building_obb(const Scene* scene,
+                                 float hit_x,
+                                 float hit_z,
+                                 float out8[8]) noexcept;
+
 bool resolve_hover_building_obb(const Scene* scene,
                                 const PlaceIndex& places,
                                 uint32_t place_id,
                                 float hit_x,
                                 float hit_z,
-                                float out6[6]) noexcept;
+                                float out8[8]) noexcept;
 
 #if !defined(RT_NAV_NO_UI) && !defined(__wasm__)
 bool update_road_texture_overlay(Scene& scene,

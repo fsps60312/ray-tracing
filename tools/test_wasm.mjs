@@ -277,9 +277,9 @@ async function main() {
     ex.rt_free(cp);
     assert(pickPid >= 0, `Expected rt_nav_pick_place_xz hit, got ${pickPid}`);
     if (typeof ex.rt_nav_place_obb === "function") {
-      const op = ex.rt_alloc(24);
+      const op = ex.rt_alloc(32);
       const okObb = ex.rt_nav_place_obb(0, pickPid >>> 0, hitX, hitZ, op);
-      const ov = new Float32Array(ex.memory.buffer, op, 6);
+      const ov = new Float32Array(ex.memory.buffer, op, 8);
       const hx = ov[2], hz = ov[3], ca = ov[4], sa = ov[5];
       ex.rt_free(op);
       assert(okObb === 1, `Expected rt_nav_place_obb == 1, got ${okObb}`);

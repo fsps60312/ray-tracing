@@ -696,11 +696,11 @@ fn main(@builtin(global_invocation_id) gid: vec3<u32>) {
   let pv = prev_accum[pi];
   let cnt = pv.w;
   if (cnt == 0u) { return; }
-  // Retain ~75% of previous known pixels to naturally age out stale history while moving.
-  let hh = rt_hash_u32((gid.x * 1973u) ^ (gid.y * 9277u) ^ (r.dims.z * 26699u));
-  if ((hh & 3u) == 0u) { return; }
   let d_bits = prev_depth[pi];
   if (d_bits == 0x7F800000u) { return; }
+  // Retain ~75% of previous color history to age out stale shading, while keeping 100% of reprojected depth.
+  let hh = rt_hash_u32((gid.x * 1973u) ^ (gid.y * 9277u) ^ (r.dims.z * 26699u));
+  let keep_color = (hh & 3u) != 0u;
   let is_decal = (d_bits & 1u) != 0u;
   let d = bitcast<f32>(d_bits & 0xFFFFFFFEu);
   let prev_uv = vec2<f32>((f32(gid.x) + 0.5) / f32(w), 1.0 - (f32(gid.y) + 0.5) / f32(h));
@@ -735,7 +735,7 @@ fn main(@builtin(global_invocation_id) gid: vec3<u32>) {
   let new_d_bits = (bitcast<u32>(select(new_d, 1e20, is_sky)) & 0xFFFFFFFEu) | select(0u, 1u, is_decal && !is_sky);
   let npi = ny * w + nx;
   let old_d_bits = atomicMin(&cur_depth[npi], new_d_bits);
-  if (new_d_bits > old_d_bits) { return; }
+  if (new_d_bits > old_d_bits || !keep_color) { return; }
   let inv_c = 1.0 / f32(cnt);
   let dst = npi * 4u;
   atomicStore(&cur_accum[dst + 0u], u32(f32(pv.x) * inv_c + 0.5));
@@ -910,7 +910,7 @@ struct DU {
   cam_o: vec4<f32>, cam_f: vec4<f32>, cam_r: vec4<f32>, cam_u: vec4<f32>,
   decal_r0: vec4<f32>, decal_r1: vec4<f32>, decal_r2: vec4<f32>,
   decal_flags: vec4<u32>,
-  hover_bld_box: vec4<f32>, hover_bld_rot: vec4<f32>
+  hover_bld_box: vec4<f32>, hover_bld_rot: vec4<f32>, hover_bld_y: vec4<f32>
 };
 @group(0) @binding(0) var<uniform> d : DU;
 @group(0) @binding(1) var<storage, read> accum_px : array<vec4<u32>>;
@@ -924,36 +924,78 @@ struct DU {
   let pos = array<vec2<f32>, 3>(vec2<f32>(-1.0,-1.0), vec2<f32>(3.0,-1.0), vec2<f32>(-1.0,3.0));
   return vec4<f32>(pos[vid], 0.0, 1.0);
 }
+fn cam_ray_dir(cx: u32, cy: u32) -> vec3<f32> {
+  let uv_cam = vec2<f32>((f32(cx) + 0.5) / f32(d.w), 1.0 - (f32(cy) + 0.5) / f32(d.h));
+  let ndc = uv_cam * 2.0 - 1.0;
+  let hh = tan(d.cam_o.w * (3.14159265359 / 360.0));
+  let hw = hh * d.cam_f.w;
+  return normalize(d.cam_f.xyz + d.cam_r.xyz * (ndc.x * hw) + d.cam_u.xyz * (ndc.y * hh));
+}
+fn ray_hover_obb(ro: vec3<f32>, rd: vec3<f32>) -> vec3<f32> {
+  let rel = ro.xz - d.hover_bld_box.xy;
+  let ca = d.hover_bld_rot.x;
+  let sa = d.hover_bld_rot.y;
+  let pad = d.hover_bld_rot.z;
+  let lo = vec3<f32>(rel.x * ca + rel.y * sa, ro.y, -rel.x * sa + rel.y * ca);
+  let ld = vec3<f32>(rd.x * ca + rd.z * sa, rd.y, -rd.x * sa + rd.z * ca);
+  let has_y = d.hover_bld_y.y > d.hover_bld_y.x;
+  let y_lo = select(-0.2, d.hover_bld_y.x - 0.02, has_y);
+  let y_hi = select(6.0, d.hover_bld_y.y + 0.04, has_y);
+  let bmin = vec3<f32>(-(d.hover_bld_box.z + pad), y_lo, -(d.hover_bld_box.w + pad));
+  let bmax = vec3<f32>( (d.hover_bld_box.z + pad), y_hi,  (d.hover_bld_box.w + pad));
+  var tmin = 0.0;
+  var tmax = 1e20;
+  if (abs(ld.x) < 1e-6) { if (lo.x < bmin.x || lo.x > bmax.x) { return vec3<f32>(0.0, 0.0, 0.0); } }
+  else { let inv = 1.0 / ld.x; var t0 = (bmin.x - lo.x) * inv; var t1 = (bmax.x - lo.x) * inv; if (t0 > t1) { let tmp = t0; t0 = t1; t1 = tmp; } tmin = max(tmin, t0); tmax = min(tmax, t1); if (tmin > tmax) { return vec3<f32>(0.0, 0.0, 0.0); } }
+  if (abs(ld.y) < 1e-6) { if (lo.y < bmin.y || lo.y > bmax.y) { return vec3<f32>(0.0, 0.0, 0.0); } }
+  else { let inv = 1.0 / ld.y; var t0 = (bmin.y - lo.y) * inv; var t1 = (bmax.y - lo.y) * inv; if (t0 > t1) { let tmp = t0; t0 = t1; t1 = tmp; } tmin = max(tmin, t0); tmax = min(tmax, t1); if (tmin > tmax) { return vec3<f32>(0.0, 0.0, 0.0); } }
+  if (abs(ld.z) < 1e-6) { if (lo.z < bmin.z || lo.z > bmax.z) { return vec3<f32>(0.0, 0.0, 0.0); } }
+  else { let inv = 1.0 / ld.z; var t0 = (bmin.z - lo.z) * inv; var t1 = (bmax.z - lo.z) * inv; if (t0 > t1) { let tmp = t0; t0 = t1; t1 = tmp; } tmin = max(tmin, t0); tmax = min(tmax, t1); if (tmin > tmax) { return vec3<f32>(0.0, 0.0, 0.0); } }
+  if (tmax <= 0.0) { return vec3<f32>(0.0, 0.0, 0.0); }
+  return vec3<f32>(1.0, tmin, tmax);
+}
 fn in_hover_bld(qx: i32, qy: i32) -> bool {
   let iw = i32(d.w) - 1;
   let ih = i32(d.h) - 1;
   let cx = u32(clamp(qx, 0, iw));
   let cy = u32(clamp(qy, 0, ih));
-  var db = depth_buf[cy * d.w + cx];
-  if (db == 0x7F800000u) {
-    let icx = i32(cx); let icy = i32(cy);
-    for (var dy = -1; dy <= 1; dy++) {
-      let sy = u32(clamp(icy + dy, 0, ih));
-      let row = sy * d.w;
-      for (var dx = -1; dx <= 1; dx++) {
-        let nb = depth_buf[row + u32(clamp(icx + dx, 0, iw))];
-        if (nb < db) { db = nb; }
+  let ro = d.cam_o.xyz;
+  let rd = cam_ray_dir(cx, cy);
+  let db = depth_buf[cy * d.w + cx];
+  if (db != 0x7F800000u) {
+    if ((db & 1u) != 0u) { return false; }
+    let hit_t = bitcast<f32>(db & 0xFFFFFFFEu);
+    if (hit_t >= 1e15) { return false; }
+    let wp = ro + rd * hit_t;
+    let d_xz = wp.xz - d.hover_bld_box.xy;
+    let lx = d_xz.x * d.hover_bld_rot.x + d_xz.y * d.hover_bld_rot.y;
+    let lz = -d_xz.x * d.hover_bld_rot.y + d_xz.y * d.hover_bld_rot.x;
+    let pad = d.hover_bld_rot.z;
+    if (abs(lx) > d.hover_bld_box.z + pad || abs(lz) > d.hover_bld_box.w + pad) { return false; }
+    if (d.hover_bld_y.y > d.hover_bld_y.x && (wp.y < d.hover_bld_y.x - 0.02 || wp.y > d.hover_bld_y.y + 0.04)) { return false; }
+    return true;
+  }
+  let rh = ray_hover_obb(ro, rd);
+  if (rh.x < 0.5) { return false; }
+  let t_enter = rh.y;
+  let icx = i32(cx); let icy = i32(cy);
+  for (var dy = -2; dy <= 2; dy++) {
+    let sy = u32(clamp(icy + dy, 0, ih));
+    let row = sy * d.w;
+    for (var dx = -2; dx <= 2; dx++) {
+      if (dx == 0 && dy == 0) { continue; }
+      if (abs(dx) + abs(dy) > 3) { continue; }
+      let nb = depth_buf[row + u32(clamp(icx + dx, 0, iw))];
+      if (nb == 0x7F800000u) { continue; }
+      let nbt = bitcast<f32>(nb & 0xFFFFFFFEu);
+      if ((nb & 1u) != 0u) {
+        if (nbt < t_enter - 0.005) { return false; }
+      } else if (nbt < t_enter - 0.025) {
+        return false;
       }
     }
   }
-  if (db == 0x7F800000u || (db & 1u) != 0u) { return false; }
-  let hit_t = bitcast<f32>(db & 0xFFFFFFFEu);
-  let uv_cam = vec2<f32>((f32(cx) + 0.5) / f32(d.w), 1.0 - (f32(cy) + 0.5) / f32(d.h));
-  let ndc = uv_cam * 2.0 - 1.0;
-  let hh = tan(d.cam_o.w * (3.14159265359 / 360.0));
-  let hw = hh * d.cam_f.w;
-  let rd = normalize(d.cam_f.xyz + d.cam_r.xyz * (ndc.x * hw) + d.cam_u.xyz * (ndc.y * hh));
-  let wp = d.cam_o.xyz + rd * hit_t;
-  let d_xz = wp.xz - d.hover_bld_box.xy;
-  let lx = d_xz.x * d.hover_bld_rot.x + d_xz.y * d.hover_bld_rot.y;
-  let lz = -d_xz.x * d.hover_bld_rot.y + d_xz.y * d.hover_bld_rot.x;
-  let pad = d.hover_bld_rot.z;
-  return abs(lx) <= d.hover_bld_box.z + pad && abs(lz) <= d.hover_bld_box.w + pad;
+  return true;
 }
 @fragment fn fs(@builtin(position) p: vec4<f32>) -> @location(0) vec4<f32> {
   let px = min(u32(max(p.x, 0.0)), d.w - 1u);
@@ -1016,27 +1058,63 @@ fn in_hover_bld(qx: i32, qy: i32) -> bool {
   c = clamp((c*(2.51*c+0.03))/(c*(2.43*c+0.59)+0.14), vec3<f32>(0.0), vec3<f32>(1.0));
   var srgb = pow(c, vec3<f32>(1.0/2.2));
   if (d.decal_flags.x != 0u) {
-    var db = depth_buf[py * d.w + px];
-    if (db == 0x7F800000u) {
+    let ro = d.cam_o.xyz;
+    let rd = cam_ray_dir(px, py);
+    let db = depth_buf[py * d.w + px];
+    var has_wp = false;
+    var wp = vec3<f32>(0.0);
+    if (db != 0x7F800000u) {
+      if ((db & 1u) != 0u) {
+        wp = ro + rd * bitcast<f32>(db & 0xFFFFFFFEu);
+        has_wp = true;
+      }
+    } else {
       let ix = i32(px); let iy = i32(py);
       let iw = i32(d.w) - 1; let ih = i32(d.h) - 1;
+      var min_gnd_t = 1e30;
+      var gnd_wp = vec3<f32>(0.0);
+      var min_occ_t = 1e30;
       for (var dy = -1; dy <= 1; dy++) {
         let sy = u32(clamp(iy + dy, 0, ih));
         let row = sy * d.w;
         for (var dx = -1; dx <= 1; dx++) {
-          let nb = depth_buf[row + u32(clamp(ix + dx, 0, iw))];
-          if (nb < db) { db = nb; }
+          if (dx == 0 && dy == 0) { continue; }
+          let sx = u32(clamp(ix + dx, 0, iw));
+          let nb = depth_buf[row + sx];
+          if (nb == 0x7F800000u) { continue; }
+          let nbt = bitcast<f32>(nb & 0xFFFFFFFEu);
+          if ((nb & 1u) != 0u) {
+            if (nbt < min_gnd_t) { min_gnd_t = nbt; gnd_wp = ro + cam_ray_dir(sx, sy) * nbt; }
+          } else if (nbt < min_occ_t) { min_occ_t = nbt; }
+        }
+      }
+      if (min_gnd_t > 1e29) {
+        let taps = array<vec2<i32>, 16>(
+          vec2<i32>(-2,0), vec2<i32>(2,0), vec2<i32>(0,-2), vec2<i32>(0,2),
+          vec2<i32>(-2,-2), vec2<i32>(2,-2), vec2<i32>(-2,2), vec2<i32>(2,2),
+          vec2<i32>(-4,0), vec2<i32>(4,0), vec2<i32>(0,-4), vec2<i32>(0,4),
+          vec2<i32>(-4,-4), vec2<i32>(4,-4), vec2<i32>(-4,4), vec2<i32>(4,4)
+        );
+        for (var ti = 0u; ti < 16u; ti++) {
+          let sx = u32(clamp(ix + taps[ti].x, 0, iw));
+          let sy = u32(clamp(iy + taps[ti].y, 0, ih));
+          let nb = depth_buf[sy * d.w + sx];
+          if (nb == 0x7F800000u) { continue; }
+          let nbt = bitcast<f32>(nb & 0xFFFFFFFEu);
+          if ((nb & 1u) != 0u) {
+            if (nbt < min_gnd_t) { min_gnd_t = nbt; gnd_wp = ro + cam_ray_dir(sx, sy) * nbt; }
+          } else if (nbt < min_occ_t) { min_occ_t = nbt; }
+        }
+      }
+      if (min_gnd_t < 1e29 && rd.y < -1e-4) {
+        let t_plane = (gnd_wp.y - ro.y) / rd.y;
+        if (t_plane > 0.0 && t_plane < 1e4 && min_occ_t >= t_plane - 0.02) {
+          wp = ro + rd * t_plane;
+          has_wp = true;
         }
       }
     }
-    if (db != 0x7F800000u && (db & 1u) != 0u) {
-      let hit_t = bitcast<f32>(db & 0xFFFFFFFEu);
-      let uv_cam = vec2<f32>((f32(px) + 0.5) / f32(d.w), 1.0 - (f32(py) + 0.5) / f32(d.h));
-      let ndc = uv_cam * 2.0 - 1.0;
-      let hh = tan(d.cam_o.w * (3.14159265359 / 360.0));
-      let hw = hh * d.cam_f.w;
-      let rd = normalize(d.cam_f.xyz + d.cam_r.xyz * (ndc.x * hw) + d.cam_u.xyz * (ndc.y * hh));
-      let wp = d.cam_o.xyz + rd * hit_t;
+    if (has_wp) {
       var dec = vec4<f32>(0.0);
       var w_rem = 1.0;
       if (d.decal_r0.z > 0.0) {
@@ -1110,7 +1188,7 @@ fn in_hover_bld(qx: i32, qy: i32) -> bool {
     const uBuf = device.createBuffer({ size: 208, usage: GPUBufferUsage.UNIFORM | GPUBufferUsage.COPY_DST });
     const clearUBuf = device.createBuffer({ size: 16, usage: GPUBufferUsage.UNIFORM | GPUBufferUsage.COPY_DST });
     const reprojUBuf = device.createBuffer({ size: 144, usage: GPUBufferUsage.UNIFORM | GPUBufferUsage.COPY_DST });
-    const dBuf = device.createBuffer({ size: 176, usage: GPUBufferUsage.UNIFORM | GPUBufferUsage.COPY_DST });
+    const dBuf = device.createBuffer({ size: 192, usage: GPUBufferUsage.UNIFORM | GPUBufferUsage.COPY_DST });
 
     const accumBuf = [
       device.createBuffer({ size: totalPx * 16, usage: GPUBufferUsage.STORAGE }),
@@ -1439,7 +1517,7 @@ fn in_hover_bld(qx: i32, qy: i32) -> bool {
 
     const uF = new Float32Array(52), uU = new Uint32Array(uF.buffer);
     const reprojF = new Float32Array(36), reprojU = new Uint32Array(reprojF.buffer);
-    const dA = new ArrayBuffer(176), dU = new Uint32Array(dA), dF = new Float32Array(dA);
+    const dA = new ArrayBuffer(192), dU = new Uint32Array(dA), dF = new Float32Array(dA);
 
     // Adaptive 60 FPS state + ping-pong + GPU queue backpressure
     let curIdx = 0;
@@ -1621,8 +1699,10 @@ fn in_hover_bld(qx: i32, qy: i32) -> bool {
         dU[34] = 0; dU[35] = 0;
         const hb = state.hoverBldBox || [0, 0, 0, 0];
         const hr = state.hoverBldRot || [1, 0, 0.010, 0];
+        const hy = state.hoverBldY || [0, 0, 0, 0];
         dF[36] = hb[0]; dF[37] = hb[1]; dF[38] = hb[2]; dF[39] = hb[3];
         dF[40] = hr[0]; dF[41] = hr[1]; dF[42] = hr[2]; dF[43] = hr[3];
+        dF[44] = hy[0]; dF[45] = hy[1]; dF[46] = hy[2]; dF[47] = hy[3];
         device.queue.writeBuffer(dBuf, 0, dA);
 
         const enc = device.createCommandEncoder();

@@ -1068,12 +1068,20 @@ int32_t rt_nav_place_center(uint32_t id, float* out3) {
     return 1;
 }
 
+RT_EXPORT(rt_scene_pick_building_obb)
+int32_t rt_scene_pick_building_obb(int32_t handle, float hit_x, float hit_z, float* out8) {
+    if (!out8) return 0;
+    const WasmSceneSlot* slot = get_scene_slot(handle);
+    if (!slot) return 0;
+    return rt::find_blueprint_building_obb(&slot->scene, hit_x, hit_z, out8) ? 1 : 0;
+}
+
 RT_EXPORT(rt_nav_place_obb)
-int32_t rt_nav_place_obb(int32_t handle, uint32_t place_id, float hit_x, float hit_z, float* out6) {
-    if (!out6 || !g_nav_places.loaded()) return 0;
+int32_t rt_nav_place_obb(int32_t handle, uint32_t place_id, float hit_x, float hit_z, float* out8) {
+    if (!out8 || !g_nav_places.loaded()) return 0;
     const WasmSceneSlot* slot = (handle > 0) ? get_scene_slot(handle) : nullptr;
     const rt::Scene* sc = slot ? &slot->scene : nullptr;
-    return rt::resolve_hover_building_obb(sc, g_nav_places, place_id, hit_x, hit_z, out6) ? 1 : 0;
+    return rt::resolve_hover_building_obb(sc, g_nav_places, place_id, hit_x, hit_z, out8) ? 1 : 0;
 }
 
 RT_EXPORT(rt_nav_search_places)

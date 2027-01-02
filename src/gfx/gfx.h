@@ -233,6 +233,7 @@ void gfx_blit_sparse_tonemapped(GfxContext& ctx,
                                 bool decal_enabled = false,
                                 const Vec4* hover_bld_box = nullptr,
                                 const Vec4* hover_bld_rot = nullptr,
+                                const Vec4* hover_bld_y = nullptr,
                                 bool hover_bld_enabled = false);
 
 void gfx_init_ui_font(GfxContext& ctx, std::span<const uint8_t> alpha_pixels, int w, int h);

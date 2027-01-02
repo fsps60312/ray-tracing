@@ -229,20 +229,22 @@ function buildBodyHarness(mode, cfg) {
       const navOv = document.querySelector('[data-role="nav-overlay"]');
       const navHeading = document.querySelector('[data-role="nav-heading"]');
       const navPos = document.querySelector('[data-role="nav-pos"]');
-      const navRoad = document.querySelector('[data-role="nav-road"]');
+      const navCurrent = document.querySelector('[data-role="nav-current"]');
+      const navHoverLoc = document.querySelector('[data-role="nav-hover-loc"]');
+      const navHoverName = document.querySelector('[data-role="nav-hover-name"]');
       if (!overlayBtn || !navOv) throw new Error("Missing overlay button or nav-overlay element");
       overlayBtn.click();
       const od = Date.now() + 8000;
       while (Date.now() < od) {
-        const rTxt = (navRoad.textContent || "").trim();
-        if (rTxt && !rTxt.includes("Loading") && rTxt !== "Taipei City") break;
+        const rTxt = (navCurrent ? navCurrent.textContent : "").trim();
+        if (rTxt && !rTxt.includes("Loading") && !rTxt.endsWith("Taipei City")) break;
         await sleep(150);
       }
       out.overlayOverview = {
         visible: getComputedStyle(navOv).display !== "none",
         heading: (navHeading.textContent || "").trim(),
         pos: (navPos.textContent || "").trim(),
-        road: (navRoad.textContent || "").trim(),
+        road: (navCurrent ? navCurrent.textContent : "").trim(),
       };
       if (!out.overlayOverview.visible) throw new Error("Overlay failed to become visible");
       if (!out.overlayOverview.pos.includes("\u00b0N") || !out.overlayOverview.pos.includes("\u00b0E")) {
@@ -367,8 +369,9 @@ function buildBodyHarness(mode, cfg) {
       await captureShot("exp_road_tex_labels.png");
 
       // First hover over the large foreground building on the left — MUST NOT pick/highlight the road behind it,
-      // AND MUST highlight the building + show golden "Hover: ..." name & address with ZERO accumulation reset!
+      // AND MUST highlight the building + populate separated Current / Hover Loc / Hover Name fields with ZERO reset!
       const cr = canvasEl.getBoundingClientRect();
+      const curBeforeHover = (navCurrent ? navCurrent.textContent : "").trim();
       const sppBeforeBldHover = parseSpp(statsEl.textContent || "");
       canvasEl.dispatchEvent(new PointerEvent("pointermove", {
         pointerId: 1, pointerType: "mouse",
@@ -385,19 +388,23 @@ function buildBodyHarness(mode, cfg) {
         throw new Error("Building hover MUST NOT highlight obstructed road: " + JSON.stringify(occludedCheckBefore));
       }
       const sppAfterBldHover = parseSpp(statsEl.textContent || "");
-      const navRoadElBld = document.querySelector('[data-role="nav-road"]');
-      const bldRoadTxt = navRoadElBld ? (navRoadElBld.textContent || "").trim() : "";
+      const curDuringBld = (navCurrent ? navCurrent.textContent : "").trim();
+      const bldHoverLocTxt = (navHoverLoc ? navHoverLoc.textContent : "").trim();
+      const bldHoverNameTxt = (navHoverName ? navHoverName.textContent : "").trim();
       if (occludedCheckBefore.hoveredPlaceId >= 0) {
         if (occludedCheckBefore.hoverBldEnabled !== true) {
           throw new Error("Building hover MUST enable 3D building highlight: " + JSON.stringify(occludedCheckBefore));
         }
-        if (!bldRoadTxt.startsWith("Hover:")) {
-          throw new Error("Building hover card MUST start with 'Hover:': " + JSON.stringify(bldRoadTxt));
+        if (curDuringBld !== curBeforeHover) {
+          throw new Error("Current location MUST stay unchanged during building hover: " + JSON.stringify({ curBeforeHover, curDuringBld }));
+        }
+        if (!bldHoverLocTxt.includes("Hover Loc") && !bldHoverNameTxt.includes("Hover Name")) {
+          throw new Error("Building hover MUST populate separated Hover Loc / Hover Name fields: " + JSON.stringify({ bldHoverLocTxt, bldHoverNameTxt }));
         }
         if (sppAfterBldHover < sppBeforeBldHover) {
           throw new Error("Building hover reset path-tracer accumulation! " + JSON.stringify({ sppBeforeBldHover, sppAfterBldHover }));
         }
-        await log("Building hover highlight + card OK: " + JSON.stringify({ ...occludedCheckBefore, roadReadout: bldRoadTxt, sppBeforeBldHover, sppAfterBldHover }));
+        await log("Building hover highlight + separated card OK: " + JSON.stringify({ ...occludedCheckBefore, cur: curDuringBld, hoverLoc: bldHoverLocTxt, hoverName: bldHoverNameTxt, sppBeforeBldHover, sppAfterBldHover }));
         await captureShot("exp_building_hover.png");
       } else {
         await log("Building hover placeId=-1 (no matched place at probe): " + JSON.stringify(occludedCheckBefore));
@@ -421,7 +428,9 @@ function buildBodyHarness(mode, cfg) {
       const sppAfterHover = parseSpp(statsEl.textContent || "");
       out.roadHighlight = {
         hoveredNid: pickedHover,
-        roadReadout: (navRoad.textContent || "").trim(),
+        roadReadout: (navHoverLoc ? navHoverLoc.textContent : "").trim(),
+        hoverNameHidden: !navHoverName || getComputedStyle(navHoverName).display === "none",
+        currentUnchanged: (navCurrent ? navCurrent.textContent : "").trim() === curBeforeHover,
         lastHoverMs: window.__rtRoadTexStats ? window.__rtRoadTexStats.lastHoverMs : -1,
         lastPickMs: window.__rtRoadTexStats ? window.__rtRoadTexStats.lastPickMs : -1,
         sppBeforeHover,
@@ -436,8 +445,11 @@ function buildBodyHarness(mode, cfg) {
       if (window.__rtRoadTexStats && window.__rtRoadTexStats.hoverBldEnabled !== false) {
         throw new Error("Road hover MUST clear building highlight: " + JSON.stringify(window.__rtRoadTexStats));
       }
-      if (!out.roadHighlight.roadReadout.startsWith("Hover:")) {
-        throw new Error("Expected HUD card readout to show Hover: road name, got: " + JSON.stringify(out.roadHighlight));
+      if (!out.roadHighlight.roadReadout.includes("Hover Loc")) {
+        throw new Error("Expected Hover Loc field to show hovered road name, got: " + JSON.stringify(out.roadHighlight));
+      }
+      if (!out.roadHighlight.hoverNameHidden || !out.roadHighlight.currentUnchanged) {
+        throw new Error("Road hover MUST keep Current unchanged and hide Hover Name: " + JSON.stringify(out.roadHighlight));
       }
       if (sppAfterHover < sppBeforeHover) {
         throw new Error("Hover reset path-tracer accumulation! " + JSON.stringify(out.roadHighlight));

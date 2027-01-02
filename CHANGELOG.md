@@ -7,6 +7,21 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.40.2] - 2027-01-02
+
+### Fixed
+- **Flicker-free, hole-free building & road hover highlighting (OpenGL & WebGPU parity):**
+  - Kept **100%** of reprojected depth in `WGSL_SPARSE_REPROJECT` (`web/src/backend_webgpu.js`) and `build_compute_sparse_reproject_shader()` (`src/tracer/shader_sources.h`) while continuing to age out 25% of color history.
+  - Added analytic ray–3D-OBB slab fallback (`ray_hover_obb`) with `[y_base, y_top]` vertical bounds and closer-occluder guard on untraced sparse pixels so building highlights and 2 px silhouette rims have **zero holes and zero sparkle/flicker** at any SPP (`DU` uniform `176 → 192 B`).
+  - Added perspective-accurate 2-ring ground-plane intersection fallback (`t_plane` + closer non-ground occluder guard) for untraced road pixels.
+  - Fixed main-thread vs worker Wasm split by exporting `rt_scene_pick_building_obb()` (`src/wasm/wasm_api.cpp`, `web/src/wasm_bridge.js`) returning exact rotated `SceneBlueprint` 8-float OBBs `[cx, cz, hx, hz, cos_a, sin_a, y_base, y_top]`.
+  - Made `PlaceIndex::pick_at_world_xz()` (`src/ui/nav_overlay.cpp`) strictly deterministic: exact-inside hits always beat outside hits, removing the `-0.0020f` store bonus that let nearby POIs override the hovered building.
+  - Enforced strict single-owner mutual exclusion between road hover and building hover.
+
+### Changed
+- **Separated HUD card fields (`web/src/markup.html`, `web/src/styles.css`, `web/src/app.js`, `web/src/overlay.js`, `src/ui/nav_overlay.cpp`):**
+  - Split the hover card into distinct labeled fields for **Current** (`nav-current`, never overwritten by hover), **Hover Loc** (`nav-hover-loc`, hovered road or building street address), and **Hover Name** (`nav-hover-name`, shown only when a building/store/landmark name is available). Updated `bench_web.mjs` assertions accordingly.
+
 ## [0.40.1] - 2027-01-02
 
 ### Added

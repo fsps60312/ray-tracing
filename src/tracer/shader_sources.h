@@ -1116,14 +1116,14 @@ void main() {
     uint cnt = pv.w;
     if (cnt == 0u) return;
 
-    // Retain ~75% of previous known pixels to naturally age out stale history while moving.
-    uint h = rt_hash_u32(uint(prev_px.x) * 1973u ^ uint(prev_px.y) * 9277u ^ uint(u_frame_seed) * 26699u);
-    if ((h & 3u) == 0u) return;
-
     uint d_bits = texelFetch(u_prev_depth, prev_px, 0).r;
     if (d_bits == 0x7F800000u) return;
     bool is_decal = (d_bits & 1u) != 0u;
     float d = uintBitsToFloat(d_bits & 0xFFFFFFFEu);
+
+    // Retain ~75% of previous color history to age out stale shading, while keeping 100% of reprojected depth.
+    uint h = rt_hash_u32(uint(prev_px.x) * 1973u ^ uint(prev_px.y) * 9277u ^ uint(u_frame_seed) * 26699u);
+    bool keep_color = (h & 3u) != 0u;
 
     vec2 prev_uv = (vec2(prev_px) + 0.5) / vec2(float(u_width), float(u_height));
     vec2 pndc = prev_uv * 2.0 - 1.0;
@@ -1162,7 +1162,7 @@ void main() {
     uint new_d_bits = (is_sky ? floatBitsToUint(1e20) : floatBitsToUint(new_d)) & 0xFFFFFFFEu;
     if (is_decal && !is_sky) new_d_bits |= 1u;
     uint old_d_bits = imageAtomicMin(u_cur_depth, new_px, new_d_bits);
-    if (new_d_bits > old_d_bits) return;
+    if (new_d_bits > old_d_bits || !keep_color) return;
 
     float inv_cnt = 1.0 / float(cnt);
     uint nr = uint(float(pv.x) * inv_cnt + 0.5);
@@ -1432,39 +1432,93 @@ void main() {
                     "uniform int u_hover_bld_enabled;\n"
                     "uniform vec4 u_hover_bld_box;\n"
                     "uniform vec4 u_hover_bld_rot;\n"
+                    "uniform vec4 u_hover_bld_y;\n"
                     "uniform int u_width;\n"
                     "uniform int u_height;\n"
                     "uniform float u_exposure;\n"
                     "uniform int u_use_coarse;\n";
     s += kGlslAcesTonemap;
-    s += R"(bool in_hover_bld(ivec2 q) {
-    ivec2 cq = clamp(q, ivec2(0), ivec2(u_width - 1, u_height - 1));
-    uint db = texelFetch(u_depth, cq, 0).r;
-    if (db == 0x7F800000u) {
-        for (int dy = -1; dy <= 1; ++dy) {
-            int sy = clamp(cq.y + dy, 0, u_height - 1);
-            for (int dx = -1; dx <= 1; ++dx) {
-                int sx = clamp(cq.x + dx, 0, u_width - 1);
-                uint nb = texelFetch(u_depth, ivec2(sx, sy), 0).r;
-                if (nb < db) db = nb;
-            }
-        }
-    }
-    if (db == 0x7F800000u || (db & 1u) != 0u) return false;
-    float hit_t = uintBitsToFloat(db & 0xFFFFFFFEu);
+    s += R"(vec3 cam_ray_dir(ivec2 cq) {
     vec2 uv_cam = (vec2(cq) + 0.5) / vec2(float(u_width), float(u_height));
     vec2 ndc = uv_cam * 2.0 - 1.0;
     float hh = tan(radians(u_cam_origin_fov.w) * 0.5);
     float hw = hh * u_cam_forward_aspect.w;
-    vec3 rd = normalize(u_cam_forward_aspect.xyz +
-                        u_cam_right.xyz * (ndc.x * hw) +
-                        u_cam_up.xyz * (ndc.y * hh));
-    vec3 wp = u_cam_origin_fov.xyz + rd * hit_t;
-    vec2 d_xz = wp.xz - u_hover_bld_box.xy;
-    float lx = d_xz.x * u_hover_bld_rot.x + d_xz.y * u_hover_bld_rot.y;
-    float lz = -d_xz.x * u_hover_bld_rot.y + d_xz.y * u_hover_bld_rot.x;
+    return normalize(u_cam_forward_aspect.xyz +
+                     u_cam_right.xyz * (ndc.x * hw) +
+                     u_cam_up.xyz * (ndc.y * hh));
+}
+bool ray_hover_obb(vec3 ro, vec3 rd, out float t_enter, out float t_exit) {
+    vec2 rel = ro.xz - u_hover_bld_box.xy;
+    float ca = u_hover_bld_rot.x;
+    float sa = u_hover_bld_rot.y;
     float pad = u_hover_bld_rot.z;
-    return abs(lx) <= u_hover_bld_box.z + pad && abs(lz) <= u_hover_bld_box.w + pad;
+    vec3 lo = vec3(rel.x * ca + rel.y * sa, ro.y, -rel.x * sa + rel.y * ca);
+    vec3 ld = vec3(rd.x * ca + rd.y * sa, rd.y, -rd.x * sa + rd.y * ca);
+    float y_lo = (u_hover_bld_y.y > u_hover_bld_y.x) ? (u_hover_bld_y.x - 0.02) : -0.2;
+    float y_hi = (u_hover_bld_y.y > u_hover_bld_y.x) ? (u_hover_bld_y.y + 0.04) : 6.0;
+    vec3 bmin = vec3(-(u_hover_bld_box.z + pad), y_lo, -(u_hover_bld_box.w + pad));
+    vec3 bmax = vec3( (u_hover_bld_box.z + pad), y_hi,  (u_hover_bld_box.w + pad));
+    float tmin = 0.0;
+    float tmax = 1e20;
+    for (int i = 0; i < 3; ++i) {
+        float d_i = (i == 0) ? ld.x : ((i == 1) ? ld.y : ld.z);
+        float o_i = (i == 0) ? lo.x : ((i == 1) ? lo.y : lo.z);
+        float mn = (i == 0) ? bmin.x : ((i == 1) ? bmin.y : bmin.z);
+        float mx = (i == 0) ? bmax.x : ((i == 1) ? bmax.y : bmax.z);
+        if (abs(d_i) < 1e-6) {
+            if (o_i < mn || o_i > mx) return false;
+        } else {
+            float inv = 1.0 / d_i;
+            float t0 = (mn - o_i) * inv;
+            float t1 = (mx - o_i) * inv;
+            if (t0 > t1) { float tmp = t0; t0 = t1; t1 = tmp; }
+            tmin = max(tmin, t0);
+            tmax = min(tmax, t1);
+            if (tmin > tmax) return false;
+        }
+    }
+    t_enter = tmin;
+    t_exit = tmax;
+    return tmax > 0.0;
+}
+bool in_hover_bld(ivec2 q) {
+    ivec2 cq = clamp(q, ivec2(0), ivec2(u_width - 1, u_height - 1));
+    vec3 ro = u_cam_origin_fov.xyz;
+    vec3 rd = cam_ray_dir(cq);
+    uint db = texelFetch(u_depth, cq, 0).r;
+    if (db != 0x7F800000u) {
+        if ((db & 1u) != 0u) return false;
+        float hit_t = uintBitsToFloat(db & 0xFFFFFFFEu);
+        if (hit_t >= 1e15) return false;
+        vec3 wp = ro + rd * hit_t;
+        vec2 d_xz = wp.xz - u_hover_bld_box.xy;
+        float lx = d_xz.x * u_hover_bld_rot.x + d_xz.y * u_hover_bld_rot.y;
+        float lz = -d_xz.x * u_hover_bld_rot.y + d_xz.y * u_hover_bld_rot.x;
+        float pad = u_hover_bld_rot.z;
+        if (abs(lx) > u_hover_bld_box.z + pad || abs(lz) > u_hover_bld_box.w + pad) return false;
+        if (u_hover_bld_y.y > u_hover_bld_y.x && (wp.y < u_hover_bld_y.x - 0.02 || wp.y > u_hover_bld_y.y + 0.04)) return false;
+        return true;
+    }
+    float t_enter = 0.0;
+    float t_exit = 0.0;
+    if (!ray_hover_obb(ro, rd, t_enter, t_exit)) return false;
+    for (int dy = -2; dy <= 2; ++dy) {
+        int sy = clamp(cq.y + dy, 0, u_height - 1);
+        for (int dx = -2; dx <= 2; ++dx) {
+            if (dx == 0 && dy == 0) continue;
+            if (abs(dx) + abs(dy) > 3) continue;
+            int sx = clamp(cq.x + dx, 0, u_width - 1);
+            uint nb = texelFetch(u_depth, ivec2(sx, sy), 0).r;
+            if (nb == 0x7F800000u) continue;
+            float nbt = uintBitsToFloat(nb & 0xFFFFFFFEu);
+            if ((nb & 1u) != 0u) {
+                if (nbt < t_enter - 0.005) return false;
+            } else if (nbt < t_enter - 0.025) {
+                return false;
+            }
+        }
+    }
+    return true;
 }
 void main() {
     ivec2 px = clamp(ivec2(v_uv * vec2(float(u_width), float(u_height))),
@@ -1520,27 +1574,60 @@ void main() {
     }
     vec3 srgb = tonemap_linear_to_srgb(out_rgb, u_exposure);
     if (u_decal_enabled != 0) {
+        vec3 ro = u_cam_origin_fov.xyz;
+        vec3 rd = cam_ray_dir(px);
         uint db = texelFetch(u_depth, px, 0).r;
-        if (db == 0x7F800000u) {
+        bool has_wp = false;
+        vec3 wp = vec3(0.0);
+        if (db != 0x7F800000u) {
+            if ((db & 1u) != 0u) {
+                float hit_t = uintBitsToFloat(db & 0xFFFFFFFEu);
+                wp = ro + rd * hit_t;
+                has_wp = true;
+            }
+        } else {
+            float min_gnd_t = 1e30;
+            vec3 gnd_wp = vec3(0.0);
+            float min_occ_t = 1e30;
             for (int dy = -1; dy <= 1; ++dy) {
                 int sy = clamp(px.y + dy, 0, u_height - 1);
                 for (int dx = -1; dx <= 1; ++dx) {
+                    if (dx == 0 && dy == 0) continue;
                     int sx = clamp(px.x + dx, 0, u_width - 1);
                     uint nb = texelFetch(u_depth, ivec2(sx, sy), 0).r;
-                    if (nb < db) db = nb;
+                    if (nb == 0x7F800000u) continue;
+                    float nbt = uintBitsToFloat(nb & 0xFFFFFFFEu);
+                    if ((nb & 1u) != 0u) {
+                        if (nbt < min_gnd_t) { min_gnd_t = nbt; gnd_wp = ro + cam_ray_dir(ivec2(sx, sy)) * nbt; }
+                    } else if (nbt < min_occ_t) { min_occ_t = nbt; }
+                }
+            }
+            if (min_gnd_t > 1e29) {
+                const ivec2 taps[16] = ivec2[16](
+                    ivec2(-2,0), ivec2(2,0), ivec2(0,-2), ivec2(0,2),
+                    ivec2(-2,-2), ivec2(2,-2), ivec2(-2,2), ivec2(2,2),
+                    ivec2(-4,0), ivec2(4,0), ivec2(0,-4), ivec2(0,4),
+                    ivec2(-4,-4), ivec2(4,-4), ivec2(-4,4), ivec2(4,4)
+                );
+                for (int ti = 0; ti < 16; ++ti) {
+                    ivec2 q = clamp(px + taps[ti], ivec2(0), ivec2(u_width - 1, u_height - 1));
+                    uint nb = texelFetch(u_depth, q, 0).r;
+                    if (nb == 0x7F800000u) continue;
+                    float nbt = uintBitsToFloat(nb & 0xFFFFFFFEu);
+                    if ((nb & 1u) != 0u) {
+                        if (nbt < min_gnd_t) { min_gnd_t = nbt; gnd_wp = ro + cam_ray_dir(q) * nbt; }
+                    } else if (nbt < min_occ_t) { min_occ_t = nbt; }
+                }
+            }
+            if (min_gnd_t < 1e29 && rd.y < -1e-4) {
+                float t_plane = (gnd_wp.y - ro.y) / rd.y;
+                if (t_plane > 0.0 && t_plane < 1e4 && min_occ_t >= t_plane - 0.02) {
+                    wp = ro + rd * t_plane;
+                    has_wp = true;
                 }
             }
         }
-        if (db != 0x7F800000u && (db & 1u) != 0u) {
-            float hit_t = uintBitsToFloat(db & 0xFFFFFFFEu);
-            vec2 uv_cam = (vec2(px) + 0.5) / vec2(float(u_width), float(u_height));
-            vec2 ndc = uv_cam * 2.0 - 1.0;
-            float hh = tan(radians(u_cam_origin_fov.w) * 0.5);
-            float hw = hh * u_cam_forward_aspect.w;
-            vec3 rd = normalize(u_cam_forward_aspect.xyz +
-                                u_cam_right.xyz * (ndc.x * hw) +
-                                u_cam_up.xyz * (ndc.y * hh));
-            vec3 wp = u_cam_origin_fov.xyz + rd * hit_t;
+        if (has_wp) {
             vec4 dec = vec4(0.0);
             float w_rem = 1.0;
             if (u_decal_rect0.z > 0.0) {

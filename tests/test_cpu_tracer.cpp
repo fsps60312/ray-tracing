@@ -1237,28 +1237,37 @@ int main() {
             require(places.center_of(hits[0], cx, cz, cr) && cr > 0.0f, "PlaceIndex center_of valid");
             const uint32_t picked = places.pick_at_world_xz(cx, cz, 0.25f);
             require(picked != UINT32_MAX, "PlaceIndex pick_at_world_xz hits searched record");
-            // Verify Taipei 101 hero landmark lookup & resolve_hover_building_obb() (AABB fallback + blueprint OBB)
+            // Verify Taipei 101 hero landmark lookup & 8-float resolve_hover_building_obb() (AABB fallback + blueprint OBB)
             std::vector<uint32_t> lm_hits;
             require(places.search("Taipei 101", lm_hits, 4u) > 0u,
                     "PlaceIndex search finds Taipei 101 hero landmark");
-            float obb6[6]{};
-            require(rt::resolve_hover_building_obb(nullptr, places, lm_hits[0], cx, cz, obb6) &&
-                        obb6[2] > 0.0f && obb6[3] > 0.0f &&
-                        std::fabs(std::hypot(obb6[4], obb6[5]) - 1.0f) < 1e-4f,
+            float obb8[8]{};
+            require(rt::resolve_hover_building_obb(nullptr, places, lm_hits[0], cx, cz, obb8) &&
+                        obb8[2] > 0.0f && obb8[3] > 0.0f &&
+                        std::fabs(std::hypot(obb8[4], obb8[5]) - 1.0f) < 1e-4f &&
+                        obb8[7] <= obb8[6],
                     "resolve_hover_building_obb AABB fallback valid");
             rt::Scene mock_sc;
             mock_sc.blueprint = std::make_shared<rt::SceneBlueprint>();
             rt::ProcBuildingDesc mb{};
+            mb.y_base = 0.05f;
+            mb.y_top = 0.42f;
             mb.poly_xz = {{cx - 0.10f, cz - 0.15f}, {cx + 0.10f, cz - 0.15f},
                           {cx + 0.10f, cz + 0.15f}, {cx - 0.10f, cz + 0.15f}};
             rt::compute_building_obb_and_center(mb);
             mock_sc.blueprint->buildings.push_back(mb);
-            float bp_obb6[6]{};
-            require(rt::resolve_hover_building_obb(&mock_sc, places, picked, cx, cz, bp_obb6) &&
-                        std::min(bp_obb6[2], bp_obb6[3]) >= 0.08f &&
-                        std::max(bp_obb6[2], bp_obb6[3]) >= 0.12f &&
-                        std::fabs(std::hypot(bp_obb6[4], bp_obb6[5]) - 1.0f) < 1e-4f,
+            float bp_obb8[8]{};
+            require(rt::resolve_hover_building_obb(&mock_sc, places, picked, cx, cz, bp_obb8) &&
+                        std::min(bp_obb8[2], bp_obb8[3]) >= 0.08f &&
+                        std::max(bp_obb8[2], bp_obb8[3]) >= 0.12f &&
+                        std::fabs(std::hypot(bp_obb8[4], bp_obb8[5]) - 1.0f) < 1e-4f &&
+                        std::fabs(bp_obb8[6] - 0.05f) < 1e-4f &&
+                        std::fabs(bp_obb8[7] - 0.42f) < 1e-4f,
                     "resolve_hover_building_obb blueprint OBB path valid");
+            // Determinism: exact-inside pick beats closer-outside store bonus & returns identical id across calls
+            const uint32_t pick_a = places.pick_at_world_xz(cx, cz, 0.25f);
+            const uint32_t pick_b = places.pick_at_world_xz(cx, cz, 0.25f);
+            require(pick_a == pick_b && pick_a != UINT32_MAX, "PlaceIndex pick deterministic");
             std::printf("[test] PlaceIndex RTPL OK (count=%zu sample='%.*s' store='%.*s' lm='%.*s')\n",
                         places.count(),
                         static_cast<int>(places.addr_of(hits[0]).size()), places.addr_of(hits[0]).data(),

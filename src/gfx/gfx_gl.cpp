@@ -832,6 +832,7 @@ void gfx_blit_sparse_tonemapped(GfxContext& ctx,
                                 bool decal_enabled,
                                 const Vec4* hover_bld_box,
                                 const Vec4* hover_bld_rot,
+                                const Vec4* hover_bld_y,
                                 bool hover_bld_enabled) {
     if (!present_prog || !sparse_ssbo || src_w <= 0 || src_h <= 0 ||
         fb_width <= 0 || fb_height <= 0) {
@@ -874,6 +875,9 @@ void gfx_blit_sparse_tonemapped(GfxContext& ctx,
                            hover_bld_box->x, hover_bld_box->y, hover_bld_box->z, hover_bld_box->w);
         rt_gl::glUniform4f(rt_gl::glGetUniformLocation(pid, "u_hover_bld_rot"),
                            hover_bld_rot->x, hover_bld_rot->y, hover_bld_rot->z, hover_bld_rot->w);
+        const Vec4 hby = hover_bld_y ? *hover_bld_y : Vec4{0.0f, 0.0f, 0.0f, 0.0f};
+        rt_gl::glUniform4f(rt_gl::glGetUniformLocation(pid, "u_hover_bld_y"),
+                           hby.x, hby.y, hby.z, hby.w);
     }
     if (cam != nullptr) {
         rt_gl::glUniform4f(rt_gl::glGetUniformLocation(pid, "u_cam_origin_fov"),

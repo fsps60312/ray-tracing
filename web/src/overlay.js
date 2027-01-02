@@ -361,6 +361,7 @@
       state.hoverBldEnabled = false;
       state.hoverBldBox = [0, 0, 0, 0];
       state.hoverBldRot = [1, 0, 0.010, 0];
+      state.hoverBldY = [0, 0, 0, 0];
       if (typeof window !== "undefined" && window.__rtRoadTexStats) {
         window.__rtRoadTexStats.hoveredNid = -1;
         window.__rtRoadTexStats.hoveredPlaceId = -1;
@@ -514,20 +515,36 @@
       rtPickInFlight = true;
       wasmPickRay(state, sx, sy, rect).then((res) => {
         if (seq !== rtPickSeq || !state.overlayEnabled) return;
-        const nid = (res && res.isGround)
+        let nid = (res && res.isGround)
           ? rtWasmExports.rt_nav_pick_road_xz(res.x, res.z, res.t)
           : -1;
-        const pid = (res && res.hit && !res.isGround && rtPlacesLoadState === "ready" && rtWasmExports.rt_nav_pick_place_xz)
+        let pid = (nid < 0 && res && res.hit && !res.isGround && rtPlacesLoadState === "ready" && rtWasmExports.rt_nav_pick_place_xz)
           ? rtWasmExports.rt_nav_pick_place_xz(res.x, res.z, 0.06)
           : -1;
-        if (pid >= 0 && rtWasmExports.rt_nav_place_obb) {
-          const out6Ptr = rtNavPosePtr; // reuse scratch buffer (96 bytes >= 24 bytes)
-          const ok = rtWasmExports.rt_nav_place_obb(state.wasmHandle | 0, pid >>> 0, res.x, res.z, out6Ptr);
-          if (ok) {
-            const obb = new Float32Array(rtWasmExports.memory.buffer, out6Ptr, 6);
-            state.hoverBldBox = [obb[0], obb[1], obb[2], obb[3]];
-            state.hoverBldRot = [obb[4], obb[5], 0.010, 0];
+        // Strict single-owner mutual exclusion: every pixel owns at most one road OR one building.
+        if (nid >= 0) {
+          pid = -1;
+          state.hoverBldEnabled = false;
+        } else if (pid >= 0) {
+          nid = -1;
+          state.decalsEnabled = false;
+          if (res && res.obb && res.obb.length >= 8) {
+            state.hoverBldBox = [res.obb[0], res.obb[1], res.obb[2], res.obb[3]];
+            state.hoverBldRot = [res.obb[4], res.obb[5], 0.010, 0];
+            state.hoverBldY = [res.obb[6], res.obb[7], 0, 0];
             state.hoverBldEnabled = true;
+          } else if (rtWasmExports.rt_nav_place_obb) {
+            const out8Ptr = rtNavPosePtr; // reuse scratch buffer (96 bytes >= 32 bytes)
+            const ok = rtWasmExports.rt_nav_place_obb(0, pid >>> 0, res.x, res.z, out8Ptr);
+            if (ok) {
+              const obb = new Float32Array(rtWasmExports.memory.buffer, out8Ptr, 8);
+              state.hoverBldBox = [obb[0], obb[1], obb[2], obb[3]];
+              state.hoverBldRot = [obb[4], obb[5], 0.010, 0];
+              state.hoverBldY = [obb[6], obb[7], 0, 0];
+              state.hoverBldEnabled = true;
+            } else {
+              state.hoverBldEnabled = false;
+            }
           } else {
             state.hoverBldEnabled = false;
           }
@@ -702,75 +719,72 @@
       if (navPosEl) {
         navPosEl.textContent = `${lat.toFixed(5)}\u00b0N, ${lon.toFixed(5)}\u00b0E \u00b7 Alt ${Math.round(altM)}m (${eyeX.toFixed(1)}, ${eyeY.toFixed(2)}, ${eyeZ.toFixed(1)})`;
       }
-      if (navRoadEl) {
-        if (rtHoveredPlaceId >= 0 && rtPlacesLoadState === "ready") {
-          const [pAddr, pStore] = rtReadPlace(rtHoveredPlaceId);
-          navRoadEl.style.color = "#fde047";
-          if (pStore && pAddr) {
-            navRoadEl.textContent = `Hover: ${pStore}`;
-            const sub = document.createElement("span");
-            sub.className = "rt-nav-road-en";
-            sub.style.color = "#fef08a";
-            sub.textContent = `\u{1F4CD} ${pAddr}`;
-            navRoadEl.appendChild(sub);
-          } else if (pAddr) {
-            navRoadEl.textContent = `Hover: ${pAddr}`;
-          } else if (pStore) {
-            navRoadEl.textContent = `Hover: ${pStore}`;
-          } else {
-            navRoadEl.textContent = "Hover: Building";
-          }
-        } else if (rtHoveredRoadNid >= 0) {
-          const [hz, he] = rtReadNavName(rtHoveredRoadNid);
-          navRoadEl.style.color = "#fde047";
-          navRoadEl.textContent = `Hover: ${hz || he}`;
-          if (he && he !== hz) {
-            const sub = document.createElement("span");
-            sub.className = "rt-nav-road-en";
-            sub.style.color = "#fef08a";
-            sub.textContent = he;
-            navRoadEl.appendChild(sub);
-          }
-        } else if (primaryNid >= 0) {
-          navRoadEl.style.color = "";
+      const setLabeledRow = (el, label, primary, subText) => {
+        if (!el) return;
+        if (!primary) {
+          el.style.display = "none";
+          el.textContent = "";
+          return;
+        }
+        el.style.display = "";
+        el.textContent = "";
+        const lbl = document.createElement("span");
+        lbl.className = "rt-nav-lbl";
+        lbl.textContent = label;
+        el.appendChild(lbl);
+        el.appendChild(document.createTextNode(primary));
+        if (subText) {
+          const sub = document.createElement("span");
+          sub.className = "rt-nav-road-en";
+          sub.textContent = subText;
+          el.appendChild(sub);
+        }
+      };
+
+      // 1. Current Location (ALWAYS camera's current road/intersection — never overwritten by hover)
+      if (navCurrentEl) {
+        if (primaryNid >= 0) {
           const [zh, en] = rtReadNavName(primaryNid);
           const xName = crossNid >= 0 ? rtReadNavName(crossNid)[0] : "";
           const xLabel = xName ? ` \u00d7 ${xName}` : "";
-          navRoadEl.textContent = `${zh}${xLabel} \u00b7 ${Math.round(primaryDistM)}m`;
-          if (en) {
-            const sub = document.createElement("span");
-            sub.className = "rt-nav-road-en";
-            sub.textContent = en;
-            navRoadEl.appendChild(sub);
-          }
+          setLabeledRow(navCurrentEl, "Current", `${zh}${xLabel} \u00b7 ${Math.round(primaryDistM)}m`, en || "");
         } else {
-          navRoadEl.style.color = "";
-          navRoadEl.textContent = rtRoadLoadState === "loading" ? "Loading road names..." : "Taipei City";
+          setLabeledRow(navCurrentEl, "Current", rtRoadLoadState === "loading" ? "Loading road names..." : "Taipei City", "");
         }
       }
+
+      // 2. Passive nearby address/place when at low altitude
       if (rtPlacesLoadState === "ready" && ex.rt_nav_pick_place_xz) {
-        if (rtHoveredPlaceId >= 0) {
-          rtRenderPlaceEl(-1, false);
-        } else {
-          let pid = -1;
-          if (altM < 90.0) {
-            pid = ex.rt_nav_pick_place_xz(eyeX, eyeZ, 0.35);
-          }
-          rtRenderPlaceEl(pid, false);
-        }
+        const nearPid = altM < 90.0 ? ex.rt_nav_pick_place_xz(eyeX, eyeZ, 0.35) : -1;
+        rtRenderPlaceEl(nearPid, false);
         if (navSearchWrapEl) navSearchWrapEl.style.display = "";
       } else {
         rtRenderPlaceEl(-1, false);
         if (navSearchWrapEl) navSearchWrapEl.style.display = "none";
       }
+
+      // 3. Separated Hover Location & Hover Name (if available)
+      if (rtHoveredPlaceId >= 0 && rtPlacesLoadState === "ready") {
+        const [pAddr, pStore] = rtReadPlace(rtHoveredPlaceId);
+        setLabeledRow(navHoverLocEl, "Hover Loc", pAddr || "", "");
+        setLabeledRow(navHoverNameEl, "Hover Name", pStore || "", "");
+      } else if (rtHoveredRoadNid >= 0) {
+        const [hz, he] = rtReadNavName(rtHoveredRoadNid);
+        setLabeledRow(navHoverLocEl, "Hover Loc", hz || he || "", (he && he !== hz) ? he : "");
+        setLabeledRow(navHoverNameEl, "Hover Name", "", "");
+      } else {
+        setLabeledRow(navHoverLocEl, "Hover Loc", "", "");
+        setLabeledRow(navHoverNameEl, "Hover Name", "", "");
+      }
     } else {
       rtRenderPlaceEl(-1, false);
       if (navSearchWrapEl) navSearchWrapEl.style.display = "none";
       if (navPosEl) navPosEl.textContent = `Pos (${eyeX.toFixed(2)}, ${eyeY.toFixed(2)}, ${eyeZ.toFixed(2)})`;
-      if (navRoadEl) {
-        navRoadEl.style.color = "";
+      if (navCurrentEl) {
         const opt = sceneSel && sceneSel.selectedOptions && sceneSel.selectedOptions[0];
-        navRoadEl.textContent = opt ? opt.textContent : state.sceneId;
+        navCurrentEl.textContent = opt ? opt.textContent : state.sceneId;
       }
+      if (navHoverLocEl) { navHoverLocEl.style.display = "none"; navHoverLocEl.textContent = ""; }
+      if (navHoverNameEl) { navHoverNameEl.style.display = "none"; navHoverNameEl.textContent = ""; }
     }
   }

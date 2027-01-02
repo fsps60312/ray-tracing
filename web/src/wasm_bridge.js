@@ -272,8 +272,18 @@
             msg.vpLeft, msg.vpTop, msg.vpW, msg.vpH, p
           );
           const out = new Float32Array(ex.memory.buffer, p, 5);
-          const res = { hit: ok > 0, isGround: ok === 1 && out[0] > 0.5, x: out[1], y: out[2], z: out[3], t: out[4] };
+          const res = { hit: ok > 0, isGround: ok === 1 && out[0] > 0.5, x: out[1], y: out[2], z: out[3], t: out[4], obb: null };
           ex.rt_free(p);
+          if (ok === 2 && ex.rt_scene_pick_building_obb) {
+            const op = ex.rt_alloc(32);
+            if (op) {
+              if (ex.rt_scene_pick_building_obb(msg.handle | 0, res.x, res.z, op)) {
+                const ov = new Float32Array(ex.memory.buffer, op, 8);
+                res.obb = [ov[0], ov[1], ov[2], ov[3], ov[4], ov[5], ov[6], ov[7]];
+              }
+              ex.rt_free(op);
+            }
+          }
           self.postMessage({ id, ok: true, result: res });
           return;
         }
@@ -546,8 +556,18 @@
         msg.vpLeft, msg.vpTop, msg.vpW, msg.vpH, p
       );
       const out = new Float32Array(ex.memory.buffer, p, 5);
-      const res = { hit: ok > 0, isGround: ok === 1 && out[0] > 0.5, x: out[1], y: out[2], z: out[3], t: out[4] };
+      const res = { hit: ok > 0, isGround: ok === 1 && out[0] > 0.5, x: out[1], y: out[2], z: out[3], t: out[4], obb: null };
       ex.rt_free(p);
+      if (ok === 2 && ex.rt_scene_pick_building_obb) {
+        const op = ex.rt_alloc(32);
+        if (op) {
+          if (ex.rt_scene_pick_building_obb(msg.handle | 0, res.x, res.z, op)) {
+            const ov = new Float32Array(ex.memory.buffer, op, 8);
+            res.obb = [ov[0], ov[1], ov[2], ov[3], ov[4], ov[5], ov[6], ov[7]];
+          }
+          ex.rt_free(op);
+        }
+      }
       return res;
     }
     if (cmd === "driveFlip") {

@@ -50,7 +50,9 @@
   const compassNeedleEl = root.querySelector('[data-role="compass-needle"]');
   const navHeadingEl = root.querySelector('[data-role="nav-heading"]');
   const navPosEl = root.querySelector('[data-role="nav-pos"]');
-  const navRoadEl = root.querySelector('[data-role="nav-road"]');
+  const navCurrentEl = root.querySelector('[data-role="nav-current"]');
+  const navHoverLocEl = root.querySelector('[data-role="nav-hover-loc"]');
+  const navHoverNameEl = root.querySelector('[data-role="nav-hover-name"]');
   const navPlaceEl = root.querySelector('[data-role="nav-place"]');
   const navSearchWrapEl = root.querySelector('[data-role="nav-search-wrap"]');
   const navSearchInputEl = root.querySelector('[data-role="nav-search-input"]');
@@ -90,6 +92,7 @@
     hoverBldEnabled: false,
     hoverBldBox: [0, 0, 0, 0],
     hoverBldRot: [1, 0, 0.010, 0],
+    hoverBldY: [0, 0, 0, 0],
     signAtlasY0: -1,
     signMatBase: -1,
     signCantileverRoot: -1,
@@ -401,6 +404,7 @@
     state.hoverBldEnabled = false;
     state.hoverBldBox = [0, 0, 0, 0];
     state.hoverBldRot = [1, 0, 0.010, 0];
+    state.hoverBldY = [0, 0, 0, 0];
     state.signAtlasY0 = (typeof sc.signAtlasY0 === "number") ? sc.signAtlasY0 : -1;
     state.signMatBase = (typeof sc.signMatBase === "number") ? sc.signMatBase : -1;
     state.signCantileverRoot = (typeof sc.signCantileverRoot === "number") ? sc.signCantileverRoot : -1;

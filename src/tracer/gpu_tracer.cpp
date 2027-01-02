@@ -69,6 +69,7 @@ struct GpuTracer::Impl {
     bool decals_enabled = false;
     Vec4 hover_bld_box{0.0f, 0.0f, 0.0f, 0.0f};
     Vec4 hover_bld_rot{1.0f, 0.0f, 0.010f, 0.0f};
+    Vec4 hover_bld_y{0.0f, 0.0f, 0.0f, 0.0f};
     bool hover_bld_enabled = false;
     GpuTexture accum_tex;
     GpuTexture nav_tex;
@@ -300,6 +301,7 @@ struct GpuTracer::Impl {
         decals_enabled = scene.decals_enabled;
         hover_bld_box = scene.hover_bld_box;
         hover_bld_rot = scene.hover_bld_rot;
+        hover_bld_y = scene.hover_bld_y;
         hover_bld_enabled = scene.hover_bld_enabled;
         for (int r = 0; r < Scene::kDetailRingCount; ++r) {
             auto& dr = scene.decal_rings[static_cast<size_t>(r)];
@@ -759,6 +761,7 @@ void GpuTracer::present_sparse(GfxContext& gfx, int fb_width, int fb_height, flo
                                impl_->decals_enabled,
                                &impl_->hover_bld_box,
                                &impl_->hover_bld_rot,
+                               &impl_->hover_bld_y,
                                impl_->hover_bld_enabled);
 }
 
