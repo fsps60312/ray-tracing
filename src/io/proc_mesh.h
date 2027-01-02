@@ -74,6 +74,60 @@ struct ProcStationDesc {
     int mat_accent = 0;       // Metro accent fascia band
 };
 
+// Concave building descriptors (LOD0-only CSG-free 2.5D primitives; see docs/CONCAVE_BUILDINGS.md).
+// Why: Enables walkable 1F arcades (騎樓), 2F overpass colonnades, recessed balconies, parking ramp
+//      portals, dorm courtyards/atriums, and wind-holes with zero 3D boolean CSG or distant LOD cost.
+// Depends on: Vec2 (src/math/math.h).
+// Used by: src/io/proc_mesh.cpp, src/io/scene_loader.cpp, src/io/rtp_loader.cpp, tests/test_cpu_tracer.cpp.
+struct BuildingHoleDesc {
+    std::vector<Vec2> poly_xz; // CW inner ring in world XZ (inward normals)
+    float y_floor_rel = 0.0f;  // Courtyard floor height relative to y_base (0 => ground open-air)
+    uint8_t flags = 0u;        // bit0 = skylight cap, bit1 = rim parapet
+    int wall_mat = -1;         // -1 => inherit parent wall_mat
+    int floor_mat = -1;        // -1 => inherit parent roof_mat
+};
+
+enum class RecessKind : uint8_t {
+    Arcade1F = 0,       // 1F setback colonnade (騎樓) + perimeter columns + soffit + floor
+    Colonnade2F = 1,    // 2F open-air setback gallery + optional guardrail + skybridge dock
+    BalconyGrid = 2,    // Repeated upper-floor recessed loggia bays + low balustrades
+    ParkingPortal = 3,  // Ground-floor cutout + sloped downward ramp tunnel
+    SkybridgeDoor = 4,  // Upper-floor doorway cutout docking an outbound Skybridge sweep
+    PassagePortal = 5,  // Ground-level alcove / through-passage
+};
+static_assert(static_cast<uint8_t>(RecessKind::Arcade1F) == 0u);
+static_assert(static_cast<uint8_t>(RecessKind::Colonnade2F) == 1u);
+static_assert(static_cast<uint8_t>(RecessKind::BalconyGrid) == 2u);
+static_assert(static_cast<uint8_t>(RecessKind::ParkingPortal) == 3u);
+static_assert(static_cast<uint8_t>(RecessKind::SkybridgeDoor) == 4u);
+static_assert(static_cast<uint8_t>(RecessKind::PassagePortal) == 5u);
+
+struct BuildingRecessDesc {
+    uint16_t edge_index = 0u;
+    RecessKind kind = RecessKind::Arcade1F;
+    uint8_t flags = 0u;        // bit0 = open_back, bit1 = guardrail
+    float u0_frac = 0.0f;      // [0..1] along edge
+    float u1_frac = 1.0f;
+    float y0_rel = 0.0f;       // height above y_base (world units)
+    float y1_rel = 0.038f;
+    float depth = 0.036f;      // inward recess depth (world units)
+    int interior_mat = -1;     // -1 => inherit parent wall_mat
+    int soffit_mat = -1;       // -1 => inherit parent wall_mat
+};
+
+struct BuildingThroughVoidDesc {
+    uint16_t edge_a = 0u;
+    uint16_t edge_b = 0u;
+    uint8_t flags = 0u;        // bit0 = guardrail
+    float u0_a = 0.25f;
+    float u1_a = 0.75f;
+    float u0_b = 0.25f;
+    float u1_b = 0.75f;
+    float y0_rel = 0.0f;
+    float y1_rel = 0.045f;
+    int interior_mat = -1;     // -1 => inherit parent wall_mat
+};
+
 // Generic parametric extruded building footprint supporting 4-tier distance LODs.
 struct ProcBuildingDesc {
     std::vector<Vec2> poly_xz;
@@ -87,6 +141,10 @@ struct ProcBuildingDesc {
     uint8_t flags = 0;        // bit0=rooftop crown, bit1=bottom soffit cap
     int wall_mat = 0;
     int roof_mat = 0;
+    // Optional LOD0-only concave modifiers (empty for standard solid extrusions).
+    std::vector<BuildingHoleDesc> holes;
+    std::vector<BuildingRecessDesc> recesses;
+    std::vector<BuildingThroughVoidDesc> through_voids;
 };
 
 // Generic camera-adaptive DEM terrain mesh descriptor driven by Scene::ground_rtg_bytes.

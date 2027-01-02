@@ -21,6 +21,7 @@
   const btnLoad = root.querySelector('[data-role="load-files"]');
   const fileInput = root.querySelector('[data-role="file-input"]');
   const btnResetCam = root.querySelector('[data-role="reset-cam"]');
+  const btnGotoCam = root.querySelector('[data-role="goto-cam"]');
   const btnExportCam = root.querySelector('[data-role="export-cam"]');
   const btnResetAccum = root.querySelector('[data-role="reset-accum"]');
   const speedHud = root.querySelector('[data-role="speed-hud"]');

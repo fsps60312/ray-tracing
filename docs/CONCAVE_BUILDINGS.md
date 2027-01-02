@@ -1,0 +1,63 @@
+# Concave Building Architecture (`LOD0` CSG-Free 2.5D Primitives)
+
+Design and implementation spec for supporting concave structures, recesses, courtyards, atriums, and ventilation holes on buildings across both native C++23 (GPU/CPU) and WebGPU/Wasm (`src/wasm/wasm_api.cpp`).
+
+## 1. Motivation
+Unbroken outer polygon extrusions (`y_base..y_top`) only let props protrude *outward*. Real Taipei buildings rely heavily on carved *inward* volumes:
+- **1F arcades (`騎樓`)** with shaded walkable setbacks and perimeter columns,
+- **2F open-air colonnades** (e.g., Xinyi District malls connecting directly to pedestrian overpasses),
+- **Recessed balconies / loggias** and **underground parking ramp portals**,
+- **Open courtyards / light-wells / atriums (`中庭` / `天井`)** common in student dormitories, schools, and hospitals,
+- **Horizontal wind-holes / through-passages (`風洞` / `穿堂`)** for ventilation, aesthetics, or OSM `tunnel=building_passage` alleys.
+
+General 3D boolean CSG is brittle, slow in Wasm, and prone to sliver triangles. Instead, every case reduces cleanly to **four exact, CSG-free 2.5D primitives** expanded **only at `LOD0`** (~150 m around camera); `LOD1–3` collapse to solid polygon/OBB extrusions (`0` extra distant triangles).
+
+## 2. Four Core Primitives (`src/io/proc_mesh.{h,cpp}`)
+
+| Primitive | Descriptor | Geometric Operation | Real Taipei Examples |
+| :--- | :--- | :--- | :--- |
+| **A. `WallOpening`** | `BuildingRecessDesc` (`ParkingPortal`, `SkybridgeDoor`, `PassagePortal`, `BalconyGrid`) | Exact 2D `(u, y)` wall-sheet grid subtraction + inward 5-sided cavity (or sloped ramp for parking; optional open back) | Underground parking exits, recessed balconies, 2F skybridge docking doors |
+| **B. `ColonnadeTier`** | `BuildingRecessDesc` (`Arcade1F`, `Colonnade2F`) | Recessed inner wall at `-depth`, covered walkway floor & ceiling soffit, outer perimeter columns every `~5.0 m`, optional `1.15 m` guardrail (`flags & 2`) | 1F `騎樓` arcades, 2F Xinyi mall walkways linking outbound overpasses |
+| **C. `AtriumHole`** | `BuildingHoleDesc` | CW inner ring(s) spliced into CCW outer ring via Eberly bridge-cut for roof triangulation + inward-facing courtyard walls + optional floor slab / rim parapet / glass skylight | Student dormitories, university quads, hospitals, courtyard apartments |
+| **D. `ThroughVoid`** | `BuildingThroughVoidDesc` | Paired cutouts registered on `edge_a` and `edge_b` + 4-sided open-ended interior tunnel sleeve (+ optional wind-hole guardrails) | Mid-tower ventilation wind-holes, sky-garden gaps, ground `穿堂` breezeways |
+
+### Geometric Algorithms & Safety Guards
+- **2D wall-sheet carving (`emit_carved_wall_edge`):** Collects sorted unique `u` fractions and relative heights `y` from all recesses/voids affecting edge `i`, emitting watertight quads only for uncut grid cells with world-locked UVs (zero T-junctions, zero boolean failures).
+- **Eberly bridge-cut (`triangulate_ccw_with_holes_xz`):** Sorts valid CW holes by maximum `x` descending, casts a `+X` ray from each hole's rightmost vertex to the nearest mutually visible outer-ring vertex/edge, splices the hole via a zero-width bridge edge, and feeds the resulting simple polygon straight into `triangulate_ccw_xz()`. Any degenerate/self-intersecting/out-of-bounds hole safely falls back to the solid outer polygon.
+- **Degenerate-footprint guards:** All indices (`edge_index < n`, `edge_a != edge_b`), UV ranges (`0 <= u0 < u1 <= 1`), vertical spans (`y1 > y0 + 0.005f`), and recess depths (`depth > 0.002f`) are validated and clamped before emitting geometry.
+- **Inherited `obj_id`:** Every carved wall, soffit, column, courtyard wall, and tunnel sleeve goes through `stamp_obj_id()` (`GpuTriangle::mat_pad.y`), giving exact parent-building hover highlighting, global illumination, and drivable/walkable `SceneCollider3D` raycasts with zero shader changes.
+
+## 3. Data Model & Wire Format
+
+### C++ Descriptors (`src/io/proc_mesh.h`)
+- `BuildingHoleDesc`: `poly_xz` (CW world XZ), `y_floor_rel`, `flags` (`bit0 = skylight`, `bit1 = rim_parapet`), `wall_mat`, `floor_mat`.
+- `RecessKind` (`uint8_t`, `static_assert`-locked): `Arcade1F=0`, `Colonnade2F=1`, `BalconyGrid=2`, `ParkingPortal=3`, `SkybridgeDoor=4`, `PassagePortal=5`.
+- `BuildingRecessDesc`: `edge_index`, `kind`, `flags` (`bit0 = open_back`, `bit1 = guardrail`), `u0_frac`, `u1_frac`, `y0_rel`, `y1_rel`, `depth`, `interior_mat`, `soffit_mat`.
+- `BuildingThroughVoidDesc`: `edge_a`, `edge_b`, `flags` (`bit0 = guardrail`), `u0_a`, `u1_a`, `u0_b`, `u1_b`, `y0_rel`, `y1_rel`, `interior_mat`.
+
+### `.scene` Manifest Syntax (`src/io/scene_loader.cpp`)
+Optional repeatable tokens on `building` lines:
+```text
+hole x0,z0;x1,z1;... [hole_y0 F] [hole_skylight] [hole_parapet]
+recess <arcade1f|colonnade2f|balcony|parking|skybridge|passage> <edge> <u0> <u1> <y0> <y1> <depth> [flags]
+void <edge_a> <u0a> <u1a> <edge_b> <u0b> <u1b> <y0> <y1> [flags]
+```
+
+### Backward-Compatible `RTP1` Trailing `"CONC"` Chunk (`src/io/rtp_loader.cpp`)
+`RtpHeader` remains strictly **144 bytes** and unchanged for older files. When any building has non-empty `holes`, `recesses`, or `through_voids`, `write_rtp_raw()` appends a tagged trailing block:
+- Header (`16 B`): `tag[4] = "CONC"`, `hole_count`, `recess_count`, `void_count`.
+- Records (`static_assert`-verified PODs): `DiskHoleHdr` (+ `Vec2[]`), `DiskRecess`, `DiskThroughVoid`, each carrying `uint32_t building_index`.
+Older `RTP1` files without `"CONC"` load seamlessly with zero extra memory.
+
+## 4. Concave-Aware Prop Attachment Model
+When city placement hooks consume concave recesses (Phases 2–4), each recessed edge exposes three explicit attachment planes:
+1. **Inner wall (`offset = -depth`):** storefront glazing, doors, interior signage, ATMs.
+2. **Outer column/beam line (`offset = 0`):** hanging arcade fascias, vertical blades, green doorplates.
+3. **Covered floor (`offset ∈ [-depth, 0]`):** parked scooters, potted plants, directory boards tucked beneath the soffit.
+4. **Skybridge dock anchor:** `elevated_structures.py` snaps outbound pedestrian overpasses flush to `Colonnade2F` guardrail gaps or `SkybridgeDoor` portals.
+
+## 5. Phased Rollout
+1. **Phase 1 (Complete):** Core 4-primitive LOD0 engine in `src/io/proc_mesh.{h,cpp}`, `.scene` parser, backward-compatible `RTP1` `"CONC"` chunk, real Taipei OSM `role="inner"` courtyard rings (`tools/taipei/loaders.py` + `build_city.py`), and CPU raycast + RTP round-trip unit tests.
+2. **Phase 2:** Synthesize Xinyi / major-mall `Colonnade2F` setbacks and dock outbound `Skybridge` sweeps via `SkybridgeDoor`.
+3. **Phase 3:** Add procedural `BalconyGrid` loggias on residential mid-rises and carve real OSM `tunnel=building_passage` `ThroughVoid` corridors + procedural student-dorm wind-holes/atriums.
+4. **Phase 4:** Update `tools/taipei/street_detail.py` to mount storefronts, hanging fascias, and parked scooters onto the three concave attachment planes cleanly.

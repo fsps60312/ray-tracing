@@ -2,6 +2,10 @@
 
 A minimal, zero-dependency C++23 path tracer engineered around **1:1 GPU/CPU/Web data parity** so shaders, CPU debugging, headless gallery renders, and the browser preview share identical geometry and math.
 
+## Design Philosophy
+
+This repository pairs **recursive modularization (modularization on every level)** with a strict **Single Source of Truth (SSOT)** — from small pure functions and typed descriptors, through cohesive files and decoupled engine subsystems, up to composable zero-dependency CLI tools and data pipelines (`src/wasm/wasm_api.cpp`, `src/scene/preset_scenes.h`, `src/tracer/shader_sources.h`, `tools/goto_view.py`, `web/src/`). Together, they make arbitrary logic reorganization clean and low-risk when unpredictable feature requests arrive, keeping the codebase permanently **manageable, understandable, portable, scalable, flexible, and sustainable**.
+
 ## Module Index
 
 | Path | Responsibility |

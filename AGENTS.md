@@ -10,10 +10,10 @@ Zero-dependency **C++23** GPU/CPU path tracer (GL 4.3 compute + CPU debug + DIY 
 5. **Safe commits:** Commit & push to `origin/main` proactively when `make check` passes.
 6. **SemVer bumps:** `tools/bump_version.py <patch|minor|major>`, `CHANGELOG.md`, tag `vX.Y.Z`, push.
 7. **Measure stages:** Log build/pack/render stage timing; inspect outliers.
-8. **Modular KISS & Wasm SSOT:** Modular at small & large scales for easy reorganization; shared C++/Web in `src/wasm/wasm_api.cpp`.
+8. **Recursive modularization + SSOT:** Modularize at every level + single source of truth (C++/Wasm/tools) for effortless, sustainable reorganization.
 9. **Why + links + prune:** Comment *why*, `Depends on`/`Used by` links; prune dead code.
 10. **Guard by architecture:** Fail compile/build — typed structs, `#error`/`static_assert`, `= delete`, IIFE scope, `-Werror=*`, `check_docs`/`build_web`.
-11. **Refactor architecture first:** Reducing complexity & regression risk is top priority — when any architectural improvement is spotted mid-task, refactor first before adding features.
+11. **Refactor architecture first:** When any structural improvement is spotted mid-task, refactor first before adding features to reduce regression risk.
 
 ## Key Paths
 - `VERSION` / `src/version.h` / `CHANGELOG.md` — SemVer 2.0.0 (`tools/bump_version.py`).

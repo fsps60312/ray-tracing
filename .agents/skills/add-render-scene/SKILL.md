@@ -24,6 +24,7 @@ description: >-
    - Open `render/current-images/<id>.png` with `read_file` and verify orientation (+Y up), exposure, reflections/refractions, and no NaN/black/clipped artifacts.
 5. **Update Docs & Validate:**
    - Append an entry (version, settings, showcased features) to `docs/GALLERY.md`.
+   - Register every new Taipei gallery view in `assets/scenes/taipei_views.json` (with exact camera + lighting), then run `python3 tools/sync_gallery_views.py` so WGS84 coordinates, Web Preview `?view=` links, and desktop `--cam` commands stay in sync.
    - Optionally add the thumbnail to the `README.md` table.
    - Run `make check` to validate native builds and `web/blogspot-embed.html`.
 

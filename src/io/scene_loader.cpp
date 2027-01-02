@@ -6,6 +6,7 @@
 
 #include <algorithm>
 #include <cmath>
+#include <cstdlib>
 #include <fstream>
 #include <limits>
 #include <sstream>
@@ -282,6 +283,96 @@ void auto_frame_scene(Scene& scene) noexcept {
                             }
                             s = semi + 1u;
                         }
+                    }
+                } else if (tok == "hole") {
+                    std::string pstr;
+                    if (iss >> pstr) {
+                        BuildingHoleDesc hd{};
+                        size_t s = 0u;
+                        while (s < pstr.size()) {
+                            size_t semi = pstr.find(';', s);
+                            if (semi == std::string::npos) semi = pstr.size();
+                            const std::string item = pstr.substr(s, semi - s);
+                            Vec2 p{};
+                            if (std::sscanf(item.c_str(), "%f,%f", &p.x, &p.y) == 2) {
+                                hd.poly_xz.push_back(p);
+                            }
+                            s = semi + 1u;
+                        }
+                        if (hd.poly_xz.size() >= 3u) b.holes.push_back(std::move(hd));
+                    }
+                } else if (tok == "hole_y0" && !b.holes.empty()) {
+                    iss >> b.holes.back().y_floor_rel;
+                } else if (tok == "hole_skylight" && !b.holes.empty()) {
+                    b.holes.back().flags |= 1u;
+                } else if (tok == "hole_parapet" && !b.holes.empty()) {
+                    b.holes.back().flags |= 2u;
+                } else if (tok == "recess") {
+                    std::string ks;
+                    uint32_t ei = 0u, fl = 0u;
+                    float u0 = 0.0f, u1 = 1.0f, y0r = 0.0f, y1r = 0.038f, dp = 0.036f;
+                    if (iss >> ks >> ei >> u0 >> u1 >> y0r >> y1r >> dp) {
+                        // Optional flags token; rewind stream pos if next token is a keyword
+                        const std::streampos saved = iss.tellg();
+                        std::string maybe_fl;
+                        if (iss >> maybe_fl) {
+                            char* endp = nullptr;
+                            const unsigned long v = std::strtoul(maybe_fl.c_str(), &endp, 10);
+                            if (endp != maybe_fl.c_str() && *endp == '\0') {
+                                fl = static_cast<uint32_t>(v);
+                            } else {
+                                iss.clear();
+                                iss.seekg(saved);
+                            }
+                        } else {
+                            iss.clear();
+                        }
+                        RecessKind k = RecessKind::Arcade1F;
+                        if (ks == "colonnade2f") k = RecessKind::Colonnade2F;
+                        else if (ks == "balcony") k = RecessKind::BalconyGrid;
+                        else if (ks == "parking") k = RecessKind::ParkingPortal;
+                        else if (ks == "skybridge") k = RecessKind::SkybridgeDoor;
+                        else if (ks == "passage") k = RecessKind::PassagePortal;
+                        b.recesses.push_back(BuildingRecessDesc{
+                            .edge_index = static_cast<uint16_t>(ei),
+                            .kind = k,
+                            .flags = static_cast<uint8_t>(fl),
+                            .u0_frac = u0,
+                            .u1_frac = u1,
+                            .y0_rel = y0r,
+                            .y1_rel = y1r,
+                            .depth = dp,
+                        });
+                    }
+                } else if (tok == "void") {
+                    uint32_t ea = 0u, eb = 0u, fl = 0u;
+                    float u0a = 0.0f, u1a = 1.0f, u0b = 0.0f, u1b = 1.0f, y0r = 0.0f, y1r = 0.045f;
+                    if (iss >> ea >> u0a >> u1a >> eb >> u0b >> u1b >> y0r >> y1r) {
+                        const std::streampos saved = iss.tellg();
+                        std::string maybe_fl;
+                        if (iss >> maybe_fl) {
+                            char* endp = nullptr;
+                            const unsigned long v = std::strtoul(maybe_fl.c_str(), &endp, 10);
+                            if (endp != maybe_fl.c_str() && *endp == '\0') {
+                                fl = static_cast<uint32_t>(v);
+                            } else {
+                                iss.clear();
+                                iss.seekg(saved);
+                            }
+                        } else {
+                            iss.clear();
+                        }
+                        b.through_voids.push_back(BuildingThroughVoidDesc{
+                            .edge_a = static_cast<uint16_t>(ea),
+                            .edge_b = static_cast<uint16_t>(eb),
+                            .flags = static_cast<uint8_t>(fl),
+                            .u0_a = u0a,
+                            .u1_a = u1a,
+                            .u0_b = u0b,
+                            .u1_b = u1b,
+                            .y0_rel = y0r,
+                            .y1_rel = y1r,
+                        });
                     }
                 }
             }

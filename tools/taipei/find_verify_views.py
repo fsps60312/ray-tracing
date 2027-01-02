@@ -1092,6 +1092,8 @@ def find_all_marking_views(world: SpatialWorld, juncs: list[dict], overrides: di
 
 
 def _render_gallery_markdown(views: list[dict]) -> str:
+    from tools.goto_view import GalleryView, camera_dict_to_orbit, format_gallery_view_footer
+
     by_cat: dict[str, list[dict]] = collections.defaultdict(list)
     for v in views:
         by_cat[v["category"]].append(v)
@@ -1115,6 +1117,28 @@ def _render_gallery_markdown(views: list[dict]) -> str:
             for v in items[i : i + 2]:
                 lat, lon = v["wgs84"]
                 wx, wz = v["world_xz"]
+                tgt, yaw, pitch, dist, fov = camera_dict_to_orbit(v["camera"])
+                sun_t = tuple(float(c) for c in v["sun"]) if "sun" in v else None
+                gv = GalleryView(
+                    view_id=v["id"],
+                    title=v["title"],
+                    source="taipei_verify",
+                    preset="taipei_city",
+                    scene_arg="assets/taipei/taipei_city.rtp",
+                    camera_raw=v["camera"],
+                    target=tgt,
+                    yaw=yaw,
+                    pitch=pitch,
+                    distance=dist,
+                    fov=fov,
+                    sun=sun_t,
+                    sky=0.85,
+                    sun_direct=3.4,
+                    haze=0.0006,
+                    exposure=1.0,
+                    wgs84=(lat, lon),
+                    world_xz=(wx, wz),
+                )
                 t_str = ", ".join(f"`{t}`" for t in v["targets"][:3])
                 if len(v["targets"]) > 3:
                     t_str += f" (+{len(v['targets']) - 3})"
@@ -1122,7 +1146,7 @@ def _render_gallery_markdown(views: list[dict]) -> str:
                     f"![{v['title']}](../render/current-images/{v['id']}.png)<br>"
                     f"**{v['title']}**<br>"
                     f"{t_str} · {v['article']}<br>"
-                    f"`{lat:.5f}°N, {lon:.5f}°E` · `({wx:+.2f}, {wz:+.2f})`"
+                    f"{format_gallery_view_footer(gv)}"
                 )
                 row_cells.append(cell)
             if len(row_cells) == 1:

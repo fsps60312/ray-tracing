@@ -398,6 +398,106 @@
         "target": [28.450, 0.240, 3.095],
         "fov": 62.0
       }
+    },
+    {
+      "id": "taipei_pylon_retail",
+      "title": "Hypermarket / Big-Box Retail Pylon (14.2 m)",
+      "sun": [0.68, 0.56, 0.47],
+      "sky": 1.10,
+      "sun_direct": 1.35,
+      "haze": 0.0007,
+      "exposure": 1.0,
+      "camera": {
+        "mode": "orbit",
+        "target": [60.2658, 0.0909, -17.9243],
+        "yaw": 0.2955,
+        "pitch": -0.1147,
+        "distance": 0.2359,
+        "fov": 56.0
+      }
+    },
+    {
+      "id": "taipei_pylon_corporate",
+      "title": "Corporate HQ / Science-Park Pylon (15.8 m, Ruiguang Rd)",
+      "sun": [0.68, 0.56, 0.47],
+      "sky": 1.10,
+      "sun_direct": 1.35,
+      "haze": 0.0007,
+      "exposure": 1.0,
+      "camera": {
+        "mode": "orbit",
+        "target": [52.6451, 0.1456, -34.8084],
+        "yaw": 0.9221,
+        "pitch": -0.1773,
+        "distance": 0.2381,
+        "fov": 58.0
+      }
+    },
+    {
+      "id": "taipei_pylon_fuel",
+      "title": "Arterial Fuel-Station LED Price Pylon (9.6 m)",
+      "sun": [0.68, 0.56, 0.47],
+      "sky": 1.10,
+      "sun_direct": 1.35,
+      "haze": 0.0007,
+      "exposure": 1.0,
+      "camera": {
+        "mode": "look_at",
+        "eye": [-9.8045, 0.1251, 18.1781],
+        "target": [-9.8954, 0.145, 18.0405],
+        "fov": 54.0
+      }
+    },
+    {
+      "id": "taipei_mall_gold",
+      "title": "Flagship Mall Crown Sign + Vertical LED Blade + Totem",
+      "sun": [0.68, 0.56, 0.47],
+      "sky": 1.0,
+      "sun_direct": 3.6,
+      "haze": 0.0012,
+      "exposure": 1.0,
+      "camera": {
+        "mode": "orbit",
+        "target": [31.831, 0.215, 8.409],
+        "yaw": 1.57,
+        "pitch": 0.02,
+        "distance": 0.36,
+        "fov": 58.0
+      }
+    },
+    {
+      "id": "taipei_mall_red",
+      "title": "Department Store Multi-Tier Complex (Zero Z-Fighting)",
+      "sun": [0.68, 0.56, 0.47],
+      "sky": 1.0,
+      "sun_direct": 3.6,
+      "haze": 0.0012,
+      "exposure": 1.0,
+      "camera": {
+        "mode": "orbit",
+        "target": [51.611, 0.165, 13.672],
+        "yaw": 1.56,
+        "pitch": 0.02,
+        "distance": 0.34,
+        "fov": 58.0
+      }
+    },
+    {
+      "id": "taipei_mall_directory",
+      "title": "Backlit Floor Directory Monolith (Close-Up)",
+      "sun": [0.68, 0.56, 0.47],
+      "sky": 1.0,
+      "sun_direct": 3.6,
+      "haze": 0.0012,
+      "exposure": 1.0,
+      "camera": {
+        "mode": "orbit",
+        "target": [51.611, 0.096, 13.672],
+        "yaw": 1.56,
+        "pitch": 0.02,
+        "distance": 0.052,
+        "fov": 48.0
+      }
     }
   ]
 }

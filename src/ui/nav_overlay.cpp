@@ -1617,7 +1617,6 @@ void draw_nav_overlay(UiContext& ui, const NavOverlayDesc& desc) {
     const RoadLabelIndex* roads = desc.roads;
     const PlaceIndex* places = desc.places;
     const int fb_width = desc.fb_width;
-    const int fb_height = desc.fb_height;
     const float left_panel_right_x = desc.left_panel_right_x;
     const uint32_t hovered_nid = desc.hovered_nid;
     const uint32_t hovered_place_id = desc.hovered_place_id;

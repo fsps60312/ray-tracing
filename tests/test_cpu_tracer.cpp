@@ -1415,6 +1415,126 @@ int main() {
         std::printf("[test] Embedded CJK TrueType parser & rasterizer OK (white_px=%d)\n", white_px);
     }
 
+    // 27. Concave building 2.5D LOD0 primitives (AtriumHole, ParkingPortal, Arcade1F, Colonnade2F, BalconyGrid, ThroughVoid) + RTP1 "CONC" round-trip
+    {
+        // 40 m x 40 m x 20 m CCW building centered at origin (world units: 0.40 x 0.40 x 0.20)
+        // Edge 0: (-0.2,-0.2)->(-0.2,+0.2) west  | Edge 1: (-0.2,+0.2)->(+0.2,+0.2) south
+        // Edge 2: (+0.2,+0.2)->(+0.2,-0.2) east  | Edge 3: (+0.2,-0.2)->(-0.2,-0.2) north
+        // Check CCW in +Y-up XZ: signed_area = -0.16 < 0 -> outward normals point W/S/E/N.
+        ProcBuildingDesc cb{};
+        cb.poly_xz = {{-0.20f, -0.20f}, {-0.20f, 0.20f}, {0.20f, 0.20f}, {0.20f, -0.20f}};
+        cb.y_base = 0.0f;
+        cb.y_top = 0.20f;
+        cb.uv_u = 0.20f;
+        cb.uv_v = 0.20f;
+        cb.wall_mat = 0;
+        cb.roof_mat = 0;
+        compute_building_obb_and_center(cb);
+
+        // C. AtriumHole (12m x 8m open-sky inner courtyard CW on north half so south-side ThroughVoid passes cleanly)
+        cb.holes.push_back(BuildingHoleDesc{
+            .poly_xz = {{-0.06f, -0.15f}, {0.06f, -0.15f}, {0.06f, -0.07f}, {-0.06f, -0.07f}},
+            .y_floor_rel = 0.0f,
+            .flags = 2u, // rim parapet
+        });
+        // B. Arcade1F on south edge (edge 1, y=[0, 0.04], depth=0.04) + Colonnade2F on east edge (edge 2, y=[0.04, 0.08], depth=0.04)
+        cb.recesses.push_back(BuildingRecessDesc{
+            .edge_index = 1u, .kind = RecessKind::Arcade1F, .flags = 0u,
+            .u0_frac = 0.1f, .u1_frac = 0.9f, .y0_rel = 0.0f, .y1_rel = 0.04f, .depth = 0.04f,
+        });
+        cb.recesses.push_back(BuildingRecessDesc{
+            .edge_index = 2u, .kind = RecessKind::Colonnade2F, .flags = 0u,
+            .u0_frac = 0.1f, .u1_frac = 0.9f, .y0_rel = 0.04f, .y1_rel = 0.08f, .depth = 0.04f,
+        });
+        // A. ParkingPortal on west edge (edge 0, y=[0, 0.032], depth=0.05) + BalconyGrid on north edge (edge 3, y=[0.09, 0.18], depth=0.025)
+        cb.recesses.push_back(BuildingRecessDesc{
+            .edge_index = 0u, .kind = RecessKind::ParkingPortal, .flags = 0u,
+            .u0_frac = 0.3f, .u1_frac = 0.7f, .y0_rel = 0.0f, .y1_rel = 0.032f, .depth = 0.05f,
+        });
+        cb.recesses.push_back(BuildingRecessDesc{
+            .edge_index = 3u, .kind = RecessKind::BalconyGrid, .flags = 0u,
+            .u0_frac = 0.25f, .u1_frac = 0.75f, .y0_rel = 0.09f, .y1_rel = 0.18f, .depth = 0.025f,
+        });
+        // D. ThroughVoid wind-hole connecting west (edge 0) and east (edge 2) across z=[-0.04, +0.04] at y=[0.11, 0.16]
+        cb.through_voids.push_back(BuildingThroughVoidDesc{
+            .edge_a = 0u, .edge_b = 2u, .flags = 0u,
+            .u0_a = 0.40f, .u1_a = 0.60f, .u0_b = 0.40f, .u1_b = 0.60f,
+            .y0_rel = 0.11f, .y1_rel = 0.16f,
+        });
+
+        Scene cs{};
+        cs.materials.push_back(GpuMaterial{
+            .albedo_type = Vec4(0.7f, 0.7f, 0.7f, 0.0f),
+            .params = Vec4(0.9f, 1.5f, 0.0f, 0.0f),
+            .tex_rect = Vec4(0.0f, 0.0f, 1.0f, 1.0f),
+            .emissive_rect = Vec4(0.0f, 0.0f, 0.0f, 0.0f),
+        });
+        cs.material_tex_index.push_back(-1);
+        cs.material_emissive_tex_index.push_back(-1);
+        auto bp = std::make_shared<SceneBlueprint>();
+        bp->buildings.push_back(cb);
+        cs.blueprint = bp;
+        cs.camera.target = {0.0f, 0.10f, 0.0f};
+        cs.camera.distance = 0.8f;
+        cs.camera.yaw = 0.0f;
+        cs.camera.pitch = 0.2f;
+        cs.rebuild_adaptive_lod(200000);
+        require(!cs.triangles.empty() && cs.lod_stats.bld_lod0 == 1u, "Concave building builds at LOD0");
+
+        // AtriumHole: straight vertical ray down center (0, 0.5, -0.11) misses roof!
+        const SceneRayHit h_hole = cs.raycast_primary({0.0f, 0.50f, -0.11f}, {0.0f, -1.0f, 0.0f});
+        require(!h_hole.hit, "AtriumHole roof is truly open to the sky at center");
+        // AtriumHole: horizontal ray from inside courtyard hits inward east wall (x=+0.06) with obj_id == 1
+        const SceneRayHit h_cw = cs.raycast_primary({0.0f, 0.10f, -0.11f}, {1.0f, 0.0f, 0.0f});
+        require(h_cw.hit && h_cw.obj_id == 1u && h_cw.pos.x > 0.05f && h_cw.pos.x < 0.07f,
+                "AtriumHole inward wall hit with parent obj_id");
+        // Arcade1F: ray into south arcade between perimeter columns (x=0.0 is col ci=3 of 7)
+        // clears outer wall (z=0.20) and hits recessed inner wall (z=0.16)
+        const SceneRayHit h_arc = cs.raycast_primary({0.026f, 0.02f, 0.40f}, {0.0f, 0.0f, -1.0f});
+        require(h_arc.hit && h_arc.obj_id == 1u && h_arc.pos.z < 0.175f,
+                "Arcade1F ray clears outer wall and hits recessed inner wall");
+        // Verify perimeter arcade column itself exists at dead center x=0.0, z~0.20
+        const SceneRayHit h_arc_col = cs.raycast_primary({0.0f, 0.02f, 0.40f}, {0.0f, 0.0f, -1.0f});
+        require(h_arc_col.hit && h_arc_col.obj_id == 1u && h_arc_col.pos.z > 0.195f,
+                "Arcade1F center perimeter column blocks ray at outer line");
+        // ParkingPortal: ray into west parking portal clears outer wall (x=-0.20) and hits recessed interior (x~-0.15)
+        const SceneRayHit h_pk = cs.raycast_primary({-0.40f, 0.02f, 0.0f}, {1.0f, 0.0f, 0.0f});
+        require(h_pk.hit && h_pk.obj_id == 1u && h_pk.pos.x > -0.17f,
+                "ParkingPortal ray enters recessed ramp cavity");
+        // ThroughVoid: horizontal ray through wind-hole at y=0.135, z=0 misses building completely!
+        const SceneRayHit h_void = cs.raycast_primary({-0.40f, 0.135f, 0.0f}, {1.0f, 0.0f, 0.0f});
+        require(!h_void.hit, "ThroughVoid wind-hole ray passes straight through building");
+        // Above wind-hole (y=0.185) hits solid facade at x=-0.20
+        const SceneRayHit h_solid = cs.raycast_primary({-0.40f, 0.185f, 0.0f}, {1.0f, 0.0f, 0.0f});
+        require(h_solid.hit && h_solid.obj_id == 1u && h_solid.pos.x < -0.19f,
+                "Solid facade above ThroughVoid blocks ray");
+
+        // LOD2 collapses cleanly to solid OBB (roof covers center)
+        std::vector<GpuTriangle> lod2_tris;
+        generate_proc_building(lod2_tris, cb, 2, 1u);
+        require(lod2_tris.size() <= 16u, "LOD2 collapses concave building to compact solid OBB");
+
+        // RTP1 "CONC" trailing chunk round-trip
+        const std::filesystem::path tmp_rtp = std::filesystem::temp_directory_path() / "rt_test_concave.rtp";
+        std::string rtp_err;
+        require(write_rtp_raw(tmp_rtp, cs, &rtp_err), "write_rtp_raw with CONC chunk succeeds");
+        const auto rt_loaded = load_rtp_file(tmp_rtp, &rtp_err, 256, 200000, false);
+        std::filesystem::remove(tmp_rtp);
+        require(rt_loaded.has_value() && rt_loaded->blueprint && rt_loaded->blueprint->buildings.size() == 1u,
+                "load_rtp_file reads CONC chunk");
+        const auto& rb = rt_loaded->blueprint->buildings[0];
+        require(rb.holes.size() == 1u && rb.holes[0].poly_xz.size() == 4u && (rb.holes[0].flags & 2u) != 0u,
+                "CONC hole round-trip matches");
+        require(rb.recesses.size() == 4u && rb.recesses[0].kind == RecessKind::Arcade1F &&
+                rb.recesses[1].kind == RecessKind::Colonnade2F &&
+                rb.recesses[2].kind == RecessKind::ParkingPortal &&
+                rb.recesses[3].kind == RecessKind::BalconyGrid,
+                "CONC recesses round-trip match");
+        require(rb.through_voids.size() == 1u && rb.through_voids[0].edge_a == 0u && rb.through_voids[0].edge_b == 2u,
+                "CONC through_void round-trip matches");
+        std::printf("[test] Concave 2.5D building primitives + RTP1 CONC round-trip OK (tris=%zu)\n", cs.triangles.size());
+    }
+
     std::printf("ALL TESTS PASSED\n");
     return 0;
 }

@@ -88,6 +88,45 @@ struct DiskPropInst {
 };
 static_assert(sizeof(DiskPropInst) == 28);
 
+// Optional trailing "CONC" chunk for concave buildings (keeps RtpHeader 144 B & backward compatible).
+struct DiskConcHdr {
+    char tag[4]; // "CONC"
+    uint32_t hole_count;
+    uint32_t recess_count;
+    uint32_t void_count;
+};
+static_assert(sizeof(DiskConcHdr) == 16);
+
+struct DiskHoleHdr {
+    uint32_t building_index;
+    float y_floor_rel;
+    int32_t wall_mat;
+    int32_t floor_mat;
+    uint16_t poly_count;
+    uint8_t flags;
+    uint8_t pad;
+};
+static_assert(sizeof(DiskHoleHdr) == 20);
+
+struct DiskRecess {
+    uint32_t building_index;
+    uint16_t edge_index;
+    uint8_t kind;
+    uint8_t flags;
+    float u0_frac, u1_frac, y0_rel, y1_rel, depth;
+    int32_t interior_mat, soffit_mat;
+};
+static_assert(sizeof(DiskRecess) == 36);
+
+struct DiskThroughVoid {
+    uint32_t building_index;
+    uint16_t edge_a, edge_b;
+    uint8_t flags, pad0, pad1, pad2;
+    float u0_a, u1_a, u0_b, u1_b, y0_rel, y1_rel;
+    int32_t interior_mat;
+};
+static_assert(sizeof(DiskThroughVoid) == 40);
+
 #ifndef __wasm__
 void write_tris(BufWriter& w, const std::vector<GpuTriangle>& tris) {
     for (const auto& t : tris) w.write_pod(t);
@@ -173,6 +212,46 @@ bool write_rtp_raw(const std::filesystem::path& path, const Scene& scene, std::s
             st.mat_side, st.mat_trim, st.mat_glass, st.mat_roof, st.mat_rail, st.mat_accent,
         };
         pw.write_pod(ds);
+    }
+
+    // Optional backward-compatible "CONC" trailing chunk (omitted if no building uses concave primitives).
+    uint32_t n_holes = 0u, n_recess = 0u, n_voids = 0u;
+    for (const auto& b : bp.buildings) {
+        n_holes += static_cast<uint32_t>(b.holes.size());
+        n_recess += static_cast<uint32_t>(b.recesses.size());
+        n_voids += static_cast<uint32_t>(b.through_voids.size());
+    }
+    if (n_holes > 0u || n_recess > 0u || n_voids > 0u) {
+        DiskConcHdr ch{{'C', 'O', 'N', 'C'}, n_holes, n_recess, n_voids};
+        pw.write_pod(ch);
+        for (uint32_t bi = 0u; bi < static_cast<uint32_t>(bp.buildings.size()); ++bi) {
+            for (const auto& hd : bp.buildings[bi].holes) {
+                const uint16_t pc = static_cast<uint16_t>(std::min<size_t>(hd.poly_xz.size(), 65535u));
+                const DiskHoleHdr dh{bi, hd.y_floor_rel, hd.wall_mat, hd.floor_mat, pc, hd.flags, 0u};
+                pw.write_pod(dh);
+                for (uint16_t k = 0u; k < pc; ++k) pw.write_pod(hd.poly_xz[k]);
+            }
+        }
+        for (uint32_t bi = 0u; bi < static_cast<uint32_t>(bp.buildings.size()); ++bi) {
+            for (const auto& rc : bp.buildings[bi].recesses) {
+                const DiskRecess dr{
+                    bi, rc.edge_index, static_cast<uint8_t>(rc.kind), rc.flags,
+                    rc.u0_frac, rc.u1_frac, rc.y0_rel, rc.y1_rel, rc.depth,
+                    rc.interior_mat, rc.soffit_mat,
+                };
+                pw.write_pod(dr);
+            }
+        }
+        for (uint32_t bi = 0u; bi < static_cast<uint32_t>(bp.buildings.size()); ++bi) {
+            for (const auto& vd : bp.buildings[bi].through_voids) {
+                const DiskThroughVoid dv{
+                    bi, vd.edge_a, vd.edge_b, vd.flags, 0u, 0u, 0u,
+                    vd.u0_a, vd.u1_a, vd.u0_b, vd.u1_b, vd.y0_rel, vd.y1_rel,
+                    vd.interior_mat,
+                };
+                pw.write_pod(dv);
+            }
+        }
     }
 
     RtpHeader hdr{};
@@ -475,6 +554,72 @@ std::optional<Scene> load_rtp_bytes(std::span<const uint8_t> bytes,
             .mat_rail = ds.mat_rail,
             .mat_accent = ds.mat_accent,
         });
+    }
+
+    // Optional backward-compatible "CONC" trailing chunk for concave building modifiers
+    if (sizeof(DiskConcHdr) <= r.src.size() - r.pos && std::memcmp(r.src.data() + r.pos, "CONC", 4) == 0) {
+        DiskConcHdr ch{};
+        if (!r.read_pod(ch)) {
+            if (out_error) *out_error = "Corrupt RTP1 CONC header";
+            return std::nullopt;
+        }
+        for (uint32_t i = 0u; i < ch.hole_count; ++i) {
+            DiskHoleHdr dh{};
+            if (!r.read_pod(dh) || dh.building_index >= bp->buildings.size()) {
+                if (out_error) *out_error = "Corrupt RTP1 CONC hole";
+                return std::nullopt;
+            }
+            BuildingHoleDesc hd{};
+            hd.y_floor_rel = dh.y_floor_rel;
+            hd.wall_mat = dh.wall_mat;
+            hd.floor_mat = dh.floor_mat;
+            hd.flags = dh.flags;
+            hd.poly_xz.resize(dh.poly_count);
+            if (dh.poly_count > 0u &&
+                !r.read_raw(hd.poly_xz.data(), static_cast<size_t>(dh.poly_count) * sizeof(Vec2))) {
+                if (out_error) *out_error = "Corrupt RTP1 CONC hole polygon";
+                return std::nullopt;
+            }
+            bp->buildings[dh.building_index].holes.push_back(std::move(hd));
+        }
+        for (uint32_t i = 0u; i < ch.recess_count; ++i) {
+            DiskRecess dr{};
+            if (!r.read_pod(dr) || dr.building_index >= bp->buildings.size()) {
+                if (out_error) *out_error = "Corrupt RTP1 CONC recess";
+                return std::nullopt;
+            }
+            bp->buildings[dr.building_index].recesses.push_back(BuildingRecessDesc{
+                .edge_index = dr.edge_index,
+                .kind = static_cast<RecessKind>(std::min<uint8_t>(dr.kind, 5u)),
+                .flags = dr.flags,
+                .u0_frac = dr.u0_frac,
+                .u1_frac = dr.u1_frac,
+                .y0_rel = dr.y0_rel,
+                .y1_rel = dr.y1_rel,
+                .depth = dr.depth,
+                .interior_mat = dr.interior_mat,
+                .soffit_mat = dr.soffit_mat,
+            });
+        }
+        for (uint32_t i = 0u; i < ch.void_count; ++i) {
+            DiskThroughVoid dv{};
+            if (!r.read_pod(dv) || dv.building_index >= bp->buildings.size()) {
+                if (out_error) *out_error = "Corrupt RTP1 CONC void";
+                return std::nullopt;
+            }
+            bp->buildings[dv.building_index].through_voids.push_back(BuildingThroughVoidDesc{
+                .edge_a = dv.edge_a,
+                .edge_b = dv.edge_b,
+                .flags = dv.flags,
+                .u0_a = dv.u0_a,
+                .u1_a = dv.u1_a,
+                .u0_b = dv.u0_b,
+                .u1_b = dv.u1_b,
+                .y0_rel = dv.y0_rel,
+                .y1_rel = dv.y1_rel,
+                .interior_mat = dv.interior_mat,
+            });
+        }
     }
 
     // Re-rasterize embedded RTG1 ground texture into the already-packed atlas slot (if present)

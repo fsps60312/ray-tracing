@@ -7,6 +7,26 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.44.0] - 2027-01-02
+
+### Added
+- **Phase 1 CSG-free 2.5D concave building engine & `RTP1` `"CONC"` chunk (`docs/CONCAVE_BUILDINGS.md`, `src/io/proc_mesh.{h,cpp}`, `src/io/scene_loader.cpp`, `src/io/rtp_loader.cpp`, `tools/taipei/{loaders,build_city}.py`, `tests/test_cpu_tracer.cpp`):**
+  - Added four LOD0-only 2.5D concave building primitives (`AtriumHole` via Eberly bridge-cut roof triangulation + inward walls/floor/parapet/skylight, `ColonnadeTier` `Arcade1F`/`Colonnade2F` with outer perimeter columns & optional guardrail, `WallOpening` `ParkingPortal`/`SkybridgeDoor`/`PassagePortal`/`BalconyGrid`, and `ThroughVoid` wind-holes/through-passages); `LOD1–3` collapse to compact solid extrusions with zero extra distant triangles and full parent `obj_id` inheritance.
+  - Added repeatable `.scene` manifest tokens (`hole`, `hole_y0`, `hole_skylight`, `hole_parapet`, `recess`, `void`) and a backward-compatible trailing `"CONC"` chunk in `RTP1` (preserving the `144 B` `RtpHeader`).
+  - Added OSM `role="inner"` courtyard/atrium ring extraction (`>= 25 m²`) in `tools/taipei/loaders.py` + `build_city.py` (**`526`** real Taipei buildings across 13 district JSONs, incl. student dormitories `大倫館(男宿)`, `大雅館(女宿)`, `研究生第一宿舍 (男)`, NTU `舊總圖書館`/`文學院`, and Neihu `醫療大樓`).
+  - Added unit test #27 verifying `AtriumHole` open sky & inward wall `obj_id`, `Arcade1F` clear opening & perimeter column blocking, `ParkingPortal` cavity entry, `ThroughVoid` pass-through & solid facade above, `LOD2` collapse, and `RTP1` `"CONC"` round-trip (Release + ASan+UBSan).
+- **Gallery location metadata & replayable switch-camera commands (`src/main.cpp`, `web/src/`, `assets/scenes/taipei_views.json`, `tools/goto_view.py`, `tools/sync_gallery_views.py`, `tools/taipei/find_verify_views.py`, `docs/GALLERY.md`):**
+  - Unified desktop CLI flags in `src/main.cpp`: comma-separated `--cam tx,ty,tz,yaw,pitch,dist[,fov]` (retaining legacy 6-arg form) plus `--sun`, `--sky`, `--sun-direct`, `--haze`, `--exposure`, and `--bounces`.
+  - Added live WebGPU switch-camera support (`web/src/camera_script.js`, `controls.js`, `overlay.js`, `boot.js`, `markup.html`, `app.js`): cached gallery view catalog, `?view=` / `#view=` / `#cam=` URL auto-jump & `hashchange`, **Go To** button (`G` hotkey), `window.rtGoto()`, and `Enter` jump in the nav search bar — routing through C++23 Wasm `CameraScript` SSOT with zero `.rtp` reload when Taipei is already loaded.
+  - Canonicalized the 6 recent pylon/mall showcase views in `assets/scenes/taipei_views.json` (`29 → 35` views).
+  - Created zero-dep `tools/goto_view.py` (CLI `--list`, `--print-only`, `--export-json`, desktop launch) and `tools/sync_gallery_views.py` (`--check` idempotent syncer) and reused the shared formatter in `tools/taipei/find_verify_views.py`; synced **211/211** eligible gallery entries across **130 replayable views** in `docs/GALLERY.md` (WGS84 + world XZ, 1-click Web Preview `?view=` links, and desktop `--cam` commands).
+
+### Changed
+- **Documented recursive modularization + Single Source of Truth (`AGENTS.md`, `.agents/skills/maintain-docs-and-skills/SKILL.md`, `docs/ARCHITECTURE.md`):** codified pairing modularization at every level (from helpers/structs to subsystems and tools) with strict SSOT for effortless, sustainable logic reorganization under unpredictable feature requests (`AGENTS.md=4036/4096 B`).
+
+### Fixed
+- **Eberly bridge-twin ear-clip check & unused-variable warning (`src/io/proc_mesh.cpp`, `src/ui/nav_overlay.cpp`):** skipped coincident bridge-endpoint twins in `triangulate_ccw_xz()`, deduplicated `signed_area_xz` (`double` accumulation), fixed `BufReader::src` in `rtp_loader.cpp`, and removed unused `fb_height` in `draw_nav_overlay()` (**0 warnings** across GCC 11, Zig Win32, and Zig Wasm).
+
 ## [0.43.0] - 2027-01-02
 
 ### Added

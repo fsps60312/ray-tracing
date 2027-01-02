@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 import json
 import math
 import pathlib
@@ -56,6 +56,7 @@ class BuildingFootprint:
     relation_role: str = ""
     name: str = ""
     shop_tag: str = ""
+    holes_xz: list[list[tuple[float, float]]] = field(default_factory=list)
 
 
 _NUM_RE = re.compile(r"([+-]?\d+(?:\.\d+)?)")
@@ -189,42 +190,47 @@ def estimate_default_height_m(tags: dict, poly_xz: list[tuple[float, float]], di
     return base + frac * 8.5
 
 
-def _assemble_relation_rings(members: list[dict], way_nodes: dict[int, list[int]], nodes: dict[int, tuple[float, float]]) -> list[list[tuple[float, float]]]:
-    """Stitch all outer rings from an OSM multipolygon relation."""
-    outer_segs: list[list[tuple[float, float]]] = []
+def _assemble_relation_rings_by_role(
+    members: list[dict],
+    way_nodes: dict[int, list[int]],
+    nodes: dict[int, tuple[float, float]],
+    roles: tuple[str, ...],
+) -> list[list[tuple[float, float]]]:
+    """Stitch closed polygon rings matching `roles` from an OSM multipolygon relation."""
+    segs: list[list[tuple[float, float]]] = []
     for mem in members:
-        if mem.get("type") != "way" or mem.get("role", "outer") not in ("outer", ""):
+        if mem.get("type") != "way" or mem.get("role", "outer") not in roles:
             continue
         geom = mem.get("geometry")
         if geom and len(geom) >= 2:
-            outer_segs.append([wgs84_to_world_xz(g["lat"], g["lon"]) for g in geom])
+            segs.append([wgs84_to_world_xz(g["lat"], g["lon"]) for g in geom])
             continue
         ref = mem.get("ref")
         if ref in way_nodes and len(way_nodes[ref]) >= 2:
             seg_pts = [wgs84_to_world_xz(*nodes[nid]) for nid in way_nodes[ref] if nid in nodes]
             if len(seg_pts) >= 2:
-                outer_segs.append(seg_pts)
-    if not outer_segs:
+                segs.append(seg_pts)
+    if not segs:
         return []
 
     def _close(a: tuple[float, float], b: tuple[float, float]) -> bool:
         return abs(a[0] - b[0]) < 1e-4 and abs(a[1] - b[1]) < 1e-4
 
     rings: list[list[tuple[float, float]]] = []
-    while outer_segs:
-        ring = outer_segs.pop(0)
-        while outer_segs and not _close(ring[0], ring[-1]):
+    while segs:
+        ring = segs.pop(0)
+        while segs and not _close(ring[0], ring[-1]):
             tail = ring[-1]
             matched = False
-            for i, seg in enumerate(outer_segs):
+            for i, seg in enumerate(segs):
                 if _close(seg[0], tail):
                     ring.extend(seg[1:])
-                    outer_segs.pop(i)
+                    segs.pop(i)
                     matched = True
                     break
                 if _close(seg[-1], tail):
                     ring.extend(reversed(seg[:-1]))
-                    outer_segs.pop(i)
+                    segs.pop(i)
                     matched = True
                     break
             if not matched:
@@ -232,6 +238,67 @@ def _assemble_relation_rings(members: list[dict], way_nodes: dict[int, list[int]
         if len(ring) >= 3:
             rings.append(ring)
     return rings
+
+
+def _assemble_relation_rings(members: list[dict], way_nodes: dict[int, list[int]], nodes: dict[int, tuple[float, float]]) -> list[list[tuple[float, float]]]:
+    """Stitch all outer rings from an OSM multipolygon relation."""
+    return _assemble_relation_rings_by_role(members, way_nodes, nodes, ("outer", ""))
+
+
+def _assemble_relation_outer_inner(
+    members: list[dict],
+    way_nodes: dict[int, list[int]],
+    nodes: dict[int, tuple[float, float]],
+) -> tuple[list[tuple[float, float]], list[list[tuple[float, float]]]]:
+    """Return primary outer ring + valid CW inner courtyard/atrium rings (>= 25 m^2 inside outer)."""
+    outers = _assemble_relation_rings_by_role(members, way_nodes, nodes, ("outer", ""))
+    if not outers:
+        return [], []
+    outer = outers[0]
+    inners_raw = _assemble_relation_rings_by_role(members, way_nodes, nodes, ("inner",))
+    if not inners_raw:
+        return outer, []
+
+    def _signed_area(pts: list[tuple[float, float]]) -> float:
+        s = 0.0
+        n = len(pts)
+        for i in range(n):
+            ax, az = pts[i]
+            bx, bz = pts[(i + 1) % n]
+            s += ax * bz - bx * az
+        return 0.5 * s
+
+    def _pt_in_poly(p: tuple[float, float], poly: list[tuple[float, float]]) -> bool:
+        px, pz = p
+        ins = False
+        n = len(poly)
+        j = n - 1
+        for i in range(n):
+            ax, az = poly[i]
+            bx, bz = poly[j]
+            if (az > pz) != (bz > pz):
+                denom = bz - az
+                if abs(denom) > 1e-12 and px < (bx - ax) * (pz - az) / denom + ax:
+                    ins = not ins
+            j = i
+        return ins
+
+    valid_holes: list[list[tuple[float, float]]] = []
+    for hr in inners_raw:
+        if len(hr) > 3 and abs(hr[0][0] - hr[-1][0]) < 1e-4 and abs(hr[0][1] - hr[-1][1]) < 1e-4:
+            hr = hr[:-1]
+        if len(hr) < 3:
+            continue
+        area = _signed_area(hr)
+        if abs(area) < 0.0025:  # < 25 m^2 in world units (1 u^2 = 10,000 m^2)
+            continue
+        if area < 0.0:
+            hr = list(reversed(hr))  # CW in +Y-up XZ => inward courtyard normals
+        cx = sum(p[0] for p in hr) / len(hr)
+        cz = sum(p[1] for p in hr) / len(hr)
+        if _pt_in_poly((cx, cz), outer):
+            valid_holes.append(hr)
+    return outer, valid_holes
 
 
 def _assemble_relation_ring(members: list[dict], way_nodes: dict[int, list[int]], nodes: dict[int, tuple[float, float]]) -> list[tuple[float, float]]:
@@ -311,6 +378,7 @@ def load_osm_buildings(path: pathlib.Path, default_height_m: float) -> list[Buil
         et = el.get("type")
         el_id = int(el.get("id", 0))
         pts: list[tuple[float, float]] = []
+        holes: list[list[tuple[float, float]]] = []
         if et == "way":
             geom = el.get("geometry")
             if geom:
@@ -320,7 +388,7 @@ def load_osm_buildings(path: pathlib.Path, default_height_m: float) -> list[Buil
                     if nid in nodes:
                         pts.append(wgs84_to_world_xz(*nodes[nid]))
         elif et == "relation":
-            pts = _assemble_relation_ring(el.get("members", []), way_nodes, nodes)
+            pts, holes = _assemble_relation_outer_inner(el.get("members", []), way_nodes, nodes)
         if len(pts) < 3:
             continue
         est_h = estimate_default_height_m(tags, pts, default_height_m)
@@ -356,6 +424,7 @@ def load_osm_buildings(path: pathlib.Path, default_height_m: float) -> list[Buil
                 relation_role=rel_role,
                 name=b_name,
                 shop_tag=shop_tag,
+                holes_xz=holes,
             )
         )
     return out

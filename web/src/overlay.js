@@ -348,6 +348,20 @@
       if (e.key === "Escape") {
         navSearchListEl.style.display = "none";
         navSearchInputEl.blur();
+      } else if (e.key === "Enter") {
+        const q = (navSearchInputEl.value || "").trim();
+        const isGoto = /^(?:--cam|\.?\/?build\/|\{|\?|#|https?:\/\/)/i.test(q) ||
+          /^[+-]?\d+(?:\.\d+)?(?:\s*,\s*[+-]?\d+(?:\.\d+)?){5,6}$/.test(q) ||
+          /^(?:taipei_|verify_|showcase$|crystal_shrine$|cornell_orbs$)/i.test(q);
+        if (isGoto && typeof rtGotoCamera === "function") {
+          e.preventDefault();
+          navSearchListEl.style.display = "none";
+          rtGotoCamera(q).then(() => {
+            if (typeof showToast === "function") showToast(`Jumped: ${q.slice(0, 42)}`);
+          }).catch((err) => {
+            if (typeof showToast === "function") showToast(`Go To error: ${err.message || err}`);
+          });
+        }
       }
     });
   }

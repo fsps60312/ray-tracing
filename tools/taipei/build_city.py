@@ -964,9 +964,15 @@ def _build_district_worker(args: tuple[str, str, str]) -> tuple[str, int, int, i
             flags_s += " crown"
         if is_elev_bldg:
             flags_s += " cap_bot"
+        hole_s = ""
+        if not use_obb and getattr(b, "holes_xz", None):
+            hole_s = " " + " ".join(
+                "hole " + ";".join(f"{hx:.3f},{hz:.3f}" for hx, hz in hr) + " hole_parapet"
+                for hr in b.holes_xz
+            )
         lines.append(
             f"building y0 {y_base:.4f} y1 {y_top:.4f} roof {rs} wall {_pick_facade_mat(b)} "
-            f"roof_mat {_pick_roof_mat(b)} uv_u {uv_u:.2f} uv_v {uv_v:.2f}{flags_s} pts {pts_s}"
+            f"roof_mat {_pick_roof_mat(b)} uv_u {uv_u:.2f} uv_v {uv_v:.2f}{flags_s} pts {pts_s}{hole_s}"
         )
         b_tris_est += max(10, len(poly_use) * 3)
 
@@ -1028,9 +1034,15 @@ def _build_new_taipei_rim(out_dir: pathlib.Path, terrain: TerrainSampler, profil
         pts_s = ";".join(f"{px:.3f},{pz:.3f}" for px, pz in b.poly_xz)
         uv_u = 0.28 if b.kind == "tower" else (0.22 if b.kind == "commercial" else 0.19)
         uv_v = 0.42 if b.kind == "tower" else (0.34 if b.kind == "commercial" else 0.26)
+        hole_s = ""
+        if getattr(b, "holes_xz", None):
+            hole_s = " " + " ".join(
+                "hole " + ";".join(f"{hx:.3f},{hz:.3f}" for hx, hz in hr) + " hole_parapet"
+                for hr in b.holes_xz
+            )
         lines.append(
             f"building y0 {y0:.4f} y1 {y1:.4f} roof flat wall {_pick_facade_mat(b)} "
-            f"roof_mat {_pick_roof_mat(b)} uv_u {uv_u:.2f} uv_v {uv_v:.2f} pts {pts_s}"
+            f"roof_mat {_pick_roof_mat(b)} uv_u {uv_u:.2f} uv_v {uv_v:.2f} pts {pts_s}{hole_s}"
         )
         b_tris_est += max(10, len(b.poly_xz) * 3)
     out_sc = out_dir / "districts" / "new_taipei_rim.scene"

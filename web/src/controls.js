@@ -22,6 +22,20 @@
     showToast(`Exported ${fname}`);
     statsEl.textContent = `Exported ${fname}`;
   }
+  async function promptGotoCamera() {
+    const val = window.prompt(
+      "Jump to gallery view ID (e.g. taipei_pylon_retail), --cam CLI command, URL, or CameraScript JSON:",
+      ""
+    );
+    if (!val || !val.trim()) return;
+    try {
+      await rtGotoCamera(val.trim());
+      showToast(`Jumped: ${val.trim().slice(0, 42)}`);
+    } catch (err) {
+      showToast(`Go To error: ${err.message || err}`);
+    }
+  }
+  if (btnGotoCam) btnGotoCam.addEventListener("click", promptGotoCamera);
   if (btnExportCam) btnExportCam.addEventListener("click", exportCameraJson);
   btnResetCam.addEventListener("click", () => loadScene(state.sceneId));
   btnResetAccum.addEventListener("click", () => { state.frame = 0; state.sceneResetSeq++; });
@@ -418,7 +432,7 @@
       syncFullscreenUi();
       return;
     }
-    const ok = ["arrowup","arrowdown","arrowleft","arrowright","w","a","s","d","q","e","v","u","tab"," ","+","=","-","_","[","]","r","n","p","c","o","f","1","2","3","4","0"].includes(k);
+    const ok = ["arrowup","arrowdown","arrowleft","arrowright","w","a","s","d","q","e","v","u","tab"," ","+","=","-","_","[","]","r","n","p","c","g","o","f","1","2","3","4","0"].includes(k);
     if (!ok) return;
     if (k.startsWith("arrow") || k === "+" || k === "=" || k === "-" || k === "[" || k === "]" || (state.driveMode && (k === " " || k === "tab"))) e.preventDefault();
     if (k === "v") { toggleDriveMode(); return; }
@@ -427,6 +441,7 @@
     if (k === "o") { toggleOverlay(); return; }
     if (k === "f") { toggleFullscreen(); return; }
     if (k === "p") { toggleTour(); return; }
+    if (k === "g") { promptGotoCamera(); return; }
     if (k === "c") { exportCameraJson(); return; }
     if (k === "[" || k === "]") {
       setMoveSpeed(k === "[" ? state.moveSpeed / 1.5 : state.moveSpeed * 1.5, true);

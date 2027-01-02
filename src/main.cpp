@@ -35,7 +35,20 @@ int main(int argc, char** argv) {
     bool check_shaders_only = false;
     int profile_frames = 0;
     bool has_cam_override = false;
+    bool has_fov_override = false;
+    bool has_sun_override = false;
+    bool has_sky_override = false;
+    bool has_sun_direct_override = false;
+    bool has_haze_override = false;
+    bool has_exposure_override = false;
+    bool has_bounces_override = false;
     OrbitCamera cam_override{};
+    Vec3 sun_override{};
+    float sky_override = 1.0f;
+    float sun_direct_override = 0.0f;
+    float haze_override = 0.0f;
+    float exposure_override = 1.0f;
+    int bounces_override = 6;
     std::string custom_scene_path;
     std::string script_path;
     bool start_paused = false;
@@ -47,14 +60,60 @@ int main(int argc, char** argv) {
             check_shaders_only = true;
         } else if (arg == "--profile" && i + 1 < argc) {
             profile_frames = std::max(1, std::atoi(argv[++i]));
-        } else if (arg == "--cam" && i + 6 < argc) {
-            cam_override.target.x = static_cast<float>(std::atof(argv[++i]));
-            cam_override.target.y = static_cast<float>(std::atof(argv[++i]));
-            cam_override.target.z = static_cast<float>(std::atof(argv[++i]));
-            cam_override.yaw = static_cast<float>(std::atof(argv[++i]));
-            cam_override.pitch = static_cast<float>(std::atof(argv[++i]));
-            cam_override.distance = static_cast<float>(std::atof(argv[++i]));
-            has_cam_override = true;
+        } else if (arg == "--cam" && i + 1 < argc) {
+            const std::string_view next(argv[i + 1]);
+            if (next.find(',') != std::string_view::npos) {
+                ++i;
+                float tx = 0, ty = 0, tz = 0, yaw = 0, pitch = 0, dist = 0, fov = 45.0f;
+                const int nread = std::sscanf(argv[i], "%f,%f,%f,%f,%f,%f,%f",
+                                              &tx, &ty, &tz, &yaw, &pitch, &dist, &fov);
+                if (nread == 6 || nread == 7) {
+                    cam_override.target = {tx, ty, tz};
+                    cam_override.yaw = yaw;
+                    cam_override.pitch = pitch;
+                    cam_override.distance = dist;
+                    has_cam_override = true;
+                    if (nread == 7) {
+                        cam_override.fov_deg = std::clamp(fov, 10.0f, 120.0f);
+                        has_fov_override = true;
+                    }
+                } else {
+                    rt::log_fmt(rt::LogLevel::Warn, "main",
+                                "Ignoring malformed --cam '%s' (expected tx,ty,tz,yaw,pitch,dist[,fov])", argv[i]);
+                }
+            } else if (i + 6 < argc) {
+                cam_override.target.x = static_cast<float>(std::atof(argv[++i]));
+                cam_override.target.y = static_cast<float>(std::atof(argv[++i]));
+                cam_override.target.z = static_cast<float>(std::atof(argv[++i]));
+                cam_override.yaw = static_cast<float>(std::atof(argv[++i]));
+                cam_override.pitch = static_cast<float>(std::atof(argv[++i]));
+                cam_override.distance = static_cast<float>(std::atof(argv[++i]));
+                has_cam_override = true;
+            }
+        } else if (arg == "--sun" && i + 1 < argc) {
+            float sx = 0, sy = 0, sz = 0;
+            if (std::sscanf(argv[++i], "%f,%f,%f", &sx, &sy, &sz) == 3) {
+                const Vec3 s{sx, sy, sz};
+                if (length_sq(s) > 1e-8f) {
+                    sun_override = normalize(s);
+                    has_sun_override = true;
+                }
+            }
+        } else if (arg == "--sky" && i + 1 < argc) {
+            sky_override = std::clamp(static_cast<float>(std::atof(argv[++i])), 0.0f, 5.0f);
+            has_sky_override = true;
+        } else if (arg == "--sun-direct" && i + 1 < argc) {
+            sun_direct_override = std::clamp(static_cast<float>(std::atof(argv[++i])), 0.0f, 20.0f);
+            has_sun_direct_override = true;
+        } else if (arg == "--haze" && i + 1 < argc) {
+            haze_override = std::max(0.0f, static_cast<float>(std::atof(argv[++i])));
+            has_haze_override = true;
+        } else if (arg == "--exposure" && i + 1 < argc) {
+            exposure_override = std::clamp(static_cast<float>(std::atof(argv[++i])), 0.05f, 10.0f);
+            has_exposure_override = true;
+        } else if (arg == "--bounces" && i + 1 < argc) {
+            bounces_override = std::clamp(std::atoi(argv[++i]), 1, 12);
+            has_bounces_override = true;
         } else if (arg == "--script" && i + 1 < argc) {
             script_path = argv[++i];
         } else if (arg == "--paused") {
@@ -159,8 +218,14 @@ int main(int argc, char** argv) {
         scene.tri_budget = camera_script->tri_budget;
         camera_script->apply_to(scene, settings.exposure, 0.0f);
     }
+    if (has_sun_override) scene.sun_dir = sun_override;
+    if (has_sky_override) scene.sky_intensity = sky_override;
+    if (has_sun_direct_override) scene.sun_direct = sun_direct_override;
+    if (has_haze_override) scene.haze_density = haze_override;
+    if (has_exposure_override) settings.exposure = exposure_override;
+    if (has_bounces_override) settings.max_bounces = bounces_override;
     if (has_cam_override) {
-        cam_override.fov_deg = scene.camera.fov_deg;
+        if (!has_fov_override) cam_override.fov_deg = scene.camera.fov_deg;
         scene.camera = cam_override;
         if (scene.blueprint) {
             (void)scene.rebuild_adaptive_lod(scene.tri_budget);

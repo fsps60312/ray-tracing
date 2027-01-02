@@ -17,6 +17,12 @@
     state.triBudget = 1050000;
     if (adaptiveWrap && backend.supportsAdaptive) adaptiveWrap.style.display = "";
     if (reprojectWrap && backend.supportsAdaptive) reprojectWrap.style.display = "";
+    if (typeof rtGotoFromLocation === "function" && rtHasGotoLocationParam()) {
+      rtGotoFromLocation();
+    }
+    window.addEventListener("hashchange", () => {
+      if (typeof rtGotoFromLocation === "function") rtGotoFromLocation();
+    });
 
     let lastFrameTime = performance.now(), lastFpsTime = lastFrameTime, fpsFrames = 0, fps = 0, wasNav = false;
     const tick = (now) => {
