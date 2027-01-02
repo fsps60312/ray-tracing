@@ -44,7 +44,7 @@ flowchart LR
     GPU --> Accum["RGBA32F Accumulation"]
     CPU --> Accum
     CPU --> Inspect["Shift+LMB Pixel Inspector"]
-    CPU --> CLI["tools/render_cli.cpp -> ppm_to_png.py -> docs/renders/*.png"]
+    CPU --> CLI["tools/render_cli.cpp -> ppm_to_png.py -> render/current-images/*.png"]
     Accum --> Blit["ACES Filmic + Gamma 1/2.2 Blit"]
     UI["DIY UI (src/ui/ui.cpp)"] --> Blit
 ```

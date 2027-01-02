@@ -15,6 +15,7 @@ import pathlib
 import shutil
 import subprocess
 import sys
+import time
 import urllib.request
 import webbrowser
 
@@ -95,6 +96,9 @@ def read_live_meta(ppm_path: pathlib.Path) -> dict:
             meta.update(parsed)
     except (OSError, json.JSONDecodeError):
         pass
+    if meta.get("active") and (time.time() - float(meta.get("mtime") or 0.0)) > 30.0:
+        meta["active"] = False
+    meta["key"] = f"live:{ppm_path.name}:{meta.get('mtime_ns', 0)}"
     return meta
 
 
@@ -115,6 +119,7 @@ LIVE_HTML = r"""<!DOCTYPE html>
   .title { font-weight: 700; display: flex; align-items: center; gap: 8px; }
   .pill { padding: 2px 8px; border-radius: 999px; font-size: 11px; font-weight: 600;
     background: #1b2436; border: 1px solid var(--border); color: var(--muted); }
+  .muted { color: var(--muted); font-size: 11.5px; }
   .pill.live { background: #132c4c; border-color: #285a96; color: #93c5fd; }
   .pill.done { background: #112e25; border-color: #215b48; color: var(--ok); }
   .stage { flex: 1; display: flex; align-items: center; justify-content: center; padding: 12px; position: relative; }
@@ -149,7 +154,7 @@ LIVE_HTML = r"""<!DOCTYPE html>
   </div>
 </footer>
 <script>
-let lastMtime = 0;
+let lastKey = '';
 let loading = false;
 function fmtSec(s) {
   if (!isFinite(s) || s < 0) return '—';
@@ -173,8 +178,8 @@ async function tick() {
       ? `${d.done || 0} / ${d.total} ${unit} (${pct.toFixed(1)}%)`
       : `${d.done || 0} ${unit}`;
     document.getElementById('timeTxt').textContent = `Elapsed ${fmtSec(Number(d.elapsed_s || 0))} · ETA ${d.active ? fmtSec(Number(d.eta_s || 0)) : '0.0s'}`;
-    if (d.available && !loading && (d.mtime_ns || d.mtime) !== lastMtime) {
-      const nextKey = d.mtime_ns || d.mtime;
+    const nextKey = d.key || String(d.mtime_ns || d.mtime || '');
+    if (d.available && !loading && nextKey && nextKey !== lastKey) {
       loading = true;
       const im = new Image();
       im.onload = () => {
@@ -182,11 +187,11 @@ async function tick() {
         el.src = im.src;
         el.style.display = 'block';
         document.getElementById('emptyMsg').style.display = 'none';
-        lastMtime = nextKey;
+        lastKey = nextKey;
         loading = false;
       };
       im.onerror = () => { loading = false; };
-      im.src = `/live-preview.png?t=${nextKey}`;
+      im.src = `/live-preview.png?t=${encodeURIComponent(nextKey)}`;
     }
   } catch (e) {}
 }
@@ -256,6 +261,11 @@ def _dashboard_reachable(base_url: str) -> bool:
         return False
 
 
+class ReusableThreadingHTTPServer(ThreadingHTTPServer):
+    allow_reuse_address = True
+    daemon_threads = True
+
+
 def serve_standalone(ppm_path: pathlib.Path, host: str, port: int, open_win: bool) -> int:
     cache: dict[str, object] = {"mtime_ns": -1, "png": b""}
 
@@ -264,12 +274,15 @@ def serve_standalone(ppm_path: pathlib.Path, host: str, port: int, open_win: boo
             pass
 
         def _send(self, code: int, body: bytes, ctype: str) -> None:
-            self.send_response(code)
-            self.send_header("Content-Type", ctype)
-            self.send_header("Content-Length", str(len(body)))
-            self.send_header("Cache-Control", "no-store")
-            self.end_headers()
-            self.wfile.write(body)
+            try:
+                self.send_response(code)
+                self.send_header("Content-Type", ctype)
+                self.send_header("Content-Length", str(len(body)))
+                self.send_header("Cache-Control", "no-store")
+                self.end_headers()
+                self.wfile.write(body)
+            except (BrokenPipeError, ConnectionResetError):
+                pass
 
         def do_GET(self) -> None:
             path = self.path.split("?", 1)[0]
@@ -295,7 +308,7 @@ def serve_standalone(ppm_path: pathlib.Path, host: str, port: int, open_win: boo
             else:
                 self._send(404, b"Not found", "text/plain")
 
-    server = ThreadingHTTPServer((host, port), Handler)
+    server = ReusableThreadingHTTPServer((host, port), Handler)
     actual_port = server.server_address[1]
     url = f"http://{host}:{actual_port}/live"
     print(f"[live_preview] Serving {url} (ppm={ppm_path})", flush=True)

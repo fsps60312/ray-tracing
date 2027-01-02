@@ -7,10 +7,10 @@ Scans the built Taipei City assets directly (zero external dependencies):
   - build/taipei/districts/*.scene         (exact building footprint polygons & roof heights)
   - build/taipei/elevated_structures.scene (elevated viaduct/MRT spans for headroom/LOS checks)
 
-Covers 76 views across 8 categories:
-  - 71 placed prop OBJ types (across 65 views)
+Covers 89 views across 9 categories:
+  - 82 placed prop OBJ types (across 78 views)
   - 11 road marking / texture-first ground detail views (RTG1 fine_street_mode)
-  - Accounts for all 86 OBJ files in assets/props/ (71 placed + 10 composite sub-parts + 5 RTG1 ground details)
+  - Accounts for all 97 OBJ files in assets/props/ (82 placed + 10 composite sub-parts + 5 RTG1 ground details)
 
 Usage:
   python3 tools/taipei/find_verify_views.py
@@ -46,6 +46,9 @@ DEFAULT_OVERRIDES: dict[str, int] = {
     "verify_prop_rooftop_hvac": 5,
     "verify_prop_store_bank": 3,
     "verify_prop_ped_underpass": 2,
+    "verify_brand_tea_shop": 3,
+    "verify_brand_eatery_chain": 2,
+    "verify_brand_telecom_3c": 2,
 }
 
 CATEGORY_ORDER = [
@@ -57,6 +60,7 @@ CATEGORY_ORDER = [
     ("civic_prop", "F. Civic & Institutional Frontages"),
     ("commercial_arch_prop", "G. Commercial Storefronts, Architectural & Rooftop Props"),
     ("greenery_prop", "H. Trees & Urban Greenery"),
+    ("brand_prop", "I. Chained-Brand Storefronts & Service Stations (Zero-Trademark)"),
 ]
 
 # ---------------------------------------------------------------------------
@@ -604,6 +608,19 @@ PROP_SPECS: list[tuple[str, str, str, str, str, str, float, float, float, float,
     ("verify_prop_tree_camphor", "greenery_prop", "tree_camphor_tall.obj", "Tall Boulevard Camphor Tree (樟樹)", "Greenery", "best4", 0.0380, 0.026, 0.160, 48.0, []),
     ("verify_prop_tree_palm", "greenery_prop", "tree_palm_taipei.obj", "Taipei Royal Palm Boulevard Tree (大王椰子)", "Greenery", "best4", 0.0380, 0.026, 0.160, 48.0, []),
     ("verify_prop_planter_hedge", "greenery_prop", "planter_hedge_unit.obj", "Granite Median / Sidewalk Shrub Planter (花台綠籬)", "Greenery", "side_best2", 0.0070, 0.018, 0.082, 46.0, []),
+
+    # --- I. Chained-Brand Storefronts & Service Stations (11 views, 11 OBJ files, Zero-Trademark) ---
+    ("verify_brand_cvs_bluegreen", "brand_prop", "storefront_cvs_bluegreen.obj", "Blue/White/Green Convenience Store Fascia (藍白綠超商招牌)", "OSM Brand", "neg_z_34", 0.0365, 0.022, 0.095, 46.0, []),
+    ("verify_brand_cvs_redwhite", "brand_prop", "storefront_cvs_redwhite.obj", "Crimson/White Convenience Store Fascia (紅白超商招牌)", "OSM Brand", "neg_z_34", 0.0365, 0.022, 0.095, 46.0, []),
+    ("verify_brand_supermarket", "brand_prop", "storefront_supermarket.obj", "Royal-Blue Supermarket Fascia (藍底超市招牌)", "OSM Brand", "neg_z_34", 0.0365, 0.022, 0.110, 48.0, []),
+    ("verify_brand_drugstore_coral", "brand_prop", "storefront_drugstore_coral.obj", "Coral/White Drugstore Fascia (珊瑚紅藥妝招牌)", "OSM Brand", "neg_z_34", 0.0365, 0.022, 0.095, 46.0, []),
+    ("verify_brand_cafe_green", "brand_prop", "storefront_cafe_green.obj", "Forest-Green Coffee Chain Fascia (森林綠咖啡招牌)", "OSM Brand", "neg_z_34", 0.0365, 0.022, 0.095, 46.0, []),
+    ("verify_brand_cafe_amber", "brand_prop", "storefront_cafe_amber.obj", "Amber/Espresso Coffee Chain Fascia (琥珀咖啡招牌)", "OSM Brand", "neg_z_34", 0.0365, 0.022, 0.092, 46.0, []),
+    ("verify_brand_tea_shop", "brand_prop", "storefront_tea_shop.obj", "Yellow/Navy Hand-Shaken Tea Fascia (黃藍手搖飲招牌)", "OSM Brand", "neg_z_34", 0.0365, 0.022, 0.090, 46.0, []),
+    ("verify_brand_fastfood", "brand_prop", "storefront_fastfood.obj", "Crimson/Gold Fast-Food Fascia (紅金速食招牌)", "OSM Brand", "neg_z_34", 0.0365, 0.022, 0.100, 46.0, []),
+    ("verify_brand_eatery_chain", "brand_prop", "storefront_eatery_chain.obj", "Terracotta/Cream Chain Eatery Fascia (陶紅連鎖餐飲招牌)", "OSM Brand", "neg_z_34", 0.0365, 0.022, 0.092, 46.0, []),
+    ("verify_brand_telecom_3c", "brand_prop", "storefront_telecom_3c.obj", "Blue/Orange Telecom & 3C Chain Fascia (藍橘電信3C招牌)", "OSM Brand", "neg_z_34", 0.0365, 0.022, 0.095, 46.0, []),
+    ("verify_brand_fuel_canopy", "brand_prop", "fuel_canopy_tw.obj", "Taipei Service-Station Canopy & Twin Pump Islands (加油站雨棚與油島)", "OSM Brand", "best4", 0.0220, 0.024, 0.145, 50.0, []),
 ]
 
 
@@ -1060,7 +1077,7 @@ def _render_gallery_markdown(views: list[dict]) -> str:
     lines = [
         f"### Complete Taipei City Baseline & Verification Catalog ({len(views)} In-City Views)",
         "",
-        "*Deterministically located across the live 12-district Taipei City model by [`tools/taipei/find_verify_views.py`](../tools/taipei/find_verify_views.py) and replayed via [`assets/scenes/taipei_verify_views.json`](../assets/scenes/taipei_verify_views.json) (balanced visual-verification profile: props `480×270`, 32 SPP, 3 bounces, `--ground-res 2048`; road markings & road-name signs `640×360`, 48 SPP, 3 bounces). Covers **100% of placed prop types (71 `.obj` files across 67 views, incl. dedicated close-ups of both bilingual road-name sign faces)** plus **11 MOTC road-marking & ground-detail views** (accounting for all 86 `.obj` files in `assets/props/`: 71 placed + 10 composite sub-parts + 5 RTG1 texture-first ground details).*",
+        "*Deterministically located across the live 12-district Taipei City model by [`tools/taipei/find_verify_views.py`](../tools/taipei/find_verify_views.py) and replayed via [`assets/scenes/taipei_verify_views.json`](../assets/scenes/taipei_verify_views.json) (balanced visual-verification profile: props `480×270`, 32 SPP, 3 bounces, `--ground-res 2048`; road markings & road-name signs `640×360`, 48 SPP, 3 bounces). Covers **100% of placed prop types (82 `.obj` files across 78 views, incl. dedicated close-ups of both bilingual road-name sign faces & 11 zero-trademark chain-brand archetypes)** plus **11 MOTC road-marking & ground-detail views** (accounting for all 97 `.obj` files in `assets/props/`: 82 placed + 10 composite sub-parts + 5 RTG1 texture-first ground details).*",
         "",
     ]
     for cat_key, cat_title in CATEGORY_ORDER:
@@ -1080,7 +1097,7 @@ def _render_gallery_markdown(views: list[dict]) -> str:
                 if len(v["targets"]) > 3:
                     t_str += f" (+{len(v['targets']) - 3})"
                 cell = (
-                    f"![{v['title']}](renders/{v['id']}.png)<br>"
+                    f"![{v['title']}](../render/current-images/{v['id']}.png)<br>"
                     f"**{v['title']}**<br>"
                     f"{t_str} · {v['article']}<br>"
                     f"`{lat:.5f}°N, {lon:.5f}°E` · `({wx:+.2f}, {wz:+.2f})`"
@@ -1118,7 +1135,7 @@ def main(argv: list[str] | None = None) -> int:
     print(f"[find_verify_views] Loaded rtg={len(rtg.roads)} roads / {len(juncs)} juncs, bld={nb}, via_segs={nv}, inst={ni} in {time.monotonic()-t0:.2f}s")
 
     views_by_cat: dict[str, list[dict]] = collections.defaultdict(list)
-    print(f"[find_verify_views] Selecting {len(PROP_SPECS)} prop close-ups (71 placed OBJ types):")
+    print(f"[find_verify_views] Selecting {len(PROP_SPECS)} prop close-ups (82 placed OBJ types):")
     for spec in PROP_SPECS:
         v = _find_prop_view(world, spec, overrides.get(spec[0], 0))
         views_by_cat[v["category"]].append(v)
@@ -1134,7 +1151,7 @@ def main(argv: list[str] | None = None) -> int:
     out_path.parent.mkdir(parents=True, exist_ok=True)
     payload = {
         "version": 1,
-        "description": "Deterministic in-city baseline/verification catalog for every MOTC traffic sign, road marking, and placed prop in Taipei City (76 views).",
+        "description": "Deterministic in-city baseline/verification catalog for every MOTC traffic sign, road marking, and placed prop in Taipei City (89 views).",
         "defaults": {
             "scene_file": "build/taipei/taipei_city.rtp",
             "fallback_scene_file": "assets/taipei/taipei_city.rtb",
@@ -1157,7 +1174,7 @@ def main(argv: list[str] | None = None) -> int:
             "official": {
                 "spp": 32,
                 "bounces": 3,
-                "out_dir": "docs/renders",
+                "out_dir": "render/current-images",
             },
         },
         "lighting_presets": {},

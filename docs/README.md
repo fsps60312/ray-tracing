@@ -9,7 +9,8 @@ Project architecture documentation, release render gallery, and generated showca
 - `QA_OPEN.md` — living backlog of open modeling, urban-data, rendering, and performance questions (`M-xx`, `R-xx`).
 - `QA_CLOSED.md` — decision log of resolved modeling, rendering, shader, and WebGPU/Wasm Q&As (`C-01`–`C-20`).
 - `TAIPEI_URBAN_RULES.md` — Official Taiwan/Taipei traffic, building, infrastructure, civic lower-bound, and commercial zoning survey & procedural generation spec.
-- [`renders/`](renders/README.md) — generated PNG renders referenced by `GALLERY.md` and root `README.md`.
+- `TAIPEI_CHAIN_BRANDS.md` — Empirical OSM chained-brand survey (`5,584` deduplicated branches), 12-district distribution, co-location/MRT affinity stats, and zero-trademark 3D storefront/fuel mapping.
+- [`../render/current-images/`](../render/current-images/README.md) — active generated PNG renders referenced by `GALLERY.md` and root `README.md`.
 
 ## Notes
-- Update `GALLERY.md` and regenerate `renders/` whenever a new visual feature ships (`make render-examples`).
+- Update `GALLERY.md` and regenerate `../render/current-images/` whenever a new visual feature ships (`make render-examples`).

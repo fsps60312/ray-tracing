@@ -2581,6 +2581,132 @@ def _gen_potted_plants_tw(out_dir: pathlib.Path) -> int:
     return ob.write(out_dir / "potted_plants_tw.obj", "Lean 3-pot residential doorstep planter cluster (1.4x0.55 m)")
 
 
+def _add_fascia_with_blade(
+    ob: ObjBuilder,
+    tile_name: str,
+    hw: float,
+    y0: float,
+    y1: float,
+    zf: float,
+    blade_side: int = 0,
+    blade_top_mat: str = "prop_mrt_blue",
+    blade_bot_mat: str = "prop_bus_emerald",
+) -> None:
+    """Shared lean texture-first horizontal fascia + optional projecting mini-blade (faces -Z)."""
+    _add_textured_box_z(ob, "prop_steel_dark", -hw, hw, y0, y1, zf, 0.0,
+                        "prop_atlas_lit", prop_tile_uv(tile_name))
+    if blade_side != 0:
+        bx0 = hw - 0.0012 if blade_side > 0 else -hw - 0.0004
+        bx1 = hw + 0.0004 if blade_side > 0 else -hw + 0.0012
+        _add_box_bounds(ob, "prop_steel_dark", bx0, bx1, y0 + 0.0004, y1 - 0.0003, -0.0114, zf + 0.0004)
+        ym = 0.5 * (y0 + y1)
+        _add_box_bounds(ob, blade_top_mat, bx0 - 0.0002, bx1 + 0.0002, ym + 0.0002, y1 - 0.0008, -0.0110, -0.0040)
+        _add_box_bounds(ob, blade_bot_mat, bx0 - 0.0002, bx1 + 0.0002, y0 + 0.0009, ym - 0.0002, -0.0110, -0.0040)
+
+
+def _gen_storefront_cvs_bluegreen(out_dir: pathlib.Path) -> int:
+    ob = _new_ob()
+    _add_fascia_with_blade(ob, "storefront_cvs_bluegreen", 0.0240, 0.0315, 0.0415, -0.0034,
+                           blade_side=1, blade_top_mat="prop_mrt_blue", blade_bot_mat="prop_conv_green")
+    return ob.write(out_dir / "storefront_cvs_bluegreen.obj", "Generic blue/white/green convenience store fascia (4.8 m, -Z)")
+
+
+def _gen_storefront_cvs_redwhite(out_dir: pathlib.Path) -> int:
+    ob = _new_ob()
+    _add_fascia_with_blade(ob, "storefront_cvs_redwhite", 0.0240, 0.0315, 0.0415, -0.0034,
+                           blade_side=1, blade_top_mat="prop_hydrant_red", blade_bot_mat="prop_white")
+    return ob.write(out_dir / "storefront_cvs_redwhite.obj", "Generic crimson/white convenience store fascia (4.8 m, -Z)")
+
+
+def _gen_storefront_supermarket(out_dir: pathlib.Path) -> int:
+    ob = _new_ob()
+    _add_textured_box_z(ob, "prop_bank_navy", -0.0290, 0.0290, 0.0315, 0.0428, -0.0036, 0.0,
+                        "prop_atlas_lit", prop_tile_uv("storefront_supermarket"))
+    return ob.write(out_dir / "storefront_supermarket.obj", "Generic royal-blue supermarket fascia (5.8 m, -Z)")
+
+
+def _gen_storefront_drugstore_coral(out_dir: pathlib.Path) -> int:
+    ob = _new_ob()
+    _add_fascia_with_blade(ob, "storefront_drugstore_coral", 0.0235, 0.0315, 0.0415, -0.0034,
+                           blade_side=-1, blade_top_mat="prop_safety_orange", blade_bot_mat="prop_white")
+    return ob.write(out_dir / "storefront_drugstore_coral.obj", "Generic coral/white drugstore fascia (4.7 m, -Z)")
+
+
+def _gen_storefront_cafe_green(out_dir: pathlib.Path) -> int:
+    ob = _new_ob()
+    _add_fascia_with_blade(ob, "storefront_cafe_green", 0.0235, 0.0315, 0.0412, -0.0034,
+                           blade_side=1, blade_top_mat="prop_bus_emerald", blade_bot_mat="prop_white")
+    return ob.write(out_dir / "storefront_cafe_green.obj", "Generic forest-green coffee chain fascia (4.7 m, -Z)")
+
+
+def _gen_storefront_cafe_amber(out_dir: pathlib.Path) -> int:
+    ob = _new_ob()
+    _add_textured_box_z(ob, "prop_steel_dark", -0.0225, 0.0225, 0.0315, 0.0410, -0.0034, 0.0,
+                        "prop_atlas_lit", prop_tile_uv("storefront_cafe_amber"))
+    return ob.write(out_dir / "storefront_cafe_amber.obj", "Generic amber/espresso coffee chain fascia (4.5 m, -Z)")
+
+
+def _gen_storefront_tea_shop(out_dir: pathlib.Path) -> int:
+    ob = _new_ob()
+    _add_textured_box_z(ob, "prop_bank_navy", -0.0210, 0.0210, 0.0315, 0.0408, -0.0034, 0.0,
+                        "prop_atlas_lit", prop_tile_uv("storefront_tea_shop"))
+    return ob.write(out_dir / "storefront_tea_shop.obj", "Generic yellow/navy tea shop fascia (4.2 m, -Z)")
+
+
+def _gen_storefront_fastfood(out_dir: pathlib.Path) -> int:
+    ob = _new_ob()
+    _add_fascia_with_blade(ob, "storefront_fastfood", 0.0255, 0.0315, 0.0420, -0.0035,
+                           blade_side=1, blade_top_mat="prop_hydrant_red", blade_bot_mat="prop_sign_yellow")
+    return ob.write(out_dir / "storefront_fastfood.obj", "Generic crimson/gold fast-food fascia (5.1 m, -Z)")
+
+
+def _gen_storefront_eatery_chain(out_dir: pathlib.Path) -> int:
+    ob = _new_ob()
+    _add_textured_box_z(ob, "prop_steel_dark", -0.0225, 0.0225, 0.0315, 0.0410, -0.0034, 0.0,
+                        "prop_atlas_lit", prop_tile_uv("storefront_eatery_chain"))
+    return ob.write(out_dir / "storefront_eatery_chain.obj", "Generic terracotta/cream chain eatery fascia (4.5 m, -Z)")
+
+
+def _gen_storefront_telecom_3c(out_dir: pathlib.Path) -> int:
+    ob = _new_ob()
+    _add_textured_box_z(ob, "prop_bank_navy", -0.0235, 0.0235, 0.0315, 0.0412, -0.0034, 0.0,
+                        "prop_atlas_lit", prop_tile_uv("storefront_telecom_3c"))
+    return ob.write(out_dir / "storefront_telecom_3c.obj", "Generic blue/orange telecom & 3C chain fascia (4.7 m, -Z)")
+
+
+def _gen_fuel_canopy_tw(out_dir: pathlib.Path) -> int:
+    """Zero-trademark Taipei service-station canopy (10.0x6.4x4.6 m) with 4 columns & twin pump islands."""
+    ob = _new_ob()
+    hw_x, hw_z = 0.0500, 0.0320
+    y0, y1 = 0.0385, 0.0465
+    fuv = prop_tile_uv("fuel_canopy_fascia")
+    u0, v0, u1, v1 = fuv
+    # Concrete forecourt apron pad (subtle 8 cm curb slab)
+    _add_box_bounds(ob, "prop_concrete", -hw_x - 0.004, hw_x + 0.004, 0.0, 0.0008, -hw_z - 0.004, hw_z + 0.004)
+    # Canopy roof slab with textured frieze on all 4 vertical perimeter faces
+    ob.add_quad("prop_white", (-hw_x, y1, hw_z), (hw_x, y1, hw_z), (hw_x, y1, -hw_z), (-hw_x, y1, -hw_z), normal=(0, 1, 0))
+    ob.add_quad("prop_white", (-hw_x, y0, -hw_z), (hw_x, y0, -hw_z), (hw_x, y0, hw_z), (-hw_x, y0, hw_z), normal=(0, -1, 0))
+    ob.add_quad("prop_atlas_lit", (hw_x, y0, -hw_z), (-hw_x, y0, -hw_z), (-hw_x, y1, -hw_z), (hw_x, y1, -hw_z), (u0, v0), (u1, v0), (u1, v1), (u0, v1), normal=(0, 0, -1))
+    ob.add_quad("prop_atlas_lit", (-hw_x, y0, hw_z), (hw_x, y0, hw_z), (hw_x, y1, hw_z), (-hw_x, y1, hw_z), (u0, v0), (u1, v0), (u1, v1), (u0, v1), normal=(0, 0, 1))
+    ob.add_quad("prop_atlas_lit", (-hw_x, y0, -hw_z), (-hw_x, y0, hw_z), (-hw_x, y1, hw_z), (-hw_x, y1, -hw_z), (u0, v0), (u1, v0), (u1, v1), (u0, v1), normal=(-1, 0, 0))
+    ob.add_quad("prop_atlas_lit", (hw_x, y0, hw_z), (hw_x, y0, -hw_z), (hw_x, y1, -hw_z), (hw_x, y1, hw_z), (u0, v0), (u1, v0), (u1, v1), (u0, v1), normal=(1, 0, 0))
+    # Warm under-canopy LED soffit panels
+    for lx in (-0.024, 0.024):
+        ob.add_quad("prop_panel_glow", (lx - 0.008, y0 - 0.0004, -0.014), (lx + 0.008, y0 - 0.0004, -0.014),
+                    (lx + 0.008, y0 - 0.0004, 0.014), (lx - 0.008, y0 - 0.0004, 0.014), normal=(0, -1, 0))
+    # 4 steel canopy support columns seated on twin concrete pump islands
+    for ix in (-0.024, 0.024):
+        _add_box_bounds(ob, "prop_curb_dark", ix - 0.0045, ix + 0.0045, 0.0008, 0.0024, -0.0220, 0.0220)
+        for cz in (-0.0185, 0.0185):
+            _add_box_bounds(ob, "prop_white", ix - 0.0022, ix + 0.0022, 0.0024, y0, cz - 0.0022, cz + 0.0022)
+        # Dual fuel dispensers per island (blue lower body + crimson upper bezel)
+        for dz in (-0.0075, 0.0075):
+            _add_box_bounds(ob, "prop_mrt_blue", ix - 0.0030, ix + 0.0030, 0.0024, 0.0148, dz - 0.0028, dz + 0.0028)
+            _add_box_bounds(ob, "prop_hydrant_red", ix - 0.0032, ix + 0.0032, 0.0148, 0.0176, dz - 0.0030, dz + 0.0030)
+            _add_box_bounds(ob, "prop_panel_glow", ix - 0.0033, ix + 0.0033, 0.0110, 0.0140, dz - 0.0018, dz + 0.0018)
+    return ob.write(out_dir / "fuel_canopy_tw.obj", "Generic Taipei service-station canopy & twin pump islands (10x6.4x4.6 m)")
+
+
 def generate_prop_library(out_dir: pathlib.Path) -> dict[str, int]:
     """Generate all reusable street-prop units + 4 composite assemblies and return {filename: tri_count}."""
     out_dir.mkdir(parents=True, exist_ok=True)
@@ -2669,6 +2795,17 @@ def generate_prop_library(out_dir: pathlib.Path) -> dict[str, int]:
         ("delineator_post_tw.obj", _gen_delineator_post_tw),
         ("speed_camera_tw.obj", _gen_speed_camera_tw),
         ("potted_plants_tw.obj", _gen_potted_plants_tw),
+        ("storefront_cvs_bluegreen.obj", _gen_storefront_cvs_bluegreen),
+        ("storefront_cvs_redwhite.obj", _gen_storefront_cvs_redwhite),
+        ("storefront_supermarket.obj", _gen_storefront_supermarket),
+        ("storefront_drugstore_coral.obj", _gen_storefront_drugstore_coral),
+        ("storefront_cafe_green.obj", _gen_storefront_cafe_green),
+        ("storefront_cafe_amber.obj", _gen_storefront_cafe_amber),
+        ("storefront_tea_shop.obj", _gen_storefront_tea_shop),
+        ("storefront_fastfood.obj", _gen_storefront_fastfood),
+        ("storefront_eatery_chain.obj", _gen_storefront_eatery_chain),
+        ("storefront_telecom_3c.obj", _gen_storefront_telecom_3c),
+        ("fuel_canopy_tw.obj", _gen_fuel_canopy_tw),
     )
     stats: dict[str, int] = {}
     for fname, fn in generators:

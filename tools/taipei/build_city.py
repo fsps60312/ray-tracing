@@ -50,6 +50,7 @@ from tools.taipei.loaders import (
     load_osm_transit,
     load_osm_underpasses,
 )
+from tools.taipei.brands import BrandPOI, load_osm_brands
 from tools.taipei.materials import generate_taipei_materials
 from tools.taipei.prop_library import generate_prop_library
 from tools.taipei.road_network import build_city_arterial_roads_obj, build_road_graph
@@ -976,6 +977,8 @@ def main(argv: list[str] | None = None) -> int:
             lambda t: t.get("natural") == "water" or t.get("water") == "river" or t.get("waterway") == "riverbank",
         )
     timer.mark("osm_buildings")
+    osm_brands: list[BrandPOI] = load_osm_brands(OSM_DIR)
+    print(f"[taipei] Chained-brand OSM POIs loaded: {len(osm_brands)}")
     s_tris, s_inst, cam_hints = build_street_detail_obj(
         out_dir, _ROOT / "assets" / "props", terrain, 255, 255, TERRAIN_X0, TERRAIN_X1, TERRAIN_Z0, TERRAIN_Z1,
         roads=roads, aprons=upgraded_aprons, all_buildings=all_osm_blds, profile=args.profile, config_path=street_cfg,
@@ -983,6 +986,7 @@ def main(argv: list[str] | None = None) -> int:
         park_polys=park_polys, water_polys=water_polys_ctx, cycleways=cycleways,
         skybridge_terminals=elev_stats.get("skybridge_terminals"),
         underpass_portals=underpass_portals,
+        brands=osm_brands,
     )
     timer.mark("street_detail")
     print(f"[taipei] Context: terrain={t_tris} tri, rivers={r_tris} tri, bridges={b_tris} tri, landmarks={l_tris} tri, intersections={len(upgraded_aprons)}, floodwalls_obj={s_tris} tri (+{s_inst} TLAS/BLAS prop instances)")

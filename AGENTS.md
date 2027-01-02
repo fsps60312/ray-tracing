@@ -17,7 +17,8 @@ Zero-dependency **C++23** GPU/CPU path tracer (OpenGL 4.3 compute + pure-C++ deb
 - `src/` — `math/`, `io/`, `scene/`, `platform/`, `gfx/`, `ui/`, `tracer/`, `wasm/` (each has a `README.md`).
 - `tools/` — `render_cli.cpp` + `render_egl.cpp`, `test_wasm.mjs`, `bench_web.mjs`, `build_web.py`, `bump_version.py`, `check_docs.py`, `taipei/`.
 - `web/` — `src/` sources bundled by `make web` into `index.html` (GitHub Pages) + `blogspot-embed.html` (scoped `.rt-app` CSS).
-- `docs/` — `ARCHITECTURE.md`, `GALLERY.md`, `DATA_LICENSES.md`, `renders/*.png`.
+- `docs/` — `ARCHITECTURE.md`, `GALLERY.md`, `DATA_LICENSES.md`, `TAIPEI_*.md`.
+- `render/` — `current-images/`, `current-videos/`, `deprecated-images/`.
 
 ## One-Line Verification
 ```bash

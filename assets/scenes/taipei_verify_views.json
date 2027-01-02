@@ -1,6 +1,6 @@
 {
   "version": 1,
-  "description": "Deterministic in-city baseline/verification catalog for every MOTC traffic sign, road marking, and placed prop in Taipei City (76 views).",
+  "description": "Deterministic in-city baseline/verification catalog for every MOTC traffic sign, road marking, and placed prop in Taipei City (89 views).",
   "defaults": {
     "scene_file": "build/taipei/taipei_city.rtp",
     "fallback_scene_file": "assets/taipei/taipei_city.rtb",
@@ -23,7 +23,7 @@
     "official": {
       "spp": 32,
       "bounces": 3,
-      "out_dir": "docs/renders"
+      "out_dir": "render/current-images"
     }
   },
   "lighting_presets": {},
@@ -2180,7 +2180,7 @@
         "fov": 42.0
       },
       "candidate_rank": 0,
-      "candidate_count": 172
+      "candidate_count": 173
     },
     {
       "id": "verify_prop_trash_bin",
@@ -2533,34 +2533,34 @@
         "shopfront_arcade_unit.obj"
       ],
       "world_xz": [
-        5.3039,
-        0.7631
+        0.1146,
+        0.9588
       ],
       "wgs84": [
-        25.047093,
-        121.522253
+        25.046934,
+        121.51711
       ],
       "sun": [
-        -0.221,
+        -0.2304,
         0.5912,
-        -0.7757
+        -0.7729
       ],
       "camera": {
         "mode": "look_at",
         "eye": [
-          5.2195,
-          0.0973,
-          0.6709
+          0.0291,
+          0.1016,
+          0.8676
         ],
         "target": [
-          5.3039,
-          0.0963,
-          0.7631
+          0.1146,
+          0.1006,
+          0.9588
         ],
         "fov": 50.0
       },
       "candidate_rank": 0,
-      "candidate_count": 159
+      "candidate_count": 168
     },
     {
       "id": "verify_prop_shop_awning",
@@ -2571,34 +2571,34 @@
         "shop_awning_unit.obj"
       ],
       "world_xz": [
-        0.8733,
-        -3.1357
+        4.5027,
+        -4.6559
       ],
       "wgs84": [
-        25.050628,
-        121.517877
+        25.051988,
+        121.52148
       ],
       "sun": [
-        0.7737,
+        -0.425,
         0.5912,
-        -0.2277
+        -0.6855
       ],
       "camera": {
         "mode": "look_at",
         "eye": [
-          0.9377,
-          0.0969,
-          -3.1957
+          4.4278,
+          0.0905,
+          -4.7021
         ],
         "target": [
-          0.8733,
-          0.1019,
-          -3.1357
+          4.5027,
+          0.0955,
+          -4.6559
         ],
         "fov": 46.0
       },
       "candidate_rank": 0,
-      "candidate_count": 133
+      "candidate_count": 141
     },
     {
       "id": "verify_prop_store_conv",
@@ -2609,34 +2609,34 @@
         "storefront_convenience.obj"
       ],
       "world_xz": [
-        3.9513,
-        -2.3668
+        1.9682,
+        -0.2257
       ],
       "wgs84": [
-        25.049923,
-        121.520925
+        25.047997,
+        121.518951
       ],
       "sun": [
-        0.7713,
+        -0.7589,
         0.5912,
-        -0.2358
+        0.2732
       ],
       "camera": {
         "mode": "look_at",
         "eye": [
-          4.0201,
-          0.0904,
-          -2.4323
+          1.9026,
+          0.0884,
+          -0.1569
         ],
         "target": [
-          3.9513,
-          0.1014,
-          -2.3668
+          1.9682,
+          0.0994,
+          -0.2257
         ],
         "fov": 46.0
       },
       "candidate_rank": 0,
-      "candidate_count": 159
+      "candidate_count": 178
     },
     {
       "id": "verify_prop_store_pharm",
@@ -2674,7 +2674,7 @@
         "fov": 46.0
       },
       "candidate_rank": 0,
-      "candidate_count": 170
+      "candidate_count": 195
     },
     {
       "id": "verify_prop_store_bank",
@@ -2685,34 +2685,34 @@
         "storefront_bank_fascia.obj"
       ],
       "world_xz": [
-        2.4816,
-        5.1962
+        4.5094,
+        3.2611
       ],
       "wgs84": [
-        25.0431,
-        121.51944
+        25.04484,
+        121.521456
       ],
       "sun": [
-        0.7741,
+        0.2196,
         0.5912,
-        -0.2264
+        0.7761
       ],
       "camera": {
         "mode": "look_at",
         "eye": [
-          2.5549,
-          0.1098,
-          5.1282
+          4.5768,
+          0.1054,
+          3.335
         ],
         "target": [
-          2.4816,
-          0.1218,
-          5.1962
+          4.5094,
+          0.1174,
+          3.2611
         ],
         "fov": 46.0
       },
       "candidate_rank": 3,
-      "candidate_count": 154
+      "candidate_count": 183
     },
     {
       "id": "verify_prop_sign_horiz",
@@ -2723,34 +2723,34 @@
         "storefront_sign_horiz.obj"
       ],
       "world_xz": [
-        2.6598,
-        3.9436
+        -2.102,
+        1.5383
       ],
       "wgs84": [
-        25.044231,
-        121.519621
+        25.046418,
+        121.514911
       ],
       "sun": [
-        -0.2237,
+        0.8011,
         0.5912,
-        -0.7749
+        -0.0937
       ],
       "camera": {
         "mode": "look_at",
         "eye": [
-          2.6002,
-          0.109,
-          3.8789
+          -2.0284,
+          0.1095,
+          1.4901
         ],
         "target": [
-          2.6598,
-          0.124,
-          3.9436
+          -2.102,
+          0.1245,
+          1.5383
         ],
         "fov": 46.0
       },
       "candidate_rank": 0,
-      "candidate_count": 205
+      "candidate_count": 194
     },
     {
       "id": "verify_prop_sign_vert",
@@ -2762,34 +2762,34 @@
         "vertical_sign_frame.obj"
       ],
       "world_xz": [
-        2.1756,
-        -2.5002
+        1.6301,
+        -1.9257
       ],
       "wgs84": [
-        25.05005,
-        121.519166
+        25.049533,
+        121.518623
       ],
       "sun": [
-        0.8064,
+        -0.8063,
         0.5912,
-        -0.0182
+        0.021
       ],
       "camera": {
         "mode": "look_at",
         "eye": [
-          2.2357,
-          0.1356,
-          -2.532
+          1.5701,
+          0.1424,
+          -1.8937
         ],
         "target": [
-          2.1756,
-          0.1376,
-          -2.5002
+          1.6301,
+          0.1444,
+          -1.9257
         ],
         "fov": 44.0
       },
       "candidate_rank": 0,
-      "candidate_count": 145
+      "candidate_count": 176
     },
     {
       "id": "verify_prop_balcony_ac",
@@ -2801,29 +2801,29 @@
         "ac_unit_taipei.obj"
       ],
       "world_xz": [
-        0.8822,
-        -1.9096
+        1.4381,
+        -2.9704
       ],
       "wgs84": [
-        25.049521,
-        121.517882
+        25.050477,
+        121.518436
       ],
       "sun": [
-        0.0627,
+        0.0907,
         0.5912,
-        -0.8041
+        -0.8014
       ],
       "camera": {
         "mode": "look_at",
         "eye": [
-          0.8566,
-          0.1352,
-          -1.9726
+          1.4147,
+          0.1419,
+          -3.0343
         ],
         "target": [
-          0.8822,
-          0.1392,
-          -1.9096
+          1.4381,
+          0.1459,
+          -2.9704
         ],
         "fov": 44.0
       },
@@ -2866,7 +2866,7 @@
         "fov": 42.0
       },
       "candidate_rank": 0,
-      "candidate_count": 220
+      "candidate_count": 204
     },
     {
       "id": "verify_prop_water_tank",
@@ -3095,6 +3095,424 @@
       },
       "candidate_rank": 0,
       "candidate_count": 294
+    },
+    {
+      "id": "verify_brand_cvs_bluegreen",
+      "title": "Blue/White/Green Convenience Store Fascia (藍白綠超商招牌)",
+      "category": "brand_prop",
+      "article": "OSM Brand",
+      "targets": [
+        "storefront_cvs_bluegreen.obj"
+      ],
+      "world_xz": [
+        9.722,
+        -2.2158
+      ],
+      "wgs84": [
+        25.049767,
+        121.526643
+      ],
+      "sun": [
+        0.2264,
+        0.5912,
+        0.7741
+      ],
+      "camera": {
+        "mode": "look_at",
+        "eye": [
+          9.7866,
+          0.1023,
+          -2.1462
+        ],
+        "target": [
+          9.722,
+          0.1168,
+          -2.2158
+        ],
+        "fov": 46.0
+      },
+      "candidate_rank": 0,
+      "candidate_count": 186
+    },
+    {
+      "id": "verify_brand_cvs_redwhite",
+      "title": "Crimson/White Convenience Store Fascia (紅白超商招牌)",
+      "category": "brand_prop",
+      "article": "OSM Brand",
+      "targets": [
+        "storefront_cvs_redwhite.obj"
+      ],
+      "world_xz": [
+        7.7716,
+        4.9566
+      ],
+      "wgs84": [
+        25.043298,
+        121.524683
+      ],
+      "sun": [
+        0.2425,
+        0.5912,
+        0.7692
+      ],
+      "camera": {
+        "mode": "look_at",
+        "eye": [
+          7.8377,
+          0.1029,
+          5.0249
+        ],
+        "target": [
+          7.7716,
+          0.1174,
+          4.9566
+        ],
+        "fov": 46.0
+      },
+      "candidate_rank": 0,
+      "candidate_count": 154
+    },
+    {
+      "id": "verify_brand_supermarket",
+      "title": "Royal-Blue Supermarket Fascia (藍底超市招牌)",
+      "category": "brand_prop",
+      "article": "OSM Brand",
+      "targets": [
+        "storefront_supermarket.obj"
+      ],
+      "world_xz": [
+        -4.0438,
+        -10.0602
+      ],
+      "wgs84": [
+        25.056896,
+        121.51303
+      ],
+      "sun": [
+        0.6862,
+        0.5912,
+        -0.4238
+      ],
+      "camera": {
+        "mode": "look_at",
+        "eye": [
+          -3.9859,
+          0.1037,
+          -10.1538
+        ],
+        "target": [
+          -4.0438,
+          0.1182,
+          -10.0602
+        ],
+        "fov": 48.0
+      },
+      "candidate_rank": 0,
+      "candidate_count": 133
+    },
+    {
+      "id": "verify_brand_drugstore_coral",
+      "title": "Coral/White Drugstore Fascia (珊瑚紅藥妝招牌)",
+      "category": "brand_prop",
+      "article": "OSM Brand",
+      "targets": [
+        "storefront_drugstore_coral.obj"
+      ],
+      "world_xz": [
+        0.8476,
+        1.4077
+      ],
+      "wgs84": [
+        25.046526,
+        121.517835
+      ],
+      "sun": [
+        -0.2115,
+        0.5912,
+        -0.7783
+      ],
+      "camera": {
+        "mode": "look_at",
+        "eye": [
+          0.7843,
+          0.1087,
+          1.3368
+        ],
+        "target": [
+          0.8476,
+          0.1232,
+          1.4077
+        ],
+        "fov": 46.0
+      },
+      "candidate_rank": 0,
+      "candidate_count": 87
+    },
+    {
+      "id": "verify_brand_cafe_green",
+      "title": "Forest-Green Coffee Chain Fascia (森林綠咖啡招牌)",
+      "category": "brand_prop",
+      "article": "OSM Brand",
+      "targets": [
+        "storefront_cafe_green.obj"
+      ],
+      "world_xz": [
+        -2.8992,
+        1.9416
+      ],
+      "wgs84": [
+        25.046057,
+        121.514119
+      ],
+      "sun": [
+        -0.4661,
+        0.5912,
+        0.6583
+      ],
+      "camera": {
+        "mode": "look_at",
+        "eye": [
+          -2.9136,
+          0.1138,
+          2.0355
+        ],
+        "target": [
+          -2.8992,
+          0.1283,
+          1.9416
+        ],
+        "fov": 46.0
+      },
+      "candidate_rank": 0,
+      "candidate_count": 77
+    },
+    {
+      "id": "verify_brand_cafe_amber",
+      "title": "Amber/Espresso Coffee Chain Fascia (琥珀咖啡招牌)",
+      "category": "brand_prop",
+      "article": "OSM Brand",
+      "targets": [
+        "storefront_cafe_amber.obj"
+      ],
+      "world_xz": [
+        2.9565,
+        -2.7831
+      ],
+      "wgs84": [
+        25.050302,
+        121.519941
+      ],
+      "sun": [
+        -0.7435,
+        0.5912,
+        0.3126
+      ],
+      "camera": {
+        "mode": "look_at",
+        "eye": [
+          2.8966,
+          0.0917,
+          -2.7133
+        ],
+        "target": [
+          2.9565,
+          0.1062,
+          -2.7831
+        ],
+        "fov": 46.0
+      },
+      "candidate_rank": 0,
+      "candidate_count": 105
+    },
+    {
+      "id": "verify_brand_tea_shop",
+      "title": "Yellow/Navy Hand-Shaken Tea Fascia (黃藍手搖飲招牌)",
+      "category": "brand_prop",
+      "article": "OSM Brand",
+      "targets": [
+        "storefront_tea_shop.obj"
+      ],
+      "world_xz": [
+        -5.2551,
+        6.2268
+      ],
+      "wgs84": [
+        25.042196,
+        121.511769
+      ],
+      "sun": [
+        0.6884,
+        0.5912,
+        -0.4202
+      ],
+      "camera": {
+        "mode": "look_at",
+        "eye": [
+          -5.2074,
+          0.1164,
+          6.1505
+        ],
+        "target": [
+          -5.2551,
+          0.1309,
+          6.2268
+        ],
+        "fov": 46.0
+      },
+      "candidate_rank": 3,
+      "candidate_count": 140
+    },
+    {
+      "id": "verify_brand_fastfood",
+      "title": "Crimson/Gold Fast-Food Fascia (紅金速食招牌)",
+      "category": "brand_prop",
+      "article": "OSM Brand",
+      "targets": [
+        "storefront_fastfood.obj"
+      ],
+      "world_xz": [
+        0.922,
+        1.3277
+      ],
+      "wgs84": [
+        25.046598,
+        121.517909
+      ],
+      "sun": [
+        -0.2692,
+        0.5912,
+        -0.7603
+      ],
+      "camera": {
+        "mode": "look_at",
+        "eye": [
+          0.85,
+          0.1076,
+          1.2583
+        ],
+        "target": [
+          0.922,
+          0.1221,
+          1.3277
+        ],
+        "fov": 46.0
+      },
+      "candidate_rank": 0,
+      "candidate_count": 201
+    },
+    {
+      "id": "verify_brand_eatery_chain",
+      "title": "Terracotta/Cream Chain Eatery Fascia (陶紅連鎖餐飲招牌)",
+      "category": "brand_prop",
+      "article": "OSM Brand",
+      "targets": [
+        "storefront_eatery_chain.obj"
+      ],
+      "world_xz": [
+        -12.494,
+        6.316
+      ],
+      "wgs84": [
+        25.042141,
+        121.504595
+      ],
+      "sun": [
+        0.2745,
+        0.5912,
+        0.7584
+      ],
+      "camera": {
+        "mode": "look_at",
+        "eye": [
+          -12.4273,
+          0.132,
+          6.3794
+        ],
+        "target": [
+          -12.494,
+          0.1465,
+          6.316
+        ],
+        "fov": 46.0
+      },
+      "candidate_rank": 2,
+      "candidate_count": 185
+    },
+    {
+      "id": "verify_brand_telecom_3c",
+      "title": "Blue/Orange Telecom & 3C Chain Fascia (藍橘電信3C招牌)",
+      "category": "brand_prop",
+      "article": "OSM Brand",
+      "targets": [
+        "storefront_telecom_3c.obj"
+      ],
+      "world_xz": [
+        -0.0206,
+        3.3599
+      ],
+      "wgs84": [
+        25.044767,
+        121.516967
+      ],
+      "sun": [
+        0.2115,
+        0.5912,
+        0.7783
+      ],
+      "camera": {
+        "mode": "look_at",
+        "eye": [
+          0.0427,
+          0.1197,
+          3.4308
+        ],
+        "target": [
+          -0.0206,
+          0.1342,
+          3.3599
+        ],
+        "fov": 46.0
+      },
+      "candidate_rank": 2,
+      "candidate_count": 261
+    },
+    {
+      "id": "verify_brand_fuel_canopy",
+      "title": "Taipei Service-Station Canopy & Twin Pump Islands (加油站雨棚與油島)",
+      "category": "brand_prop",
+      "article": "OSM Brand",
+      "targets": [
+        "fuel_canopy_tw.obj"
+      ],
+      "world_xz": [
+        13.3645,
+        -3.483
+      ],
+      "wgs84": [
+        25.050898,
+        121.530258
+      ],
+      "sun": [
+        -0.7665,
+        0.5912,
+        0.251
+      ],
+      "camera": {
+        "mode": "look_at",
+        "eye": [
+          13.2614,
+          0.1217,
+          -3.381
+        ],
+        "target": [
+          13.3645,
+          0.1197,
+          -3.483
+        ],
+        "fov": 50.0
+      },
+      "candidate_rank": 0,
+      "candidate_count": 16
     }
   ]
 }

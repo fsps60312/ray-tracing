@@ -22,6 +22,16 @@
 #include <thread>
 #include <vector>
 
+#ifdef _WIN32
+#ifndef WIN32_LEAN_AND_MEAN
+#define WIN32_LEAN_AND_MEAN
+#endif
+#ifndef NOMINMAX
+#define NOMINMAX
+#endif
+#include <windows.h>
+#endif
+
 namespace {
 
 enum class BackendPref { Auto, Gpu, Cpu };
@@ -58,6 +68,29 @@ bool write_ppm_rgb(const std::filesystem::path& out_path,
     return true;
 }
 
+bool atomic_replace_file(const std::filesystem::path& tmp_path,
+                         const std::filesystem::path& dst_path) {
+    std::error_code ec;
+#ifdef _WIN32
+    for (int attempt = 0; attempt < 5; ++attempt) {
+        if (MoveFileExW(tmp_path.c_str(), dst_path.c_str(),
+                        MOVEFILE_REPLACE_EXISTING | MOVEFILE_WRITE_THROUGH)) {
+            return true;
+        }
+        std::this_thread::sleep_for(std::chrono::milliseconds(10));
+    }
+    std::filesystem::remove(tmp_path, ec);
+    return false;
+#else
+    std::filesystem::rename(tmp_path, dst_path, ec);
+    if (ec) {
+        std::filesystem::remove(tmp_path, ec);
+        return false;
+    }
+    return true;
+#endif
+}
+
 bool write_ppm_rgb_atomic(const std::filesystem::path& out_path,
                           int width,
                           int height,
@@ -69,12 +102,7 @@ bool write_ppm_rgb_atomic(const std::filesystem::path& out_path,
     }
     const std::filesystem::path tmp_path = out_path.string() + ".tmp";
     if (!write_ppm_rgb(tmp_path, width, height, accum, exposure)) return false;
-    std::filesystem::rename(tmp_path, out_path, ec);
-    if (ec) {
-        std::filesystem::remove(tmp_path, ec);
-        return false;
-    }
-    return true;
+    return atomic_replace_file(tmp_path, out_path);
 }
 
 void write_live_meta_atomic(const std::filesystem::path& ppm_path,
@@ -102,9 +130,7 @@ void write_live_meta_atomic(const std::filesystem::path& ppm_path,
                  pct, elapsed_s, eta_s, backend.c_str(),
                  static_cast<int>(unit.size()), unit.data(), active ? "true" : "false");
     std::fclose(fp);
-    std::error_code ec;
-    std::filesystem::rename(tmp_path, meta_path, ec);
-    if (ec) std::filesystem::remove(tmp_path, ec);
+    (void)atomic_replace_file(tmp_path, meta_path);
 }
 
 [[nodiscard]] std::vector<rt::Vec3> render_scene_cpu(
@@ -271,7 +297,7 @@ int main(int argc, char** argv) {
     std::string live_ppm_arg;
     double live_interval_s = 1.5;
     bool gpu_info_only = false;
-    std::string out_dir = "docs/renders";
+    std::string out_dir = "render/current-images";
 
     for (int i = 1; i < argc; ++i) {
         const std::string_view arg(argv[i]);

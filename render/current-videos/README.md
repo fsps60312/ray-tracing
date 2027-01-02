@@ -1,6 +1,6 @@
-# `web/videos/`
+# `render/current-videos/`
 
-Web-optimized H.264 MP4 demo videos and poster JPEG thumbnails served by [`../videos.html`](../videos.html) on GitHub Pages (`https://fsps60312.github.io/ray-tracing/web/videos.html`).
+Web-optimized H.264 MP4 demo videos and poster JPEG thumbnails served by [`../../web/videos.html`](../../web/videos.html) on GitHub Pages (`https://fsps60312.github.io/ray-tracing/web/videos.html`).
 
 ## Files
 - `taipei_fpv_tour.mp4` + `.jpg` — Taipei downtown street-level First-Person View (FPV) tour (Ren'ai Rd Sec. 4 → Shifu Rd → Xinyi Rd Sec. 5 → Songzhi Rd).
@@ -15,5 +15,5 @@ All MP4s are re-encoded from `build/videos/*.mp4` with fast-start progressive st
 ffmpeg -y -i build/videos/<name>.mp4 \
   -c:v libx264 -profile:v main -level 3.1 -pix_fmt yuv420p \
   -crf 24 -maxrate 2200k -bufsize 4400k -preset slow -movflags +faststart -an \
-  web/videos/<name>.mp4
+  render/current-videos/<name>.mp4
 ```

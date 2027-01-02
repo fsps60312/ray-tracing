@@ -152,9 +152,9 @@ int main() {
     const auto wood = load_png_rgba("assets/textures/wood_plinth.png");
     require(wood.has_value() && wood->width == 256 && wood->height == 256,
             "decode wood_plinth.png 256x256 RGBA8");
-    const auto showcase_png = load_png_rgba("docs/renders/showcase.png");
+    const auto showcase_png = load_png_rgba("render/current-images/showcase.png");
     require(showcase_png.has_value() && showcase_png->width == 800 && showcase_png->height == 450,
-            "decode docs/renders/showcase.png 800x450 RGBA8");
+            "decode render/current-images/showcase.png 800x450 RGBA8");
     constexpr std::array<uint8_t, 12> kBadPng = {0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A, 0, 0, 0, 1};
     require(!decode_png_rgba(kBadPng).has_value(), "corrupt PNG safely returns nullopt");
 

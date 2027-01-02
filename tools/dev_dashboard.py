@@ -333,7 +333,7 @@ def _scan_processes() -> list[dict]:
 
 def _list_renders() -> list[dict]:
     items: list[dict] = []
-    for scope, d in (("docs", ROOT / "docs" / "renders"), ("build", ROOT / "build" / "taipei")):
+    for scope, d in (("current", ROOT / "render" / "current-images"), ("build", ROOT / "build" / "taipei")):
         if not d.exists():
             continue
         for fp in d.glob("*.png"):
@@ -918,6 +918,38 @@ def _read_ppm_dims(path: pathlib.Path) -> tuple[int, int]:
         return (0, 0)
 
 
+def _read_png_dims(path: pathlib.Path) -> tuple[int, int]:
+    """Read (width, height) from PNG IHDR header without decoding pixels."""
+    try:
+        with path.open("rb") as f:
+            head = f.read(24)
+    except OSError:
+        return (0, 0)
+    if len(head) < 24 or head[:8] != b"\x89PNG\r\n\x1a\n" or head[12:16] != b"IHDR":
+        return (0, 0)
+    w = int.from_bytes(head[16:20], "big")
+    h = int.from_bytes(head[20:24], "big")
+    return (w, h)
+
+
+def _find_latest_rendered_png() -> tuple[int, float, pathlib.Path] | None:
+    best: tuple[int, float, pathlib.Path] | None = None
+    for d in (ROOT / "render" / "current-images", ROOT / "build" / "taipei"):
+        if not d.exists():
+            continue
+        try:
+            for p in d.glob("*.png"):
+                try:
+                    st = p.stat()
+                except OSError:
+                    continue
+                if st.st_size > 16 and (best is None or st.st_mtime_ns > best[0]):
+                    best = (st.st_mtime_ns, st.st_mtime, p)
+        except OSError:
+            continue
+    return best
+
+
 class DashboardState:
     def __init__(self, extra_log_dirs: list[pathlib.Path]) -> None:
         self.extra_log_dirs = [d for d in extra_log_dirs if d.exists()]
@@ -935,17 +967,28 @@ class DashboardState:
         self.monitor = SystemMonitor()
 
     def _resolve_live_candidates(self) -> list[tuple[str, int, float, pathlib.Path]]:
-        """Return candidate (kind, mtime_ns, mtime, path) ordered newest-first."""
+        """Return candidate (kind, mtime_ns, mtime, path) ordered newest-first,
+        prioritizing an actively updating halfway live_preview.ppm."""
         cands: list[tuple[str, int, float, pathlib.Path]] = []
+        active_live: tuple[str, int, float, pathlib.Path] | None = None
         try:
             st = LIVE_PREVIEW_PPM.stat()
             if st.st_size > 16:
-                cands.append(("live", st.st_mtime_ns, st.st_mtime, LIVE_PREVIEW_PPM))
+                cand = ("live", st.st_mtime_ns, st.st_mtime, LIVE_PREVIEW_PPM)
+                if (time.time() - st.st_mtime) < 15.0 and read_live_meta(LIVE_PREVIEW_PPM).get("active"):
+                    active_live = cand
+                else:
+                    cands.append(cand)
         except OSError:
             pass
         for mtime_ns, mtime, p in _find_latest_video_frames(2):
             cands.append(("video", mtime_ns, mtime, p))
+        latest_png = _find_latest_rendered_png()
+        if latest_png is not None:
+            cands.append(("png", latest_png[0], latest_png[1], latest_png[2]))
         cands.sort(key=lambda item: item[1], reverse=True)
+        if active_live is not None:
+            cands.insert(0, active_live)
         return cands
 
     def resolve_live_preview(self, active_progress: dict | None = None) -> dict:
@@ -959,7 +1002,27 @@ class DashboardState:
         if kind == "live":
             meta = read_live_meta(LIVE_PREVIEW_PPM)
             meta.setdefault("unit", "SPP")
+            meta["key"] = f"live:{path.name}:{mtime_ns}"
             return meta
+        if kind == "png":
+            w, h = _read_png_dims(path)
+            return {
+                "available": True,
+                "scene": path.stem,
+                "width": w,
+                "height": h,
+                "done": 1,
+                "total": 1,
+                "pct": 100.0,
+                "elapsed_s": 0.0,
+                "eta_s": 0.0,
+                "backend": "Latest Render",
+                "unit": "render",
+                "active": False,
+                "mtime": mtime,
+                "mtime_ns": mtime_ns,
+                "key": f"png:{path.name}:{mtime_ns}",
+            }
         # Video frame fallback when render_cli is writing build/video_frames/*/*.ppm directly
         with self._live_png_lock:
             cached_dims = self._live_png_dims if self._live_png_key[0] == str(path) else (0, 0)
@@ -995,17 +1058,31 @@ class DashboardState:
             "active": active,
             "mtime": mtime,
             "mtime_ns": mtime_ns,
+            "key": f"video:{path.name}:{mtime_ns}",
         }
 
     def get_live_preview_png(self) -> bytes | None:
         cands = self._resolve_live_candidates()
         if not cands:
             return None
-        for _kind, mtime_ns, _mtime, path in cands:
+        for kind, mtime_ns, _mtime, path in cands:
             key = (str(path), mtime_ns)
             with self._live_png_lock:
                 if self._live_png_key == key and self._live_png_bytes:
                     return self._live_png_bytes
+            if kind == "png":
+                try:
+                    png = path.read_bytes()
+                except OSError:
+                    continue
+                if len(png) <= 16:
+                    continue
+                w, h = _read_png_dims(path)
+                with self._live_png_lock:
+                    self._live_png_key = key
+                    self._live_png_bytes = png
+                    self._live_png_dims = (w, h)
+                return png
             parsed = read_ppm_rgb(path)
             if parsed is None:
                 continue  # file may be mid-write; fall back to previous completed frame
@@ -1034,12 +1111,12 @@ class DashboardState:
         dirty_count = len([ln for ln in dirty_out.splitlines() if ln.strip()]) if dirty_out else 0
         binaries = {
             name: _file_info(ROOT / "build" / name)
-            for name in ("raytracer", "raytracer.exe", "render_cli", "pack_rtb")
+            for name in ("raytracer", "raytracer.exe", "render_cli", "render_cli.exe", "pack_rtb")
         }
         assets = {
             "showcase_rtb": _file_info(ROOT / "assets" / "taipei" / "taipei_city.rtb"),
             "showcase_rtg": _file_info(ROOT / "assets" / "taipei" / "taipei_ground.rtg"),
-            "full_rtb": _file_info(ROOT / "build" / "taipei" / "taipei_city.rtb"),
+            "full_rtp": _file_info(ROOT / "assets" / "taipei" / "taipei_city.rtp"),
         }
         info = {
             "version": ver,
@@ -1308,6 +1385,7 @@ DASHBOARD_HTML = r"""<!DOCTYPE html>
   </div>
   <div class="actions">
     <a class="btn" href="/live" target="_blank">Pop Out Live</a>
+    <a class="btn" href="/web/videos.html" target="_blank">Demo Videos</a>
     <a class="btn primary" href="/web/" target="_blank">Open Web Preview</a>
     <button id="pauseBtn" type="button">Pause Auto-Refresh</button>
     <span class="muted" id="updTxt">—</span>
@@ -1425,7 +1503,7 @@ DASHBOARD_HTML = r"""<!DOCTYPE html>
         <button type="button" onclick="runAction('test')">make test</button>
         <button type="button" onclick="runAction('web')">make web</button>
         <button type="button" onclick="runAction('taipei-showcase')">taipei-showcase</button>
-        <button type="button" onclick="runAction('taipei-full')">taipei-full (82k)</button>
+        <button type="button" onclick="runAction('taipei-full')">taipei-full (126k)</button>
         <button type="button" onclick="runAction('preview-taipei')">Preview Taipei (64 SPP)</button>
         <button type="button" onclick="runAction('render-taipei')">Render Taipei (128 SPP)</button>
         <button type="button" onclick="runAction('render-examples')">render-examples</button>
@@ -1495,7 +1573,7 @@ DASHBOARD_HTML = r"""<!DOCTYPE html>
 let paused = false;
 let selectedLog = null; // { kind: 'job'|'ext', id: string }
 let lastRenders = [];
-let lastLiveKey = 0;
+let lastLiveKey = '';
 let liveLoading = false;
 
 function fmtSecShort(s) {
@@ -1519,8 +1597,8 @@ function updateLivePreview(lv) {
     ? `${lv.done || 0} / ${lv.total} ${unit} (${pct.toFixed(1)}%)`
     : `${lv.done || 0} ${unit}`;
   document.getElementById('liveTimeTxt').textContent = `Elapsed ${fmtSecShort(Number(lv.elapsed_s || 0))} · ETA ${lv.active ? fmtSecShort(Number(lv.eta_s || 0)) : '0.0s'}`;
-  const key = lv.mtime_ns || lv.mtime || 0;
-  if (lv.available && !liveLoading && key !== lastLiveKey) {
+  const key = lv.key || String(lv.mtime_ns || lv.mtime || '');
+  if (lv.available && !liveLoading && key && key !== lastLiveKey) {
     liveLoading = true;
     const im = new Image();
     im.onload = () => {
@@ -1532,7 +1610,7 @@ function updateLivePreview(lv) {
       liveLoading = false;
     };
     im.onerror = () => { liveLoading = false; };
-    im.src = `/live-preview.png?t=${key}`;
+    im.src = `/live-preview.png?t=${encodeURIComponent(key)}`;
   }
 }
 
@@ -1929,13 +2007,16 @@ def make_handler(state: DashboardState):
             pass  # keep terminal clean
 
         def _send_bytes(self, code: int, body: bytes, content_type: str, no_cache: bool = True) -> None:
-            self.send_response(code)
-            self.send_header("Content-Type", content_type)
-            self.send_header("Content-Length", str(len(body)))
-            if no_cache:
-                self.send_header("Cache-Control", "no-store")
-            self.end_headers()
-            self.wfile.write(body)
+            try:
+                self.send_response(code)
+                self.send_header("Content-Type", content_type)
+                self.send_header("Content-Length", str(len(body)))
+                if no_cache:
+                    self.send_header("Cache-Control", "no-store")
+                self.end_headers()
+                self.wfile.write(body)
+            except (BrokenPipeError, ConnectionResetError):
+                pass
 
         def _send_json(self, code: int, obj: dict) -> None:
             self._send_bytes(code, json.dumps(obj).encode("utf-8"), "application/json; charset=utf-8")
@@ -1948,9 +2029,55 @@ def make_handler(state: DashboardState):
                     self._send_bytes(404, b"Not found", "text/plain")
                     return
                 ctype, _ = mimetypes.guess_type(target.name)
-                if target.suffix == ".rtb" or target.suffix == ".rtg":
+                if target.suffix in (".rtb", ".rtg", ".rtp"):
                     ctype = "application/octet-stream"
-                self._send_bytes(200, target.read_bytes(), ctype or "application/octet-stream")
+                content_type = ctype or "application/octet-stream"
+                total = target.stat().st_size
+                rng = self.headers.get("Range")
+                if rng and rng.startswith("bytes="):
+                    spec = rng[6:].split(",", 1)[0].strip()
+                    parts = spec.split("-", 1)
+                    if len(parts) == 2:
+                        try:
+                            if parts[0] == "":
+                                suffix = int(parts[1])
+                                start = max(0, total - suffix)
+                                end = total - 1
+                            else:
+                                start = int(parts[0])
+                                end = int(parts[1]) if parts[1] else total - 1
+                        except ValueError:
+                            start, end = -1, -1
+                        if 0 <= start <= end and start < total:
+                            end = min(end, total - 1)
+                            length = end - start + 1
+                            with target.open("rb") as f:
+                                f.seek(start)
+                                data = f.read(length)
+                            self.send_response(206)
+                            self.send_header("Content-Type", content_type)
+                            self.send_header("Accept-Ranges", "bytes")
+                            self.send_header("Content-Range", f"bytes {start}-{end}/{total}")
+                            self.send_header("Content-Length", str(len(data)))
+                            self.send_header("Cache-Control", "no-store")
+                            self.end_headers()
+                            self.wfile.write(data)
+                            return
+                        self.send_response(416)
+                        self.send_header("Content-Range", f"bytes */{total}")
+                        self.send_header("Content-Length", "0")
+                        self.end_headers()
+                        return
+                self.send_response(200)
+                self.send_header("Content-Type", content_type)
+                self.send_header("Accept-Ranges", "bytes")
+                self.send_header("Content-Length", str(total))
+                self.send_header("Cache-Control", "no-store")
+                self.end_headers()
+                with target.open("rb") as f:
+                    shutil.copyfileobj(f, self.wfile)
+            except (BrokenPipeError, ConnectionResetError):
+                pass
             except OSError:
                 self._send_bytes(500, b"Read error", "text/plain")
 
@@ -1991,12 +2118,20 @@ def make_handler(state: DashboardState):
                     self._send_json(200, {"id": lid, "text": _read_tail_bytes(fp)})
                 else:
                     self._send_json(400, {"error": "invalid kind"})
+            elif path.startswith("/renders/current/"):
+                name = urllib.parse.unquote(path[len("/renders/current/") :])
+                if "/" in name or ".." in name or not name.endswith(".png"):
+                    self._send_bytes(400, b"Bad path", "text/plain")
+                    return
+                self._serve_safe_file(ROOT / "render" / "current-images", name)
             elif path.startswith("/renders/docs/"):
                 name = urllib.parse.unquote(path[len("/renders/docs/") :])
                 if "/" in name or ".." in name or not name.endswith(".png"):
                     self._send_bytes(400, b"Bad path", "text/plain")
                     return
-                self._serve_safe_file(ROOT / "docs" / "renders", name)
+                self._serve_safe_file(ROOT / "render" / "current-images", name)
+            elif path.startswith("/render/"):
+                self._serve_safe_file(ROOT / "render", urllib.parse.unquote(path[len("/render/") :]))
             elif path.startswith("/renders/build/"):
                 name = urllib.parse.unquote(path[len("/renders/build/") :])
                 if "/" in name or ".." in name or not name.endswith(".png"):
@@ -2043,6 +2178,11 @@ def make_handler(state: DashboardState):
     return Handler
 
 
+class ReusableThreadingHTTPServer(ThreadingHTTPServer):
+    allow_reuse_address = True
+    daemon_threads = True
+
+
 def main(argv: list[str] | None = None) -> int:
     ap = argparse.ArgumentParser(description="Local zero-dependency dev progress web dashboard.")
     ap.add_argument("--host", default="127.0.0.1")
@@ -2058,7 +2198,7 @@ def main(argv: list[str] | None = None) -> int:
     chosen_port = args.port
     for candidate in (args.port, args.port + 1, args.port + 2, 0):
         try:
-            server = ThreadingHTTPServer((args.host, candidate), handler)
+            server = ReusableThreadingHTTPServer((args.host, candidate), handler)
             chosen_port = server.server_address[1]
             break
         except OSError:

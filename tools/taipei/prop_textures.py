@@ -1,10 +1,10 @@
 """Zero-dependency procedural texture atlas generator for Taipei street props & MOTC signs.
 
-Generates a single compact 1024x512 RGB PNG (assets/props/prop_atlas.png) containing
+Generates a single compact 1024x768 RGB PNG (assets/props/prop_atlas.png) containing
 anti-aliased MOTC road signs (incl. Traditional Chinese 停/讓/注意行人), hazard chevrons,
 cabinet louvers/doors, AC fan grilles, trash/recycling icons, postbox plates, smart bus-stop
-E-paper display, medical cross, fire-bay shutter, drain/tactile patterns, and wide overhead
-gantry / storefront fascia boards (zero trademarks).
+E-paper display, medical cross, fire-bay shutter, drain/tactile patterns, wide overhead
+gantry boards, and 14 zero-trademark chain-archetype storefront & fuel-canopy fascias.
 
 Pure Python stdlib + tools/png_util.py.
 """
@@ -22,11 +22,11 @@ if str(_ROOT) not in sys.path:
 from tools.png_util import write_png_rgb
 
 ATLAS_W = 1024
-ATLAS_H = 512
+ATLAS_H = 768
 CELL = 128
 TILE_PAD = 4
 
-# (col, row, col_span, row_span) in 128x128 cell grid (8 cols x 4 rows)
+# (col, row, col_span, row_span) in 128x128 cell grid (8 cols x 4 rows, y=0..512)
 PROP_TILES: dict[str, tuple[int, int, int, int]] = {
     # Row 0: MOTC regulatory / warning signs
     "sign_stop_tw": (0, 0, 1, 1),
@@ -63,13 +63,33 @@ PROP_TILES: dict[str, tuple[int, int, int, int]] = {
 }
 
 
+# Explicit pixel rects (x0, y0, w, h) for native 4:1 chain-archetype fascia tiles (y=512..768)
+PROP_RECT_TILES: dict[str, tuple[int, int, int, int]] = {
+    "storefront_cvs_bluegreen": (0, 512, 256, 64),
+    "storefront_cvs_redwhite": (256, 512, 256, 64),
+    "storefront_supermarket": (512, 512, 256, 64),
+    "storefront_drugstore_coral": (768, 512, 256, 64),
+    "storefront_cafe_green": (0, 576, 256, 64),
+    "storefront_cafe_amber": (256, 576, 256, 64),
+    "storefront_tea_shop": (512, 576, 256, 64),
+    "storefront_fastfood": (768, 576, 256, 64),
+    "storefront_eatery_chain": (0, 640, 256, 64),
+    "storefront_telecom_3c": (256, 640, 256, 64),
+    "fuel_canopy_fascia": (512, 640, 256, 64),
+}
+
+
 def prop_tile_uv(name: str, pad: int = TILE_PAD) -> tuple[float, float, float, float]:
     """Return inset (u0, v0, u1, v1) UV rect for tile `name` (PNG top-down -> shader v=1-y/H)."""
-    col, row, cw, ch = PROP_TILES[name]
-    x0 = col * CELL
-    y0 = row * CELL
-    x1 = x0 + cw * CELL
-    y1 = y0 + ch * CELL
+    if name in PROP_RECT_TILES:
+        x0, y0, tw, th = PROP_RECT_TILES[name]
+        x1, y1 = x0 + tw, y0 + th
+    else:
+        col, row, cw, ch = PROP_TILES[name]
+        x0 = col * CELL
+        y0 = row * CELL
+        x1 = x0 + cw * CELL
+        y1 = y0 + ch * CELL
     u0 = (x0 + pad) / ATLAS_W
     u1 = (x1 - pad) / ATLAS_W
     v0 = 1.0 - (y1 - pad) / ATLAS_H
@@ -778,8 +798,152 @@ def _draw_storefront_horiz_fascia() -> _TileCanvas:
     return tc
 
 
+# --- Native 256x64 zero-trademark chain-archetype fascia tiles (Rows 4-5) ---
+
+def _draw_cvs_bluegreen() -> _TileCanvas:
+    tc = _TileCanvas(256, 64, C_WHITE)
+    tc.fill_rect(0.0, 0.0, 256.0, 18.0, (0, 152, 214))
+    tc.fill_rect(0.0, 46.0, 256.0, 64.0, (0, 158, 92))
+    # Stylized geometric square emblem on left + clean typographic bars
+    tc.fill_rect(22.0, 22.0, 44.0, 42.0, (0, 152, 214))
+    tc.fill_rect(27.0, 27.0, 39.0, 37.0, C_WHITE)
+    tc.fill_rect(31.0, 31.0, 35.0, 33.0, (0, 158, 92))
+    for bx in (62.0, 92.0, 122.0, 152.0, 182.0, 212.0):
+        tc.fill_rect(bx, 25.0, bx + 18.0, 39.0, (0, 110, 158))
+    return tc
+
+
+def _draw_cvs_redwhite() -> _TileCanvas:
+    tc = _TileCanvas(256, 64, C_WHITE)
+    tc.fill_rect(0.0, 0.0, 256.0, 22.0, (206, 28, 38))
+    tc.fill_rect(0.0, 48.0, 256.0, 64.0, (206, 28, 38))
+    tc.fill_circle(34.0, 35.0, 10.0, (206, 28, 38))
+    tc.fill_circle(34.0, 35.0, 4.5, C_WHITE)
+    for bx in (60.0, 94.0, 128.0, 162.0, 196.0):
+        tc.fill_rect(bx, 28.0, bx + 20.0, 42.0, (176, 24, 34))
+    return tc
+
+
+def _draw_supermarket() -> _TileCanvas:
+    tc = _TileCanvas(256, 64, (16, 72, 164))
+    tc.fill_rect(0.0, 50.0, 256.0, 64.0, (214, 36, 40))
+    tc.fill_rect(0.0, 46.0, 256.0, 50.0, C_YELLOW)
+    # Minimalist shopping-basket icon
+    tc.fill_rect(22.0, 22.0, 50.0, 38.0, C_WHITE)
+    tc.line(26.0, 22.0, 31.0, 13.0, 3.0, C_WHITE)
+    tc.line(46.0, 22.0, 41.0, 13.0, 3.0, C_WHITE)
+    tc.fill_rect(27.0, 26.0, 45.0, 34.0, (16, 72, 164))
+    for bx in (68.0, 102.0, 136.0, 170.0, 204.0):
+        tc.fill_rect(bx, 18.0, bx + 22.0, 36.0, C_WHITE)
+    return tc
+
+
+def _draw_drugstore_coral() -> _TileCanvas:
+    tc = _TileCanvas(256, 64, (240, 92, 54))
+    tc.fill_rect(0.0, 0.0, 256.0, 10.0, C_WHITE)
+    tc.fill_rect(0.0, 54.0, 256.0, 64.0, C_WHITE)
+    # Clean diamond sparkle motif
+    tc.fill_tri(34.0, 14.0, 20.0, 32.0, 48.0, 32.0, C_WHITE)
+    tc.fill_tri(34.0, 50.0, 20.0, 32.0, 48.0, 32.0, C_WHITE)
+    tc.fill_circle(34.0, 32.0, 5.0, (240, 92, 54))
+    for bx in (68.0, 100.0, 132.0, 164.0, 196.0):
+        tc.fill_rect(bx, 22.0, bx + 20.0, 42.0, C_WHITE)
+    return tc
+
+
+def _draw_cafe_green() -> _TileCanvas:
+    tc = _TileCanvas(256, 64, (14, 86, 48))
+    tc.fill_rect(0.0, 6.0, 256.0, 9.0, (214, 182, 112))
+    tc.fill_rect(0.0, 55.0, 256.0, 58.0, (214, 182, 112))
+    # Centered cream circular coffee-cup medallion
+    tc.fill_circle(42.0, 32.0, 18.0, C_WHITE)
+    tc.fill_rect(33.0, 26.0, 51.0, 40.0, (14, 86, 48))
+    tc.fill_rect(31.0, 41.0, 53.0, 44.0, (14, 86, 48))
+    tc.stroke_circle(51.5, 33.0, 3.8, 2.2, (14, 86, 48))
+    for bx in (78.0, 106.0, 134.0, 162.0, 190.0, 218.0):
+        tc.fill_rect(bx, 24.0, bx + 16.0, 40.0, C_WHITE)
+    return tc
+
+
+def _draw_cafe_amber() -> _TileCanvas:
+    tc = _TileCanvas(256, 64, (54, 34, 24))
+    tc.fill_rect(0.0, 0.0, 256.0, 14.0, (226, 114, 28))
+    tc.fill_rect(0.0, 54.0, 256.0, 64.0, (226, 114, 28))
+    # Minimalist warm cream bean/cup icon
+    tc.fill_circle(36.0, 34.0, 13.0, (242, 186, 98))
+    tc.line(31.0, 24.0, 41.0, 44.0, 2.6, (54, 34, 24))
+    for bx in (64.0, 94.0, 124.0, 154.0, 184.0, 214.0):
+        tc.fill_rect(bx, 26.0, bx + 18.0, 42.0, C_WHITE)
+    return tc
+
+
+def _draw_tea_shop() -> _TileCanvas:
+    tc = _TileCanvas(256, 64, (244, 200, 24))
+    tc.fill_rect(0.0, 0.0, 256.0, 10.0, C_NAVY)
+    tc.fill_rect(0.0, 54.0, 256.0, 64.0, C_NAVY)
+    # Stylized boba cup & straw silhouette
+    tc.line(38.0, 12.0, 35.0, 26.0, 3.2, C_NAVY)
+    tc.fill_rect(25.0, 24.0, 47.0, 46.0, C_NAVY)
+    tc.fill_rect(22.0, 21.0, 50.0, 25.0, C_NAVY)
+    for px in (30.0, 36.0, 42.0):
+        tc.fill_circle(px, 41.0, 2.2, (244, 200, 24))
+    for bx in (68.0, 100.0, 132.0, 164.0, 196.0):
+        tc.fill_rect(bx, 22.0, bx + 20.0, 42.0, C_NAVY)
+    return tc
+
+
+def _draw_fastfood() -> _TileCanvas:
+    tc = _TileCanvas(256, 64, (206, 28, 26))
+    tc.fill_rect(0.0, 48.0, 256.0, 64.0, (248, 198, 20))
+    # Stylized bun/burger geometric icon
+    tc.fill_circle(36.0, 27.0, 12.0, (248, 198, 20))
+    tc.fill_rect(22.0, 28.0, 50.0, 34.0, (206, 28, 26))
+    tc.fill_rect(22.0, 30.0, 50.0, 35.0, C_WHITE)
+    tc.fill_rect(22.0, 37.0, 50.0, 42.0, (248, 198, 20))
+    for bx in (68.0, 100.0, 132.0, 164.0, 196.0):
+        tc.fill_rect(bx, 18.0, bx + 20.0, 38.0, (248, 198, 20))
+    return tc
+
+
+def _draw_eatery_chain() -> _TileCanvas:
+    tc = _TileCanvas(256, 64, (196, 54, 34))
+    tc.fill_rect(6.0, 8.0, 250.0, 56.0, (246, 236, 214))
+    tc.fill_rect(6.0, 8.0, 250.0, 14.0, (196, 54, 34))
+    # Stylized bowl motif
+    tc.fill_circle(38.0, 33.0, 13.0, (196, 54, 34))
+    tc.fill_rect(22.0, 18.0, 54.0, 32.0, (246, 236, 214))
+    tc.fill_rect(24.0, 31.0, 52.0, 35.0, (196, 54, 34))
+    for bx in (70.0, 104.0, 138.0, 172.0, 206.0):
+        tc.fill_rect(bx, 23.0, bx + 20.0, 44.0, (46, 36, 32))
+    return tc
+
+
+def _draw_telecom_3c() -> _TileCanvas:
+    tc = _TileCanvas(256, 64, (24, 102, 206))
+    # Signal arc motif clipped cleanly above the bottom orange bar
+    tc.fill_circle(34.0, 38.0, 4.0, C_WHITE)
+    tc.stroke_circle(34.0, 38.0, 10.5, 2.8, C_WHITE)
+    tc.stroke_circle(34.0, 38.0, 17.5, 2.8, C_WHITE)
+    tc.fill_rect(12.0, 40.0, 56.0, 64.0, (24, 102, 206))
+    tc.fill_rect(0.0, 48.0, 256.0, 64.0, (244, 142, 18))
+    for bx in (70.0, 102.0, 134.0, 166.0, 198.0):
+        tc.fill_rect(bx, 18.0, bx + 20.0, 38.0, C_WHITE)
+    return tc
+
+
+def _draw_fuel_canopy_fascia() -> _TileCanvas:
+    tc = _TileCanvas(256, 64, C_WHITE)
+    tc.fill_rect(0.0, 0.0, 256.0, 22.0, (14, 72, 172))
+    tc.fill_rect(0.0, 22.0, 256.0, 30.0, (206, 26, 28))
+    tc.fill_rect(0.0, 50.0, 256.0, 64.0, (14, 72, 172))
+    # Subtle white geometric droplet emblem on center-left
+    tc.fill_circle(40.0, 38.0, 8.0, (14, 72, 172))
+    tc.fill_tri(40.0, 24.0, 32.5, 36.0, 47.5, 36.0, (14, 72, 172))
+    return tc
+
+
 def generate_prop_atlas(out_dir: pathlib.Path) -> pathlib.Path:
-    """Render and write assets/props/prop_atlas.png (1024x512 RGB PNG)."""
+    """Render and write assets/props/prop_atlas.png (1024x768 RGB PNG)."""
     builders = {
         "sign_stop_tw": _draw_sign_stop,
         "sign_yield_tw": _draw_sign_yield,
@@ -809,6 +973,17 @@ def generate_prop_atlas(out_dir: pathlib.Path) -> pathlib.Path:
         "storefront_convenience_fascia": _draw_storefront_convenience_fascia,
         "storefront_pharmacy_fascia": _draw_storefront_pharmacy_fascia,
         "storefront_horiz_fascia": _draw_storefront_horiz_fascia,
+        "storefront_cvs_bluegreen": _draw_cvs_bluegreen,
+        "storefront_cvs_redwhite": _draw_cvs_redwhite,
+        "storefront_supermarket": _draw_supermarket,
+        "storefront_drugstore_coral": _draw_drugstore_coral,
+        "storefront_cafe_green": _draw_cafe_green,
+        "storefront_cafe_amber": _draw_cafe_amber,
+        "storefront_tea_shop": _draw_tea_shop,
+        "storefront_fastfood": _draw_fastfood,
+        "storefront_eatery_chain": _draw_eatery_chain,
+        "storefront_telecom_3c": _draw_telecom_3c,
+        "fuel_canopy_fascia": _draw_fuel_canopy_fascia,
     }
     atlas = bytearray(ATLAS_W * ATLAS_H * 3)
     for name, (col, row, cw, ch) in PROP_TILES.items():
@@ -818,6 +993,14 @@ def generate_prop_atlas(out_dir: pathlib.Path) -> pathlib.Path:
         tw = cw * CELL
         th = ch * CELL
         assert tc.w == tw and tc.h == th, f"Tile {name} size mismatch: {tc.w}x{tc.h} vs {tw}x{th}"
+        for ty in range(th):
+            src_off = ty * tw * 3
+            dst_off = ((y0 + ty) * ATLAS_W + x0) * 3
+            atlas[dst_off : dst_off + tw * 3] = tc.buf[src_off : src_off + tw * 3]
+
+    for name, (x0, y0, tw, th) in PROP_RECT_TILES.items():
+        tc = builders[name]()
+        assert tc.w == tw and tc.h == th, f"Rect tile {name} size mismatch: {tc.w}x{tc.h} vs {tw}x{th}"
         for ty in range(th):
             src_off = ty * tw * 3
             dst_off = ((y0 + ty) * ATLAS_W + x0) * 3

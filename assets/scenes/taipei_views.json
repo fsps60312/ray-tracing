@@ -19,12 +19,12 @@
     "official": {
       "spp": 128,
       "bounces": 8,
-      "out_dir": "docs/renders"
+      "out_dir": "render/current-images"
     },
     "final": {
       "spp": 512,
       "bounces": 8,
-      "out_dir": "docs/renders"
+      "out_dir": "render/current-images"
     }
   },
   "lighting_presets": {

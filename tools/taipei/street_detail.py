@@ -200,6 +200,7 @@ def build_street_detail_obj(
     cycleways: list[RoadWay] | None = None,
     skybridge_terminals: list[tuple[float, float, float, float, bool]] | None = None,
     underpass_portals: list[UnderpassPortal] | None = None,
+    brands: list | None = None,
 ) -> tuple[int, int, dict[str, str]]:
     """Populate EVERY upgraded intersection and arterial road city-wide using TLAS/BLAS `instance`s.
 
@@ -1639,6 +1640,174 @@ def build_street_detail_obj(
                     best_arch = aname
             return best_arch
 
+        # 2d. Real OSM chained-brand ground-truth placement (before procedural Pass 2e zoning)
+        brand_building_edges: set[tuple[int, int]] = set()
+        if brands:
+            brand_b_cell = 0.45
+            brand_bld_grid: dict[tuple[int, int], list[int]] = {}
+            for bi, bb in enumerate(all_buildings):
+                if bi in civic_building_ids or bb.height_m < 4.5 or len(bb.poly_xz) < 3:
+                    continue
+                bx_g, bz_g = bb.center_xz
+                brand_bld_grid.setdefault((int(math.floor(bx_g / brand_b_cell)), int(math.floor(bz_g / brand_b_cell))), []).append(bi)
+
+            brand_prop_counts: dict[str, int] = {}
+            brand_placed = 0
+            brand_skipped_fuel = 0
+            max_brands = 2600 if profile == "showcase" else 99999
+
+            def _nearest_road_rot(px: float, pz: float) -> tuple[float, float]:
+                segs = corridor_grid.get((int(math.floor(px / corr_cell)), int(math.floor(pz / corr_cell))))
+                best_d2 = float("inf")
+                best_dir = (1.0, 0.0)
+                if segs:
+                    for ax, az, sdx, sdz, inv_l2, _hw_r in segs:
+                        t = ((px - ax) * sdx + (pz - az) * sdz) * inv_l2
+                        if t < 0.0:
+                            t = 0.0
+                        elif t > 1.0:
+                            t = 1.0
+                        cx_r, cz_r = ax + t * sdx, az + t * sdz
+                        d2 = (px - cx_r) ** 2 + (pz - cz_r) ** 2
+                        if d2 < best_d2:
+                            best_d2 = d2
+                            llen = math.hypot(sdx, sdz)
+                            if llen > 1e-6:
+                                best_dir = (sdx / llen, sdz / llen)
+                return best_dir
+
+            for bp in brands:
+                if brand_placed >= max_brands:
+                    break
+                px, pz = bp.pos_xz
+                if bp.is_fuel:
+                    # Fuel stations often map OSM node under roof canopy; find clear forecourt spot
+                    chosen = None
+                    for rad in (0.0, 0.06, 0.11, 0.16):
+                        n_ang = 1 if rad == 0.0 else 8
+                        for ai in range(n_ang):
+                            ang = (ai / n_ang) * 2.0 * math.pi
+                            fx = px + rad * math.cos(ang)
+                            fz = pz + rad * math.sin(ang)
+                            if cam_blocked(fx, fz, 0.055):
+                                continue
+                            if in_any_carriageway(fx, fz, 0.032):
+                                continue
+                            if not hits_solid(fx, fz, 0.040):
+                                chosen = (fx, fz)
+                                break
+                        if chosen is not None:
+                            break
+                    if chosen is None:
+                        brand_skipped_fuel += 1
+                        continue
+                    fx, fz = chosen
+                    rdx, rdz = _nearest_road_rot(fx, fz)
+                    f_rot = _rot_neg_z(-rdz, rdx)
+                    fy = mesh_y(fx, fz)
+                    place("fuel_canopy_tw.obj", fx, fy, fz, rot_y=f_rot)
+                    add_solid(fx, fz, 0.055)
+                    brand_prop_counts[bp.prop] = brand_prop_counts.get(bp.prop, 0) + 1
+                    brand_placed += 1
+                    continue
+
+                gx, gz = int(math.floor(px / brand_b_cell)), int(math.floor(pz / brand_b_cell))
+                best_cand = None
+                best_score = float("inf")
+                for dx in (-1, 0, 1):
+                    for dz in (-1, 0, 1):
+                        for bi in brand_bld_grid.get((gx + dx, gz + dz), ()):
+                            bb = all_buildings[bi]
+                            if bb.height_m > 85.0:
+                                continue
+                            bcx, bcz = bb.center_xz
+                            poly = bb.poly_xz
+                            n_p = len(poly)
+                            segs = corridor_grid.get((int(math.floor(bcx / corr_cell)), int(math.floor(bcz / corr_cell))))
+                            for ei in range(n_p):
+                                if (bi, ei) in brand_building_edges:
+                                    continue
+                                p0x, p0z = poly[ei]
+                                p1x, p1z = poly[(ei + 1) % n_p]
+                                ex, ez = p1x - p0x, p1z - p0z
+                                elen = math.hypot(ex, ez)
+                                if elen < 0.030 or elen > 0.85:
+                                    continue
+                                fx_e, fz_e = ex / elen, ez / elen
+                                nx_e, nz_e = fz_e, -fx_e
+                                emx, emz = 0.5 * (p0x + p1x), 0.5 * (p0z + p1z)
+                                if (emx - bcx) * nx_e + (emz - bcz) * nz_e < 0.0:
+                                    nx_e, nz_e = -nx_e, -nz_e
+                                d = math.hypot(emx - px, emz - pz)
+                                if d > 0.42:
+                                    continue
+                                # Prefer road-facing edges when available
+                                road_bonus = 1.0
+                                if segs:
+                                    for ax, az, sdx, sdz, inv_l2, hw_r in segs:
+                                        t = ((emx - ax) * sdx + (emz - az) * sdz) * inv_l2
+                                        if t < 0.0:
+                                            t = 0.0
+                                        elif t > 1.0:
+                                            t = 1.0
+                                        rx_q = (ax + t * sdx) - emx
+                                        rz_q = (az + t * sdz) - emz
+                                        d2 = rx_q * rx_q + rz_q * rz_q
+                                        lim = hw_r + 0.22
+                                        if d2 < lim * lim and d2 > 1e-8:
+                                            dot = (rx_q * nx_e + rz_q * nz_e) / math.sqrt(d2)
+                                            if dot > 0.30:
+                                                road_bonus = 0.55
+                                                break
+                                sc = d * road_bonus
+                                if sc < best_score:
+                                    best_score = sc
+                                    best_cand = (bi, ei, emx, emz, fx_e, fz_e, nx_e, nz_e, elen, bb)
+                if best_cand is None:
+                    continue
+                bi, ei, emx, emz, fx_e, fz_e, nx_e, nz_e, elen, b = best_cand
+                ax_q, az_q = emx + nx_e * 0.016, emz + nz_e * 0.016
+                if cam_blocked(ax_q, az_q, 0.042):
+                    continue
+                f_rot = _rot_neg_z(nx_e, nz_e)
+                by0 = mesh_y(emx, emz) + 0.002
+                can_arcade = (
+                    elen >= 0.085
+                    and not in_any_carriageway(ax_q, az_q, 0.018)
+                    and not inside_building(ax_q, az_q)
+                    and not hits_solid(ax_q, az_q, 0.036)
+                    and not hits_solid(ax_q + fx_e * 0.030, az_q + fz_e * 0.030, 0.020)
+                    and not hits_solid(ax_q - fx_e * 0.030, az_q - fz_e * 0.030, 0.020)
+                )
+                sf_off = 0.0370 if can_arcade else 0.0045
+                if can_arcade:
+                    place("shopfront_arcade_unit.obj", ax_q, by0, az_q, rot_y=f_rot)
+                    add_solid(ax_q, az_q, 0.042)
+                place(bp.prop, emx + nx_e * sf_off, by0, emz + nz_e * sf_off, rot_y=f_rot)
+                raw_sy = min(b.height_m * 0.0055, 0.068 + 0.010 * (_hash_u32(bi, ei, 31) % 3))
+                sy = by0 + max(0.058, min(raw_sy, max(0.058, b.height_m * 0.01 - 0.018)))
+                sx_v, sz_v = emx + nx_e * (0.014 if can_arcade else 0.008), emz + nz_e * (0.014 if can_arcade else 0.008)
+                alb = bp.sign_rgb
+                place("vertical_sign_frame.obj", sx_v, sy, sz_v, rot_y=f_rot)
+                place("vertical_sign_unit.obj", sx_v, sy, sz_v, rot_y=f_rot,
+                      extra=f"mat emissive albedo {alb[0]:.2f} {alb[1]:.2f} {alb[2]:.2f} emission {bp.emission:.2f}")
+                if bp.brand_id == "chunghwa_post":
+                    ppx_p = emx + nx_e * 0.052 + fx_e * 0.024
+                    ppz_p = emz + nz_e * 0.052 + fz_e * 0.024
+                    if (not inside_building(ppx_p, ppz_p) and not in_any_carriageway(ppx_p, ppz_p, 0.008)
+                            and not hits_solid(ppx_p, ppz_p, 0.012)):
+                        place("postbox_taipei.obj", ppx_p, mesh_y(ppx_p, ppz_p), ppz_p, rot_y=f_rot)
+                        add_solid(ppx_p, ppz_p, 0.012)
+                brand_building_edges.add((bi, ei))
+                claim_spot(ax_q, az_q, 0.085)
+                if bp.zoning_archetype in arch_counts:
+                    arch_counts[bp.zoning_archetype] += 1
+                    total_arch_placed += 1
+                    _add_pt(arch_grid[bp.zoning_archetype], 0.50, emx, emz)
+                brand_prop_counts[bp.prop] = brand_prop_counts.get(bp.prop, 0) + 1
+                brand_placed += 1
+            print(f"[street_detail] brands: osm_total={len(brands)}, placed={brand_placed}, fuel_skipped={brand_skipped_fuel}, props={dict(sorted(brand_prop_counts.items()))}")
+
         max_corridor_facades = 2600 if profile == "showcase" else 18000
         # Pre-filter buildings before sorting (skips civic buildings, tiny sheds & ultra-tall towers)
         b_order = [
@@ -1671,6 +1840,8 @@ def build_street_detail_obj(
             for ei in range(n_p):
                 if placed_here >= max_edges or corridor_facades >= max_corridor_facades:
                     break
+                if (bi, ei) in brand_building_edges:
+                    continue
                 p0x, p0z = poly[ei]
                 p1x, p1z = poly[(ei + 1) % n_p]
                 ex, ez = p1x - p0x, p1z - p0z
@@ -1764,7 +1935,7 @@ def build_street_detail_obj(
                                 place("potted_plants_tw.obj", ppx_p, by0, ppz_p, rot_y=f_rot)
                                 add_solid(ppx_p, ppz_p, 0.008)
                     raw_sy = min(b.height_m * 0.0055, 0.068 + 0.010 * (bh % 3))
-                    sy = by0 + max(0.044, min(raw_sy, max(0.044, b.height_m * 0.01 - 0.018)))
+                    sy = by0 + max(0.058, min(raw_sy, max(0.058, b.height_m * 0.01 - 0.018)))
                     sx_v, sz_v = emx + nx_e * (0.014 if can_arcade else 0.008), emz + nz_e * (0.014 if can_arcade else 0.008)
                     place("vertical_sign_frame.obj", sx_v, sy, sz_v, rot_y=f_rot)
                     place("vertical_sign_unit.obj", sx_v, sy, sz_v, rot_y=f_rot,

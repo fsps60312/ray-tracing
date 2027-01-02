@@ -16,47 +16,47 @@ A zero-external-dependency **C++23** GPU/CPU path tracer supporting open/portabl
 
 | Ren'ai Grand Blvd (`taipei_renai_roundabout`) | Zhongxiao E Rd (`taipei_zhongxiao_east`) | Minsheng / Fujin St (`taipei_minsheng_fujin`) |
 | :---: | :---: | :---: |
-| ![Taipei Renai Roundabout](docs/renders/taipei_renai_roundabout.png) | ![Taipei Zhongxiao East](docs/renders/taipei_zhongxiao_east.png) | ![Taipei Minsheng Fujin](docs/renders/taipei_minsheng_fujin.png) |
+| ![Taipei Renai Roundabout](render/current-images/taipei_renai_roundabout.png) | ![Taipei Zhongxiao East](render/current-images/taipei_zhongxiao_east.png) | ![Taipei Minsheng Fujin](render/current-images/taipei_minsheng_fujin.png) |
 
 | Civic Blvd Viaduct (`taipei_civic_blvd`) | Sun Yat-sen Memorial (`taipei_sys_memorial`) | Taipei Dome (`taipei_dome`) |
 | :---: | :---: | :---: |
-| ![Taipei Civic Blvd](docs/renders/taipei_civic_blvd.png) | ![Taipei Sun Yat-sen Memorial Hall](docs/renders/taipei_sys_memorial.png) | ![Taipei Dome](docs/renders/taipei_dome.png) |
+| ![Taipei Civic Blvd](render/current-images/taipei_civic_blvd.png) | ![Taipei Sun Yat-sen Memorial Hall](render/current-images/taipei_sys_memorial.png) | ![Taipei Dome](render/current-images/taipei_dome.png) |
 
 | Bihu Park Lake (`taipei_bihu_park`) | Bangka Longshan Temple (`taipei_longshan_temple`) | Jiantan MRT & TPAC (`taipei_jiantan_shilin`) |
 | :---: | :---: | :---: |
-| ![Taipei Bihu Park](docs/renders/taipei_bihu_park.png) | ![Taipei Longshan Temple](docs/renders/taipei_longshan_temple.png) | ![Taipei Jiantan Shilin](docs/renders/taipei_jiantan_shilin.png) |
+| ![Taipei Bihu Park](render/current-images/taipei_bihu_park.png) | ![Taipei Longshan Temple](render/current-images/taipei_longshan_temple.png) | ![Taipei Jiantan Shilin](render/current-images/taipei_jiantan_shilin.png) |
 
 | Songshan Runway 10/28 (`taipei_airplane_alley`) | Guting Riverside (`taipei_guting_xindian`) | Dazhi Jingye 3rd Rd (`taipei_miramar_dazhi`) |
 | :---: | :---: | :---: |
-| ![Taipei Airplane Alley](docs/renders/taipei_airplane_alley.png) | ![Taipei Guting Xindian](docs/renders/taipei_guting_xindian.png) | ![Taipei Miramar Dazhi](docs/renders/taipei_miramar_dazhi.png) |
+| ![Taipei Airplane Alley](render/current-images/taipei_airplane_alley.png) | ![Taipei Guting Xindian](render/current-images/taipei_guting_xindian.png) | ![Taipei Miramar Dazhi](render/current-images/taipei_miramar_dazhi.png) |
 
 | Daan Forest Park (`taipei_daan_park`) | Dahu Park Lake (`taipei_dahu_park`) | Ximending Exit 6 (`taipei_ximending`) |
 | :---: | :---: | :---: |
-| ![Taipei Daan Forest Park](docs/renders/taipei_daan_park.png) | ![Taipei Dahu Park Lake](docs/renders/taipei_dahu_park.png) | ![Taipei Ximending Plaza](docs/renders/taipei_ximending.png) |
+| ![Taipei Daan Forest Park](render/current-images/taipei_daan_park.png) | ![Taipei Dahu Park Lake](render/current-images/taipei_dahu_park.png) | ![Taipei Ximending Plaza](render/current-images/taipei_ximending.png) |
 
 | Dihua Street Sec 1 (`taipei_dihua_street`) | Liberty Square & CKS Hall (`taipei_cks_memorial`) | Beimen & Shin Kong Tower (`taipei_beimen`) |
 | :---: | :---: | :---: |
-| ![Taipei Dihua Street](docs/renders/taipei_dihua_street.png) | ![Taipei CKS Memorial](docs/renders/taipei_cks_memorial.png) | ![Taipei Beimen North Gate](docs/renders/taipei_beimen.png) |
+| ![Taipei Dihua Street](render/current-images/taipei_dihua_street.png) | ![Taipei CKS Memorial](render/current-images/taipei_cks_memorial.png) | ![Taipei Beimen North Gate](render/current-images/taipei_beimen.png) |
 
 | Songren Rd Lane 253 (`taipei_101_lane`) | Dadaocheng Wharf Sunset (`taipei_dadaocheng_sunset`) | Taipei City (`taipei_city` — 12 Districts) |
 | :---: | :---: | :---: |
-| ![Taipei 101 Lane 253](docs/renders/taipei_101_lane.png) | ![Taipei Dadaocheng Sunset](docs/renders/taipei_dadaocheng_sunset.png) | ![Taipei City](docs/renders/taipei_city.png) |
+| ![Taipei 101 Lane 253](render/current-images/taipei_101_lane.png) | ![Taipei Dadaocheng Sunset](render/current-images/taipei_dadaocheng_sunset.png) | ![Taipei City](render/current-images/taipei_city.png) |
 
 | Xiangshan Dusk (`taipei_xiangshan_twilight`) | Xinyi & Keelung (`taipei_street_view`) | Xinyi Blvd Twilight (`taipei_street_twilight`) |
 | :---: | :---: | :---: |
-| ![Taipei Xiangshan Dusk](docs/renders/taipei_xiangshan_twilight.png) | ![Taipei Street View](docs/renders/taipei_street_view.png) | ![Taipei Boulevard Twilight](docs/renders/taipei_street_twilight.png) |
+| ![Taipei Xiangshan Dusk](render/current-images/taipei_xiangshan_twilight.png) | ![Taipei Street View](render/current-images/taipei_street_view.png) | ![Taipei Boulevard Twilight](render/current-images/taipei_street_twilight.png) |
 
 | Taipei Main Station (`taipei_main_station_street`) | Nanjing E & Songjiang (`taipei_zhongshan_street`) | Dazhi Bridge → Grand Hotel (`taipei_dazhi_bridge`) |
 | :---: | :---: | :---: |
-| ![Taipei Main Station Street](docs/renders/taipei_main_station_street.png) | ![Taipei Zhongshan Street](docs/renders/taipei_zhongshan_street.png) | ![Taipei Dazhi Bridge](docs/renders/taipei_dazhi_bridge.png) |
+| ![Taipei Main Station Street](render/current-images/taipei_main_station_street.png) | ![Taipei Zhongshan Street](render/current-images/taipei_zhongshan_street.png) | ![Taipei Dazhi Bridge](render/current-images/taipei_dazhi_bridge.png) |
 
 | Wenhu Line MRT Viaduct (`taipei_mrt_viaduct`) | Nanjing Fuxing MRT Station (`taipei_mrt_station`) | Crystal Shrine (`crystal_shrine` — OBJ/MTL/PNG/BVH) |
 | :---: | :---: | :---: |
-| ![Taipei MRT Viaduct](docs/renders/taipei_mrt_viaduct.png) | ![Taipei MRT Station](docs/renders/taipei_mrt_station.png) | ![Crystal Shrine](docs/renders/crystal_shrine.png) |
+| ![Taipei MRT Viaduct](render/current-images/taipei_mrt_viaduct.png) | ![Taipei MRT Station](render/current-images/taipei_mrt_station.png) | ![Crystal Shrine](render/current-images/crystal_shrine.png) |
 
 | Studio Spheres (`showcase`) |
 | :---: |
-| ![Studio Spheres](docs/renders/showcase.png) |
+| ![Studio Spheres](render/current-images/showcase.png) |
 
 See [docs/GALLERY.md](docs/GALLERY.md) for render specs, [docs/DATA_LICENSES.md](docs/DATA_LICENSES.md) for open-data attributions (ODbL v1.0 / OGDL v1.0), and [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) for architecture & memory layout details.
 
@@ -70,7 +70,7 @@ See [docs/GALLERY.md](docs/GALLERY.md) for render specs, [docs/DATA_LICENSES.md]
 | `make linux` | Build native Linux X11/GLX `build/raytracer` |
 | `make test` | Run CPU tracer unit & `constexpr` layout tests |
 | `make test-san` | Run CPU tracer tests under ASan + UBSan |
-| `make render-examples` | Headlessly render all registered scenes (GPU-accelerated 512 SPP) to `docs/renders/*.png` |
+| `make render-examples` | Headlessly render all registered scenes (GPU-accelerated 512 SPP) to `render/current-images/*.png` |
 | `make render-video` | Record a JSON camera script (`VIDEO_SCRIPT`, `VIDEO_OUT`) to H.264 `yuv420p` `.mp4` via persistent GPU `render_cli --script` + `ffmpeg` |
 | `make taipei-fetch` / `make taipei-showcase` / `make taipei-full` | Fetch open-data Taipei OSM & Mapzen/SRTM DEM in parallel (`data/taipei/`, gitignored, incl. river/park multipolygons, cycleways & New Taipei rim) and build showcase (`assets/taipei/taipei_city.rtb`, **577,968** tris, **19.24 MB** RTB1) or full parametric blueprint (`build/taipei/taipei_city.rtp`, **125,952** deduplicated/sliver-filtered bldgs, **1,584** parks, **2,380** cycleways, **326,889** instances, **14.76 MB** RTP1) reusing **56** `assets/props/` units (**12,610** unique tris) |
 | `make preview-taipei-views` / `make render-taipei-views` | Replay JSON-configured Taipei views (`assets/scenes/taipei_views.json`, **29 views**, defaults to `build/taipei/taipei_city.rtp`) at 64 SPP (`preview`), 128 SPP fast-iteration (`official`), or 512 SPP (`final`) |

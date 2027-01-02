@@ -21,7 +21,7 @@ description: >-
    ```bash
    make render-examples
    ```
-   Inspect updated PNGs in `docs/renders/` and append the release block to `docs/GALLERY.md` and `README.md`.
+   Inspect updated PNGs in `render/current-images/` and append the release block to `docs/GALLERY.md` and `README.md`.
 5. **Run full verification gate:**
    ```bash
    make check

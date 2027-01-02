@@ -7,6 +7,26 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.39.0] - 2027-01-02
+
+### Added
+- **Taipei chained-brand OSM survey & spatial analysis (`tools/taipei/fetch_open_data.py --brands-only`, `tools/taipei/brands.py`, `assets/taipei/brand_locations.json`, `docs/TAIPEI_CHAIN_BRANDS.md`):**
+  - Fetched real OpenStreetMap Taipei chained-brand POIs (`data/taipei/osm/taipei_brands.json`, `17,541` raw elements, ODbL v1.0) and exported **`5,584`** deduplicated branches (`18 m` dedup) across 42 canonical chain groups in 11 categories (`891 KB`).
+  - Documented 12-district counts, median nearest-neighbor distances (banks `67.2 m`), competitor co-location (`50.2%` FamilyMart within `100 m` of 7-ELEVEN, `37.8%` Watsons within `150 m` of COSMED), and MRT `<= 300 m` affinity.
+- **11 zero-trademark chain-brand storefront & fuel props (`tools/taipei/prop_textures.py`, `tools/taipei/prop_library.py` — now 97 units, `16,500` unique tris):**
+  - Expanded `assets/props/prop_atlas.png` (`1024×512 → 1024×768`) with 11 wide `256×64` zero-trademark fascia tiles (`PROP_RECT_TILES`, matching ~4.7:1 Taipei fascias without stretching).
+  - Added `storefront_cvs_bluegreen.obj`, `storefront_cvs_redwhite.obj`, `storefront_supermarket.obj`, `storefront_drugstore_coral.obj`, `storefront_cafe_green.obj`, `storefront_cafe_amber.obj`, `storefront_tea_shop.obj`, `storefront_fastfood.obj`, `storefront_eatery_chain.obj`, `storefront_telecom_3c.obj`, and `fuel_canopy_tw.obj` (twin pump islands + canopy lights).
+- **Ground-truth OSM brand placement Pass `2d` (`tools/taipei/street_detail.py`, `tools/taipei/build_city.py`):** Runs before procedural zoning Pass `2e`, snaps storefronts to road-facing building edges, searches `0–16 m` forecourt rings for fuel canopies, adds curbside `postbox_taipei.obj` at `中華郵政`, and syncs quotas (`showcase`: `2,600` placed, `13` fuel canopies, `19.74 MB`; `full`: **`5,219`** placed / `93.5%`, **`80`** fuel canopies, `fuel_skipped=0`, `15.15 MB`, `352,176` prop_inst, atlas `2048×2829`).
+- **Expanded verification catalog (`78 → 89` views, `docs/GALLERY.md`):** Added Section `I.` with 11 visually verified `verify_brand_*.png` GPU renders covering all 11 new brand props.
+
+### Changed
+- **Reorganized `render/` asset directories & updated all referrers:** Moved `docs/renders/` → `render/current-images/` (`109` active PNGs + `README.md`), `web/videos/` → `render/current-videos/` (`5` MP4s + `5` JPG posters + `README.md`), and renamed `render/deprecated/` → `render/deprecated-images/` (reserving `render/deprecated-videos/` for future videos). Updated `Makefile`, `tools/render_cli.cpp`, `tests/test_cpu_tracer.cpp`, `tools/dev_dashboard.py`, `tools/taipei/find_verify_views.py`, `assets/scenes/taipei_views.json`, `web/videos.html`, `README.md`, `docs/GALLERY.md`, `docs/ARCHITECTURE.md`, `docs/README.md`, `web/README.md`, `AGENTS.md`, `render/**/README.md`, and `.agents/skills/*/SKILL.md`.
+
+### Fixed
+- **Pass `2d` `bld_grid` / `b_cell` closure shadowing & low-rise vertical-sign clearance (`tools/taipei/street_detail.py`):** Renamed Pass `2d` spatial index to `brand_bld_grid` / `brand_b_cell`, raised minimum vertical-sign height (`0.044 → 0.058` in Passes `2d` & `2e`) so `vertical_sign_unit.obj` (`[-0.0133, +0.0133]`) clears horizontal fascias, fixed `storefront_telecom_3c` orange-stripe clipping in `prop_textures.py`, and archived superseded renders under `render/deprecated-images/2027-01-02/`.
+- **Dev dashboard (`tools/dev_dashboard.py`):** Added `ReusableThreadingHTTPServer` (`allow_reuse_address`, `daemon_threads`), silent `BrokenPipeError`/`ConnectionResetError` handling, `.rtp` MIME type and HTTP `Range` (`206 Partial Content`) streaming for `/render/current-videos/*.mp4`, `render_cli.exe` / `full_rtp` status reporting, a **Demo Videos** header link, and updated `taipei-full (126k)` button label.
+- **Live preview (`tools/live_preview.py`, `tools/dev_dashboard.py`, `tools/render_cli.cpp`):** Added `.muted` CSS rule, lossless string cache keys (`encodeURIComponent`), stale-active clearing, latest-PNG fallback in `/api/live-preview`, `ReusableThreadingHTTPServer` in standalone mode, and Windows `MoveFileExW` atomic replace retries (`5×`, `10 ms`) in `write_ppm_rgb_atomic()` / `write_live_meta_atomic()`.
+
 ## [0.38.0] - 2027-01-02
 
 ### Added

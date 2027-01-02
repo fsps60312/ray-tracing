@@ -5,7 +5,7 @@
 #   make test            - Build and run CPU tracer verification test
 #   make test-san        - Build and run CPU tracer test with ASan + UBSan
 #   make render-cli      - Build headless render CLI (auto EGL GPU -> CPU)
-#   make render-examples - Render all ScenePresets headlessly to docs/renders/*.png
+#   make render-examples - Render all ScenePresets headlessly to render/current-images/*.png
 #   make test-wasm       - Run deterministic Wasm ABI/perf/memory verification
 #   make test-web        - Run headless Chrome WebGPU verifier & benchmark
 #   make web             - Bundle and validate web/index.html + web/blogspot-embed.html
@@ -270,8 +270,8 @@ test-web: web
 	node tools/bench_web.mjs
 
 render-examples: build/render_cli
-	./build/render_cli --scene all --backend auto --width 800 --height 450 --spp 512 --bounces 8 --out-dir docs/renders
-	$(PYTHON) tools/ppm_to_png.py --remove-ppm docs/renders
+	./build/render_cli --scene all --backend auto --width 800 --height 450 --spp 512 --bounces 8 --out-dir render/current-images
+	$(PYTHON) tools/ppm_to_png.py --remove-ppm render/current-images
 
 VIDEO_SCRIPT ?= assets/scenes/taipei_tour.json
 VIDEO_OUT ?= build/videos/taipei_tour.mp4

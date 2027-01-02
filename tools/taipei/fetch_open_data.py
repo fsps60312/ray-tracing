@@ -318,6 +318,47 @@ def fetch_new_taipei_rim(force: bool) -> None:
     print(f"[fetch] Saved {out_path.relative_to(_ROOT)} ({count} elements, {out_path.stat().st_size} bytes)", flush=True)
 
 
+def fetch_brands(force: bool) -> None:
+    """Fetch real OSM chained-brand, retail, bank, cafe, fast-food & fuel POIs across Taipei City."""
+    out_path = OSM_DIR / "taipei_brands.json"
+    if out_path.exists() and not force:
+        print(f"[fetch] Cached: {out_path.relative_to(_ROOT)}", flush=True)
+        return
+    s, w, n, e = TAIPEI_CITY_BBOX
+    queries = (
+        (
+            "brand-tagged POIs",
+            f'[out:json][timeout:120];(node["brand"]({s},{w},{n},{e});way["brand"]({s},{w},{n},{e}););out center;',
+            0,
+        ),
+        (
+            "shop & amenity POIs",
+            (
+                f"[out:json][timeout:120];("
+                f'node["shop"~"^(convenience|supermarket|chemist|cosmetics|department_store|mobile_phone|variety_store|electronics|bakery|tea|coffee|optician|books)$"]({s},{w},{n},{e});'
+                f'way["shop"~"^(convenience|supermarket|chemist|cosmetics|department_store|mobile_phone|variety_store|electronics|bakery|tea|coffee|optician|books)$"]({s},{w},{n},{e});'
+                f'node["amenity"~"^(fast_food|cafe|bank|pharmacy|post_office|fuel)$"]({s},{w},{n},{e});'
+                f'way["amenity"~"^(fast_food|cafe|bank|pharmacy|post_office|fuel)$"]({s},{w},{n},{e});'
+                f");out center;"
+            ),
+            1,
+        ),
+    )
+    merged: dict[tuple[str, int], dict] = {}
+    for label, ql, m_off in queries:
+        print(f"[fetch] Downloading Taipei {label}...", flush=True)
+        data = overpass_query(ql, mirror_offset=m_off)
+        elems = data.get("elements", [])
+        for el in elems:
+            key = (str(el.get("type", "")), int(el.get("id", 0)))
+            if key not in merged:
+                merged[key] = el
+        print(f"[fetch]   got {len(elems)} {label} (merged={len(merged)})", flush=True)
+    out = {"version": 0.6, "generator": "ray-tracing/fetch_brands", "elements": list(merged.values())}
+    out_path.write_text(json.dumps(out, separators=(",", ":")), encoding="utf-8")
+    print(f"[fetch] Saved {out_path.relative_to(_ROOT)} ({len(merged)} elements, {out_path.stat().st_size} bytes)", flush=True)
+
+
 def _latlon_to_tile(lat: float, lon: float, z: int) -> tuple[int, int]:
     n = 1 << z
     tx = int((lon + 180.0) / 360.0 * n)
@@ -364,6 +405,7 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument("--transit-only", action="store_true", help="Download MRT stations, entrances, and bus stops/stations only.")
     ap.add_argument("--cycleways-only", action="store_true", help="Download Taipei cycleways and riverside bike paths only.")
     ap.add_argument("--underpasses-only", action="store_true", help="Download Taipei pedestrian underpasses only.")
+    ap.add_argument("--brands-only", action="store_true", help="Download Taipei chained-brand and commercial POIs only.")
     ap.add_argument("--rim-only", action="store_true", help="Download opposite-riverbank New Taipei building rim only.")
     ap.add_argument("--water-parks-only", action="store_true", help="Download river and park multipolygons only.")
     ap.add_argument("--workers", type=int, default=3, help="Concurrent Overpass mirror workers (capped to mirror count).")
@@ -399,6 +441,10 @@ def main(argv: list[str] | None = None) -> int:
         fetch_underpasses(args.force)
         return 0
 
+    if args.brands_only:
+        fetch_brands(args.force)
+        return 0
+
     if args.rim_only:
         fetch_new_taipei_rim(args.force)
         return 0
@@ -414,6 +460,7 @@ def main(argv: list[str] | None = None) -> int:
         fetch_transit_nodes(args.force, workers=args.workers)
         fetch_cycleways(args.force)
         fetch_underpasses(args.force)
+        fetch_brands(args.force)
         fetch_new_taipei_rim(args.force)
         fetch_dem_tiles(args.force)
 
