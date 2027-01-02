@@ -1752,37 +1752,47 @@ void rebuild_scene_from_blueprint(Scene& scene, int tri_budget) {
 #else
         const size_t workers = 1u;
 #endif
-        std::vector<std::vector<GpuTriangle>> buckets(workers);
-        const size_t chunk = (nb + workers - 1u) / workers;
-        auto run_chunk = [&](size_t wi) {
-            const size_t b0 = wi * chunk;
-            const size_t b1 = std::min(nb, b0 + chunk);
-            auto& out = buckets[wi];
-            out.reserve((b1 - b0) * 12u);
-            for (size_t i = b0; i < b1; ++i) {
+        if (workers == 1u) {
+            // Why: Emit directly into scene.triangles when single-threaded (e.g. Wasm) to avoid ~100 MB
+            //      transient buckets[0] double-allocation during street LOD rebuilds.
+            const size_t est = scene.triangles.size() + static_cast<size_t>(std::max(budget, 0)) + 131072u;
+            if (scene.triangles.capacity() < est) {
+                scene.triangles.reserve(est);
+            }
+            for (size_t i = 0u; i < nb; ++i) {
                 if (bld_lods[i] >= 0) {
-                    generate_proc_building(out, bp.buildings[i], bld_lods[i], static_cast<uint32_t>(i + 1u));
+                    generate_proc_building(scene.triangles, bp.buildings[i], bld_lods[i], static_cast<uint32_t>(i + 1u));
                 }
             }
-        };
+        } else {
+            std::vector<std::vector<GpuTriangle>> buckets(workers);
+            const size_t chunk = (nb + workers - 1u) / workers;
+            auto run_chunk = [&](size_t wi) {
+                const size_t b0 = wi * chunk;
+                const size_t b1 = std::min(nb, b0 + chunk);
+                auto& out = buckets[wi];
+                out.reserve((b1 - b0) * 12u);
+                for (size_t i = b0; i < b1; ++i) {
+                    if (bld_lods[i] >= 0) {
+                        generate_proc_building(out, bp.buildings[i], bld_lods[i], static_cast<uint32_t>(i + 1u));
+                    }
+                }
+            };
 #ifndef __wasm__
-        if (workers > 1u) {
             std::vector<std::thread> ths;
             ths.reserve(workers - 1u);
             for (size_t wi = 1u; wi < workers; ++wi) ths.emplace_back(run_chunk, wi);
             run_chunk(0u);
             for (auto& th : ths) th.join();
-        } else {
-            run_chunk(0u);
-        }
 #else
-        run_chunk(0u);
+            run_chunk(0u);
 #endif
-        size_t add_tris = 0u;
-        for (const auto& bk : buckets) add_tris += bk.size();
-        scene.triangles.reserve(scene.triangles.size() + add_tris);
-        for (const auto& bk : buckets) {
-            scene.triangles.insert(scene.triangles.end(), bk.begin(), bk.end());
+            size_t add_tris = 0u;
+            for (const auto& bk : buckets) add_tris += bk.size();
+            scene.triangles.reserve(scene.triangles.size() + add_tris);
+            for (const auto& bk : buckets) {
+                scene.triangles.insert(scene.triangles.end(), bk.begin(), bk.end());
+            }
         }
     }
 

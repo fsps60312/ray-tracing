@@ -1,10 +1,11 @@
 """Zero-dependency procedural texture atlas generator for Taipei street props & MOTC signs.
 
-Generates a single compact 1024x768 RGB PNG (assets/props/prop_atlas.png) containing
+Generates a single compact 1024x1280 RGB PNG (assets/props/prop_atlas.png) containing
 anti-aliased MOTC road signs (incl. Traditional Chinese 停/讓/注意行人), hazard chevrons,
 cabinet louvers/doors, AC fan grilles, trash/recycling icons, postbox plates, smart bus-stop
 E-paper display, medical cross, fire-bay shutter, drain/tactile patterns, wide overhead
-gantry boards, and 14 zero-trademark chain-archetype storefront & fuel-canopy fascias.
+gantry boards, 14 chain-archetype storefront & fuel-canopy fascias, 5 commercial mall
+crown/vertical/directory tiles, and 3 tall pylon pole sign tiles (retail, corporate, fuel).
 
 Pure Python stdlib + tools/png_util.py.
 """
@@ -23,7 +24,7 @@ from tools.png_util import write_png_rgb
 from tools.build_cjk_font import rasterize_ttf_text_rgb
 
 ATLAS_W = 1024
-ATLAS_H = 1024
+ATLAS_H = 1280
 CELL = 128
 TILE_PAD = 4
 
@@ -86,6 +87,10 @@ PROP_RECT_TILES: dict[str, tuple[int, int, int, int]] = {
     "mall_sign_vertical_led": (512, 768, 128, 256),
     "mall_directory_totem": (640, 768, 192, 256),
     "commercial_directory_board": (832, 768, 192, 256),
+    # Row y=1024..1280: high-rise standalone pylon pole signs (retail/hypermarket, corporate HQ, fuel)
+    "pylon_sign_retail": (0, 1024, 384, 256),
+    "pylon_sign_corporate": (384, 1024, 256, 256),
+    "pylon_sign_fuel": (640, 1024, 192, 256),
 }
 
 
@@ -1099,8 +1104,95 @@ def _draw_commercial_directory_board() -> _TileCanvas:
     return tc
 
 
+def _draw_pylon_sign_retail() -> _TileCanvas:
+    """High-rise supercenter / hypermarket standalone pylon sign (384x256, real TTF CJK+EN)."""
+    tc = _TileCanvas(384, 256, (16, 48, 126))
+    # Crisp white outer rim + deep royal-blue field
+    tc.fill_rect(4.0, 4.0, 380.0, 252.0, C_WHITE)
+    tc.fill_rect(10.0, 10.0, 374.0, 246.0, (18, 56, 148))
+    # Vibrant crimson top ribbon banner
+    tc.fill_rect(10.0, 10.0, 374.0, 108.0, (184, 24, 34))
+    tc.fill_rect(10.0, 108.0, 374.0, 118.0, (246, 200, 56))
+    # Geometric white diamond star accent flanking headline
+    for sx in (36.0, 348.0):
+        tc.fill_tri(sx, 40.0, sx + 14.0, 58.0, sx, 76.0, (255, 224, 112))
+        tc.fill_tri(sx, 40.0, sx - 14.0, 58.0, sx, 76.0, (255, 246, 196))
+    rasterize_ttf_text_rgb(tc.buf, tc.w, tc.h, "大型賣場 · 購物中心", 192.0, 72.0, 34.0, (255, 252, 242), align="center")
+    rasterize_ttf_text_rgb(tc.buf, tc.w, tc.h, "HYPERMARKET & PLAZA", 192.0, 162.0, 25.0, (255, 255, 255), align="center")
+    # Subtle horizontal gold bar + bottom free-parking footer strip
+    tc.fill_rect(36.0, 182.0, 348.0, 186.0, (246, 200, 56))
+    tc.fill_rect(10.0, 194.0, 374.0, 246.0, (12, 34, 92))
+    tc.fill_rect(34.0, 204.0, 68.0, 236.0, (24, 106, 214))
+    rasterize_ttf_text_rgb(tc.buf, tc.w, tc.h, "P", 51.0, 229.0, 24.0, C_WHITE, align="center")
+    rasterize_ttf_text_rgb(tc.buf, tc.w, tc.h, "免費停車 · 24H", 214.0, 230.0, 24.0, (252, 226, 134), align="center")
+    return tc
+
+
+def _draw_pylon_sign_corporate() -> _TileCanvas:
+    """High-rise corporate HQ / science-park standalone pylon sign (256x256, navy + gold)."""
+    tc = _TileCanvas(256, 256, (16, 24, 42))
+    tc.fill_rect(4.0, 4.0, 252.0, 252.0, (212, 178, 98))
+    tc.fill_rect(10.0, 10.0, 246.0, 246.0, (18, 28, 50))
+    # Centered champagne-gold geometric diamond emblem
+    tc.fill_tri(128.0, 22.0, 158.0, 52.0, 128.0, 82.0, (226, 192, 108))
+    tc.fill_tri(128.0, 22.0, 98.0, 52.0, 128.0, 82.0, (180, 144, 68))
+    tc.fill_tri(128.0, 36.0, 144.0, 52.0, 128.0, 68.0, (18, 28, 50))
+    rasterize_ttf_text_rgb(tc.buf, tc.w, tc.h, "企業總部", 128.0, 128.0, 38.0, (250, 232, 176), align="center")
+    rasterize_ttf_text_rgb(tc.buf, tc.w, tc.h, "科技園區", 128.0, 170.0, 30.0, (236, 242, 252), align="center")
+    tc.fill_rect(26.0, 184.0, 230.0, 188.0, (212, 178, 98))
+    rasterize_ttf_text_rgb(tc.buf, tc.w, tc.h, "CORPORATE HQ", 128.0, 212.0, 18.0, (212, 182, 108), align="center")
+    rasterize_ttf_text_rgb(tc.buf, tc.w, tc.h, "PLAZA · PARKING", 128.0, 234.0, 13.0, (180, 200, 228), align="center")
+    return tc
+
+
+def _draw_pylon_sign_fuel() -> _TileCanvas:
+    """Arterial Taipei fuel-station LED price pylon totem (192x256, real TTF CJK+EN)."""
+    tc = _TileCanvas(192, 256, (18, 26, 38))
+    tc.fill_rect(4.0, 4.0, 188.0, 252.0, C_WHITE)
+    tc.fill_rect(8.0, 8.0, 184.0, 248.0, (18, 24, 34))
+    # Header: royal-blue & crimson strip
+    tc.fill_rect(8.0, 8.0, 184.0, 62.0, (16, 72, 166))
+    tc.fill_rect(8.0, 62.0, 184.0, 72.0, (206, 28, 34))
+    rasterize_ttf_text_rgb(tc.buf, tc.w, tc.h, "加油站", 96.0, 42.0, 30.0, C_WHITE, align="center")
+    rasterize_ttf_text_rgb(tc.buf, tc.w, tc.h, "FUEL", 96.0, 58.0, 12.0, (248, 226, 152), align="center")
+    rows = (
+        ("98", "31.8", (246, 86, 86), (255, 220, 72)),
+        ("95", "29.8", (250, 198, 52), (255, 220, 72)),
+        ("92", "28.3", (68, 214, 108), (132, 250, 148)),
+        ("柴油", "27.1", (82, 164, 248), (144, 216, 255)),
+    )
+    for i, (grade, price, tag_col, led_col) in enumerate(rows):
+        ry = 80.0 + i * 33.5
+        tc.fill_rect(14.0, ry, 178.0, ry + 27.5, (10, 12, 16))
+        tc.fill_rect(16.0, ry + 2.0, 76.0, ry + 25.5, tag_col)
+        rasterize_ttf_text_rgb(tc.buf, tc.w, tc.h, grade, 46.0, ry + 20.0, 17.5 if len(grade) == 2 else 14.0, (18, 20, 26), align="center")
+        rasterize_ttf_text_rgb(tc.buf, tc.w, tc.h, price, 168.0, ry + 21.0, 20.0, led_col, align="right")
+    tc.fill_rect(8.0, 216.0, 184.0, 248.0, (16, 72, 166))
+    rasterize_ttf_text_rgb(tc.buf, tc.w, tc.h, "24H 自助加油", 96.0, 239.0, 18.0, (255, 250, 232), align="center")
+    return tc
+
+
+def _validate_atlas_layout() -> None:
+    """Architecture guard: fail immediately if any prop tile overflows or overlaps another tile."""
+    rects: list[tuple[str, int, int, int, int]] = []
+    for name, (col, row, cw, ch) in PROP_TILES.items():
+        rects.append((name, col * CELL, row * CELL, (col + cw) * CELL, (row + ch) * CELL))
+    for name, (x0, y0, tw, th) in PROP_RECT_TILES.items():
+        rects.append((name, x0, y0, x0 + tw, y0 + th))
+    for i, (n0, ax0, ay0, ax1, ay1) in enumerate(rects):
+        if ax0 < 0 or ay0 < 0 or ax1 > ATLAS_W or ay1 > ATLAS_H or ax1 <= ax0 or ay1 <= ay0:
+            raise ValueError(f"Prop atlas tile {n0!r} out of bounds: ({ax0},{ay0})-({ax1},{ay1}) vs {ATLAS_W}x{ATLAS_H}")
+        for n1, bx0, by0, bx1, by1 in rects[i + 1 :]:
+            if ax0 < bx1 and ax1 > bx0 and ay0 < by1 and ay1 > by0:
+                raise ValueError(
+                    f"Prop atlas tile overlap: {n0!r} ({ax0},{ay0})-({ax1},{ay1}) "
+                    f"vs {n1!r} ({bx0},{by0})-({bx1},{by1})"
+                )
+
+
 def generate_prop_atlas(out_dir: pathlib.Path) -> pathlib.Path:
-    """Render and write assets/props/prop_atlas.png (1024x768 RGB PNG)."""
+    """Render and write assets/props/prop_atlas.png (1024x1280 RGB PNG)."""
+    _validate_atlas_layout()
     builders = {
         "sign_stop_tw": _draw_sign_stop,
         "sign_yield_tw": _draw_sign_yield,
@@ -1149,6 +1241,9 @@ def generate_prop_atlas(out_dir: pathlib.Path) -> pathlib.Path:
         "mall_sign_vertical_led": _draw_mall_sign_vertical_led,
         "mall_directory_totem": _draw_mall_directory_totem,
         "commercial_directory_board": _draw_commercial_directory_board,
+        "pylon_sign_retail": _draw_pylon_sign_retail,
+        "pylon_sign_corporate": _draw_pylon_sign_corporate,
+        "pylon_sign_fuel": _draw_pylon_sign_fuel,
     }
     atlas = bytearray(ATLAS_W * ATLAS_H * 3)
     for name, (col, row, cw, ch) in PROP_TILES.items():

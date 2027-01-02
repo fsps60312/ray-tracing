@@ -9,6 +9,7 @@ World scale: 1.0 unit = 100 m => 0.0100 = 1.0 m, 0.0010 = 10 cm, 0.0001 = 1 cm.
 
 from __future__ import annotations
 
+from dataclasses import dataclass
 import math
 import pathlib
 
@@ -2837,6 +2838,98 @@ def _gen_directory_totem(out_dir: pathlib.Path, fname: str, tile: str, hx: float
     return ob.write(out_dir / fname, desc)
 
 
+@dataclass(frozen=True)
+class PylonSignSpec:
+    """Validated parametric descriptor for a standalone high-rise Taipei pylon pole sign (高立柱招牌)."""
+    fname: str
+    tile: str
+    desc: str
+    plinth_h: float
+    plinth_hx: float
+    plinth_mat: str
+    pole_r: float
+    pole_mat: str
+    cab_hx: float
+    cab_y0: float
+    cab_y1: float
+    cab_hz: float
+    cap_h: float
+    trim_mat: str
+
+    def __post_init__(self) -> None:
+        if not (self.plinth_h > 0.0 and self.plinth_hx > 0.0):
+            raise ValueError(f"{self.fname}: plinth dimensions must be > 0")
+        if not (self.pole_r > 0.0 and self.cab_hx > 0.0 and self.cab_hz > 0.0 and self.cap_h > 0.0):
+            raise ValueError(f"{self.fname}: pole/cabinet/cap dimensions must be > 0")
+        if not (self.cab_y0 > self.plinth_h + 0.01 and self.cab_y1 > self.cab_y0):
+            raise ValueError(f"{self.fname}: cabinet Y range must sit cleanly above plinth")
+
+
+def _gen_pylon_pole_sign(out_dir: pathlib.Path, spec: PylonSignSpec) -> int:
+    """Double-sided backlit high-rise pylon cabinet atop an octagonal steel monopole (faces -Z/+Z)."""
+    ob = _new_ob()
+    u0, v0, u1, v1 = prop_tile_uv(spec.tile)
+    ph = spec.plinth_h
+    phx = spec.plinth_hx
+    # Stepped reinforced concrete pedestal plinth + bolted galvanized steel flange collar
+    _add_box_bounds(ob, spec.plinth_mat, -phx - 0.0014, phx + 0.0014, 0.0, ph * 0.35, -phx - 0.0014, phx + 0.0014)
+    _add_box_bounds(ob, spec.plinth_mat, -phx, phx, ph * 0.35, ph, -phx, phx)
+    _add_prism(ob, "prop_galvanized", 0.0, 0.0, ph, ph + 0.0022, spec.pole_r * 1.65, spec.pole_r * 1.55, segs=8, cap_top=True, cap_bot=False)
+    # 8-sided vertical steel monopole column + mid structural ring collar + top T-yoke crosshead
+    _add_prism(ob, spec.pole_mat, 0.0, 0.0, ph, spec.cab_y0, spec.pole_r, spec.pole_r * 0.96, segs=8, cap_top=False, cap_bot=False)
+    mid_y = 0.5 * (ph + spec.cab_y0)
+    _add_prism(ob, spec.trim_mat, 0.0, 0.0, mid_y - 0.0014, mid_y + 0.0014, spec.pole_r * 1.24, spec.pole_r * 1.24, segs=8, cap_top=True, cap_bot=True)
+    yoke_hx = spec.cab_hx * 0.68
+    _add_box_bounds(ob, spec.trim_mat, -yoke_hx, yoke_hx, spec.cab_y0 - 0.0038, spec.cab_y0, -spec.cab_hz * 0.92, spec.cab_hz * 0.92)
+    # Double-sided backlit cabinet + top weather cap
+    _add_box_bounds(ob, "prop_frame_dark", -spec.cab_hx, spec.cab_hx, spec.cab_y0, spec.cab_y1, -spec.cab_hz, spec.cab_hz)
+    _add_box_bounds(ob, spec.trim_mat, -spec.cab_hx - 0.0012, spec.cab_hx + 0.0012, spec.cab_y1, spec.cab_y1 + spec.cap_h, -spec.cab_hz - 0.0012, spec.cab_hz + 0.0012)
+    # Textured lightbox faces pushed 14 cm (0.0014 u) ahead of frame bezel for float32 shadow-bias safety
+    zf = -spec.cab_hz - 0.0014
+    zb = spec.cab_hz + 0.0014
+    inset = 0.0012
+    ob.add_quad("prop_atlas_lightbox",
+                (spec.cab_hx - inset, spec.cab_y0 + inset, zf), (-spec.cab_hx + inset, spec.cab_y0 + inset, zf),
+                (-spec.cab_hx + inset, spec.cab_y1 - inset, zf), (spec.cab_hx - inset, spec.cab_y1 - inset, zf),
+                (u0, v0), (u1, v0), (u1, v1), (u0, v1), normal=(0, 0, -1))
+    ob.add_quad("prop_atlas_lightbox",
+                (-spec.cab_hx + inset, spec.cab_y0 + inset, zb), (spec.cab_hx - inset, spec.cab_y0 + inset, zb),
+                (spec.cab_hx - inset, spec.cab_y1 - inset, zb), (-spec.cab_hx + inset, spec.cab_y1 - inset, zb),
+                (u0, v0), (u1, v0), (u1, v1), (u0, v1), normal=(0, 0, 1))
+    return ob.write(out_dir / spec.fname, spec.desc)
+
+
+_PYLON_SPECS: tuple[PylonSignSpec, ...] = (
+    PylonSignSpec(
+        fname="pylon_sign_retail_tall.obj",
+        tile="pylon_sign_retail",
+        desc="High-rise hypermarket/shopping-center standalone pylon sign (14.2 m, faces +-Z)",
+        plinth_h=0.0135, plinth_hx=0.0068, plinth_mat="prop_concrete",
+        pole_r=0.0028, pole_mat="prop_galvanized",
+        cab_hx=0.0270, cab_y0=0.1020, cab_y1=0.1400, cab_hz=0.0028,
+        cap_h=0.0020, trim_mat="prop_frame_dark",
+    ),
+    PylonSignSpec(
+        fname="pylon_sign_corporate_tall.obj",
+        tile="pylon_sign_corporate",
+        desc="High-rise corporate HQ / tech-park standalone pylon sign (15.8 m, faces +-Z)",
+        plinth_h=0.0150, plinth_hx=0.0062, plinth_mat="prop_curb_dark",
+        pole_r=0.0025, pole_mat="prop_frame_dark",
+        cab_hx=0.0190, cab_y0=0.1160, cab_y1=0.1560, cab_hz=0.0025,
+        cap_h=0.0022, trim_mat="prop_galvanized",
+    ),
+    PylonSignSpec(
+        fname="pylon_sign_fuel_tall.obj",
+        tile="pylon_sign_fuel",
+        desc="Arterial Taipei fuel-station LED price pylon pole sign (9.6 m, faces +-Z)",
+        plinth_h=0.0100, plinth_hx=0.0048, plinth_mat="prop_concrete",
+        pole_r=0.0020, pole_mat="prop_galvanized",
+        cab_hx=0.0110, cab_y0=0.0620, cab_y1=0.0940, cab_hz=0.0021,
+        cap_h=0.0018, trim_mat="prop_frame_dark",
+    ),
+)
+
+
 def generate_prop_library(out_dir: pathlib.Path) -> dict[str, int]:
     """Generate all reusable street-prop units + 4 composite assemblies and return {filename: tri_count}."""
     out_dir.mkdir(parents=True, exist_ok=True)
@@ -2944,6 +3037,7 @@ def generate_prop_library(out_dir: pathlib.Path) -> dict[str, int]:
         ("mall_vertical_sign_mega.obj", _gen_mall_vertical_sign_mega),
         ("mall_directory_totem.obj", lambda d: _gen_directory_totem(d, "mall_directory_totem.obj", "mall_directory_totem", 0.00725, 0.0032, 0.0285, 0.0014, "prop_concrete", "Backlit shopping mall floor directory monolith (1.45x2.85 m)")),
         ("commercial_directory_board.obj", lambda d: _gen_directory_totem(d, "commercial_directory_board.obj", "commercial_directory_board", 0.00675, 0.0032, 0.0265, 0.0012, "prop_curb_dark", "Commercial tower tenant directory board (1.35x2.65 m)")),
+        *[(s.fname, (lambda sp: lambda d: _gen_pylon_pole_sign(d, sp))(s)) for s in _PYLON_SPECS],
     )
     stats: dict[str, int] = {}
     for fname, fn in generators:

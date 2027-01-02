@@ -1778,6 +1778,37 @@ def build_street_detail_obj(
                         ch_placed += 1
                 print(f"[street_detail] civic_places: total={len(civic_places)}, churches={ch_placed}, ug_parkings={pk_placed}, pk_skipped={pk_skipped}")
 
+        pylon_positions: list[tuple[float, float]] = []
+        mega_vert_positions: list[tuple[float, float]] = []
+        pylon_counts = {"retail": 0, "corporate": 0, "fuel": 0}
+
+        def try_place_tall_pylon(
+            prop: str,
+            candidates: list[tuple[float, float]],
+            rot_y: float,
+            scale: float,
+            min_sep: float,
+        ) -> bool:
+            min_sep2 = min_sep * min_sep
+            vert_clr2 = 0.065 * 0.065
+            for px_t, pz_t in candidates:
+                if (
+                    cam_blocked(px_t, pz_t, 0.032)
+                    or inside_building(px_t, pz_t)
+                    or in_any_carriageway(px_t, pz_t, 0.018)
+                    or hits_solid(px_t, pz_t, 0.022)
+                ):
+                    continue
+                if any((px_t - qx) ** 2 + (pz_t - qz) ** 2 < min_sep2 for qx, qz in pylon_positions):
+                    continue
+                if any((px_t - vx_q) ** 2 + (pz_t - vz_q) ** 2 < vert_clr2 for vx_q, vz_q in mega_vert_positions):
+                    continue
+                place(prop, px_t, mesh_y(px_t, pz_t), pz_t, rot_y=rot_y, scale=scale)
+                add_solid(px_t, pz_t, 0.020)
+                pylon_positions.append((px_t, pz_t))
+                return True
+            return False
+
         if brands:
             brand_prop_counts: dict[str, int] = {}
             brand_placed = 0
@@ -1817,6 +1848,14 @@ def build_street_detail_obj(
                     fy = mesh_y(fx, fz)
                     place("fuel_canopy_tw.obj", fx, fy, fz, rot_y=f_rot)
                     add_solid(fx, fz, 0.055)
+                    # Roadside LED fuel-price pylon perpendicular to carriageway so oncoming traffic reads both faces
+                    fuel_pylon_cands = [
+                        (fx + sgn * rdx * 0.065 + (-rdz) * off, fz + sgn * rdz * 0.065 + rdx * off)
+                        for sgn in (1.0, -1.0)
+                        for off in (0.045, -0.045, 0.068, -0.068)
+                    ]
+                    if try_place_tall_pylon("pylon_sign_fuel_tall.obj", fuel_pylon_cands, _rot_neg_z(rdx, rdz), 1.0, 0.25):
+                        pylon_counts["fuel"] += 1
                     brand_prop_counts[bp.prop] = brand_prop_counts.get(bp.prop, 0) + 1
                     brand_placed += 1
                     continue
@@ -2065,6 +2104,47 @@ def build_street_detail_obj(
                     placed_here += 1
                     corridor_facades += 1
 
+        # Shared road-facing edge selector reused by 2b (mega commercial signage) and 2c (tall pylons).
+        def _best_road_edge(bb_e: BuildingFootprint, min_elen: float = 0.14, max_elen: float = 1.80, road_pad: float = 0.34) -> tuple[float, float, float, float, float, float, float, float, float, float, float] | None:
+            bcx_e, bcz_e = bb_e.center_xz
+            segs_e = corridor_grid.get((int(math.floor(bcx_e / corr_cell)), int(math.floor(bcz_e / corr_cell))))
+            if not segs_e:
+                return None
+            poly_e = bb_e.poly_xz
+            np_e = len(poly_e)
+            best_e = None
+            best_sc = -1.0
+            for ei_e in range(np_e):
+                q0x, q0z = poly_e[ei_e]
+                q1x, q1z = poly_e[(ei_e + 1) % np_e]
+                ex_e, ez_e = q1x - q0x, q1z - q0z
+                el_e = math.hypot(ex_e, ez_e)
+                if el_e < min_elen or el_e > max_elen:
+                    continue
+                fx_q, fz_q = ex_e / el_e, ez_e / el_e
+                nx_q, nz_q = fz_q, -fx_q
+                mx_q, mz_q = 0.5 * (q0x + q1x), 0.5 * (q0z + q1z)
+                if (mx_q - bcx_e) * nx_q + (mz_q - bcz_e) * nz_q < 0.0:
+                    nx_q, nz_q = -nx_q, -nz_q
+                best_dot_e = -1.0
+                for ax, az, sdx, sdz, inv_l2, hw_r in segs_e:
+                    t = ((mx_q - ax) * sdx + (mz_q - az) * sdz) * inv_l2
+                    t = 0.0 if t < 0.0 else (1.0 if t > 1.0 else t)
+                    rx_e = (ax + t * sdx) - mx_q
+                    rz_e = (az + t * sdz) - mz_q
+                    d2_e = rx_e * rx_e + rz_e * rz_e
+                    lim_e = hw_r + road_pad
+                    if 1e-8 < d2_e < lim_e * lim_e:
+                        dot_e = (rx_e * nx_q + rz_e * nz_q) / math.sqrt(d2_e)
+                        if dot_e > best_dot_e:
+                            best_dot_e = dot_e
+                if best_dot_e > 0.35:
+                    sc_e = el_e * best_dot_e
+                    if sc_e > best_sc:
+                        best_sc = sc_e
+                        best_e = (q0x, q0z, q1x, q1z, mx_q, mz_q, fx_q, fz_q, nx_q, nz_q, el_e)
+            return best_e
+
         # 2b. Gigantic commercial crown signs, giant vertical LED blades & entrance directory boards
         #     for shopping malls / department stores and large commercial/office towers.
         mall_crown_signs = 0
@@ -2090,43 +2170,7 @@ def build_street_detail_obj(
             if mega_sites >= max_mega_sites:
                 break
             b = all_buildings[bi]
-            bx_c, bz_c = b.center_xz
-            segs = corridor_grid.get((int(math.floor(bx_c / corr_cell)), int(math.floor(bz_c / corr_cell))))
-            if not segs:
-                continue
-            poly = b.poly_xz
-            n_p = len(poly)
-            best_edge = None
-            best_score = -1.0
-            for ei in range(n_p):
-                p0x, p0z = poly[ei]
-                p1x, p1z = poly[(ei + 1) % n_p]
-                ex, ez = p1x - p0x, p1z - p0z
-                elen = math.hypot(ex, ez)
-                if elen < 0.14 or elen > 1.40:
-                    continue
-                fx_e, fz_e = ex / elen, ez / elen
-                nx_e, nz_e = fz_e, -fx_e
-                emx, emz = 0.5 * (p0x + p1x), 0.5 * (p0z + p1z)
-                if (emx - bx_c) * nx_e + (emz - bz_c) * nz_e < 0.0:
-                    nx_e, nz_e = -nx_e, -nz_e
-                best_dot = -1.0
-                for ax, az, sdx, sdz, inv_l2, hw_r in segs:
-                    t = ((emx - ax) * sdx + (emz - az) * sdz) * inv_l2
-                    t = 0.0 if t < 0.0 else (1.0 if t > 1.0 else t)
-                    rx_q = (ax + t * sdx) - emx
-                    rz_q = (az + t * sdz) - emz
-                    d2 = rx_q * rx_q + rz_q * rz_q
-                    lim = hw_r + 0.30
-                    if 1e-8 < d2 < lim * lim:
-                        dot = (rx_q * nx_e + rz_q * nz_e) / math.sqrt(d2)
-                        if dot > best_dot:
-                            best_dot = dot
-                if best_dot > 0.35:
-                    sc = elen * best_dot
-                    if sc > best_score:
-                        best_score = sc
-                        best_edge = (p0x, p0z, p1x, p1z, emx, emz, fx_e, fz_e, nx_e, nz_e, elen)
+            best_edge = _best_road_edge(b, min_elen=0.14, max_elen=1.40, road_pad=0.30)
             if best_edge is None:
                 continue
             p0x, p0z, p1x, p1z, emx, emz, fx_e, fz_e, nx_e, nz_e, elen = best_edge
@@ -2154,6 +2198,7 @@ def build_street_detail_obj(
                     vy = by0 + 0.055
                     if vy + 0.105 * v_sc <= by0 + bh_w + 0.02:
                         place("mall_vertical_sign_mega.obj", vx, vy, vz, rot_y=f_rot, scale=v_sc)
+                        mega_vert_positions.append((vx, vz))
                         mega_vert_signs += 1
                         did_any = True
 
@@ -2171,6 +2216,74 @@ def build_street_detail_obj(
             if did_any:
                 mega_sites += 1
         print(f"[street_detail] mega_commercial: sites={mega_sites}, crown_signs={mall_crown_signs}, vert_blades={mega_vert_signs}, directory_boards={directory_boards}")
+
+        # 2c. High-rise standalone pylon pole signs (高立柱招牌) for hypermarkets/big-box retail & corporate HQ campuses.
+        retail_kw = ("家樂福", "好市多", "Costco", "IKEA", "特力屋", "大潤發", "迪卡儂", "愛買", "量販", "購物", "廣場", "百貨", "賣場")
+        retail_cands: list[tuple[float, int]] = []
+        corp_cands: list[tuple[float, int]] = []
+        for idx, bb in enumerate(all_buildings):
+            if idx in civic_building_ids or len(bb.poly_xz) < 3 or bb.height_m > 95.0:
+                continue
+            area_m2 = abs(signed_area_2d(bb.poly_xz)) * 10000.0
+            is_mall_r = (
+                bb.shop_tag in ("mall", "department_store")
+                or bb.osm_building_tag in ("mall", "department_store")
+                or any(kw in bb.name for kw in ("百貨", "商場", "購物", "廣場", "SOGO", "三越", "微風", "統一時代", "遠東"))
+            )
+            is_big_box = (
+                bb.height_m >= 7.0
+                and (
+                    ((is_mall_r or bb.shop_tag in ("supermarket", "wholesale", "furniture", "doityourself", "car", "sports")) and area_m2 >= 750.0)
+                    or (any(kw in bb.name for kw in retail_kw) and area_m2 >= 450.0)
+                )
+            )
+            if is_big_box:
+                retail_cands.append((-area_m2, idx))
+            elif bb.kind in ("commercial", "tower", "industrial") and area_m2 >= 1100.0 and bb.height_m >= 12.0:
+                corp_cands.append((-area_m2, idx))
+        retail_cands.sort()
+        corp_cands.sort()
+        max_retail_pylons = 90 if profile == "showcase" else 280
+        max_corp_pylons = 80 if profile == "showcase" else 260
+        for _, bi in retail_cands:
+            if pylon_counts["retail"] >= max_retail_pylons:
+                break
+            edge = _best_road_edge(all_buildings[bi], min_elen=0.12)
+            if edge is None:
+                continue
+            p0x, p0z, p1x, p1z, emx, emz, fx_e, fz_e, nx_e, nz_e, elen = edge
+            # Prefer p1 (opposite the p0 vertical LED blade), then midpoint, then p0 last.
+            cands_xy = [
+                (bx_q + nx_e * sb, bz_q + nz_e * sb)
+                for sb in (0.044, 0.060, 0.075, 0.038)
+                for bx_q, bz_q in (
+                    (p1x - fx_e * min(0.035, elen * 0.18), p1z - fz_e * min(0.035, elen * 0.18)),
+                    (emx, emz),
+                    (p0x + fx_e * min(0.035, elen * 0.18), p0z + fz_e * min(0.035, elen * 0.18)),
+                )
+            ]
+            sc = 0.92 + 0.16 * ((bi % 3) / 2.0)
+            if try_place_tall_pylon("pylon_sign_retail_tall.obj", cands_xy, _rot_neg_z(fx_e, fz_e), sc, 0.48):
+                pylon_counts["retail"] += 1
+        for _, bi in corp_cands:
+            if pylon_counts["corporate"] >= max_corp_pylons:
+                break
+            edge = _best_road_edge(all_buildings[bi], min_elen=0.14)
+            if edge is None:
+                continue
+            p0x, p0z, p1x, p1z, emx, emz, fx_e, fz_e, nx_e, nz_e, elen = edge
+            cands_xy = [
+                (bx_q + nx_e * sb, bz_q + nz_e * sb)
+                for sb in (0.042, 0.058, 0.074)
+                for bx_q, bz_q in (
+                    (p1x - fx_e * min(0.038, elen * 0.20), p1z - fz_e * min(0.038, elen * 0.20)),
+                    (emx, emz),
+                    (p0x + fx_e * min(0.038, elen * 0.20), p0z + fz_e * min(0.038, elen * 0.20)),
+                )
+            ]
+            if try_place_tall_pylon("pylon_sign_corporate_tall.obj", cands_xy, _rot_neg_z(fx_e, fz_e), 1.0, 0.60):
+                pylon_counts["corporate"] += 1
+        print(f"[street_detail] tall_pylons: retail={pylon_counts['retail']}, corporate={pylon_counts['corporate']}, fuel={pylon_counts['fuel']}")
 
     # 3. Deterministic stainless rooftop water tanks & commercial HVAC units across all 12 districts
     tanks_added = 0

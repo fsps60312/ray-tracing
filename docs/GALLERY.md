@@ -4,6 +4,18 @@ Example renders generated headlessly from the exact same `ScenePreset` definitio
 
 ---
 
+## v0.43.0 — 2027-01-02
+
+***High-rise standalone pylon pole signs (`高立柱招牌`) for hypermarkets, corporate HQ campuses & fuel stations:** expanded `assets/props/prop_atlas.png` to `1024×1280` with an automated overlap/bounds guard (`_validate_atlas_layout()` in `tools/taipei/prop_textures.py`) and 3 crisp TTF Traditional Chinese + English tiles (`pylon_sign_retail`, `pylon_sign_corporate`, `pylon_sign_fuel`). Added validated `PylonSignSpec` + reusable `_gen_pylon_pole_sign()` in `tools/taipei/prop_library.py` (`108` units, `17,218` unique tris): stepped concrete pedestal plinths, bolted flange collars, 8-sided steel monopoles with mid-height collars & crosshead yokes, and double-sided backlit cabinets offset `14 cm` to eliminate z-fighting. Placed city-wide via shared `_best_road_edge()` and `6.5 m` vertical-blade clearance (`tools/taipei/street_detail.py`: `full` **`391`** tall pylons — `56` retail, `260` corporate, `75` fuel; `showcase` `124` pylons — `31` retail, `80` corporate, `13` fuel; `assets/taipei/taipei_city.rtp` **`15.20 MB`** compressed).*
+
+### High-Rise Standalone Pylon Pole Signs (`taipei_pylon_retail.png`, `taipei_pylon_corporate.png`, `taipei_pylon_fuel.png`, 96 SPP)
+| View | View |
+| :---: | :---: |
+| ![Hypermarket & Plaza Tall Pylon Sign](../render/current-images/taipei_pylon_retail.png)<br>**Hypermarket / Big-Box Retail Pylon (`14.2 m`)**<br>`大型賣場 · 購物中心 / HYPERMARKET & PLAZA / P 免費停車 · 24H` | ![Corporate HQ & Tech Park Tall Pylon Sign](../render/current-images/taipei_pylon_corporate.png)<br>**Corporate HQ / Science-Park Pylon (`15.8 m`, Ruiguang Rd)**<br>`企業總部 / 科技園區 / CORPORATE HQ · PLAZA · PARKING` |
+| ![Fuel Station LED Price Pylon Sign](../render/current-images/taipei_pylon_fuel.png)<br>**Arterial Fuel-Station LED Price Pylon (`9.6 m`)**<br>`加油站 / FUEL · 98 / 95 / 92 / 柴油 · 24H 自助加油` |  |
+
+---
+
 ## v0.41.0 — 2027-01-02
 
 ***Embedded Traditional Chinese TrueType font & C++23 parser, connected-tree building overlap resolver, and gigantic mall signage & entrance directory boards:** embedded a zero-dep zlib-compressed TrueType subset (`src/ui/embedded_cjk_ttf.h`, `2,113` Taipei codepoints, `4,217` glyphs, `201.4 KB` zlib, Droid Sans Fallback Apache-2.0 + DejaVu Sans; excluded from `rt_core.wasm`) with a pure C++23 SFNT parser & 4×-supersampled scanline rasterizer (`src/ui/ttf_font.{h,cpp}`) driving both the dynamic `1024×1024` R8 desktop HUD (`src/ui/ui.cpp`, `src/ui/nav_overlay.cpp`) and unified cross-platform 3D street signs. Eliminated OSM `building` + `building:part` + relation z-fighting city-wide via connected-tree search (`tools/taipei/building_overlap.py`: `shared_wall_same_dir` **`44,383 → 118`**, `-99.73%`; `overlap_center` **`13,435 → 1,141`**, `-91.51%`; `same_roof_y` **`889 → 32`**, `-96.40%`). Expanded `assets/props/prop_atlas.png` to `1024×1024` (`105` props, `16,840` unique tris) with 5 crisp TTF Traditional Chinese + English commercial tiles placed city-wide (`1,395` sites, `1,327` crown signs, `1,293` vertical LED blades, `565` directory boards). `assets/taipei/taipei_city.rtp` (`full`, **`14.95 MB`**, `120,780` blds, `359,428` inst); `assets/taipei/taipei_city.rtb` (`showcase`, **`19.48 MB`**, `582,419` tri).*

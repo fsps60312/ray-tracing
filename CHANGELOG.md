@@ -7,6 +7,24 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.43.0] - 2027-01-02
+
+### Added
+- **High-rise standalone pylon pole signs (`高立柱招牌`) for big-box retail, corporate HQ campuses & fuel stations (`tools/taipei/prop_textures.py`, `tools/taipei/prop_library.py`, `tools/taipei/street_detail.py`):**
+  - Expanded `assets/props/prop_atlas.png` to `1024×1280` with 3 crisp TTF Traditional Chinese + English tiles (`pylon_sign_retail`: `大型賣場 · 購物中心 / HYPERMARKET & PLAZA / P 免費停車 · 24H`; `pylon_sign_corporate`: `企業總部 / 科技園區 / CORPORATE HQ · PLAZA · PARKING`; `pylon_sign_fuel`: `加油站 / FUEL · 98 / 95 / 92 / 柴油 · 24H 自助加油`).
+  - Added architectural guard `_validate_atlas_layout()` failing atlas generation immediately on any tile bounds overflow or overlap.
+  - Added validated `@dataclass(frozen=True) class PylonSignSpec` + shared `_gen_pylon_pole_sign()` producing 3 reusable props (`105 → 108` OBJ units, `16,840 → 17,218` unique tris): `pylon_sign_retail_tall.obj` (`14.2 m`), `pylon_sign_corporate_tall.obj` (`15.8 m`), and `pylon_sign_fuel_tall.obj` (`9.6 m`) atop stepped concrete plinths, bolted flange collars, and 8-sided steel monopoles with mid-height collars and crosshead yokes.
+  - Placed city-wide via `try_place_tall_pylon()` (`full`: **`391`** pylons — `56` retail, `260` corporate, `75` fuel; `showcase`: `124` pylons — `31` retail, `80` corporate, `13` fuel; `assets/taipei/taipei_city.rtp` **`15.20 MB`** compressed, `atlas 4096×2567`).
+  - Added and visually verified 3 sunlit `96 SPP` renders (`render/current-images/taipei_pylon_{retail,corporate,fuel}.png`) in `docs/GALLERY.md`; archived v1 overlap renders under `render/deprecated-images/2027-01-02/`.
+
+### Changed
+- **Pylon clearance & road-edge helper deduplication (`tools/taipei/street_detail.py`):**
+  - Hoisted shared `_best_road_edge()` above `2b. mega_commercial` and reused it in `2c. tall_pylons` (eliminating ~29 lines of duplicated geometry code).
+  - Tracked `mega_vert_positions` with a `6.5 m` clearance check inside `try_place_tall_pylon()` and ordered pylon candidates `p1 → midpoint → p0` so standalone poles never overlap projecting `mall_vertical_sign_mega.obj` blades.
+
+### Fixed
+- **Wasm LOD rebuild peak memory (`src/io/proc_mesh.cpp`):** when single-threaded (`workers == 1`, always true under `__wasm__`), `rebuild_scene_from_blueprint()` now emits buildings directly into pre-reserved `scene.triangles` instead of buffering into a redundant `~100 MB` `buckets[0]` copy.
+
 ## [0.42.0] - 2027-01-02
 
 ### Added
