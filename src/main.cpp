@@ -811,6 +811,10 @@ int main(int argc, char** argv) {
         last_export_time = platform_get_time();
     };
 
+    OrbitCamera touch_1f_snap{};
+    bool touch_1f_rotated = false;
+    bool touch_1f_was_playing = false;
+
     while (platform_poll_events(*win, input)) {
         const double now = platform_get_time();
         const float raw_dt_ms = static_cast<float>((now - last_time) * 1000.0);
@@ -844,6 +848,24 @@ int main(int argc, char** argv) {
         }
 
         bool cam_changed = false;
+        bool touch_restored_script = false;
+        if (input.touch_entered_multi) {
+            if (touch_1f_rotated) {
+                // Undo any accidental 1-finger pre-rotation (and motion pause) before the 2nd finger landed.
+                scene.camera = touch_1f_snap;
+                if (touch_1f_was_playing && camera_script) {
+                    script_playing = true;
+                    touch_restored_script = true;
+                }
+                touch_1f_rotated = false;
+                touch_1f_was_playing = false;
+                cam_changed = true;
+            }
+        }
+        if (!input.touch_active) {
+            touch_1f_rotated = false;
+            touch_1f_was_playing = false;
+        }
         if (!ui_wants_mouse(ui)) {
             const bool inspect_click = input.mouse_pressed(MouseButton::Left) &&
                                        (input.key_down(Key::Shift) || drag_mode == DragMode::Inspect);
@@ -852,25 +874,55 @@ int main(int argc, char** argv) {
             } else {
                 const bool pan_btn = input.mouse_down(MouseButton::Right) || input.mouse_down(MouseButton::Middle);
                 const bool has_delta = (input.mouse_dx != 0.0f || input.mouse_dy != 0.0f);
+                const bool block_1f_touch = input.pointer_is_touch && input.touch_suppress_single;
                 if (pan_btn && has_delta) {
                     scene.camera.pan(input.mouse_dx, input.mouse_dy);
                     cam_changed = true;
-                } else if (input.mouse_down(MouseButton::Left) && has_delta) {
+                } else if (input.mouse_down(MouseButton::Left) && has_delta && !block_1f_touch) {
                     switch (drag_mode) {
                         case DragMode::Look:
-                            scene.camera.look(input.mouse_dx, input.mouse_dy);
+                            if (input.pointer_is_touch) {
+                                if (!touch_1f_rotated) {
+                                    touch_1f_snap = scene.camera;
+                                    touch_1f_was_playing = script_playing;
+                                    touch_1f_rotated = true;
+                                }
+                                scene.camera.touch_look(input.mouse_dx, input.mouse_dy, input.fb_height);
+                            } else {
+                                scene.camera.look(input.mouse_dx, input.mouse_dy);
+                            }
                             cam_changed = true;
                             break;
                         case DragMode::Orbit:
-                            scene.camera.orbit(input.mouse_dx, input.mouse_dy);
+                            if (input.pointer_is_touch) {
+                                if (!touch_1f_rotated) {
+                                    touch_1f_snap = scene.camera;
+                                    touch_1f_was_playing = script_playing;
+                                    touch_1f_rotated = true;
+                                }
+                                scene.camera.touch_orbit(input.mouse_dx, input.mouse_dy, input.fb_height);
+                            } else {
+                                scene.camera.orbit(input.mouse_dx, input.mouse_dy);
+                            }
                             cam_changed = true;
                             break;
                         case DragMode::Pan:
-                            scene.camera.pan(input.mouse_dx, input.mouse_dy);
+                            if (input.pointer_is_touch) {
+                                scene.camera.pan_screen(input.mouse_dx, input.mouse_dy,
+                                                        move_speed * kTwoFingerPanSpeedScale, input.fb_height);
+                            } else {
+                                scene.camera.pan(input.mouse_dx, input.mouse_dy);
+                            }
                             cam_changed = true;
                             break;
                         case DragMode::Zoom:
-                            scene.camera.zoom(-input.mouse_dy * 0.05f);
+                            if (input.pointer_is_touch) {
+                                scene.camera.dolly_free(-input.mouse_dy,
+                                                        move_speed * kTwoFingerDollySpeedScale,
+                                                        input.fb_height);
+                            } else {
+                                scene.camera.zoom(-input.mouse_dy * 0.05f);
+                            }
                             cam_changed = true;
                             break;
                         case DragMode::Inspect:
@@ -887,14 +939,24 @@ int main(int argc, char** argv) {
                 scene.camera.pan(-input.scroll_x * 28.0f, 0.0f);
                 cam_changed = true;
             }
-            // Two-finger touchscreen pan + uniform pinch + twist speed dial (matches Web controls.js).
+            // Two-finger touchscreen pan + linear/uniform pinch + twist speed dial (1:1 with Web controls.js).
             if (!drive_mode && !cmd_open && !(camera_script && script_playing)) {
                 if (input.touch_pan_x != 0.0f || input.touch_pan_y != 0.0f) {
-                    scene.camera.pan(input.touch_pan_x, input.touch_pan_y);
+                    const float pan_ref = (drag_mode == DragMode::Orbit)
+                        ? scene.camera.distance
+                        : (move_speed * kTwoFingerPanSpeedScale);
+                    scene.camera.pan_screen(input.touch_pan_x, input.touch_pan_y, pan_ref, input.fb_height);
                     cam_changed = true;
                 }
                 if (input.touch_pinch_px != 0.0f) {
-                    scene.camera.zoom(input.touch_pinch_px * (kTwoFingerPinchExpGain / 0.12f));
+                    if (drag_mode == DragMode::Orbit) {
+                        const float vh = static_cast<float>(std::max(1, input.fb_height));
+                        scene.camera.zoom((input.touch_pinch_px / vh) * (kTwoFingerOrbitPinchGain / 0.12f));
+                    } else {
+                        scene.camera.dolly_free(input.touch_pinch_px,
+                                                move_speed * kTwoFingerDollySpeedScale,
+                                                input.fb_height);
+                    }
                     cam_changed = true;
                 }
             }
@@ -1180,7 +1242,7 @@ int main(int argc, char** argv) {
             script_playing = !script_playing;
         }
 
-        if (cam_changed && script_playing) {
+        if (cam_changed && script_playing && !touch_restored_script) {
             script_playing = false;
         }
 

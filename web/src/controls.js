@@ -488,20 +488,39 @@
   bindRange("roughness", v => { state.roughness = v; packRoughness(); }, v => v.toFixed(2), true);
   bindRange("sky", v => state.sky = v, v => v.toFixed(2), true);
 
-  function panCamera(dx, dy) {
+  function getViewportHeightCss() {
+    return Math.max(1, canvas.clientHeight || canvas.height || 480);
+  }
+  function getFovRadPerPx(vh) {
+    // Screen-center pinhole derivative: 1 CSS pixel subtends 2 * tan(fov / 2) / H radians.
+    const fovRad = (state.fov * Math.PI) / 180.0;
+    return (2.0 * Math.tan(fovRad * 0.5)) / Math.max(1, vh);
+  }
+  function panCameraScaled(dx, dy, worldPerPx) {
     stopTourIfPlaying();
     const cam = computeCamera(canvas.width / canvas.height);
-    const effDist = state.distance <= 0.25 ? Math.max(0.02, state.moveSpeed * 0.16) : state.distance;
-    const scale = effDist * 0.0022;
-    for (let i = 0; i < 3; i++) state.target[i] += cam.right[i] * (-dx * scale) + cam.up[i] * (dy * scale);
+    for (let i = 0; i < 3; i++) state.target[i] += cam.right[i] * (-dx * worldPerPx) + cam.up[i] * (dy * worldPerPx);
     state.frame = 0;
     state.lastMoveAt = performance.now();
   }
-  function lookCamera(dx, dy) {
+  function panCamera(dx, dy) {
+    const effDist = state.distance <= 0.25 ? Math.max(0.02, state.moveSpeed * 0.16) : state.distance;
+    panCameraScaled(dx, dy, effDist * 0.0022);
+  }
+  function dollyFreeCamera(pinchPx, vh) {
+    // Linear, symmetric forward/backward translation independent of hidden orbit `state.distance`.
+    stopTourIfPlaying();
+    const cam = computeCamera(canvas.width / canvas.height);
+    const step = (pinchPx / Math.max(1, vh)) * state.moveSpeed * 2.0;
+    for (let i = 0; i < 3; i++) state.target[i] += cam.forward_aspect[i] * step;
+    state.frame = 0;
+    state.lastMoveAt = performance.now();
+  }
+  function lookCameraAngles(dYaw, dPitch) {
     stopTourIfPlaying();
     const eye = computeCamera(canvas.width / canvas.height).origin_fov;
-    state.yaw -= dx * 0.007;
-    state.pitch = Math.max(-1.45, Math.min(1.45, state.pitch + dy * 0.007));
+    state.yaw += dYaw;
+    state.pitch = Math.max(-1.45, Math.min(1.45, state.pitch + dPitch));
     const cp = Math.cos(state.pitch);
     state.target[0] = eye[0] - Math.sin(state.yaw) * cp * state.distance;
     state.target[1] = eye[1] - Math.sin(state.pitch) * state.distance;
@@ -509,12 +528,18 @@
     state.frame = 0;
     state.lastMoveAt = performance.now();
   }
-  function orbitCamera(dx, dy) {
+  function lookCamera(dx, dy) {
+    lookCameraAngles(-dx * 0.007, dy * 0.007);
+  }
+  function orbitCameraAngles(dYaw, dPitch) {
     stopTourIfPlaying();
-    state.yaw -= dx * 0.007;
-    state.pitch = Math.max(-1.45, Math.min(1.45, state.pitch + dy * 0.007));
+    state.yaw += dYaw;
+    state.pitch = Math.max(-1.45, Math.min(1.45, state.pitch + dPitch));
     state.frame = 0;
     state.lastMoveAt = performance.now();
+  }
+  function orbitCamera(dx, dy) {
+    orbitCameraAngles(-dx * 0.007, dy * 0.007);
   }
   function dollyZoomByRatio(ratio) {
     if (!Number.isFinite(ratio) || ratio <= 0) return;
@@ -548,6 +573,7 @@
   let pointerButtonPan = false, lastTapTime = 0, lastTapX = 0, lastTapY = 0;
   let downX = 0, downY = 0, downMoved = false, prevPinchDist = 0, prevMidX = 0, prevMidY = 0;
   let prevTwistAng = 0, twistAccum = 0, twistEngaged = false;
+  let touchHadMulti = false, touch1fSnap = null;
   const TWIST_MIN_SEP_PX = 28.0, TWIST_DEADZONE_RAD = 0.22, TWIST_SPEED_GAIN = 0.85;
   const wrapPi = (a) => {
     while (a > Math.PI) a -= 2 * Math.PI;
@@ -581,6 +607,23 @@
       downX = e.clientX; downY = e.clientY; downMoved = false;
     } else if (pointers.size >= 2) {
       pointerButtonPan = false; downMoved = true; updateTwoFingerAnchor();
+      if (!touchHadMulti) {
+        touchHadMulti = true;
+        if (touch1fSnap) {
+          // Undo any accidental 1-finger pre-rotation (and motion pause) before the 2nd finger landed.
+          state.target = touch1fSnap.target.slice();
+          state.yaw = touch1fSnap.yaw;
+          state.pitch = touch1fSnap.pitch;
+          state.distance = touch1fSnap.distance;
+          if (touch1fSnap.scriptPlaying && state.cameraScript) {
+            state.scriptPlaying = true;
+            updateTourButton();
+          }
+          state.frame = 0;
+          state.lastMoveAt = performance.now();
+          touch1fSnap = null;
+        }
+      }
     }
   };
   canvas.addEventListener("pointerdown", onCanvasPointerDown);
@@ -602,12 +645,21 @@
       const dist = Math.hypot(dx2, dy2);
       const ang = Math.atan2(dy2, dx2);
       if (!state.scriptPlaying) {
-        panCamera(midX - prevMidX, midY - prevMidY);
+        const vh = getViewportHeightCss();
+        const rpp = getFovRadPerPx(vh);
         const dDist = dist - prevPinchDist;
-        if (prevPinchDist > 0 && Math.abs(dDist) > 0.25) {
-          // Uniform exponential zoom per pixel of finger spread (avoids 1/dist blowup when fingers start close
-          // and sluggishness once fingers spread far apart).
-          dollyZoomByRatio(Math.exp(-dDist * 0.0055));
+        if (dragSel.value === "orbit") {
+          panCameraScaled(midX - prevMidX, midY - prevMidY, state.distance * rpp);
+          if (prevPinchDist > 0 && dDist !== 0) {
+            dollyZoomByRatio(Math.exp(-(dDist / vh) * 3.5));
+          }
+        } else {
+          // Free-fly Look mode: linear, FOV/height-normalized pan & symmetric dolly driven solely by moveSpeed
+          // (eliminates hidden orbit `distance` cliffs, forward/back asymmetry, and high-Hz pinch deadband drops).
+          panCameraScaled(midX - prevMidX, midY - prevMidY, state.moveSpeed * 1.5 * rpp);
+          if (prevPinchDist > 0 && dDist !== 0) {
+            dollyFreeCamera(dDist, vh);
+          }
         }
       }
       if (dist >= TWIST_MIN_SEP_PX && prevPinchDist >= TWIST_MIN_SEP_PX) {
@@ -630,16 +682,42 @@
       }
       prevMidX = midX; prevMidY = midY; prevPinchDist = dist; prevTwistAng = ang;
     } else if (pointers.size === 1 && (dx !== 0 || dy !== 0)) {
-      const rotSign = (e.pointerType === "touch") ? -1 : 1;
-      if (pointerButtonPan) panCamera(dx, dy);
-      else if (dragSel.value === "pan") panCamera(dx, dy);
-      else if (dragSel.value === "zoom") zoomCamera(-dy * 0.05);
-      else if (dragSel.value === "orbit") orbitCamera(dx * rotSign, dy * rotSign);
-      else lookCamera(dx * rotSign, dy * rotSign);
+      if (e.pointerType === "touch") {
+        // After any 2-finger gesture, suppress 1-finger movement/rotation until ALL fingers leave the screen.
+        if (touchHadMulti) return;
+        const vh = getViewportHeightCss();
+        const rpp = getFovRadPerPx(vh);
+        if (pointerButtonPan || dragSel.value === "pan") {
+          panCameraScaled(dx, dy, state.moveSpeed * 1.5 * rpp);
+        } else if (dragSel.value === "zoom") {
+          dollyFreeCamera(-dy, vh);
+        } else {
+          if (!touch1fSnap) {
+            touch1fSnap = {
+              target: state.target.slice(),
+              yaw: state.yaw,
+              pitch: state.pitch,
+              distance: state.distance,
+              scriptPlaying: state.scriptPlaying
+            };
+          }
+          // Inverted grab-the-scene 1-finger rotation matched 1:1 to current FOV & viewport height.
+          const dYaw = (dx * rpp) / Math.max(Math.cos(state.pitch), 0.25);
+          const dPitch = -dy * rpp;
+          if (dragSel.value === "orbit") orbitCameraAngles(dYaw, dPitch);
+          else lookCameraAngles(dYaw, dPitch);
+        }
+      } else {
+        if (pointerButtonPan) panCamera(dx, dy);
+        else if (dragSel.value === "pan") panCamera(dx, dy);
+        else if (dragSel.value === "zoom") zoomCamera(-dy * 0.05);
+        else if (dragSel.value === "orbit") orbitCamera(dx, dy);
+        else lookCamera(dx, dy);
+      }
     }
   });
   const endPointer = e => {
-    if (e.type === "pointerup" && pointers.size === 1 && !downMoved && e.pointerType === "touch") {
+    if (e.type === "pointerup" && pointers.size === 1 && !downMoved && !touchHadMulti && e.pointerType === "touch") {
       const now = performance.now();
       if (now - lastTapTime < 300 && Math.hypot(e.clientX - lastTapX, e.clientY - lastTapY) < 24) {
         loadScene(state.sceneId); lastTapTime = 0;
@@ -647,10 +725,21 @@
     }
     pointers.delete(e.pointerId);
     if (pointers.size === 2) updateTwoFingerAnchor();
-    if (pointers.size === 0) pointerButtonPan = false;
+    if (pointers.size === 0) {
+      pointerButtonPan = false;
+      touchHadMulti = false;
+      touch1fSnap = null;
+    }
   };
   canvas.addEventListener("pointerup", endPointer);
   canvas.addEventListener("pointercancel", endPointer);
+  canvas.addEventListener("lostpointercapture", endPointer);
+  window.addEventListener("blur", () => {
+    pointers.clear();
+    pointerButtonPan = false;
+    touchHadMulti = false;
+    touch1fSnap = null;
+  });
   canvas.addEventListener("pointerleave", () => {
     if (typeof rtClearHoveredRoad === "function") rtClearHoveredRoad();
   });

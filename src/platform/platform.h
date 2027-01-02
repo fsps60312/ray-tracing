@@ -71,6 +71,10 @@ struct InputState {
     float touch_pan_y = 0.0f;
     float touch_pinch_px = 0.0f;
     float touch_rotate_rad = 0.0f;
+    bool pointer_is_touch = false;
+    bool touch_active = false;
+    bool touch_suppress_single = false;
+    bool touch_entered_multi = false;
     std::array<bool, std::to_underlying(MouseButton::Count)> mouse_down_bits{};
     std::array<bool, std::to_underlying(MouseButton::Count)> mouse_pressed_bits{};
     std::array<bool, std::to_underlying(MouseButton::Count)> mouse_released_bits{};
@@ -132,6 +136,7 @@ struct InputState {
         touch_pan_y = 0.0f;
         touch_pinch_px = 0.0f;
         touch_rotate_rad = 0.0f;
+        touch_entered_multi = false;
         resized = false;
         mouse_pressed_bits.fill(false);
         mouse_released_bits.fill(false);

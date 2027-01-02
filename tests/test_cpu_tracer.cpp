@@ -2818,6 +2818,8 @@ int main(int argc, char** argv) {
         const float a0 = kPi - 0.15f; // near +171 deg
         trk.on_down(10u, 200.0f, 200.0f);
         trk.on_down(11u, 200.0f + r * std::cos(a0), 200.0f + r * std::sin(a0));
+        require(trk.consume_entered_multi() && trk.single_finger_suppressed(),
+                "Entering 2-finger mode triggers entered_multi once and latches suppression");
         float total_cw = 0.0f;
         for (int s = 1; s <= 12; ++s) {
             const float a = a0 + static_cast<float>(s) * 0.10f; // +1.20 rad CW crossing +-pi seam
@@ -2838,8 +2840,88 @@ int main(int argc, char** argv) {
                 "Engaged CCW 2-finger twist tracks full reverse rotation smoothly");
 
         trk.on_up(11u);
-        require(trk.active_count() == 1u, "Releasing second finger returns to 1-finger mode");
-        std::printf("[test] Two-finger touch gestures (pan, uniform pinch, +-pi twist dead-zone) OK\n");
+        require(trk.active_count() == 1u && trk.single_finger_suppressed(),
+                "Releasing second finger keeps 1-finger rotation suppressed until ALL fingers lift");
+        // Re-adding a 2nd finger before lifting the 1st MUST NOT re-fire entered_multi (don't undo 2F pan/pinch)
+        trk.on_down(12u, 260.0f, 200.0f);
+        require(!trk.consume_entered_multi() && trk.single_finger_suppressed(),
+                "Re-entering 2-finger before full lift does not re-trigger initial 1F reset");
+        trk.on_up(12u);
+        require(trk.single_finger_suppressed(), "Still suppressed while 1 finger remains on screen");
+        trk.on_up(10u);
+        require(trk.active_count() == 0u && !trk.single_finger_suppressed(),
+                "Lifting final finger clears suppression latch for next fresh touch session");
+        // Fresh 1F -> 2F session fires consume_entered_multi() exactly once
+        trk.on_down(30u, 100.0f, 100.0f);
+        require(!trk.single_finger_suppressed() && !trk.consume_entered_multi(),
+                "Single finger down starts unsuppressed");
+        trk.on_down(31u, 180.0f, 100.0f);
+        require(trk.single_finger_suppressed() && trk.consume_entered_multi() && !trk.consume_entered_multi(),
+                "First 1F->2F transition latches suppression and fires entered_multi exactly once");
+
+        // Slow high-Hz sub-0.25px pinch steps MUST accumulate losslessly (no per-event deadband drop)
+        trk.clear();
+        trk.on_down(20u, 100.0f, 100.0f);
+        trk.on_down(21u, 200.0f, 100.0f);
+        float slow_pinch_sum = 0.0f;
+        for (int s = 1; s <= 10; ++s) {
+            slow_pinch_sum += trk.on_move(21u, 200.0f + static_cast<float>(s) * 0.15f, 100.0f).pinch_px;
+        }
+        require(std::fabs(slow_pinch_sum - 1.50f) < 1e-3f,
+                "Slow high-Hz sub-0.25px pinch updates accumulate without loss");
+
+        // FOV-matched 1-finger touch_look: inverted vs mouse, tracks screen center 1:1 across FOVs & oblique pitch
+        OrbitCamera cam_t{};
+        cam_t.target = {0.0f, 0.0f, 0.0f};
+        cam_t.yaw = 0.0f;
+        cam_t.pitch = 0.0f;
+        cam_t.distance = 10.0f;
+        cam_t.fov_deg = 45.0f;
+        const Vec3 eye_before = cam_t.position();
+        cam_t.touch_look(100.0f, 50.0f, 720); // finger drags right (+100) and down (+50)
+        const float expected_rpp = (2.0f * std::tan(deg_to_rad(45.0f) * 0.5f)) / 720.0f;
+        require(std::fabs(cam_t.yaw - 100.0f * expected_rpp) < 1e-4f &&
+                std::fabs(cam_t.pitch - (-50.0f * expected_rpp)) < 1e-4f &&
+                length(cam_t.position() - eye_before) < 1e-4f,
+                "1F touch_look rotates inverted vs mouse, matches FOV 2*tan(fov/2)/H, and keeps eye fixed");
+
+        // Narrower FOV (25 deg) rotates proportionally slower than wide FOV (85 deg) for the same finger drag
+        OrbitCamera cam_narrow = cam_t;
+        OrbitCamera cam_wide = cam_t;
+        cam_narrow.yaw = 0.0f; cam_narrow.pitch = 0.0f; cam_narrow.fov_deg = 25.0f;
+        cam_wide.yaw = 0.0f;   cam_wide.pitch = 0.0f;   cam_wide.fov_deg = 85.0f;
+        cam_narrow.touch_look(100.0f, 0.0f, 720);
+        cam_wide.touch_look(100.0f, 0.0f, 720);
+        require(cam_wide.yaw > cam_narrow.yaw * 3.5f,
+                "1F touch_look scales proportionally with tan(fov/2)");
+
+        // Oblique pitch (60 deg, cos=0.5) compensates yaw by 1/cos(pitch) so horizontal tracking stays 1:1
+        OrbitCamera cam_steep = cam_t;
+        cam_steep.yaw = 0.0f;
+        cam_steep.pitch = deg_to_rad(60.0f);
+        cam_steep.fov_deg = 45.0f;
+        cam_steep.touch_look(100.0f, 0.0f, 720);
+        require(std::fabs(cam_steep.yaw - 2.0f * 100.0f * expected_rpp) < 1e-3f,
+                "1F touch_look compensates horizontal yaw by 1/cos(pitch)");
+
+        // Free-fly 2F dolly_free & pan_screen: linear, symmetric, and invariant to hidden orbit `distance`
+        OrbitCamera cam_near{}, cam_far{};
+        cam_near.yaw = 0.0f; cam_near.pitch = 0.0f; cam_near.distance = 0.25f; cam_near.target = {0.0f, 0.0f, 0.0f};
+        cam_far.yaw = 0.0f;  cam_far.pitch = 0.0f;  cam_far.distance = 40.0f;  cam_far.target = {0.0f, 0.0f, 0.0f};
+        const Vec3 eye_near0 = cam_near.position();
+        const Vec3 eye_far0 = cam_far.position();
+        cam_near.dolly_free(180.0f, 3.5f * kTwoFingerDollySpeedScale, 720);
+        cam_far.dolly_free(180.0f, 3.5f * kTwoFingerDollySpeedScale, 720);
+        const float d_near = length(cam_near.position() - eye_near0);
+        const float d_far = length(cam_far.position() - eye_far0);
+        require(std::fabs(d_near - 1.75f) < 1e-4f && std::fabs(d_near - d_far) < 1e-4f &&
+                std::fabs(cam_near.distance - 0.25f) < 1e-6f && std::fabs(cam_far.distance - 40.0f) < 1e-6f,
+                "Free-fly 2F dolly_free moves linearly independent of orbit distance");
+        cam_near.dolly_free(-180.0f, 3.5f * kTwoFingerDollySpeedScale, 720);
+        require(length(cam_near.position() - eye_near0) < 1e-4f,
+                "Free-fly 2F dolly_free is 100% symmetric forward/backward");
+
+        std::printf("[test] Touch gestures (1F FOV-matched look, linear 2F pan/pinch, +-pi twist dead-zone) OK\n");
     });
 
     if (matched_cases == 0) {

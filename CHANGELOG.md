@@ -7,6 +7,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.51.3] - 2027-01-02
+
+### Changed
+- **FOV-matched 1-finger touch rotation & uniform free-fly 2-finger pan/pinch across Web & C++ Desktop (`src/scene/scene.{h,cpp}`, `src/platform/{touch_gesture.h,platform.h,platform_win32.cpp,platform_linux.cpp}`, `src/main.cpp`, `web/src/controls.js`, `tests/test_cpu_tracer.cpp`):**
+  - Matched 1-finger touch rotation (`touch_look` / `touch_orbit` on C++ and `lookCameraAngles` / `orbitCameraAngles` on Web) 1:1 to screen-center pinhole projection (`rad_per_px = 2 * tan(fov / 2) / H`, with `1 / max(cos(pitch), 0.25)` horizontal compensation) and inverted C++ 1-finger touch rotation to match Web's natural grab-the-scene direction (Win32 `MI_WP_SIGNATURE` + `WM_POINTER*`, Linux XInput2 1-finger routing + `FocusOut` clear).
+  - Eliminated uneven 2-finger movement sensitivity in free-fly (`Look`) mode: replaced hidden orbit-`distance` exponential scaling (and its `0.2`/`0.25` cliff & forward/back asymmetry) with linear, viewport-height-normalized `pan_screen` (`move_speed * 1.5 * rad_per_px`) and symmetric `dolly_free` (`(pinch_px / H) * move_speed * 2.0`), normalized Orbit-mode pan/pinch by `clientHeight`/`fb_height`, and removed the per-event `|d_dist| > 0.25` deadband that swallowed slow pinches on 120/240 Hz touchscreens.
+  - Added 1F→2F pre-rotation reset & post-multi-touch suppression latch (`TwoFingerTracker::single_finger_suppressed()` / `consume_entered_multi()` in C++ and `touchHadMulti` / `touch1fSnap` in Web) so landing a 2nd finger undoes accidental initial 1-finger rotation and blocks further 1-finger rotation until all fingers leave the touchscreen (plus `lostpointercapture`/`blur` cleanup).
+  - Extended unit test `#37` (`two_finger_touch_gestures`) to cover lossless sub-0.25 px high-Hz pinch accumulation, FOV/oblique-pitch 1-finger rotation parity, distance-invariant symmetric `dolly_free`, and the 1F→2F reset & suppression latch.
+
 ## [0.51.2] - 2027-01-02
 
 ### Added

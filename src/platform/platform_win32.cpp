@@ -189,6 +189,11 @@ static LRESULT CALLBACK win32_wndproc(HWND hwnd, UINT msg, WPARAM wparam, LPARAM
 
         case WM_MOUSEMOVE:
             if (win && input) {
+                // Distinguish real mouse input from Windows touch/pen-synthesized mouse events (MI_WP_SIGNATURE).
+                const bool synth_touch = (static_cast<uint32_t>(GetMessageExtraInfo()) & 0xFFFFFF00u) == 0xFF515700u;
+                if (!synth_touch && win->touch_tracker.active_count() == 0u) {
+                    input->pointer_is_touch = false;
+                }
                 const float mx = static_cast<float>(static_cast<int>(static_cast<short>(LOWORD(lparam))));
                 const float my = static_cast<float>(static_cast<int>(static_cast<short>(HIWORD(lparam))));
                 if (win->has_mouse_pos) {
@@ -205,6 +210,10 @@ static LRESULT CALLBACK win32_wndproc(HWND hwnd, UINT msg, WPARAM wparam, LPARAM
 
         case WM_LBUTTONDOWN:
             if (input) {
+                const bool synth_touch = (static_cast<uint32_t>(GetMessageExtraInfo()) & 0xFFFFFF00u) == 0xFF515700u;
+                if (!synth_touch && (!win || win->touch_tracker.active_count() == 0u)) {
+                    input->pointer_is_touch = false;
+                }
                 SetCapture(hwnd);
                 input->set_mouse_button(MouseButton::Left, true);
             }
@@ -294,9 +303,16 @@ static LRESULT CALLBACK win32_wndproc(HWND hwnd, UINT msg, WPARAM wparam, LPARAM
                     const float px = static_cast<float>(pt.x);
                     const float py = static_cast<float>(pt.y);
                     const bool was_multi = win->touch_tracker.active_count() >= 2u;
+                    const bool was_suppressed = win->touch_tracker.single_finger_suppressed();
                     if (msg == WM_POINTERDOWN && is_touch) {
+                        input->pointer_is_touch = true;
                         win->touch_tracker.on_down(pid, px, py);
-                        if (win->touch_tracker.active_count() >= 2u) {
+                        if (win->touch_tracker.consume_entered_multi()) {
+                            input->touch_entered_multi = true;
+                        }
+                        input->touch_active = (win->touch_tracker.active_count() > 0u);
+                        input->touch_suppress_single = win->touch_tracker.single_finger_suppressed();
+                        if (win->touch_tracker.active_count() >= 2u || input->touch_suppress_single) {
                             if (input->mouse_down(MouseButton::Left)) {
                                 ReleaseCapture();
                                 input->set_mouse_button(MouseButton::Left, false);
@@ -304,7 +320,10 @@ static LRESULT CALLBACK win32_wndproc(HWND hwnd, UINT msg, WPARAM wparam, LPARAM
                             return 0;
                         }
                     } else if (msg == WM_POINTERUPDATE && is_touch) {
+                        input->pointer_is_touch = true;
                         const TouchGestureDelta gd = win->touch_tracker.on_move(pid, px, py);
+                        input->touch_active = (win->touch_tracker.active_count() > 0u);
+                        input->touch_suppress_single = win->touch_tracker.single_finger_suppressed();
                         if (win->touch_tracker.active_count() >= 2u) {
                             input->touch_pan_x += gd.pan_x;
                             input->touch_pan_y += gd.pan_y;
@@ -312,9 +331,12 @@ static LRESULT CALLBACK win32_wndproc(HWND hwnd, UINT msg, WPARAM wparam, LPARAM
                             input->touch_rotate_rad += gd.rotate_rad;
                             return 0;
                         }
+                        if (input->touch_suppress_single) return 0;
                     } else if (msg == WM_POINTERUP || msg == WM_POINTERCAPTURECHANGED) {
                         win->touch_tracker.on_up(pid);
-                        if (was_multi) return 0;
+                        input->touch_active = (win->touch_tracker.active_count() > 0u);
+                        input->touch_suppress_single = win->touch_tracker.single_finger_suppressed();
+                        if (was_multi || was_suppressed) return 0;
                     }
                 }
             }
@@ -323,6 +345,10 @@ static LRESULT CALLBACK win32_wndproc(HWND hwnd, UINT msg, WPARAM wparam, LPARAM
         case WM_KILLFOCUS:
         case WM_CANCELMODE:
             if (win) win->touch_tracker.clear();
+            if (input) {
+                input->touch_active = false;
+                input->touch_suppress_single = false;
+            }
             return DefWindowProcA(hwnd, msg, wparam, lparam);
 
         case WM_CHAR:

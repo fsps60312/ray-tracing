@@ -21,7 +21,9 @@ namespace rt {
 inline constexpr float kTwoFingerMinSepPx = 28.0f;
 inline constexpr float kTwoFingerTwistDeadzoneRad = 0.22f; // ~12.6 deg deliberate twist before engaging
 inline constexpr float kTwoFingerTwistSpeedGain = 0.85f;   // 90 deg clockwise ~= 3.8x faster
-inline constexpr float kTwoFingerPinchExpGain = 0.0055f;   // uniform per-pixel exponential zoom
+inline constexpr float kTwoFingerPanSpeedScale = 1.5f;     // free-fly pan ref distance = move_speed * 1.5
+inline constexpr float kTwoFingerDollySpeedScale = 2.0f;   // free-fly pinch: 0.5*H spread = 1.0*move_speed
+inline constexpr float kTwoFingerOrbitPinchGain = 3.5f;    // orbit mode: exp(-(pinch_px / H) * 3.5)
 
 struct TouchGestureDelta {
     float pan_x = 0.0f;
@@ -39,6 +41,8 @@ public:
         anchored_ = false;
         twist_accum_ = 0.0f;
         twist_engaged_ = false;
+        had_multi_ = false;
+        entered_multi_edge_ = false;
     }
 
     [[nodiscard]] size_t active_count() const noexcept {
@@ -47,6 +51,16 @@ public:
             if (f.active) ++n;
         }
         return n;
+    }
+
+    // Latches true once >= 2 fingers touch down and stays true until ALL fingers lift (count == 0).
+    [[nodiscard]] bool single_finger_suppressed() const noexcept { return had_multi_; }
+
+    // Fires once on the first 1->2+ finger transition per touch session so callers can undo accidental pre-rotation.
+    [[nodiscard]] bool consume_entered_multi() noexcept {
+        const bool v = entered_multi_edge_;
+        entered_multi_edge_ = false;
+        return v;
     }
 
     void on_down(uint32_t id, float x, float y) noexcept {
@@ -117,11 +131,8 @@ public:
 
         out.pan_x = mid_x - prev_mid_x_;
         out.pan_y = mid_y - prev_mid_y_;
-
-        const float d_dist = dist - prev_dist_;
-        if (std::fabs(d_dist) > 0.25f) {
-            out.pinch_px = d_dist;
-        }
+        // Emit raw pixel spread without a per-event deadband so slow drags on 120/240 Hz touchscreens never drop motion.
+        out.pinch_px = dist - prev_dist_;
 
         if (dist >= kTwoFingerMinSepPx && prev_dist_ >= kTwoFingerMinSepPx) {
             const float d_ang = wrap_pi(ang - prev_ang_);
@@ -182,7 +193,15 @@ private:
             anchored_ = false;
             twist_accum_ = 0.0f;
             twist_engaged_ = false;
+            if (active_count() == 0u) {
+                had_multi_ = false;
+                entered_multi_edge_ = false;
+            }
             return;
+        }
+        if (!had_multi_) {
+            had_multi_ = true;
+            entered_multi_edge_ = true;
         }
         prev_mid_x_ = 0.5f * (a->x + b->x);
         prev_mid_y_ = 0.5f * (a->y + b->y);
@@ -201,6 +220,8 @@ private:
     float twist_accum_ = 0.0f;
     bool anchored_ = false;
     bool twist_engaged_ = false;
+    bool had_multi_ = false;
+    bool entered_multi_edge_ = false;
 };
 
 } // namespace rt

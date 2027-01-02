@@ -33,11 +33,10 @@ void OrbitCamera::reset() noexcept {
     fov_deg = 45.0f;
 }
 
-void OrbitCamera::look(float dx, float dy) noexcept {
-    constexpr float kSensitivity = 0.0065f;
+void OrbitCamera::look_angles(float d_yaw, float d_pitch) noexcept {
     const Vec3 eye = position();
-    yaw -= dx * kSensitivity;
-    pitch = clampf(pitch + dy * kSensitivity, -1.45f, 1.45f);
+    yaw += d_yaw;
+    pitch = clampf(pitch + d_pitch, -1.45f, 1.45f);
     const float cp = std::cos(pitch);
     const Vec3 offset(
         std::sin(yaw) * cp * distance,
@@ -47,10 +46,38 @@ void OrbitCamera::look(float dx, float dy) noexcept {
     target = eye - offset;
 }
 
+void OrbitCamera::orbit_angles(float d_yaw, float d_pitch) noexcept {
+    yaw += d_yaw;
+    pitch = clampf(pitch + d_pitch, -1.45f, 1.45f);
+}
+
+void OrbitCamera::look(float dx, float dy) noexcept {
+    constexpr float kSensitivity = 0.0065f;
+    look_angles(-dx * kSensitivity, dy * kSensitivity);
+}
+
 void OrbitCamera::orbit(float dx, float dy) noexcept {
     constexpr float kSensitivity = 0.0065f;
-    yaw -= dx * kSensitivity;
-    pitch = clampf(pitch + dy * kSensitivity, -1.45f, 1.45f);
+    orbit_angles(-dx * kSensitivity, dy * kSensitivity);
+}
+
+float OrbitCamera::rad_per_pixel(int viewport_height) const noexcept {
+    // Screen-center pinhole derivative: 1 pixel subtends 2 * tan(fov / 2) / H radians.
+    const float h = static_cast<float>(std::max(1, viewport_height));
+    return (2.0f * std::tan(deg_to_rad(fov_deg) * 0.5f)) / h;
+}
+
+void OrbitCamera::touch_look(float dx, float dy, int viewport_height) noexcept {
+    // Inverted grab-the-scene drag: dragging finger right/down slides the scene right/down 1:1 with FOV.
+    const float rpp = rad_per_pixel(viewport_height);
+    const float cos_p = std::max(std::cos(pitch), 0.25f);
+    look_angles((dx * rpp) / cos_p, -dy * rpp);
+}
+
+void OrbitCamera::touch_orbit(float dx, float dy, int viewport_height) noexcept {
+    const float rpp = rad_per_pixel(viewport_height);
+    const float cos_p = std::max(std::cos(pitch), 0.25f);
+    orbit_angles((dx * rpp) / cos_p, -dy * rpp);
 }
 
 Vec3 OrbitCamera::forward() const noexcept {
@@ -83,6 +110,13 @@ void OrbitCamera::pan(float dx, float dy) noexcept {
     target += up() * (dy * scale);
 }
 
+void OrbitCamera::pan_screen(float dx, float dy, float ref_distance, int viewport_height) noexcept {
+    // Translates the plane at `ref_distance` 1:1 under screen-space pixels (FOV & viewport-height normalized).
+    const float scale = ref_distance * rad_per_pixel(viewport_height);
+    target += right() * (-dx * scale);
+    target += up() * (dy * scale);
+}
+
 void OrbitCamera::zoom(float delta) noexcept {
     constexpr float kMinDist = 0.2f;
     constexpr float kMaxDist = 500.0f;
@@ -96,6 +130,12 @@ void OrbitCamera::zoom(float delta) noexcept {
     } else {
         distance = clampf(next_dist, kMinDist, kMaxDist);
     }
+}
+
+void OrbitCamera::dolly_free(float pinch_px, float move_scale, int viewport_height) noexcept {
+    // Linear, symmetric forward/backward translation independent of hidden orbit `distance`.
+    const float h = static_cast<float>(std::max(1, viewport_height));
+    target += forward() * ((pinch_px / h) * move_scale);
 }
 
 void OrbitCamera::move_target(float forward_amt, float right_amt, float up_amt) noexcept {

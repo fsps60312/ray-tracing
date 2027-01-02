@@ -176,7 +176,7 @@ WindowPtr platform_create_window(std::string_view title, int width, int height) 
     swa.colormap = win->colormap;
     swa.event_mask = ExposureMask | KeyPressMask | KeyReleaseMask |
                      ButtonPressMask | ButtonReleaseMask |
-                     PointerMotionMask | StructureNotifyMask;
+                     PointerMotionMask | StructureNotifyMask | FocusChangeMask;
 
     win->window = XCreateWindow(
         win->display, root, 0, 0,
@@ -290,20 +290,53 @@ bool platform_poll_events(PlatformWindow& win, InputState& input) {
                         const float tx = static_cast<float>(de->event_x);
                         const float ty = static_cast<float>(de->event_y);
                         if (ev.xcookie.evtype == XI_TouchBegin) {
+                            input.pointer_is_touch = true;
                             win.touch_tracker.on_down(tid, tx, ty);
-                            if (win.touch_tracker.active_count() >= 2u && input.mouse_down(MouseButton::Left)) {
+                            if (win.touch_tracker.consume_entered_multi()) {
+                                input.touch_entered_multi = true;
+                            }
+                            input.touch_active = (win.touch_tracker.active_count() > 0u);
+                            input.touch_suppress_single = win.touch_tracker.single_finger_suppressed();
+                            if (win.touch_tracker.active_count() == 1u && !input.touch_suppress_single) {
+                                win.last_mouse_x = tx;
+                                win.last_mouse_y = ty;
+                                win.has_mouse_pos = true;
+                                input.mouse_x = tx;
+                                input.mouse_y = ty;
+                                input.set_mouse_button(MouseButton::Left, true);
+                            } else if ((win.touch_tracker.active_count() >= 2u || input.touch_suppress_single) &&
+                                       input.mouse_down(MouseButton::Left)) {
                                 input.set_mouse_button(MouseButton::Left, false);
                             }
                         } else if (ev.xcookie.evtype == XI_TouchUpdate) {
+                            input.pointer_is_touch = true;
                             const TouchGestureDelta gd = win.touch_tracker.on_move(tid, tx, ty);
-                            if (win.touch_tracker.active_count() >= 2u) {
+                            input.touch_active = (win.touch_tracker.active_count() > 0u);
+                            input.touch_suppress_single = win.touch_tracker.single_finger_suppressed();
+                            if (win.touch_tracker.active_count() == 1u && !input.touch_suppress_single) {
+                                if (win.has_mouse_pos) {
+                                    input.mouse_dx += tx - win.last_mouse_x;
+                                    input.mouse_dy += ty - win.last_mouse_y;
+                                }
+                                win.last_mouse_x = tx;
+                                win.last_mouse_y = ty;
+                                win.has_mouse_pos = true;
+                                input.mouse_x = tx;
+                                input.mouse_y = ty;
+                            } else if (win.touch_tracker.active_count() >= 2u) {
                                 input.touch_pan_x += gd.pan_x;
                                 input.touch_pan_y += gd.pan_y;
                                 input.touch_pinch_px += gd.pinch_px;
                                 input.touch_rotate_rad += gd.rotate_rad;
                             }
                         } else if (ev.xcookie.evtype == XI_TouchEnd) {
+                            const bool was_single = (win.touch_tracker.active_count() == 1u);
                             win.touch_tracker.on_up(tid);
+                            input.touch_active = (win.touch_tracker.active_count() > 0u);
+                            input.touch_suppress_single = win.touch_tracker.single_finger_suppressed();
+                            if (was_single && input.mouse_down(MouseButton::Left)) {
+                                input.set_mouse_button(MouseButton::Left, false);
+                            }
                         }
                     }
                     XFreeEventData(win.display, &ev.xcookie);
@@ -327,7 +360,16 @@ bool platform_poll_events(PlatformWindow& win, InputState& input) {
                 }
                 break;
 
+            case FocusOut:
+                win.touch_tracker.clear();
+                input.touch_active = false;
+                input.touch_suppress_single = false;
+                break;
+
             case MotionNotify: {
+                if (win.touch_tracker.active_count() == 0u) {
+                    input.pointer_is_touch = false;
+                }
                 const float mx = static_cast<float>(ev.xmotion.x);
                 const float my = static_cast<float>(ev.xmotion.y);
                 if (win.has_mouse_pos) {
@@ -343,6 +385,9 @@ bool platform_poll_events(PlatformWindow& win, InputState& input) {
             }
 
             case ButtonPress:
+                if (win.touch_tracker.active_count() == 0u) {
+                    input.pointer_is_touch = false;
+                }
                 if (ev.xbutton.button == Button1) {
                     input.set_mouse_button(MouseButton::Left, true);
                 } else if (ev.xbutton.button == Button3) {

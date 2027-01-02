@@ -134,8 +134,15 @@ struct OrbitCamera {
     void reset() noexcept;
     void look(float dx, float dy) noexcept;
     void orbit(float dx, float dy) noexcept;
+    void look_angles(float d_yaw, float d_pitch) noexcept;
+    void orbit_angles(float d_yaw, float d_pitch) noexcept;
+    [[nodiscard]] float rad_per_pixel(int viewport_height) const noexcept;
+    void touch_look(float dx, float dy, int viewport_height) noexcept;
+    void touch_orbit(float dx, float dy, int viewport_height) noexcept;
     void pan(float dx, float dy) noexcept;
+    void pan_screen(float dx, float dy, float ref_distance, int viewport_height) noexcept;
     void zoom(float delta) noexcept;
+    void dolly_free(float pinch_px, float move_scale, int viewport_height) noexcept;
     void move_target(float forward_amt, float right_amt, float up_amt) noexcept;
 
     [[nodiscard]] Vec3 forward() const noexcept;
