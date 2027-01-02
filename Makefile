@@ -358,10 +358,13 @@ check-version: web
 check-docs:
 	$(PYTHON) tools/check_docs.py
 
+test-world:
+	$(PYTHON) tools/world/test_world_pipeline.py
+
 check-fast: check-docs test
 	@echo "[check-fast] OK"
 
-check-all: check-version check-docs test test-san test-wasm linux win render-cli pack-rtb wasm web
+check-all: check-version check-docs test test-san test-wasm test-world linux win render-cli pack-rtb wasm web
 
 check:
 	@$(MAKE) --no-print-directory -j$(JOBS) --output-sync=target check-all

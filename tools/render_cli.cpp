@@ -1,4 +1,5 @@
 #include "io/scene_loader.h"
+#include "io/world_tile.h"
 #include "math/color.h"
 #include "math/math.h"
 #include "render_egl.h"
@@ -720,8 +721,24 @@ int main(int argc, char** argv) {
                 (void)rt::update_scene_street_signs(*scene, sign_roads, sign_cache);
             }
         }
+        if (scene->world_manifest && scene->world_tiles) {
+            const auto t_lod0 = std::chrono::steady_clock::now();
+            (void)scene->rebase_floating_origin();
+            const auto plan = rt::plan_active_tile_window(*scene->world_manifest, scene->origin_tile, scene->camera.position());
+            (void)rt::stream_world_tiles_from_disk(*scene->world_manifest, *scene->world_tiles, plan);
+            const auto ws = rt::assemble_world_tiles_into_scene(*scene, *scene->world_manifest, *scene->world_tiles);
+            lod_s = std::chrono::duration<double>(std::chrono::steady_clock::now() - t_lod0).count();
+            std::printf("[render_cli] World tiles: origin=(%d,%d) active=%zu blas_rebuilt=%zu inst=%zu tri=%zu (%.1f ms)\n",
+                        scene->origin_tile.tx, scene->origin_tile.tz, ws.active_tiles, ws.blas_rebuilt,
+                        ws.tlas_instances, ws.total_tris, ws.assemble_ms);
+        }
         const auto t_det0 = std::chrono::steady_clock::now();
-        scene->update_ground_detail(std::min(ground_res, 4096));
+        if (scene->world_manifest && scene->world_tiles) {
+            (void)rt::update_world_ground_detail(*scene, *scene->world_manifest, *scene->world_tiles,
+                                                 std::min(ground_res, 2048));
+        } else {
+            scene->update_ground_detail(std::min(ground_res, 4096));
+        }
         const double detail_s = std::chrono::duration<double>(std::chrono::steady_clock::now() - t_det0).count();
         const std::string stem = out_name_arg.empty()
                                      ? std::filesystem::path(file_arg).stem().string()

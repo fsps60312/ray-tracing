@@ -7,6 +7,17 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.51.0] - 2027-01-02
+
+### Added
+- **Large-World Tiled Streaming — Phase 4 Zero-Dep `.osm.pbf` Compiler & Visual Seam Verification (`tools/world/`, `tools/render_cli.cpp`, `src/io/world_tile.{h,cpp}`, `src/io/scene_loader.cpp`, `Makefile`):**
+  - Added pure Python stdlib OpenStreetMap `.osm.pbf` protobuf reader & writer (`tools/world/osm_pbf.py`: `OSMHeader`, `OSMData`, `DenseNodes`, `Nodes`, `Ways`, `Relations`, raw & zlib `Blob`s), SSOT TWD97/TM2 ↔ `TileCoord` projector (`tools/world/geo_twd97.py`), wire-checked (`assert struct.calcsize`) `RTW1`/`RTT1`/`RTG1`/`RTPL`/`RDNM` packer with Liang-Barsky tile-boundary clipping (`tools/world/pack_world.py`), and 2-pass streaming `.osm.pbf` → `RTW1` + `2 km` `RTT1` tile compiler (`tools/world/compile_pbf_tiles.py`).
+  - Added automated verification suite `tools/world/test_world_pipeline.py` wired into `make check` (`test-world` target) plus `--render-verify` headless visual seam checks via `build/render_cli` (reusing SSOT `tools/ppm_to_png.py` / `tools/png_util.py`).
+  - Updated `tools/render_cli.cpp` to rebase `Scene::origin_tile`, stream active `5×5` tiles, and refresh multi-tile ground detail rings (`T2 → T1 → T0` at canonical `{2048, 1536, 1024}` resolutions for full `street_mode` crosswalk/lane parity across tile boundaries) after `--cam` overrides.
+
+### Fixed
+- Filtered degenerate zero-length boundary segments in `clip_polyline_to_box()` (`tools/world/pack_world.py`) caught during visual seam inspection of a 4-tile corner river crossing, and raised `update_world_ground_detail()` ring defaults from `1024` to `{2048, 1536, 1024}` (`src/io/world_tile.{h,cpp}`, `src/io/scene_loader.cpp`) so `T1` reaches `1.28 px/m` (`street_mode`) and renders full MOTC crosswalks/curbs across 4-tile intersections.
+
 ## [0.50.0] - 2027-01-02
 
 ### Added

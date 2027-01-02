@@ -291,7 +291,7 @@ WorldAssembleStats assemble_world_tiles_into_scene(Scene& scene,
 bool update_world_ground_detail(Scene& scene,
                                 const WorldManifest& manifest,
                                 const WorldTileCache& cache,
-                                int max_res = 1024);
+                                int max_res = 2048);
 
 // Memory parsers (shared across Desktop & Wasm).
 [[nodiscard]] std::optional<WorldManifest> load_rtw_bytes(std::span<const uint8_t> bytes,
@@ -326,7 +326,7 @@ size_t stream_world_tiles_from_disk(const WorldManifest& manifest,
 // Loads a complete tiled world Scene from a `world.rtw` manifest on disk and assembles its initial 5x5 window.
 [[nodiscard]] std::optional<Scene> load_world_scene_from_rtw_file(const std::filesystem::path& rtw_path,
                                                                   std::string* out_error = nullptr,
-                                                                  int detail_res = 1024);
+                                                                  int detail_res = 2048);
 #endif
 
 } // namespace rt

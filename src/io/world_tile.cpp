@@ -639,9 +639,9 @@ bool update_world_ground_detail(Scene& scene,
 
     struct RingSpec { float half_win; int fine_res; float move_thresh; };
     static constexpr std::array<RingSpec, Scene::kDetailRingCount> kRings = {{
-        {1.5f, 1024, 0.35f}, // T0: 300 m street-level
-        {6.0f, 1024, 1.40f}, // T1: 1.2 km neighborhood
-        {22.0f, 1024, 4.50f}, // T2: 4.4 km district
+        {1.5f, 2048, 0.35f}, // T0: 300 m street-level (6.83 px/m fine_street_mode)
+        {6.0f, 1536, 1.40f}, // T1: 1.2 km neighborhood (1.28 px/m med_street_mode, full lane parity with T0)
+        {22.0f, 1024, 4.50f}, // T2: 4.4 km district (0.23 px/m)
     }};
 
     bool updated = false;

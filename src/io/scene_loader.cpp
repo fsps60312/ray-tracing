@@ -729,7 +729,7 @@ std::optional<Scene> load_scene_from_file(const std::filesystem::path& path,
         return load_rtp_file(resolved, out_error, ground_res, 1850000, build_initial_lod);
     }
     if (ext == ".rtw") {
-        return load_world_scene_from_rtw_file(resolved, out_error, std::clamp(ground_res, 256, 1024));
+        return load_world_scene_from_rtw_file(resolved, out_error, std::clamp(ground_res, 256, 2048));
     }
     if (out_error) {
         *out_error = "Unsupported scene format '" + ext + "' (expected .obj, .scene, .rtb, .rtp, or .rtw)";
