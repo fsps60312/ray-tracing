@@ -102,7 +102,8 @@ struct RoadLaneLayout {
                                                               float sub_x1,
                                                               float sub_z0,
                                                               float sub_z1,
-                                                              std::string* out_error = nullptr);
+                                                              std::string* out_error = nullptr,
+                                                              unsigned int max_threads = 0u);
 
 [[nodiscard]] std::optional<ImageRgba8> rasterize_rtg_region(std::span<const uint8_t> bytes,
                                                              int resolution,

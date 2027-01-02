@@ -808,7 +808,8 @@ std::optional<ImageRgba8> rasterize_rtg_decoded(const RtgDecoded& decoded,
                                                 float sub_x1,
                                                 float sub_z0,
                                                 float sub_z1,
-                                                std::string* out_error) {
+                                                std::string* out_error,
+                                                unsigned int max_threads) {
     const RtgHeader& hdr = decoded.hdr;
     if (hdr.dem_nx < 2u || hdr.dem_nz < 2u || hdr.x1 <= hdr.x0 || hdr.z1 <= hdr.z0) {
         if (out_error) *out_error = "Invalid decoded RTG header";
@@ -1265,11 +1266,12 @@ std::optional<ImageRgba8> rasterize_rtg_decoded(const RtgDecoded& decoded,
     }};
 
 #ifndef __wasm__
-    unsigned int nthreads = std::thread::hardware_concurrency();
+    unsigned int nthreads = (max_threads > 0u) ? max_threads : std::thread::hardware_concurrency();
     if (nthreads == 0u) nthreads = 4u;
     nthreads = std::min(nthreads, static_cast<unsigned int>(std::max(1, sz / 32)));
     if (nthreads == 0u) nthreads = 1u;
 #else
+    (void)max_threads;
     unsigned int nthreads = 1u;
 #endif
 

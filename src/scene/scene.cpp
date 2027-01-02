@@ -760,7 +760,8 @@ std::shared_ptr<const RtgDecoded> Scene::ensure_rtg_decoded() {
     return ground_rtg_decoded;
 }
 
-std::optional<GroundDetailRequest> Scene::plan_ground_detail_update(bool draft_only, int max_res) const {
+std::vector<GroundDetailRequest> Scene::plan_ground_detail_updates(bool draft_only, int max_res) const {
+    std::vector<GroundDetailRequest> out;
     auto any_ring_active = [&]() {
         for (const auto& ring : detail_rings) {
             if (ring.uv_rect.z > 0.0f) return true;
@@ -770,9 +771,9 @@ std::optional<GroundDetailRequest> Scene::plan_ground_detail_update(bool draft_o
 
     if (ground_mat_index < 0) {
         if (detail_mat_index != -1 || any_ring_active()) {
-            return GroundDetailRequest{.tier = kDetailRingCount, .resolution = 0};
+            out.push_back(GroundDetailRequest{.tier = kDetailRingCount, .resolution = 0});
         }
-        return std::nullopt;
+        return out;
     }
 
     RtgHeader hdr{};
@@ -781,10 +782,10 @@ std::optional<GroundDetailRequest> Scene::plan_ground_detail_update(bool draft_o
     } else if (ground_rtg_bytes.size() >= sizeof(RtgHeader)) {
         std::memcpy(&hdr, ground_rtg_bytes.data(), sizeof(RtgHeader));
     } else {
-        return std::nullopt;
+        return out;
     }
     if (std::memcmp(hdr.magic, "RTG1", 4) != 0 || hdr.x1 <= hdr.x0 || hdr.z1 <= hdr.z0) {
-        return std::nullopt;
+        return out;
     }
 
     const Vec3 eye = camera.position();
@@ -823,25 +824,26 @@ std::optional<GroundDetailRequest> Scene::plan_ground_detail_update(bool draft_o
 
     if (alt >= specs.back().max_alt) {
         if (detail_mat_index != -1 || any_ring_active()) {
-            return GroundDetailRequest{.tier = kDetailRingCount, .resolution = 0};
+            out.push_back(GroundDetailRequest{.tier = kDetailRingCount, .resolution = 0});
         }
-        return std::nullopt;
+        return out;
     }
 
     // First deactivate any ring finer than the current altitude allows.
     for (int r = 0; r < kDetailRingCount; ++r) {
         if (alt >= specs[static_cast<size_t>(r)].max_alt &&
             detail_rings[static_cast<size_t>(r)].uv_rect.z > 0.0f) {
-            return GroundDetailRequest{.tier = r, .resolution = 0};
+            out.push_back(GroundDetailRequest{.tier = r, .resolution = 0});
         }
     }
 
-    // Then update the finest stale/missing active ring.
+    // Prioritize largest stale/missing active ring first (T2 -> T1 -> T0) so fast camera movement
+    // keeps broad surrounding ground detail fresh instead of starving T2/T1 behind T0 rebuilds.
     const float span_x = hdr.x1 - hdr.x0;
     const float span_z = hdr.z1 - hdr.z0;
     const float inv_sx = 1.0f / span_x;
     const float inv_sz = 1.0f / span_z;
-    for (int r = 0; r < kDetailRingCount; ++r) {
+    for (int r = kDetailRingCount - 1; r >= 0; --r) {
         const auto& sp = specs[static_cast<size_t>(r)];
         if (alt >= sp.max_alt) continue;
         const auto& ring = detail_rings[static_cast<size_t>(r)];
@@ -868,17 +870,23 @@ std::optional<GroundDetailRequest> Scene::plan_ground_detail_update(bool draft_o
             0.998f * (win_span * inv_sx),
             0.998f * (win_span * inv_sz),
         };
-        return GroundDetailRequest{
+        out.push_back(GroundDetailRequest{
             .tier = r,
             .resolution = target_res,
             .half_win = half_w,
             .focus_x = focus_x,
             .focus_z = focus_z,
             .uv_rect = uv_rect,
-        };
+        });
     }
 
-    return std::nullopt;
+    return out;
+}
+
+std::optional<GroundDetailRequest> Scene::plan_ground_detail_update(bool draft_only, int max_res) const {
+    auto reqs = plan_ground_detail_updates(draft_only, max_res);
+    if (reqs.empty()) return std::nullopt;
+    return reqs.front();
 }
 
 void Scene::apply_ground_detail(const GroundDetailRequest& req, ImageRgba8&& img) {

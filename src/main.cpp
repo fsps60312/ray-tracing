@@ -1215,17 +1215,19 @@ int main(int argc, char** argv) {
         was_navigating = interactive_nav;
 
         // Poll completed background multi-LOD ground detail & adaptive blueprint LOD results
-        if (auto gd_res = async_updater.poll_ground_detail()) {
+        bool applied_gd = false;
+        while (auto gd_res = async_updater.poll_ground_detail()) {
             scene.apply_ground_detail(gd_res->req, std::move(gd_res->img));
             rt::log_fmt(rt::LogLevel::Info, "ground",
                         "Applied ground detail T%d %dpx (half=%.2f center=(%.2f,%.2f) mat=%d)",
-                        scene.detail_lod_tier, scene.detail_res_current,
+                        gd_res->req.tier, gd_res->req.resolution,
                         static_cast<double>(gd_res->req.half_win),
                         static_cast<double>(gd_res->req.focus_x),
                         static_cast<double>(gd_res->req.focus_z),
                         scene.detail_mat_index);
-            reset_all_accum();
+            applied_gd = true;
         }
+        if (applied_gd) reset_all_accum();
         if (auto lod_res = async_updater.poll_adaptive_lod()) {
             scene.triangles = std::move(lod_res->triangles);
             scene.tri_geom_cache = std::move(lod_res->tri_geom);
@@ -1255,27 +1257,36 @@ int main(int argc, char** argv) {
             reset_all_accum();
         }
 
-        // Schedule non-blocking 3-ring nested Ground-Detail clipmap (Draft 512px while moving -> Fine when settled; always upgrades in Drive Mode on background thread)
+        // Schedule non-blocking 3-ring nested Ground-Detail clipmap (largest ring first T2->T1->T0;
+        // rasterizes multiple stale rings in parallel across idle CPU cores when LOD worker is idle).
         if (auto decoded = scene.ensure_rtg_decoded()) {
-            std::optional<GroundDetailRequest> req;
+            std::vector<GroundDetailRequest> reqs;
             if (drive_mode) {
-                req = scene.plan_ground_detail_update(true, 2048);
-                if (!req) {
-                    req = scene.plan_ground_detail_update(false, 2048);
+                reqs = scene.plan_ground_detail_updates(true, 2048);
+                if (reqs.empty()) {
+                    reqs = scene.plan_ground_detail_updates(false, 2048);
                 }
             } else {
                 const bool want_draft = (cam_moving || scene.detail_mat_index < 0);
                 if (want_draft || idle_s >= 0.18) {
-                    req = scene.plan_ground_detail_update(want_draft, 2048);
+                    reqs = scene.plan_ground_detail_updates(want_draft, 2048);
                 }
             }
-            if (req) {
-                if (req->tier >= Scene::kDetailRingCount || req->resolution <= 0) {
-                    scene.apply_ground_detail(*req, ImageRgba8{});
-                    rt::log_fmt(rt::LogLevel::Info, "ground", "Deactivated ground detail ring=%d", req->tier);
-                    reset_all_accum();
-                } else if (!async_updater.ground_detail_busy()) {
-                    async_updater.submit_ground_detail(decoded, *req);
+            if (!reqs.empty()) {
+                std::vector<GroundDetailRequest> raster_reqs;
+                bool deactivated = false;
+                for (const auto& r : reqs) {
+                    if (r.tier >= Scene::kDetailRingCount || r.resolution <= 0) {
+                        scene.apply_ground_detail(r, ImageRgba8{});
+                        rt::log_fmt(rt::LogLevel::Info, "ground", "Deactivated ground detail ring=%d", r.tier);
+                        deactivated = true;
+                    } else {
+                        raster_reqs.push_back(r);
+                    }
+                }
+                if (deactivated) reset_all_accum();
+                if (!raster_reqs.empty() && !async_updater.ground_detail_busy()) {
+                    async_updater.submit_ground_detail_batch(decoded, std::move(raster_reqs));
                 }
             }
         }

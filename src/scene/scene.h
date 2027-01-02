@@ -330,6 +330,12 @@ struct Scene {
     bool rebuild_adaptive_lod(int budget = 0);
     bool update_adaptive_lod(float move_threshold = 1.2f);
     std::shared_ptr<const RtgDecoded> ensure_rtg_decoded();
+    // Plans ALL stale/missing/deactivated ground detail rings ordered largest-ring-first (T2 -> T1 -> T0).
+    // Why: Prioritizing largest rings prevents fast camera movement from starving T2/T1 and dropping all ground detail,
+    //      while allowing multi-core desktop hosts to rasterize multiple stale rings concurrently across idle CPU cores.
+    [[nodiscard]] std::vector<GroundDetailRequest> plan_ground_detail_updates(bool draft_only = false,
+                                                                              int max_res = 2048) const;
+    // Returns the highest-priority single ring update (largest stale ring first via plan_ground_detail_updates).
     [[nodiscard]] std::optional<GroundDetailRequest> plan_ground_detail_update(bool draft_only = false,
                                                                                int max_res = 2048) const;
     void apply_ground_detail(const GroundDetailRequest& req, ImageRgba8&& img);

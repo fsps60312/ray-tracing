@@ -11,6 +11,7 @@
 #include <atomic>
 #include <condition_variable>
 #include <cstdint>
+#include <deque>
 #include <filesystem>
 #include <memory>
 #include <mutex>
@@ -80,6 +81,12 @@ public:
     void invalidate() noexcept;
 
     void submit_ground_detail(std::shared_ptr<const RtgDecoded> decoded, const GroundDetailRequest& req);
+    // Submits multiple stale ground rings (ordered largest-first). When multiple idle CPU cores are
+    // available (hardware_concurrency >= 4 and !adaptive_lod_busy()), rasterizes them concurrently with
+    // fair per-ring thread budgets and delivers each ring as soon as it finishes; otherwise rasterizes
+    // only the largest ring first.
+    void submit_ground_detail_batch(std::shared_ptr<const RtgDecoded> decoded,
+                                    std::vector<GroundDetailRequest> reqs);
     [[nodiscard]] std::optional<GroundDetailResult> poll_ground_detail();
     [[nodiscard]] bool ground_detail_busy() const noexcept { return gd_busy_.load(std::memory_order_acquire); }
 
@@ -96,7 +103,7 @@ public:
 private:
     struct PendingGd {
         std::shared_ptr<const RtgDecoded> decoded;
-        GroundDetailRequest req{};
+        std::vector<GroundDetailRequest> reqs;
         uint64_t generation = 0u;
     };
     struct PendingHero {
@@ -120,7 +127,7 @@ private:
     uint64_t generation_ = 1u;
 
     std::optional<PendingGd> pending_gd_;
-    std::optional<GroundDetailResult> done_gd_;
+    std::deque<GroundDetailResult> done_gd_;
     bool gd_running_ = false;
     std::atomic<bool> gd_busy_{false};
 

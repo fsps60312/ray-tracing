@@ -545,14 +545,19 @@ int main(int argc, char** argv) {
         auto decoded = rt_sc->ensure_rtg_decoded();
         require(decoded != nullptr, "decode_rtg_bytes succeeds");
 
-        // Place camera at street level and verify 3 concentric clipmap rings activate simultaneously!
+        // Place camera at street level and verify largest-ring-first ordering (T2 -> T1 -> T0)
+        // so fast camera movement never drops broad ground detail behind T0 rebuilds!
         rt_sc->camera.target = {0.0f, 0.08f, 0.0f};
         rt_sc->camera.yaw = 0.0f;
         rt_sc->camera.pitch = 0.1f;
         rt_sc->camera.distance = 1.2f;
+        const auto draft_batch = rt_sc->plan_ground_detail_updates(true, 2048);
+        require(draft_batch.size() == 3u &&
+                draft_batch[0].tier == 2 && draft_batch[1].tier == 1 && draft_batch[2].tier == 0,
+                "plan_ground_detail_updates orders stale rings largest-first (T2 -> T1 -> T0)");
         const auto req_draft = rt_sc->plan_ground_detail_update(true, 2048);
-        require(req_draft.has_value() && req_draft->tier == 0 && req_draft->resolution == 512,
-                "street camera plans Ring 0 draft 512px ground detail");
+        require(req_draft.has_value() && req_draft->tier == 2 && req_draft->resolution == 512,
+                "street camera prioritizes largest ring (Ring 2) draft 512px first");
 
         auto draft_img = rasterize_rtg_decoded(*decoded, req_draft->resolution,
                                                req_draft->focus_x - req_draft->half_win,
@@ -618,28 +623,42 @@ int main(int argc, char** argv) {
         require(rt_sc->detail_mat_index == -1 && rt_sc->detail_lod_tier == 3,
                 "global overview clears detail_mat_index");
 
-        // Flying down to street level via WASD/QE keeps orbit distance=36.0; Ring 0 must still activate!
+        // Flying down to street level via WASD/QE keeps orbit distance=36.0; all 3 rings activate (largest-first)!
         rt_sc->camera.target = {0.0f, 0.12f, 0.0f};
         rt_sc->camera.pitch = 0.0f;
         rt_sc->camera.distance = 36.0f;
+        const auto fly_batch = rt_sc->plan_ground_detail_updates(false, 2048);
+        require(fly_batch.size() == 3u &&
+                fly_batch[0].tier == 2 && fly_batch[0].resolution == 1024 &&
+                fly_batch[1].tier == 1 && fly_batch[1].resolution == 1536 &&
+                fly_batch[2].tier == 0 && fly_batch[2].resolution == 2048,
+                "street-level eye altitude plans T2 -> T1 -> T0 regardless of orbit distance");
         const auto req_fly_t0 = rt_sc->plan_ground_detail_update(false, 2048);
-        require(req_fly_t0.has_value() && req_fly_t0->tier == 0 && req_fly_t0->resolution == 2048,
-                "street-level eye altitude triggers Ring 0 regardless of orbit distance");
+        require(req_fly_t0.has_value() && req_fly_t0->tier == 2 && req_fly_t0->resolution == 1024,
+                "plan_ground_detail_update returns largest stale ring (T2) first on street dive");
 
-        // Background AsyncSceneUpdater round-trip + invalidation check
+        // Background AsyncSceneUpdater batch delivery (parallel across idle cores) + invalidation check
         AsyncSceneUpdater updater;
-        updater.submit_ground_detail(decoded, *req_draft);
-        std::optional<GroundDetailResult> gd_res;
-        for (int tries = 0; tries < 200 && !gd_res; ++tries) {
-            gd_res = updater.poll_ground_detail();
-            if (!gd_res) std::this_thread::sleep_for(std::chrono::milliseconds(5));
+        updater.submit_ground_detail_batch(decoded, draft_batch);
+        std::vector<int> got_tiers;
+        for (int tries = 0; tries < 400 && got_tiers.size() < draft_batch.size(); ++tries) {
+            while (auto gd_res = updater.poll_ground_detail()) {
+                require(gd_res->img.width == 512, "AsyncSceneUpdater delivers valid 512px draft ring");
+                got_tiers.push_back(gd_res->req.tier);
+            }
+            if (got_tiers.size() < draft_batch.size()) {
+                std::this_thread::sleep_for(std::chrono::milliseconds(5));
+            }
         }
-        require(gd_res.has_value() && gd_res->img.width == 512, "AsyncSceneUpdater delivers ground detail");
+        require(got_tiers.size() >= 1u, "AsyncSceneUpdater batch delivers at least largest ring");
+        if (std::thread::hardware_concurrency() >= 4u) {
+            require(got_tiers.size() == 3u, "AsyncSceneUpdater delivers all 3 rings in parallel on >=4-core CPU");
+        }
 
-        updater.submit_ground_detail(decoded, *req_draft);
+        updater.submit_ground_detail_batch(decoded, draft_batch);
         updater.invalidate();
         std::this_thread::sleep_for(std::chrono::milliseconds(20));
-        require(!updater.poll_ground_detail().has_value(), "AsyncSceneUpdater invalidate discards stale result");
+        require(!updater.poll_ground_detail().has_value(), "AsyncSceneUpdater invalidate discards stale batch results");
 
         // Split dirty flags check
         rt_sc->dirty = false;

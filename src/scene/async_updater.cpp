@@ -42,7 +42,7 @@ void AsyncSceneUpdater::invalidate() noexcept {
     std::lock_guard<std::mutex> lock(mutex_);
     ++generation_;
     pending_gd_.reset();
-    done_gd_.reset();
+    done_gd_.clear();
     pending_hero_.reset();
     done_hero_.reset();
     pending_lod_.reset();
@@ -56,9 +56,23 @@ void AsyncSceneUpdater::invalidate() noexcept {
 void AsyncSceneUpdater::submit_ground_detail(std::shared_ptr<const RtgDecoded> decoded,
                                              const GroundDetailRequest& req) {
     if (!decoded || req.tier >= Scene::kDetailRingCount || req.resolution <= 0) return;
+    submit_ground_detail_batch(std::move(decoded), std::vector<GroundDetailRequest>{req});
+}
+
+void AsyncSceneUpdater::submit_ground_detail_batch(std::shared_ptr<const RtgDecoded> decoded,
+                                                   std::vector<GroundDetailRequest> reqs) {
+    if (!decoded || reqs.empty()) return;
+    std::vector<GroundDetailRequest> valid;
+    valid.reserve(reqs.size());
+    for (const auto& r : reqs) {
+        if (r.tier >= 0 && r.tier < Scene::kDetailRingCount && r.resolution > 0) {
+            valid.push_back(r);
+        }
+    }
+    if (valid.empty()) return;
     {
         std::lock_guard<std::mutex> lock(mutex_);
-        pending_gd_ = PendingGd{std::move(decoded), req, generation_};
+        pending_gd_ = PendingGd{std::move(decoded), std::move(valid), generation_};
         gd_busy_.store(true, std::memory_order_release);
     }
     gd_cv_.notify_one();
@@ -66,14 +80,14 @@ void AsyncSceneUpdater::submit_ground_detail(std::shared_ptr<const RtgDecoded> d
 
 std::optional<GroundDetailResult> AsyncSceneUpdater::poll_ground_detail() {
     std::lock_guard<std::mutex> lock(mutex_);
-    if (!done_gd_) return std::nullopt;
-    if (done_gd_->generation != generation_) {
-        done_gd_.reset();
-        return std::nullopt;
+    while (!done_gd_.empty()) {
+        auto res = std::move(done_gd_.front());
+        done_gd_.pop_front();
+        if (res.generation == generation_) {
+            return res;
+        }
     }
-    auto res = std::move(*done_gd_);
-    done_gd_.reset();
-    return res;
+    return std::nullopt;
 }
 
 void AsyncSceneUpdater::submit_adaptive_lod(AdaptiveLodRequest req) {
@@ -142,19 +156,49 @@ void AsyncSceneUpdater::gd_worker_loop() {
                 hero_running_ = true;
             }
         }
-        if (job_gd && job_gd->decoded) {
-            const auto& req = job_gd->req;
-            auto img = rasterize_rtg_decoded(*job_gd->decoded,
-                                             req.resolution,
-                                             req.focus_x - req.half_win,
-                                             req.focus_x + req.half_win,
-                                             req.focus_z - req.half_win,
-                                             req.focus_z + req.half_win);
-            if (img) {
-                std::lock_guard<std::mutex> lock(mutex_);
-                if (job_gd->generation == generation_) {
-                    done_gd_ = GroundDetailResult{req, std::move(*img), job_gd->generation};
+        if (job_gd && job_gd->decoded && !job_gd->reqs.empty()) {
+            const unsigned int ncores = std::max(1u, std::thread::hardware_concurrency());
+            const bool can_parallel_rings = (job_gd->reqs.size() >= 2u) &&
+                                            (ncores >= 4u) &&
+                                            !lod_busy_.load(std::memory_order_acquire);
+            auto run_one = [&](const GroundDetailRequest& req, unsigned int per_ring_threads) {
+                auto img = rasterize_rtg_decoded(*job_gd->decoded,
+                                                 req.resolution,
+                                                 req.focus_x - req.half_win,
+                                                 req.focus_x + req.half_win,
+                                                 req.focus_z - req.half_win,
+                                                 req.focus_z + req.half_win,
+                                                 nullptr,
+                                                 per_ring_threads);
+                if (img) {
+                    std::lock_guard<std::mutex> lock(mutex_);
+                    if (job_gd->generation == generation_) {
+                        done_gd_.push_back(GroundDetailResult{req, std::move(*img), job_gd->generation});
+                    }
                 }
+            };
+            if (can_parallel_rings) {
+                const size_t nrings = job_gd->reqs.size();
+                const unsigned int share = std::max(1u, ncores / static_cast<unsigned int>(nrings));
+                std::vector<std::thread> ring_threads;
+                ring_threads.reserve(nrings - 1u);
+                struct JoinGuard {
+                    std::vector<std::thread>& ts;
+                    ~JoinGuard() noexcept {
+                        for (auto& t : ts) {
+                            if (t.joinable()) t.join();
+                        }
+                    }
+                } guard{ring_threads};
+                for (size_t i = 1u; i < nrings; ++i) {
+                    ring_threads.emplace_back([&, i]() { run_one(job_gd->reqs[i], share); });
+                }
+                // Largest ring (index 0) runs on this worker thread immediately with any remainder cores
+                const unsigned int primary_share = std::max(share, ncores - share * static_cast<unsigned int>(nrings - 1u));
+                run_one(job_gd->reqs[0], primary_share);
+            } else {
+                // Constrained/busy CPU: prioritize ONLY the largest stale ring first (index 0)
+                run_one(job_gd->reqs[0], 0u);
             }
             std::lock_guard<std::mutex> lock(mutex_);
             gd_running_ = false;

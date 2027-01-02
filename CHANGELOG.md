@@ -7,6 +7,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.49.2] - 2027-01-02
+
+### Changed
+- **Largest-ring-first ground detail priority (`T2 → T1 → T0`) & idle multi-core batch rasterization (`src/scene/scene.{h,cpp}`, `src/scene/async_updater.{h,cpp}`, `src/io/ground_gen.{h,cpp}`, `src/main.cpp`, `tests/test_cpu_tracer.cpp`):**
+  - Reordered `Scene::plan_ground_detail_update()` (via new SSOT `Scene::plan_ground_detail_updates()`) to prioritize the largest stale/missing ring first (`T2 2.2 km → T1 600 m → T0 150 m`) across both Desktop and Web/Wasm so fast camera flight or high-speed driving never starves `T2`/`T1` behind `T0` rebuilds or drops all ground details.
+  - Added `AsyncSceneUpdater::submit_ground_detail_batch()` + optional `max_threads` budget in `rasterize_rtg_decoded()`: when `hardware_concurrency() >= 4` and `!adaptive_lod_busy()` (idle CPU cores available), multiple stale rings rasterize concurrently with RAII `JoinGuard` and stream into a `done_gd_` deque as each finishes; under busy/constrained CPUs or single-threaded Wasm, strictly prioritizes the largest stale ring first.
+
 ## [0.49.1] - 2027-01-02
 
 ### Fixed
