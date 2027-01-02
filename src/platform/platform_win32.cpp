@@ -81,6 +81,28 @@ void platform_show_error(std::string_view title, std::string_view message) {
     MessageBoxA(nullptr, msg_str.c_str(), title_str.c_str(), MB_OK | MB_ICONERROR);
 }
 
+std::string platform_get_clipboard_text(PlatformWindow& win) {
+    std::string out;
+    if (!OpenClipboard(win.hwnd)) return out;
+    if (HANDLE h = GetClipboardData(CF_UNICODETEXT)) {
+        if (const auto* wptr = static_cast<const wchar_t*>(GlobalLock(h))) {
+            const int need = WideCharToMultiByte(CP_UTF8, 0, wptr, -1, nullptr, 0, nullptr, nullptr);
+            if (need > 1) {
+                out.resize(static_cast<size_t>(need - 1));
+                (void)WideCharToMultiByte(CP_UTF8, 0, wptr, -1, out.data(), need, nullptr, nullptr);
+            }
+            GlobalUnlock(h);
+        }
+    } else if (HANDLE ha = GetClipboardData(CF_TEXT)) {
+        if (const auto* cptr = static_cast<const char*>(GlobalLock(ha))) {
+            out.assign(cptr);
+            GlobalUnlock(ha);
+        }
+    }
+    CloseClipboard();
+    return out;
+}
+
 [[nodiscard]] static std::optional<Key> translate_vk_key(WPARAM vk) noexcept {
     switch (vk) {
         case 'W': return Key::W;
@@ -117,6 +139,10 @@ void platform_show_error(std::string_view title, std::string_view message) {
         case VK_SHIFT:
         case VK_LSHIFT:
         case VK_RSHIFT: return Key::Shift;
+        case VK_CONTROL:
+        case VK_LCONTROL:
+        case VK_RCONTROL: return Key::Ctrl;
+        case VK_INSERT: return Key::Insert;
         case VK_ESCAPE: return Key::Escape;
         default: return std::nullopt;
     }

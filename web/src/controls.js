@@ -80,20 +80,54 @@
   if (cmdPasteBtn) {
     cmdPasteBtn.addEventListener("click", async () => {
       if (!cmdInputEl) return;
-      try {
-        const txt = await navigator.clipboard.readText();
-        if (txt) {
-          cmdInputEl.value = txt.trim();
-          setCmdHint("Pasted clipboard — tap Run or press Enter", false);
+      let pasted = "";
+      if (navigator.clipboard && typeof navigator.clipboard.readText === "function") {
+        try {
+          pasted = await navigator.clipboard.readText();
+        } catch {}
+      }
+      if (pasted) {
+        cmdInputEl.value = pasted.replace(/[\r\n]+/g, " ").trim();
+        setCmdHint("Pasted clipboard — tap Run or press Enter", false);
+      } else {
+        cmdInputEl.focus({ preventScroll: true });
+        try { cmdInputEl.select(); } catch {}
+        let okExec = false;
+        try { okExec = !!(document.execCommand && document.execCommand("paste")); } catch {}
+        if (!okExec || !cmdInputEl.value) {
+          setCmdHint("Press Ctrl+V / ⌘V (or long-press inside the input box) to paste", false);
         } else {
-          setCmdHint("Clipboard empty — long-press input box to paste", false);
+          cmdInputEl.value = cmdInputEl.value.replace(/[\r\n]+/g, " ").trim();
+          setCmdHint("Pasted clipboard — tap Run or press Enter", false);
         }
-      } catch {
-        setCmdHint("Long-press inside the input box to paste", false);
       }
       cmdInputEl.focus({ preventScroll: true });
     });
   }
+  if (cmdInputEl) {
+    cmdInputEl.addEventListener("paste", (e) => {
+      const txt = e.clipboardData ? e.clipboardData.getData("text") : "";
+      if (txt && /[\r\n]/.test(txt)) {
+        e.preventDefault();
+        const clean = txt.replace(/[\r\n]+/g, " ").trim();
+        const s = cmdInputEl.selectionStart ?? cmdInputEl.value.length;
+        const en = cmdInputEl.selectionEnd ?? cmdInputEl.value.length;
+        cmdInputEl.value = cmdInputEl.value.slice(0, s) + clean + cmdInputEl.value.slice(en);
+        const pos = s + clean.length;
+        try { cmdInputEl.setSelectionRange(pos, pos); } catch {}
+      }
+      setCmdHint("Pasted — tap Run or press Enter", false);
+    });
+  }
+  window.addEventListener("paste", (e) => {
+    if (!isCmdBarOpen() || !cmdInputEl || e.target === cmdInputEl) return;
+    const txt = e.clipboardData ? e.clipboardData.getData("text") : "";
+    if (!txt) return;
+    e.preventDefault();
+    cmdInputEl.value = txt.replace(/[\r\n]+/g, " ").trim();
+    cmdInputEl.focus({ preventScroll: true });
+    setCmdHint("Pasted — tap Run or press Enter", false);
+  });
   if (cmdChipsEl) {
     cmdChipsEl.addEventListener("click", (e) => {
       const chip = e.target && e.target.closest ? e.target.closest(".rt-cmd-chip") : null;
@@ -438,7 +472,10 @@
       prev3MidY = sy / arr.length;
     }
   };
-  const isInsideCmdBar = (el) => !!(el && el.closest && el.closest(".rt-cmd-bar"));
+  const isInsideCmdBar = (el) => {
+    const node = (el && el.nodeType === 3) ? el.parentElement : el;
+    return !!(node && node.closest && node.closest(".rt-cmd-bar"));
+  };
   stage.addEventListener("contextmenu", e => { if (isInsideCmdBar(e.target)) return; e.preventDefault(); e.stopPropagation(); }, { capture: true });
   stage.addEventListener("selectstart", e => { if (isInsideCmdBar(e.target)) return; e.preventDefault(); });
   stage.addEventListener("dragstart", e => e.preventDefault());
@@ -528,7 +565,8 @@
   const heldKeys = new Set(); let shiftHeld = false;
   const isTyping = el => el && (el.tagName === "INPUT" || el.tagName === "SELECT" || el.tagName === "TEXTAREA");
   root.addEventListener("keydown", e => {
-    shiftHeld = e.shiftKey; if (isTyping(e.target)) return;
+    shiftHeld = e.shiftKey;
+    if (isTyping(e.target) || e.ctrlKey || e.metaKey || e.altKey) return;
     const k = e.key.toLowerCase();
     if (k === "escape" && stage.classList.contains("rt-pseudo-fs")) {
       stage.classList.remove("rt-pseudo-fs");

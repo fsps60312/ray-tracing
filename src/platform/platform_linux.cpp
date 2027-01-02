@@ -1,5 +1,6 @@
 #ifndef _WIN32
 
+#include <X11/Xatom.h>
 #include <X11/Xlib.h>
 #include <X11/Xutil.h>
 #include <X11/keysym.h>
@@ -112,6 +113,9 @@ void platform_show_error(std::string_view title, std::string_view message) {
         case XK_space: return Key::Space;
         case XK_Shift_L:
         case XK_Shift_R: return Key::Shift;
+        case XK_Control_L:
+        case XK_Control_R: return Key::Ctrl;
+        case XK_Insert: return Key::Insert;
         case XK_Escape: return Key::Escape;
         default: return std::nullopt;
     }
@@ -355,6 +359,47 @@ void platform_set_vsync(PlatformWindow& win, bool enabled) noexcept {
     } else if (win.swap_interval_mesa) {
         win.swap_interval_mesa(static_cast<unsigned int>(interval));
     }
+}
+
+std::string platform_get_clipboard_text(PlatformWindow& win) {
+    std::string out;
+    if (!win.display || !win.window) return out;
+    const Atom clip = XInternAtom(win.display, "CLIPBOARD", False);
+    const Atom utf8 = XInternAtom(win.display, "UTF8_STRING", False);
+    const Atom prop = XInternAtom(win.display, "RT_CLIP_PROP", False);
+    const Atom targets[2] = {utf8, XA_STRING};
+    for (const Atom target : targets) {
+        XDeleteProperty(win.display, win.window, prop);
+        XConvertSelection(win.display, clip, target, prop, win.window, CurrentTime);
+        XFlush(win.display);
+        const double deadline = platform_get_time() + 0.12;
+        bool got_notify = false;
+        XEvent ev{};
+        while (platform_get_time() < deadline) {
+            if (XCheckTypedWindowEvent(win.display, win.window, SelectionNotify, &ev)) {
+                got_notify = true;
+                break;
+            }
+            struct timespec ts{0, 2000000L}; // 2 ms poll slice
+            nanosleep(&ts, nullptr);
+        }
+        if (!got_notify || ev.xselection.property == None) continue;
+        Atom actual_type = None;
+        int actual_fmt = 0;
+        unsigned long nitems = 0;
+        unsigned long bytes_after = 0;
+        unsigned char* data = nullptr;
+        if (XGetWindowProperty(win.display, win.window, prop, 0, 16384, True,
+                               AnyPropertyType, &actual_type, &actual_fmt,
+                               &nitems, &bytes_after, &data) == Success && data) {
+            if (actual_fmt == 8 && nitems > 0) {
+                out.assign(reinterpret_cast<const char*>(data), static_cast<size_t>(nitems));
+            }
+            XFree(data);
+            if (!out.empty()) break;
+        }
+    }
+    return out;
 }
 
 } // namespace rt

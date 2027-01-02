@@ -7,6 +7,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.46.1] - 2027-01-02
+
+### Fixed
+- **Clipboard paste in Command Console (C++ Desktop & Web Preview):**
+  - **C++ Desktop (`src/platform/platform.{h,_win32.cpp,_linux.cpp}`, `src/main.cpp`):** added `Key::Ctrl`, `Key::Insert`, and zero-dep `platform_get_clipboard_text()` (Win32 `CF_UNICODETEXT`/`CF_TEXT` via `OpenClipboard`, Linux X11 `CLIPBOARD` `UTF8_STRING`/`XA_STRING` selection). Wired `Ctrl+V`, `Shift+Insert`, and a `Paste Cmd (Ctrl+V)` panel button into the desktop command console, raised `cmd_buf` capacity (`256 → 512` chars) for long gallery `--cam` lines, and guarded `V`/`G` shortcuts against `Ctrl` chords.
+  - **Web Preview (`web/src/controls.js`):** fixed `isInsideCmdBar()` Text-node (`nodeType === 3`) bug where `selectstart` called `preventDefault()` during mobile long-press paste, ignored `Ctrl`/`Meta`/`Alt` key chords on `root` hotkeys so `Ctrl+V` no longer triggers `toggleDriveMode()`, added a `window` `paste` fallback when the command bar is open (capturing `Ctrl+V`/`⌘V` even when focus is on a button/chip), added `document.execCommand("paste")` fallback on the `Paste` button for non-HTTPS/`file://`/Firefox/iOS contexts, and normalized multi-line pastes cleanly.
+
 ## [0.46.0] - 2027-01-02
 
 ### Added

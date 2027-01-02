@@ -44,6 +44,8 @@ enum class Key : size_t {
     BracketRight,
     Space,
     Shift,
+    Ctrl,
+    Insert,
     Escape,
     Count
 };
@@ -144,6 +146,7 @@ void platform_destroy_window(PlatformWindow* win) noexcept;
 void platform_swap_buffers(PlatformWindow& win) noexcept;
 void platform_set_vsync(PlatformWindow& win, bool enabled) noexcept;
 [[nodiscard]] double platform_get_time() noexcept;
+[[nodiscard]] std::string platform_get_clipboard_text(PlatformWindow& win);
 void platform_show_error(std::string_view title, std::string_view message);
 
 } // namespace rt

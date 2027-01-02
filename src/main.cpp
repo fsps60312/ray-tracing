@@ -716,17 +716,41 @@ int main(int argc, char** argv) {
             }
         }
 
-        // Live command console input box (G, /, ` to summon; Enter runs; Esc closes)
+        // Live command console input box (G, /, ` to summon; Ctrl+V paste; Enter runs; Esc closes)
+        const bool ctrl_held = input.key_down(Key::Ctrl);
+        auto append_clipboard_to_cmd = [&]() {
+            const std::string clip = platform_get_clipboard_text(*win);
+            if (clip.empty()) {
+                cmd_status = "Clipboard empty";
+                cmd_status_until = now + 2.5;
+                return;
+            }
+            for (char raw_ch : clip) {
+                const unsigned char uch = static_cast<unsigned char>(raw_ch);
+                if (cmd_buf.size() >= 512u) break;
+                if (uch == '\r' || uch == '\n' || uch == '\t') {
+                    if (!cmd_buf.empty() && cmd_buf.back() != ' ') cmd_buf.push_back(' ');
+                } else if (uch >= 32u && uch != 127u) {
+                    cmd_buf.push_back(static_cast<char>(uch));
+                }
+            }
+            cmd_status = "Pasted clipboard (press Enter to run)";
+            cmd_status_until = now + 2.5;
+        };
         bool cmd_opened_this_frame = false;
-        if (!cmd_open && (input.key_pressed(Key::G) || input.key_pressed(Key::Slash) || input.key_pressed(Key::Grave))) {
+        if (!cmd_open && !ctrl_held && (input.key_pressed(Key::G) || input.key_pressed(Key::Slash) || input.key_pressed(Key::Grave))) {
             cmd_open = true;
             cmd_opened_this_frame = true;
             cmd_hist_idx = -1;
             cmd_buf.clear();
         }
         if (cmd_open && !cmd_opened_this_frame) {
+            const bool paste_combo = (ctrl_held && input.key_pressed(Key::V)) ||
+                                     (input.key_down(Key::Shift) && input.key_pressed(Key::Insert));
             if (input.key_pressed(Key::Escape)) {
                 cmd_open = false;
+            } else if (paste_combo) {
+                append_clipboard_to_cmd();
             } else if (input.key_pressed(Key::Backspace)) {
                 if (!cmd_buf.empty()) cmd_buf.pop_back();
             } else if (input.key_pressed(Key::Up) && !cmd_history.empty()) {
@@ -809,9 +833,9 @@ int main(int argc, char** argv) {
                 } else {
                     cmd_open = false;
                 }
-            } else {
+            } else if (!ctrl_held) {
                 for (char ch : input.typed_chars) {
-                    if (cmd_buf.size() < 256u) cmd_buf.push_back(ch);
+                    if (cmd_buf.size() < 512u) cmd_buf.push_back(ch);
                 }
             }
         }
@@ -872,7 +896,7 @@ int main(int argc, char** argv) {
             show_nav_overlay = !show_nav_overlay;
         }
 
-        if (!cmd_open && input.key_pressed(Key::V)) {
+        if (!cmd_open && !ctrl_held && input.key_pressed(Key::V)) {
             if (!drive_mode) {
                 enter_drive();
             } else {
@@ -1301,6 +1325,9 @@ int main(int argc, char** argv) {
             cmd_open = !cmd_open;
             if (cmd_open) { cmd_buf.clear(); cmd_hist_idx = -1; }
         }
+        if (cmd_open && ui_button(ui, "Paste Cmd (Ctrl+V)")) {
+            append_clipboard_to_cmd();
+        }
         if (ui_button(ui, "Export Cam JSON (C)")) {
             export_camera_json();
         }
@@ -1502,7 +1529,7 @@ int main(int argc, char** argv) {
                 const std::string line = std::string("> ") + cmd_buf + (blink ? "_" : "");
                 const std::string_view shown = (line.size() > 78u) ? std::string_view(line).substr(line.size() - 78u) : std::string_view(line);
                 ui_draw_text(ui, shown, bx + 12.0f, by + 11.0f, 1.45f, 0.94f, 0.97f, 1.0f);
-                ui_draw_text(ui, "Cmds: --cam ... | tp x [y] z | gps lat lon | fov | sky | exp | help (Esc closes)",
+                ui_draw_text(ui, "Ctrl+V paste | --cam ... | tp x [y] z | gps lat lon | fov | sky | help (Esc)",
                              bx + 12.0f, by + 35.0f, 1.15f, 0.62f, 0.72f, 0.84f);
             }
             if (!cmd_status.empty() && now < cmd_status_until) {
