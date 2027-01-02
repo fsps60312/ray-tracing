@@ -1386,6 +1386,7 @@ DASHBOARD_HTML = r"""<!DOCTYPE html>
   <div class="actions">
     <a class="btn" href="/live" target="_blank">Pop Out Live</a>
     <a class="btn" href="/web/videos.html" target="_blank">Demo Videos</a>
+    <a class="btn" href="/web/heroes.html" target="_blank">Hero Catalog</a>
     <a class="btn primary" href="/web/" target="_blank">Open Web Preview</a>
     <button id="pauseBtn" type="button">Pause Auto-Refresh</button>
     <span class="muted" id="updTxt">—</span>

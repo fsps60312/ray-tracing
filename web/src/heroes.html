@@ -1,0 +1,1072 @@
+<!DOCTYPE html>
+<html lang="en" data-rt-version="{{VERSION}}">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Taipei Hero Buildings — Provenance Catalog &amp; Live 3D OBJ Viewer</title>
+<style>
+  :root {
+    --bg: #0b0e14;
+    --panel: #121722;
+    --panel2: #171e2c;
+    --border: #253047;
+    --text: #e6edf5;
+    --muted: #8fa3bf;
+    --accent: #4aa3ff;
+    --accent2: #2dd4bf;
+    --warn: #f59e0b;
+    --v1: #f97316;
+    --v2: #22c55e;
+    --ext: #a855f7;
+  }
+  * { box-sizing: border-box; }
+  html, body {
+    margin: 0;
+    height: 100%;
+    background: var(--bg);
+    color: var(--text);
+    font-family: ui-sans-serif, system-ui, -apple-system, Segoe UI, Roboto, "Noto Sans TC", sans-serif;
+    overflow: hidden;
+  }
+  .app {
+    display: grid;
+    grid-template-columns: 340px 1fr;
+    grid-template-rows: 52px 1fr;
+    height: 100vh;
+    width: 100vw;
+  }
+  header {
+    grid-column: 1 / -1;
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    padding: 0 16px;
+    background: var(--panel);
+    border-bottom: 1px solid var(--border);
+  }
+  header h1 {
+    font-size: 15px;
+    font-weight: 700;
+    margin: 0;
+    letter-spacing: 0.01em;
+    white-space: nowrap;
+  }
+  .badge {
+    font-size: 11px;
+    padding: 2px 8px;
+    border-radius: 999px;
+    border: 1px solid var(--border);
+    background: var(--panel2);
+    color: var(--muted);
+    white-space: nowrap;
+  }
+  .badge.ssot { border-color: rgba(45,212,191,0.45); color: var(--accent2); }
+  .badge.ver { border-color: rgba(74,163,255,0.45); color: var(--accent); }
+  .hdr-spacer { flex: 1; }
+  .hdr-link {
+    font-size: 12px;
+    color: var(--accent);
+    text-decoration: none;
+    padding: 5px 10px;
+    border: 1px solid var(--border);
+    border-radius: 6px;
+    background: var(--panel2);
+  }
+  .hdr-link:hover { border-color: var(--accent); }
+  aside {
+    display: flex;
+    flex-direction: column;
+    background: var(--panel);
+    border-right: 1px solid var(--border);
+    min-height: 0;
+  }
+  .filters {
+    padding: 10px;
+    border-bottom: 1px solid var(--border);
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+  }
+  .filters input, .filters select {
+    width: 100%;
+    padding: 7px 9px;
+    font-size: 12px;
+    background: var(--bg);
+    color: var(--text);
+    border: 1px solid var(--border);
+    border-radius: 6px;
+    outline: none;
+  }
+  .filters input:focus, .filters select:focus { border-color: var(--accent); }
+  .filter-row { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; }
+  .summary-bar {
+    font-size: 11px;
+    color: var(--muted);
+    padding: 6px 10px;
+    border-bottom: 1px solid var(--border);
+    background: rgba(11,14,20,0.45);
+    display: flex;
+    justify-content: space-between;
+  }
+  .hero-list {
+    flex: 1;
+    overflow-y: auto;
+    padding: 8px;
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+  }
+  .hero-item {
+    text-align: left;
+    width: 100%;
+    background: var(--panel2);
+    border: 1px solid var(--border);
+    border-radius: 8px;
+    padding: 9px 10px;
+    color: var(--text);
+    cursor: pointer;
+    transition: border-color 0.12s, background 0.12s;
+  }
+  .hero-item:hover { border-color: #3b4f73; background: #1c2537; }
+  .hero-item.active { border-color: var(--accent); background: #19263c; }
+  .hero-item-top { display: flex; justify-content: space-between; align-items: baseline; gap: 6px; }
+  .hero-item-name { font-size: 13px; font-weight: 600; }
+  .hero-item-id { font-size: 11px; color: var(--muted); font-family: ui-monospace, monospace; }
+  .hero-item-zh { font-size: 11.5px; color: var(--muted); margin-top: 2px; }
+  .hero-item-tags { display: flex; flex-wrap: wrap; gap: 4px; margin-top: 6px; }
+  .tag {
+    font-size: 10px;
+    padding: 1px 6px;
+    border-radius: 4px;
+    border: 1px solid var(--border);
+    color: var(--muted);
+    background: rgba(11,14,20,0.5);
+  }
+  .tag.tier-procedural_v1 { border-color: rgba(249,115,22,0.55); color: #fdba74; }
+  .tag.tier-procedural_v2 { border-color: rgba(34,197,94,0.45); color: #86efac; }
+  .tag.tier-external_cc { border-color: rgba(168,85,247,0.55); color: #d8b4fe; }
+  .tag.tier-ai_sculpted { border-color: rgba(45,212,191,0.55); color: #99f6e4; }
+  main {
+    display: grid;
+    grid-template-rows: minmax(280px, 52%) 1fr;
+    min-height: 0;
+    min-width: 0;
+  }
+  .viewport-wrap {
+    position: relative;
+    background: radial-gradient(circle at 50% 35%, #192235 0%, #0b0e14 85%);
+    border-bottom: 1px solid var(--border);
+    overflow: hidden;
+  }
+  canvas#glCanvas {
+    width: 100%;
+    height: 100%;
+    display: block;
+    cursor: grab;
+    touch-action: none;
+  }
+  canvas#glCanvas:active { cursor: grabbing; }
+  .vp-toolbar {
+    position: absolute;
+    top: 10px;
+    left: 10px;
+    right: 10px;
+    display: flex;
+    flex-wrap: wrap;
+    gap: 6px;
+    pointer-events: none;
+    align-items: center;
+  }
+  .vp-toolbar > * { pointer-events: auto; }
+  .btn {
+    font-size: 11.5px;
+    padding: 5px 9px;
+    border-radius: 6px;
+    border: 1px solid var(--border);
+    background: rgba(18,23,34,0.88);
+    color: var(--text);
+    cursor: pointer;
+    text-decoration: none;
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+  }
+  .btn:hover { border-color: var(--accent); }
+  .btn.on { border-color: var(--accent); background: rgba(74,163,255,0.2); color: #cfe6ff; }
+  .vp-hud {
+    position: absolute;
+    bottom: 10px;
+    left: 10px;
+    right: 10px;
+    display: flex;
+    justify-content: space-between;
+    align-items: flex-end;
+    pointer-events: none;
+    gap: 10px;
+  }
+  .vp-pill {
+    font-size: 11px;
+    font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+    background: rgba(11,14,20,0.82);
+    border: 1px solid var(--border);
+    border-radius: 6px;
+    padding: 4px 8px;
+    color: var(--muted);
+  }
+  .drop-overlay {
+    position: absolute;
+    inset: 0;
+    display: none;
+    align-items: center;
+    justify-content: center;
+    background: rgba(11,14,20,0.82);
+    border: 2px dashed var(--accent);
+    color: var(--accent);
+    font-size: 16px;
+    font-weight: 600;
+    pointer-events: none;
+  }
+  .drop-overlay.show { display: flex; }
+  .detail-pane {
+    overflow-y: auto;
+    padding: 16px 20px 28px;
+    background: var(--bg);
+  }
+  .detail-head {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: baseline;
+    gap: 10px;
+    margin-bottom: 12px;
+  }
+  .detail-head h2 { margin: 0; font-size: 20px; }
+  .detail-head .zh { font-size: 15px; color: var(--muted); }
+  .meta-grid {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(190px, 1fr));
+    gap: 8px;
+    margin-bottom: 14px;
+  }
+  .meta-card {
+    background: var(--panel);
+    border: 1px solid var(--border);
+    border-radius: 8px;
+    padding: 8px 10px;
+  }
+  .meta-k { font-size: 10.5px; text-transform: uppercase; letter-spacing: 0.04em; color: var(--muted); }
+  .meta-v { font-size: 12.5px; margin-top: 3px; word-break: break-word; }
+  .section {
+    background: var(--panel);
+    border: 1px solid var(--border);
+    border-radius: 8px;
+    padding: 12px 14px;
+    margin-bottom: 12px;
+  }
+  .section h3 {
+    margin: 0 0 8px;
+    font-size: 12.5px;
+    text-transform: uppercase;
+    letter-spacing: 0.04em;
+    color: var(--accent);
+  }
+  .section p { margin: 0 0 8px; font-size: 13px; line-height: 1.5; color: #d7e2f0; }
+  .section ol { margin: 0; padding-left: 20px; font-size: 12.8px; line-height: 1.55; color: #d7e2f0; }
+  .section li { margin-bottom: 4px; }
+  .upgrade-box {
+    border-left: 3px solid var(--warn);
+    background: rgba(245,158,11,0.08);
+    padding: 10px 12px;
+    border-radius: 0 6px 6px 0;
+    font-size: 12.8px;
+    line-height: 1.5;
+    color: #fde68a;
+  }
+  .mat-chips { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 6px; }
+  .mat-chip {
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+    font-size: 11px;
+    font-family: ui-monospace, monospace;
+    padding: 2px 7px;
+    border-radius: 5px;
+    border: 1px solid var(--border);
+    background: var(--bg);
+  }
+  .swatch { width: 10px; height: 10px; border-radius: 2px; border: 1px solid rgba(255,255,255,0.25); }
+  details pre {
+    margin: 8px 0 0;
+    padding: 10px;
+    background: #080b10;
+    border: 1px solid var(--border);
+    border-radius: 6px;
+    font-size: 11.5px;
+    overflow-x: auto;
+    color: #b7c8df;
+  }
+  @media (max-width: 860px) {
+    html, body { overflow: auto; }
+    .app { grid-template-columns: 1fr; grid-template-rows: 52px 260px auto; height: auto; }
+    aside { border-right: none; border-bottom: 1px solid var(--border); }
+    main { grid-template-rows: 360px auto; }
+  }
+</style>
+</head>
+<body>
+<div class="app">
+  <header>
+    <h1>Taipei Hero Buildings Catalog</h1>
+    <span class="badge ver">v{{VERSION}}</span>
+    <span class="badge ssot" id="wasmBadge">Loading C++23 Wasm OBJ Loader...</span>
+    <div class="hdr-spacer"></div>
+    <a class="hdr-link" href="index.html">Open Taipei 3D Preview</a>
+    <a class="hdr-link" href="videos.html">Video Gallery</a>
+  </header>
+
+  <aside>
+    <div class="filters">
+      <input id="searchInput" type="search" placeholder="Search EN / 中文 / slug / address...">
+      <div class="filter-row">
+        <select id="catSel">
+          <option value="">All Categories</option>
+          <option value="skyscraper">Skyscraper</option>
+          <option value="heritage">Heritage</option>
+          <option value="civic">Civic</option>
+          <option value="transit">Transit</option>
+          <option value="landmark">Landmark</option>
+        </select>
+        <select id="tierSel">
+          <option value="">All Tiers</option>
+          <option value="procedural_v1">procedural_v1 (Legacy)</option>
+          <option value="procedural_v2">procedural_v2</option>
+          <option value="external_cc">external_cc</option>
+          <option value="ai_sculpted">ai_sculpted</option>
+        </select>
+      </div>
+      <div class="filter-row">
+        <select id="srcSel">
+          <option value="">All Sources</option>
+          <option value="ai_procedural">AI Procedural</option>
+          <option value="internet_download">Internet Download</option>
+          <option value="hybrid">Hybrid</option>
+        </select>
+        <select id="sortSel">
+          <option value="id">Sort: Hero ID</option>
+          <option value="oldest">Sort: Oldest Updated</option>
+          <option value="tris_asc">Sort: Fewest Tris</option>
+          <option value="height_desc">Sort: Tallest</option>
+        </select>
+      </div>
+    </div>
+    <div class="summary-bar">
+      <span id="summaryLeft">Loading catalog...</span>
+      <span id="summaryRight"></span>
+    </div>
+    <div class="hero-list" id="heroList"></div>
+  </aside>
+
+  <main>
+    <div class="viewport-wrap" id="vpWrap">
+      <canvas id="glCanvas"></canvas>
+      <div class="vp-toolbar">
+        <button class="btn on" id="btnOrbit">Auto-Orbit</button>
+        <button class="btn on" id="btnTex">Textures</button>
+        <button class="btn" id="btnWire">Wireframe</button>
+        <button class="btn" id="btnNorm">Normals</button>
+        <button class="btn" id="btnReset">Reset Cam</button>
+        <label class="btn" style="cursor:pointer;">
+          Load Local .OBJ
+          <input id="localObjInput" type="file" accept=".obj" style="display:none;">
+        </label>
+        <a class="btn" id="btnJumpCity" href="index.html" target="_blank" rel="noopener">Jump in Taipei Preview ↗</a>
+      </div>
+      <div class="vp-hud">
+        <div class="vp-pill" id="vpStats">Drag: Orbit | Right-Drag: Pan | Scroll: Zoom</div>
+        <div class="vp-pill" id="vpModelInfo">—</div>
+      </div>
+      <div class="drop-overlay" id="dropOverlay">Drop .OBJ file to preview via C++23 Wasm OBJ Loader</div>
+    </div>
+
+    <div class="detail-pane" id="detailPane">
+      <p style="color:var(--muted);">Loading hero building catalog...</p>
+    </div>
+  </main>
+</div>
+
+<script>
+(() => {
+  "use strict";
+  const RT_WASM_ZLIB_B64 = "{{WASM_B64}}";
+  const dec = new TextDecoder();
+  const enc = new TextEncoder();
+
+  // ---- C++23 WebAssembly OBJ Parser SSOT (`src/io/obj_parse.cpp`) ----
+  let wasmEx = null;
+  async function initWasmObjLoader() {
+    const bin = atob(RT_WASM_ZLIB_B64);
+    const comp = new Uint8Array(bin.length);
+    for (let i = 0; i < bin.length; i++) comp[i] = bin.charCodeAt(i);
+    const ds = new DecompressionStream("deflate");
+    const rawBuf = await new Response(new Blob([comp]).stream().pipeThrough(ds)).arrayBuffer();
+    const wasi = {
+      wasi_snapshot_preview1: {
+        fd_write: (fd, iovs, iovsLen, np) => {
+          if (!wasmEx) return 0;
+          const dv = new DataView(wasmEx.memory.buffer);
+          let tot = 0;
+          for (let i = 0; i < iovsLen; i++) tot += dv.getUint32(iovs + i * 8 + 4, true);
+          dv.setUint32(np, tot, true);
+          return 0;
+        },
+        fd_close: () => 0,
+        fd_seek: (_f, _o, _w, np) => { if (wasmEx && np) new DataView(wasmEx.memory.buffer).setBigUint64(np, 0n, true); return 0; },
+        fd_fdstat_get: (_f, p) => { if (wasmEx && p) new Uint8Array(wasmEx.memory.buffer).fill(0, p, p + 24); return 0; },
+        fd_prestat_get: () => 8,
+        fd_prestat_dir_name: () => 8,
+        environ_sizes_get: (c, s) => { if (wasmEx) { const d = new DataView(wasmEx.memory.buffer); d.setUint32(c, 0, true); d.setUint32(s, 0, true); } return 0; },
+        environ_get: () => 0,
+        args_sizes_get: (c, s) => { if (wasmEx) { const d = new DataView(wasmEx.memory.buffer); d.setUint32(c, 0, true); d.setUint32(s, 0, true); } return 0; },
+        args_get: () => 0,
+        clock_time_get: (_i, _p, p) => { if (wasmEx && p) new DataView(wasmEx.memory.buffer).setBigUint64(p, BigInt(Math.round(performance.now() * 1e6)), true); return 0; },
+        random_get: (p, l) => { if (wasmEx && l > 0) crypto.getRandomValues(new Uint8Array(wasmEx.memory.buffer, p, l)); return 0; },
+        proc_exit: (c) => { throw new Error("WASM proc_exit(" + c + ")"); }
+      }
+    };
+    const inst = await WebAssembly.instantiate(rawBuf, wasi);
+    wasmEx = inst.instance.exports;
+    if (wasmEx._initialize) wasmEx._initialize();
+    document.getElementById("wasmBadge").textContent = "C++23 Wasm OBJ Loader SSOT";
+  }
+
+  function parseObjViaCppWasm(text) {
+    if (!wasmEx || !wasmEx.rt_obj_parse) throw new Error("WASM OBJ parser not ready");
+    const bytes = enc.encode(text);
+    if (bytes.length === 0) {
+      return { triCount: 0, pos: new Float32Array(0), nrm: new Float32Array(0), uv: new Float32Array(0), matIds: new Uint32Array(0), bbox: [0,0,0,0,0,0], mtlNames: [] };
+    }
+    const p = wasmEx.rt_alloc(bytes.length);
+    if (!p) throw new Error("WASM allocation failed (" + bytes.length + " B)");
+    let triCount = 0;
+    try {
+      new Uint8Array(wasmEx.memory.buffer, p, bytes.length).set(bytes);
+      triCount = wasmEx.rt_obj_parse(p, bytes.length >>> 0) >>> 0;
+    } finally {
+      wasmEx.rt_free(p);
+    }
+    if (triCount === 0) {
+      return { triCount: 0, pos: new Float32Array(0), nrm: new Float32Array(0), uv: new Float32Array(0), matIds: new Uint32Array(0), bbox: [0,0,0,0,0,0], mtlNames: [] };
+    }
+    const mem = wasmEx.memory.buffer;
+    const pos = new Float32Array(mem, wasmEx.rt_obj_pos_ptr() >>> 0, triCount * 9).slice();
+    const nrm = new Float32Array(mem, wasmEx.rt_obj_nrm_ptr() >>> 0, triCount * 9).slice();
+    const uv = new Float32Array(mem, wasmEx.rt_obj_uv_ptr() >>> 0, triCount * 6).slice();
+    const matIds = new Uint32Array(mem, wasmEx.rt_obj_mat_ids_ptr() >>> 0, triCount).slice();
+    const bbox = Array.from(new Float32Array(mem, wasmEx.rt_obj_bbox_ptr() >>> 0, 6));
+    const mtlCount = wasmEx.rt_obj_mtl_count() >>> 0;
+    const u8 = new Uint8Array(mem);
+    const mtlNames = [];
+    for (let i = 0; i < mtlCount; i++) {
+      const np = wasmEx.rt_obj_mtl_name_ptr(i) >>> 0;
+      const nl = wasmEx.rt_obj_mtl_name_len(i) >>> 0;
+      mtlNames.push((np && nl > 0) ? dec.decode(u8.subarray(np, np + nl)) : "");
+    }
+    return { triCount, pos, nrm, uv, matIds, bbox, mtlNames };
+  }
+
+  // ---- Minimal Zero-Dependency WebGL2 Live 3D OBJ Viewer ----
+  const canvas = document.getElementById("glCanvas");
+  const gl = canvas.getContext("webgl2", { antialias: true, alpha: false });
+
+  const VS_MESH = `#version 300 es
+    layout(location=0) in vec3 aPos;
+    layout(location=1) in vec3 aNrm;
+    layout(location=2) in vec2 aUv;
+    uniform mat4 uMvp;
+    out vec3 vNrm;
+    out vec2 vUv;
+    void main() {
+      vNrm = aNrm;
+      vUv = aUv;
+      gl_Position = uMvp * vec4(aPos, 1.0);
+    }`;
+  const FS_MESH = `#version 300 es
+    precision highp float;
+    in vec3 vNrm;
+    in vec2 vUv;
+    uniform vec3 uKd;
+    uniform vec3 uKe;
+    uniform int uMode; // 0=shaded, 1=normals, 2=wire
+    uniform int uUseTex;
+    uniform sampler2D uTex;
+    out vec4 oCol;
+    void main() {
+      vec3 n = normalize(vNrm);
+      if (uMode == 2) { oCol = vec4(0.32, 0.72, 1.0, 0.85); return; }
+      if (uMode == 1) { oCol = vec4(n * 0.5 + 0.5, 1.0); return; }
+      vec3 base = uKd;
+      if (uUseTex == 1) base *= texture(uTex, vec2(vUv.x, 1.0 - vUv.y)).rgb;
+      vec3 sunDir = normalize(vec3(0.55, 0.82, 0.45));
+      vec3 rimDir = normalize(vec3(-0.65, 0.35, -0.55));
+      float ndl = max(dot(n, sunDir), 0.0);
+      float rim = max(dot(n, rimDir), 0.0) * 0.28;
+      float hemi = 0.28 + 0.24 * (n.y * 0.5 + 0.5);
+      vec3 col = base * (hemi + ndl * 0.78 + rim) + uKe * 0.22;
+      col = pow(clamp(col, 0.0, 1.0), vec3(1.0 / 2.2));
+      oCol = vec4(col, 1.0);
+    }`;
+
+  const VS_GRID = `#version 300 es
+    layout(location=0) in vec3 aPos;
+    uniform mat4 uMvp;
+    void main() { gl_Position = uMvp * vec4(aPos, 1.0); }`;
+  const FS_GRID = `#version 300 es
+    precision highp float;
+    uniform vec4 uCol;
+    out vec4 oCol;
+    void main() { oCol = uCol; }`;
+
+  function compileProg(vsSrc, fsSrc) {
+    const mk = (type, src) => {
+      const s = gl.createShader(type);
+      gl.shaderSource(s, src);
+      gl.compileShader(s);
+      if (!gl.getShaderParameter(s, gl.COMPILE_STATUS)) throw new Error(gl.getShaderInfoLog(s));
+      return s;
+    };
+    const p = gl.createProgram();
+    gl.attachShader(p, mk(gl.VERTEX_SHADER, vsSrc));
+    gl.attachShader(p, mk(gl.FRAGMENT_SHADER, fsSrc));
+    gl.linkProgram(p);
+    if (!gl.getProgramParameter(p, gl.LINK_STATUS)) throw new Error(gl.getProgramInfoLog(p));
+    return p;
+  }
+
+  let progMesh = null, progGrid = null;
+  let uMesh = {}, uGrid = {};
+  let gridVao = null, gridCount = 0;
+  let meshBatches = []; // [{ vao, count, matName, kd, ke, mapKd, wireVao, wireCount }]
+  const texCache = new Map(); // mapKd -> WebGLTexture | null
+  let whiteTex = null;
+
+  function initGl() {
+    if (!gl) {
+      document.getElementById("vpStats").textContent = "WebGL2 unavailable in this browser";
+      return;
+    }
+    progMesh = compileProg(VS_MESH, FS_MESH);
+    uMesh = {
+      mvp: gl.getUniformLocation(progMesh, "uMvp"),
+      kd: gl.getUniformLocation(progMesh, "uKd"),
+      ke: gl.getUniformLocation(progMesh, "uKe"),
+      mode: gl.getUniformLocation(progMesh, "uMode"),
+      useTex: gl.getUniformLocation(progMesh, "uUseTex"),
+      tex: gl.getUniformLocation(progMesh, "uTex"),
+    };
+    progGrid = compileProg(VS_GRID, FS_GRID);
+    uGrid = {
+      mvp: gl.getUniformLocation(progGrid, "uMvp"),
+      col: gl.getUniformLocation(progGrid, "uCol"),
+    };
+    whiteTex = gl.createTexture();
+    gl.bindTexture(gl.TEXTURE_2D, whiteTex);
+    gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, 1, 1, 0, gl.RGBA, gl.UNSIGNED_BYTE, new Uint8Array([255,255,255,255]));
+
+    const lines = [];
+    const half = 3.0, step = 0.25;
+    for (let i = -12; i <= 12; i++) {
+      const v = i * step;
+      lines.push(-half, 0, v, half, 0, v);
+      lines.push(v, 0, -half, v, 0, half);
+    }
+    gridVao = gl.createVertexArray();
+    gl.bindVertexArray(gridVao);
+    const vb = gl.createBuffer();
+    gl.bindBuffer(gl.ARRAY_BUFFER, vb);
+    gl.bufferData(gl.ARRAY_BUFFER, new Float32Array(lines), gl.STATIC_DRAW);
+    gl.enableVertexAttribArray(0);
+    gl.vertexAttribPointer(0, 3, gl.FLOAT, false, 0, 0);
+    gl.bindVertexArray(null);
+    gridCount = lines.length / 3;
+  }
+
+  function clearMeshBatches() {
+    if (!gl) return;
+    for (const b of meshBatches) {
+      if (b.vao) gl.deleteVertexArray(b.vao);
+      if (b.wireVao) gl.deleteVertexArray(b.wireVao);
+      for (const buf of b.bufs) gl.deleteBuffer(buf);
+    }
+    meshBatches = [];
+  }
+
+  function requestTexture(mapKd) {
+    if (!gl || !mapKd || texCache.has(mapKd)) return;
+    texCache.set(mapKd, null);
+    const img = new Image();
+    img.crossOrigin = "anonymous";
+    img.onload = () => {
+      const t = gl.createTexture();
+      gl.bindTexture(gl.TEXTURE_2D, t);
+      gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, img);
+      gl.generateMipmap(gl.TEXTURE_2D);
+      gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.REPEAT);
+      gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.REPEAT);
+      gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR_MIPMAP_LINEAR);
+      gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR);
+      texCache.set(mapKd, t);
+    };
+    img.onerror = () => { texCache.set(mapKd, null); };
+    img.src = "../assets/taipei/" + mapKd;
+  }
+
+  let catalogData = null;
+  let cam = { target: [0, 0.5, 0], yaw: 0.65, pitch: 0.34, dist: 2.6 };
+  let defaultCam = { target: [0, 0.5, 0], yaw: 0.65, pitch: 0.34, dist: 2.6 };
+  let optOrbit = true, optTex = true, optWire = false, optNorm = false;
+
+  function uploadParsedObj(parsed, label) {
+    clearMeshBatches();
+    const { triCount, pos, nrm, uv, matIds, bbox, mtlNames } = parsed;
+    const cx = 0.5 * (bbox[0] + bbox[3]);
+    const cy = 0.5 * (bbox[1] + bbox[4]);
+    const cz = 0.5 * (bbox[2] + bbox[5]);
+    const rad = Math.max(0.15, 0.5 * Math.hypot(bbox[3] - bbox[0], bbox[4] - bbox[1], bbox[5] - bbox[2]));
+    defaultCam = { target: [cx, cy, cz], yaw: 0.68, pitch: 0.34, dist: rad * 2.75 };
+    cam = { target: defaultCam.target.slice(), yaw: defaultCam.yaw, pitch: defaultCam.pitch, dist: defaultCam.dist };
+
+    document.getElementById("vpModelInfo").textContent =
+      `${label} | ${triCount} tris | H=${Math.max(0, (bbox[4] - bbox[1]) * 100).toFixed(1)}m`;
+
+    if (!gl || triCount === 0) return;
+
+    const palette = (catalogData && catalogData.materials_palette) || {};
+    const groups = new Map();
+    for (let t = 0; t < triCount; t++) {
+      const mSlot = matIds[t] >>> 0;
+      const mName = mSlot < mtlNames.length ? mtlNames[mSlot] : "";
+      let g = groups.get(mName);
+      if (!g) { g = { pos: [], nrm: [], uv: [], wire: [] }; groups.set(mName, g); }
+      const p = t * 9, u = t * 6;
+      for (let k = 0; k < 9; k++) { g.pos.push(pos[p + k]); g.nrm.push(nrm[p + k]); }
+      for (let k = 0; k < 6; k++) g.uv.push(uv[u + k]);
+      // Wireframe edges (3 segments = 6 vertices)
+      g.wire.push(pos[p], pos[p+1], pos[p+2], pos[p+3], pos[p+4], pos[p+5]);
+      g.wire.push(pos[p+3], pos[p+4], pos[p+5], pos[p+6], pos[p+7], pos[p+8]);
+      g.wire.push(pos[p+6], pos[p+7], pos[p+8], pos[p], pos[p+1], pos[p+2]);
+    }
+
+    for (const [matName, g] of groups.entries()) {
+      const pal = palette[matName] || { kd: [0.76, 0.78, 0.82], ke: [0, 0, 0], map_kd: "" };
+      if (pal.map_kd) requestTexture(pal.map_kd);
+      const bufs = [];
+      const vao = gl.createVertexArray();
+      gl.bindVertexArray(vao);
+      const mkBuf = (loc, arr, sz) => {
+        const b = gl.createBuffer();
+        gl.bindBuffer(gl.ARRAY_BUFFER, b);
+        gl.bufferData(gl.ARRAY_BUFFER, new Float32Array(arr), gl.STATIC_DRAW);
+        gl.enableVertexAttribArray(loc);
+        gl.vertexAttribPointer(loc, sz, gl.FLOAT, false, 0, 0);
+        bufs.push(b);
+      };
+      mkBuf(0, g.pos, 3);
+      mkBuf(1, g.nrm, 3);
+      mkBuf(2, g.uv, 2);
+
+      const wireVao = gl.createVertexArray();
+      gl.bindVertexArray(wireVao);
+      const wb = gl.createBuffer();
+      gl.bindBuffer(gl.ARRAY_BUFFER, wb);
+      gl.bufferData(gl.ARRAY_BUFFER, new Float32Array(g.wire), gl.STATIC_DRAW);
+      gl.enableVertexAttribArray(0);
+      gl.vertexAttribPointer(0, 3, gl.FLOAT, false, 0, 0);
+      bufs.push(wb);
+      gl.bindVertexArray(null);
+
+      meshBatches.push({
+        vao,
+        count: g.pos.length / 3,
+        wireVao,
+        wireCount: g.wire.length / 3,
+        matName,
+        kd: pal.kd || [0.76, 0.78, 0.82],
+        ke: pal.ke || [0, 0, 0],
+        mapKd: pal.map_kd || "",
+        bufs
+      });
+    }
+  }
+
+  function mat4Persp(fovRad, aspect, near, far) {
+    const f = 1.0 / Math.tan(fovRad * 0.5);
+    const nf = 1.0 / (near - far);
+    return new Float32Array([
+      f / aspect, 0, 0, 0,
+      0, f, 0, 0,
+      0, 0, (far + near) * nf, -1,
+      0, 0, (2 * far * near) * nf, 0
+    ]);
+  }
+  function mat4LookAt(eye, tgt) {
+    let fx = tgt[0] - eye[0], fy = tgt[1] - eye[1], fz = tgt[2] - eye[2];
+    const fl = Math.hypot(fx, fy, fz) || 1;
+    fx /= fl; fy /= fl; fz /= fl;
+    let rx = -fz, ry = 0, rz = fx;
+    const rl = Math.hypot(rx, ry, rz) || 1;
+    rx /= rl; rz /= rl;
+    const ux = ry * fz - rz * fy, uy = rz * fx - rx * fz, uz = rx * fy - ry * fx;
+    return new Float32Array([
+      rx, ux, -fx, 0,
+      ry, uy, -fy, 0,
+      rz, uz, -fz, 0,
+      -(rx * eye[0] + ry * eye[1] + rz * eye[2]),
+      -(ux * eye[0] + uy * eye[1] + uz * eye[2]),
+      fx * eye[0] + fy * eye[1] + fz * eye[2],
+      1
+    ]);
+  }
+  function mat4Mul(a, b) {
+    const o = new Float32Array(16);
+    for (let c = 0; c < 4; c++) {
+      for (let r = 0; r < 4; r++) {
+        o[c * 4 + r] = a[r] * b[c * 4] + a[4 + r] * b[c * 4 + 1] + a[8 + r] * b[c * 4 + 2] + a[12 + r] * b[c * 4 + 3];
+      }
+    }
+    return o;
+  }
+
+  let lastTs = performance.now();
+  function renderLoop(ts) {
+    const dt = Math.min(0.05, (ts - lastTs) * 0.001);
+    lastTs = ts;
+    if (optOrbit && !dragState.active) cam.yaw += dt * 0.35;
+
+    if (gl) {
+      const dpr = Math.min(2, window.devicePixelRatio || 1);
+      const w = Math.max(1, Math.floor(canvas.clientWidth * dpr));
+      const h = Math.max(1, Math.floor(canvas.clientHeight * dpr));
+      if (canvas.width !== w || canvas.height !== h) { canvas.width = w; canvas.height = h; }
+      gl.viewport(0, 0, w, h);
+      gl.clearColor(0.06, 0.08, 0.12, 1.0);
+      gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT);
+      gl.enable(gl.DEPTH_TEST);
+
+      const cp = Math.cos(cam.pitch), sp = Math.sin(cam.pitch);
+      const eye = [
+        cam.target[0] + cam.dist * cp * Math.sin(cam.yaw),
+        cam.target[1] + cam.dist * sp,
+        cam.target[2] + cam.dist * cp * Math.cos(cam.yaw)
+      ];
+      const proj = mat4Persp(42 * Math.PI / 180, w / h, Math.max(0.005, cam.dist * 0.005), Math.max(50, cam.dist * 40));
+      const mvp = mat4Mul(proj, mat4LookAt(eye, cam.target));
+
+      // Ground grid
+      gl.useProgram(progGrid);
+      gl.uniformMatrix4fv(uGrid.mvp, false, mvp);
+      gl.uniform4f(uGrid.col, 0.20, 0.27, 0.39, 1.0);
+      gl.bindVertexArray(gridVao);
+      gl.drawArrays(gl.LINES, 0, gridCount);
+
+      // Solid mesh batches
+      gl.useProgram(progMesh);
+      gl.uniformMatrix4fv(uMesh.mvp, false, mvp);
+      gl.uniform1i(uMesh.mode, optNorm ? 1 : 0);
+      gl.activeTexture(gl.TEXTURE0);
+      gl.uniform1i(uMesh.tex, 0);
+      for (const b of meshBatches) {
+        const tex = (optTex && b.mapKd) ? texCache.get(b.mapKd) : null;
+        gl.bindTexture(gl.TEXTURE_2D, tex || whiteTex);
+        gl.uniform1i(uMesh.useTex, tex ? 1 : 0);
+        gl.uniform3fv(uMesh.kd, b.kd);
+        gl.uniform3fv(uMesh.ke, b.ke);
+        gl.bindVertexArray(b.vao);
+        gl.drawArrays(gl.TRIANGLES, 0, b.count);
+      }
+
+      // Wireframe overlay
+      if (optWire) {
+        gl.uniform1i(uMesh.mode, 2);
+        gl.depthFunc(gl.LEQUAL);
+        for (const b of meshBatches) {
+          gl.bindVertexArray(b.wireVao);
+          gl.drawArrays(gl.LINES, 0, b.wireCount);
+        }
+        gl.depthFunc(gl.LESS);
+      }
+      gl.bindVertexArray(null);
+    }
+    requestAnimationFrame(renderLoop);
+  }
+
+  // ---- Orbit / Pan / Zoom / Touch Controls ----
+  const dragState = { active: false, btn: 0, x: 0, y: 0, pinch: 0 };
+  canvas.addEventListener("contextmenu", (e) => e.preventDefault());
+  canvas.addEventListener("pointerdown", (e) => {
+    canvas.setPointerCapture(e.pointerId);
+    dragState.active = true;
+    dragState.btn = e.button;
+    dragState.x = e.clientX;
+    dragState.y = e.clientY;
+  });
+  canvas.addEventListener("pointermove", (e) => {
+    if (!dragState.active) return;
+    const dx = e.clientX - dragState.x;
+    const dy = e.clientY - dragState.y;
+    dragState.x = e.clientX;
+    dragState.y = e.clientY;
+    if (dragState.btn === 2 || dragState.btn === 1 || e.shiftKey) {
+      const s = cam.dist * 0.0022;
+      const rx = Math.cos(cam.yaw), rz = -Math.sin(cam.yaw);
+      cam.target[0] -= dx * rx * s;
+      cam.target[2] -= dx * rz * s;
+      cam.target[1] += dy * s;
+    } else {
+      cam.yaw -= dx * 0.0075;
+      cam.pitch = Math.max(-1.45, Math.min(1.48, cam.pitch + dy * 0.0075));
+    }
+  });
+  const endDrag = () => { dragState.active = false; };
+  canvas.addEventListener("pointerup", endDrag);
+  canvas.addEventListener("pointercancel", endDrag);
+  canvas.addEventListener("wheel", (e) => {
+    e.preventDefault();
+    cam.dist = Math.max(0.08, Math.min(80, cam.dist * Math.exp(e.deltaY * 0.0012)));
+  }, { passive: false });
+
+  // ---- UI & Catalog Rendering ----
+  const esc = (s) => String(s == null ? "" : s).replace(/[&<>"']/g, (c) => ({ "&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;" }[c]));
+  let selectedSlug = "";
+  const objTextCache = new Map();
+
+  function renderDetail(hero) {
+    const pane = document.getElementById("detailPane");
+    const a = hero.assets || {};
+    const src = hero.source || {};
+    const ratio = (a.obj_bytes && a.rth_bytes) ? (a.obj_bytes / a.rth_bytes).toFixed(1) + "x" : "—";
+    const pal = (catalogData && catalogData.materials_palette) || {};
+    const matHtml = (a.materials || []).map((m) => {
+      const p = pal[m] || { kd: [0.7, 0.7, 0.7] };
+      const rgb = p.kd.map((v) => Math.round(Math.max(0, Math.min(1, v)) * 255)).join(",");
+      return `<span class="mat-chip"><span class="swatch" style="background:rgb(${rgb})"></span>${esc(m)}</span>`;
+    }).join("");
+    const commitsHtml = (hero.git_commits || []).map((c) => `<span class="tag">${esc(c)}</span>`).join(" ");
+    const stepsHtml = (hero.steps || []).map((st) => `<li>${esc(st)}</li>`).join("");
+    const safeUrl = (typeof src.url === "string" && /^https?:\/\//i.test(src.url)) ? src.url : "";
+    const srcUrlHtml = safeUrl ? `<div style="margin-top:4px;"><a class="hdr-link" href="${esc(safeUrl)}" target="_blank" rel="noopener">Source URL ↗</a></div>` : "";
+
+    pane.innerHTML = `
+      <div class="detail-head">
+        <h2>#${hero.hero_id} ${esc(hero.en_name)}</h2>
+        <span class="zh">${esc(hero.zh_name)}</span>
+        <span class="tag tier-${esc(hero.quality_tier)}">${esc(hero.quality_tier)}</span>
+        <span class="tag">${esc(hero.category)}</span>
+        <span class="tag">${esc(src.kind)}</span>
+      </div>
+
+      <div class="meta-grid">
+        <div class="meta-card">
+          <div class="meta-k">Implemented / Updated</div>
+          <div class="meta-v">${esc(hero.implemented_date)} (${esc(hero.implemented_version)}) → ${esc(hero.last_updated_date)} (${esc(hero.last_updated_version)})</div>
+        </div>
+        <div class="meta-card">
+          <div class="meta-k">Address &amp; Location</div>
+          <div class="meta-v">${esc(hero.zh_addr)}<br><span style="color:var(--muted);font-size:11px;">${hero.lat.toFixed(5)}°N, ${hero.lon.toFixed(5)}°E</span></div>
+        </div>
+        <div class="meta-card">
+          <div class="meta-k">Geometry &amp; Streaming Size</div>
+          <div class="meta-v">${a.tri_count || 0} tris / ${a.vert_count || 0} verts (${a.height_m || 0} m)<br><span style="color:var(--muted);font-size:11px;">OBJ ${((a.obj_bytes||0)/1024).toFixed(1)} KB → RTH1 ${((a.rth_bytes||0)/1024).toFixed(1)} KB (${ratio})</span></div>
+        </div>
+        <div class="meta-card">
+          <div class="meta-k">LOD Ranges &amp; Commits</div>
+          <div class="meta-v">LOD0 ≤ ${hero.lod0_dist} | LOD1 ≤ ${hero.lod1_dist}<div style="margin-top:4px;">${commitsHtml}</div></div>
+        </div>
+      </div>
+
+      <div class="section">
+        <h3>Authoring Provenance &amp; Method</h3>
+        <p><strong>Origin:</strong> ${esc(src.origin)} &nbsp;|&nbsp; <strong>License:</strong> ${esc(src.license)}</p>
+        <p>${esc(hero.method)}</p>
+        ${srcUrlHtml}
+      </div>
+
+      <div class="section">
+        <h3>Implementation Steps</h3>
+        <ol>${stepsHtml}</ol>
+      </div>
+
+      <div class="section">
+        <h3>Incremental Upgrade Notes</h3>
+        <div class="upgrade-box">${esc(hero.upgrade_notes)}</div>
+      </div>
+
+      <div class="section">
+        <h3>Materials (${(a.materials || []).length}) &amp; Asset Paths</h3>
+        <div style="font-size:11.5px;color:var(--muted);font-family:ui-monospace,monospace;">
+          OBJ: assets/taipei/heroes/${esc(a.lod0_obj)} &nbsp;|&nbsp; RTH1: assets/taipei/heroes/${esc(a.rth)}
+        </div>
+        <div class="mat-chips">${matHtml}</div>
+      </div>
+
+      <details class="section">
+        <summary style="cursor:pointer;font-size:12px;color:var(--muted);">Raw Catalog JSON Record</summary>
+        <pre>${esc(JSON.stringify(hero, null, 2))}</pre>
+      </details>
+    `;
+
+    const jumpBtn = document.getElementById("btnJumpCity");
+    const safeHash = (typeof hero.preview_hash === "string" && hero.preview_hash.startsWith("#")) ? hero.preview_hash : "";
+    jumpBtn.href = "index.html" + safeHash;
+  }
+
+  async function selectHero(hero) {
+    selectedSlug = hero.slug;
+    if (window.location.hash !== "#" + hero.slug) {
+      history.replaceState(null, "", "#" + hero.slug);
+    }
+    renderList();
+    renderDetail(hero);
+
+    const rel = hero.assets && hero.assets.lod0_obj;
+    if (!rel) return;
+    const url = "../assets/taipei/heroes/" + rel;
+    document.getElementById("vpModelInfo").textContent = `Loading ${hero.slug}.obj via C++23 Wasm...`;
+    try {
+      let text = objTextCache.get(url);
+      if (text === undefined) {
+        const resp = await fetch(url);
+        if (!resp.ok) throw new Error(`HTTP ${resp.status} fetching ${url}`);
+        text = await resp.text();
+        objTextCache.set(url, text);
+      }
+      const parsed = parseObjViaCppWasm(text);
+      uploadParsedObj(parsed, hero.en_name);
+    } catch (err) {
+      document.getElementById("vpModelInfo").textContent = `OBJ load error: ${err.message || err}`;
+    }
+  }
+
+  function getFilteredHeroes() {
+    if (!catalogData) return [];
+    const q = document.getElementById("searchInput").value.trim().toLowerCase();
+    const cat = document.getElementById("catSel").value;
+    const tier = document.getElementById("tierSel").value;
+    const src = document.getElementById("srcSel").value;
+    const sort = document.getElementById("sortSel").value;
+
+    let list = catalogData.heroes.filter((h) => {
+      if (cat && h.category !== cat) return false;
+      if (tier && h.quality_tier !== tier) return false;
+      if (src && (!h.source || h.source.kind !== src)) return false;
+      if (q) {
+        const hay = `${h.hero_id} ${h.slug} ${h.en_name} ${h.zh_name} ${h.zh_addr} ${h.en_addr} ${h.method} ${h.upgrade_notes}`.toLowerCase();
+        if (!hay.includes(q)) return false;
+      }
+      return true;
+    });
+
+    if (sort === "oldest") {
+      list.sort((a, b) => a.last_updated_date.localeCompare(b.last_updated_date) || (a.quality_tier === "procedural_v1" ? -1 : 1) - (b.quality_tier === "procedural_v1" ? -1 : 1) || a.hero_id - b.hero_id);
+    } else if (sort === "tris_asc") {
+      list.sort((a, b) => ((a.assets && a.assets.tri_count) || 0) - ((b.assets && b.assets.tri_count) || 0));
+    } else if (sort === "height_desc") {
+      list.sort((a, b) => ((b.assets && b.assets.height_m) || 0) - ((a.assets && a.assets.height_m) || 0));
+    } else {
+      list.sort((a, b) => a.hero_id - b.hero_id);
+    }
+    return list;
+  }
+
+  function renderList() {
+    const listEl = document.getElementById("heroList");
+    const items = getFilteredHeroes();
+    const tot = catalogData ? catalogData.heroes.length : 0;
+    const totRth = catalogData && catalogData.summary ? (catalogData.summary.total_rth_bytes / 1024).toFixed(1) : "0";
+    document.getElementById("summaryLeft").textContent = `Showing ${items.length}/${tot} heroes`;
+    document.getElementById("summaryRight").textContent = `RTH1 total: ${totRth} KB`;
+
+    listEl.innerHTML = "";
+    for (const h of items) {
+      const btn = document.createElement("button");
+      btn.type = "button";
+      btn.className = "hero-item" + (h.slug === selectedSlug ? " active" : "");
+      btn.innerHTML = `
+        <div class="hero-item-top">
+          <span class="hero-item-name">${esc(h.en_name)}</span>
+          <span class="hero-item-id">#${h.hero_id}</span>
+        </div>
+        <div class="hero-item-zh">${esc(h.zh_name)} · ${esc(h.last_updated_date)}</div>
+        <div class="hero-item-tags">
+          <span class="tag tier-${esc(h.quality_tier)}">${esc(h.quality_tier)}</span>
+          <span class="tag">${esc(h.category)}</span>
+          <span class="tag">${(h.assets && h.assets.tri_count) || 0} tri</span>
+        </div>
+      `;
+      btn.addEventListener("click", () => selectHero(h));
+      listEl.appendChild(btn);
+    }
+  }
+
+  // ---- Toolbar & Local .OBJ Drop ----
+  const bindToggle = (id, getter, setter) => {
+    const el = document.getElementById(id);
+    el.addEventListener("click", () => {
+      const nv = !getter();
+      setter(nv);
+      el.classList.toggle("on", nv);
+    });
+  };
+  bindToggle("btnOrbit", () => optOrbit, (v) => { optOrbit = v; });
+  bindToggle("btnTex", () => optTex, (v) => { optTex = v; });
+  bindToggle("btnWire", () => optWire, (v) => { optWire = v; });
+  bindToggle("btnNorm", () => optNorm, (v) => { optNorm = v; });
+  document.getElementById("btnReset").addEventListener("click", () => {
+    cam = { target: defaultCam.target.slice(), yaw: defaultCam.yaw, pitch: defaultCam.pitch, dist: defaultCam.dist };
+  });
+
+  async function loadLocalObjFile(file) {
+    if (!file) return;
+    const text = await file.text();
+    const parsed = parseObjViaCppWasm(text);
+    uploadParsedObj(parsed, "Local: " + file.name);
+  }
+  document.getElementById("localObjInput").addEventListener("change", (e) => {
+    if (e.target.files && e.target.files[0]) loadLocalObjFile(e.target.files[0]);
+  });
+  const vpWrap = document.getElementById("vpWrap");
+  const dropOv = document.getElementById("dropOverlay");
+  vpWrap.addEventListener("dragover", (e) => { e.preventDefault(); dropOv.classList.add("show"); });
+  vpWrap.addEventListener("dragleave", () => dropOv.classList.remove("show"));
+  vpWrap.addEventListener("drop", (e) => {
+    e.preventDefault();
+    dropOv.classList.remove("show");
+    const f = Array.from(e.dataTransfer.files || []).find((x) => x.name.toLowerCase().endsWith(".obj"));
+    if (f) loadLocalObjFile(f);
+  });
+
+  for (const id of ["searchInput", "catSel", "tierSel", "srcSel", "sortSel"]) {
+    document.getElementById(id).addEventListener("input", renderList);
+    document.getElementById(id).addEventListener("change", renderList);
+  }
+
+  async function boot() {
+    initGl();
+    requestAnimationFrame(renderLoop);
+    await initWasmObjLoader();
+    try {
+      const resp = await fetch("../assets/taipei/heroes/catalog.json");
+      if (!resp.ok) throw new Error(`HTTP ${resp.status}`);
+      catalogData = await resp.json();
+      renderList();
+      const hashSlug = window.location.hash.replace(/^#/, "");
+      const initial = catalogData.heroes.find((h) => h.slug === hashSlug) || catalogData.heroes[0];
+      if (initial) await selectHero(initial);
+    } catch (err) {
+      document.getElementById("detailPane").innerHTML =
+        `<div class="section"><h3>Catalog Fetch Failed</h3><p>Could not fetch <code>../assets/taipei/heroes/catalog.json</code> (${esc(err.message)}). Serve this repository over HTTP (e.g. <code>make dashboard</code> or <code>python3 -m http.server</code>), or drag-and-drop any local <code>.obj</code> file onto the 3D viewport above.</p></div>`;
+    }
+  }
+  boot();
+})();
+</script>
+</body>
+</html>

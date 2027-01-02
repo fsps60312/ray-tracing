@@ -69,6 +69,7 @@
       if (!state.driveMode) {
         wasmStepLod(state, nav, idleMs, false);
         wasmStepGroundDetail(state, nav, idleMs, false);
+        wasmPollHeroStream(state, now);
       } else if (state.driveTelemetry) {
         const te = state.driveTelemetry;
         const ex = te[25], ey = te[26], ez = te[27];
@@ -133,6 +134,7 @@
           }
         }
         syncDriveDebugStats();
+        wasmPollHeroStream(state, now);
       }
       if (state.overlayEnabled) updateNavOverlay(false);
       if (!backend.canRender || backend.canRender()) {

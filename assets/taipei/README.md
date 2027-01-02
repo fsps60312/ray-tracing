@@ -9,7 +9,8 @@ Compact, modular **Taipei City** 3D showcase (**25,040 buildings** in `districts
 * `street_instances.scene` — reusable TLAS/BLAS `instance` placements referencing `assets/props/*.obj`.
 * `rivers.obj` — Fresnel-reflective Tamsui, Keelung, and Xindian rivers.
 * `bridges.obj` — 9 real 3D bridges (including crimson Dazhi Bridge arch, Taipei, Zhongxiao, Chenggong).
-* `landmarks.obj` — 15 trademark-free silhouettes (Taipei 101, Nan Shan Plaza, Taipei Sky Tower, Fubon A25, Cathay Landmark, Shin Kong Life Tower, Taipei Dome, CKS Memorial Hall, Grand Hotel, Miramar Ferris Wheel, Presidential Office, Taipei Main Station, TPAC, Taipei Music Center, Songshan Terminal).
+* `landmarks.obj` — 21 trademark-free silhouettes (Taipei 101, Nan Shan Plaza, Taipei Sky Tower, Fubon A25, Cathay Landmark, Shin Kong Life Tower, Taipei Dome, CKS Memorial Hall, Grand Hotel, Miramar Ferris Wheel, Presidential Office, Taipei Main Station, TPAC, Taipei Music Center, Songshan Terminal, etc.).
+* `heroes/` — per-hero provenance manifest (`catalog.json`), on-demand `RTH1` binary streaming assets (`*.rth`), and standalone local-origin inspection `.obj` models (`models/*.obj`) exported by `tools/taipei/heroes/export_heroes.py` and previewed in `web/heroes.html`.
 * `districts/` — 12 separate parametric `*.scene` building blueprints (`building` directives extruded on the fly with adaptive multi-LOD).
 * `textures/` — procedural zero-trademark facade, `map_Ke` emissive masks, rooftop, park & water PNGs (ground texture is synthesized on the fly from `taipei_ground.rtg`).
 * `dem_preview.json` — compact `32×36` quantized DEM grid bundled into the offline Web preview.

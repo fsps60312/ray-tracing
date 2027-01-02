@@ -1,6 +1,7 @@
 #include "io/rtp_loader.h"
 #include "io/deflate.h"
 #include "io/ground_gen.h"
+#include "io/hero_loader.h"
 #include "io/png_loader.h"
 #include "io/proc_mesh.h"
 
@@ -111,6 +112,34 @@ struct DiskTcutHdr {
 };
 static_assert(sizeof(DiskTcutHdr) == 16);
 static_assert(sizeof(TerrainCutoutDesc) == 32);
+
+// Optional trailing "HERO" chunk for on-demand streamable hero buildings (RTH1).
+// Why: Stores lightweight hero metadata + LOD2 proxy BLAS index while keeping RtpHeader 144 B.
+struct DiskHeroHdr {
+    char tag[4]; // "HERO"
+    uint32_t hero_count;
+    uint32_t reserved0;
+    uint32_t reserved1;
+};
+static_assert(sizeof(DiskHeroHdr) == 16);
+
+struct DiskHeroEntry {
+    uint32_t hero_id;
+    int32_t lod2_blas_index;
+    float pos[3];
+    float rot_y_deg;
+    float scale;
+    float y_base;
+    float y_top;
+    float lod0_dist;
+    float lod1_dist;
+    float obb_xz[8]; // 4 Vec2 corners
+    uint8_t slug_len;
+    uint8_t pad[3];
+    char slug[48];
+};
+static_assert(sizeof(DiskHeroEntry) == 128);
+static_assert(std::is_trivially_copyable_v<DiskHeroEntry>);
 
 struct DiskHoleHdr {
     uint32_t building_index;
@@ -276,6 +305,34 @@ bool write_rtp_raw(const std::filesystem::path& path, const Scene& scene, std::s
         pw.write_pod(th);
         for (uint32_t i = 0u; i < n_cut; ++i) {
             pw.write_pod(bp.terrain_cutouts[i]);
+        }
+    }
+
+    // Optional backward-compatible "HERO" trailing chunk for on-demand streamable hero buildings.
+    if (!bp.heroes.empty()) {
+        const uint32_t n_hero = static_cast<uint32_t>(std::min<size_t>(bp.heroes.size(), 2048u));
+        const DiskHeroHdr hh{{'H', 'E', 'R', 'O'}, n_hero, 0u, 0u};
+        pw.write_pod(hh);
+        for (uint32_t i = 0u; i < n_hero; ++i) {
+            const auto& h = bp.heroes[i];
+            DiskHeroEntry de{};
+            de.hero_id = h.hero_id;
+            de.lod2_blas_index = h.lod2_blas_index;
+            de.pos[0] = h.pos.x; de.pos[1] = h.pos.y; de.pos[2] = h.pos.z;
+            de.rot_y_deg = h.rot_y_deg;
+            de.scale = h.scale;
+            de.y_base = h.y_base;
+            de.y_top = h.y_top;
+            de.lod0_dist = h.lod0_dist;
+            de.lod1_dist = h.lod1_dist;
+            for (int c = 0; c < 4; ++c) {
+                de.obb_xz[c * 2] = h.obb_xz[c].x;
+                de.obb_xz[c * 2 + 1] = h.obb_xz[c].y;
+            }
+            const size_t sl = std::min<size_t>(h.slug.size(), sizeof(de.slug));
+            de.slug_len = static_cast<uint8_t>(sl);
+            if (sl > 0u) std::memcpy(de.slug, h.slug.data(), sl);
+            pw.write_pod(de);
         }
     }
 
@@ -679,6 +736,78 @@ std::optional<Scene> load_rtp_bytes(std::span<const uint8_t> bytes,
                 }
                 bp->terrain_cutouts.push_back(tc);
             }
+        } else if (std::memcmp(r.src.data() + r.pos, "HERO", 4) == 0) {
+            DiskHeroHdr hh{};
+            if (!r.read_pod(hh) || hh.hero_count > 2048u ||
+                bp->heroes.size() + hh.hero_count > 2048u) {
+                if (out_error) *out_error = "Corrupt RTP1 HERO header";
+                return std::nullopt;
+            }
+            bp->heroes.reserve(bp->heroes.size() + hh.hero_count);
+            for (uint32_t i = 0u; i < hh.hero_count; ++i) {
+                DiskHeroEntry de{};
+                if (!r.read_pod(de) || de.hero_id == 0u || de.hero_id > kMaxHeroId ||
+                    de.slug_len == 0u || de.slug_len > sizeof(de.slug) ||
+                    !std::isfinite(de.pos[0]) || !std::isfinite(de.pos[1]) || !std::isfinite(de.pos[2]) ||
+                    !std::isfinite(de.rot_y_deg) || !std::isfinite(de.scale) || de.scale <= 0.0f ||
+                    !std::isfinite(de.y_base) || !std::isfinite(de.y_top) ||
+                    !std::isfinite(de.lod0_dist) || !std::isfinite(de.lod1_dist) ||
+                    de.lod0_dist <= 0.0f || de.lod1_dist < de.lod0_dist) {
+                    if (out_error) *out_error = "Corrupt RTP1 HERO entry";
+                    return std::nullopt;
+                }
+                const std::string slug(de.slug, de.slug_len);
+                if (!is_valid_hero_slug(slug)) {
+                    if (out_error) *out_error = "Unsafe RTP1 HERO slug";
+                    return std::nullopt;
+                }
+                if (de.lod2_blas_index >= 0 &&
+                    static_cast<size_t>(de.lod2_blas_index) >= bp->base_blas_meshes.size()) {
+                    if (out_error) *out_error = "Out-of-range RTP1 HERO lod2_blas_index";
+                    return std::nullopt;
+                }
+                HeroBuildingDesc hd{};
+                hd.hero_id = de.hero_id;
+                hd.slug = slug;
+                hd.pos = {de.pos[0], de.pos[1], de.pos[2]};
+                hd.rot_y_deg = de.rot_y_deg;
+                hd.scale = de.scale;
+                hd.y_base = de.y_base;
+                hd.y_top = de.y_top;
+                hd.lod2_blas_index = de.lod2_blas_index;
+                hd.lod0_dist = de.lod0_dist;
+                hd.lod1_dist = de.lod1_dist;
+                for (int c = 0; c < 4; ++c) {
+                    if (!std::isfinite(de.obb_xz[c * 2]) || !std::isfinite(de.obb_xz[c * 2 + 1])) {
+                        if (out_error) *out_error = "Non-finite RTP1 HERO obb_xz";
+                        return std::nullopt;
+                    }
+                    hd.obb_xz[c] = {de.obb_xz[c * 2], de.obb_xz[c * 2 + 1]};
+                }
+                // Reject duplicate hero_ids and clone shared LOD2 proxy BLAS before stamping obj_id.
+                for (const auto& existing : bp->heroes) {
+                    if (existing.hero_id == hd.hero_id) {
+                        if (out_error) *out_error = "Duplicate RTP1 HERO hero_id";
+                        return std::nullopt;
+                    }
+                }
+                if (hd.lod2_blas_index >= 0) {
+                    const float oid_f = static_cast<float>(kHeroObjIdBase + hd.hero_id);
+                    auto& bm = bp->base_blas_meshes[static_cast<size_t>(hd.lod2_blas_index)];
+                    const bool shared_other = !bm.triangles.empty() &&
+                                              bm.triangles.front().mat_pad.y > 0.5f &&
+                                              std::fabs(bm.triangles.front().mat_pad.y - oid_f) > 0.5f;
+                    if (shared_other) {
+                        Scene::BlasMesh cloned = bm;
+                        hd.lod2_blas_index = static_cast<int32_t>(bp->base_blas_meshes.size());
+                        bp->base_blas_meshes.push_back(std::move(cloned));
+                    }
+                    for (auto& tri : bp->base_blas_meshes[static_cast<size_t>(hd.lod2_blas_index)].triangles) {
+                        tri.mat_pad.y = oid_f;
+                    }
+                }
+                bp->heroes.push_back(std::move(hd));
+            }
         } else {
             break;
         }
@@ -708,10 +837,11 @@ std::optional<Scene> load_rtp_bytes(std::span<const uint8_t> bytes,
         }
     }
 
-    // Prebuild immutable prop BLAS BVHs once before sharing SceneBlueprint across LOD rebuilds.
+    // Prebuild immutable prop & hero-LOD2 BLAS BVHs once before sharing SceneBlueprint across LOD rebuilds.
     Scene::prebuild_blas_bvhs(bp->base_blas_meshes);
 
     scene.blueprint = std::move(bp);
+    scene.hero_cache = std::make_shared<HeroStreamCache>();
     scene.detect_sign_blases();
     if (build_initial_lod) {
         scene.rebuild_adaptive_lod(scene.tri_budget);

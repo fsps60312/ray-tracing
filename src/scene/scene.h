@@ -146,6 +146,7 @@ struct OrbitCamera {
 
 struct SceneBlueprint;
 struct RtgDecoded;
+class HeroStreamCache;
 
 struct GroundDetailRequest {
     int tier = 3;          // 0=street(280m), 1=mid(900m), 2=district(2.8km), 3=disable(global)
@@ -284,6 +285,11 @@ struct Scene {
 
     // Optional on-the-fly parametric blueprint for camera-adaptive multi-level LOD generation
     std::shared_ptr<SceneBlueprint> blueprint;
+    // Bounded thread-safe LRU cache of on-demand streamed RTH1 hero building BLAS meshes.
+    // Why: Caps Wasm (<=16 MB) & Desktop (<=48 MB) RAM across 200-500+ streamable heroes.
+    // Depends on: HeroStreamCache (src/io/hero_loader.h).
+    // Used by: src/io/proc_mesh.cpp, src/scene/async_updater.cpp, src/wasm/wasm_api.cpp, src/main.cpp.
+    std::shared_ptr<HeroStreamCache> hero_cache;
     // Optional pre-split hot/cold GPU triangle buffers produced off-thread by AsyncSceneUpdater
     std::vector<GpuTriGeom> tri_geom_cache;
     std::vector<GpuTriShade> tri_shade_cache;

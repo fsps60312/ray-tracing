@@ -188,6 +188,25 @@ struct ProcTerrainDemDesc {
     int ground_mat = -1;
 };
 
+// On-demand streamable hero building descriptor stored in RTP1 trailing "HERO" chunk.
+// Why: Keeps RTP1 small (only <=150-tri LOD2 skyline proxy resident) while streaming high-detail
+//      RTH1 local BLASes on demand via HeroStreamCache with zero static BVH rebuilds.
+// Depends on: HeroStreamCache / is_valid_hero_slug (src/io/hero_loader.h).
+// Used by: src/io/rtp_loader.cpp, src/io/proc_mesh.cpp, src/io/scene_loader.cpp, src/ui/nav_overlay.cpp.
+struct HeroBuildingDesc {
+    uint32_t hero_id = 0u;
+    std::string slug;
+    Vec3 pos{};
+    float rot_y_deg = 0.0f;
+    float scale = 1.0f;
+    Vec2 obb_xz[4]{};
+    float y_base = 0.0f;
+    float y_top = 0.0f;
+    int32_t lod2_blas_index = -1;
+    float lod0_dist = 5.5f;
+    float lod1_dist = 16.0f;
+};
+
 // Complete parametric blueprint held on Scene for on-the-fly multi-LOD camera-adaptive rebuilds.
 struct SceneBlueprint {
     SceneBlueprint() = default;
@@ -205,6 +224,7 @@ struct SceneBlueprint {
     std::vector<ProcSweepDesc> sweeps;
     std::vector<ProcPillarDesc> pillars;
     std::vector<ProcStationDesc> stations;
+    std::vector<HeroBuildingDesc> heroes;
 };
 
 static_assert(static_cast<uint8_t>(ProcSweepDesc::Profile::BoxDeck) == 0u);
@@ -267,5 +287,12 @@ void generate_proc_terrain_dem(Scene& scene,
 // Solves adaptive quality scale via binary search to maximize detail within `tri_budget`,
 // skips distant low/flush sweeps to eliminate z-fighting, culls sub-pixel props, and rebuilds BVH/TLAS.
 void rebuild_scene_from_blueprint(Scene& scene, int tri_budget);
+
+// Picks the nearest uncached streamable hero within its lod1_dist (SSOT priority for Desktop & Web).
+// Returns index into bp.heroes, or -1 if no nearby hero needs streaming.
+[[nodiscard]] int plan_next_missing_hero(const SceneBlueprint& bp,
+                                         const HeroStreamCache* cache,
+                                         const OrbitCamera& cam,
+                                         std::span<const uint32_t> skip_hero_ids = {}) noexcept;
 
 } // namespace rt

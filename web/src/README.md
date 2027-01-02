@@ -8,7 +8,8 @@ Modular source files bundled by `tools/build_web.py` (`make web`) into the self-
 | `markup.html` | Embed HTML template with `{{VERSION}}` placeholders |
 | `math_bvh.js` | Vector/rotation helpers, BVH builder, RGBA8 shelf atlas packer |
 | `scenes.js` | Built-in presets (reading injected `PRESET_DATA`) + procedural `crystal_shrine` meshes/textures |
-| `obj_loader.js` | Client-side `.obj` / `.mtl` / `.png` / `.rtb` / `.rtp` / `.json` camera script loader |
+| `obj_loader.js` | Client-side `.obj` (via C++23 Wasm SSOT `rt_obj_parse`) / `.mtl` / `.png` / `.rtb` / `.rtp` / `.json` camera script loader |
+| `heroes.html` | Standalone zero-CDN Taipei Hero Buildings provenance catalog & live WebGL2 3D `.obj` viewer template bundled by `make web` into `web/heroes.html` (powered by the C++23 Wasm SSOT `rt_obj_parse` loader) |
 | `wasm_bridge.js` | C++23 Wasm SSOT bridge (inline Blob Web Worker for `RTB1`/`RTP1`/`RTG1`, LOD, BVH, SIMD `TriGeom`/`TriShade` split, 3-ring ground detail + main-thread instance for `CameraScript`) |
 | `camera_script.js` | Thin synchronous Wasm wrapper over `src/scene/camera_script.cpp` (`parse`/`eval`/`export`), built-in preset tours, gallery view & official motion catalog loaders (`rtPopulateOfficialSelectors`, `rtPlayOfficialMotion`), `rtGotoCamera`, and live `rtRunCommand` hack-command console (`window.rtGoto`, `window.rtPlayMotion`, `window.rtCmd`) |
 | `app.js` | DOM refs, scene state, `loadScene`, `computeCamera`, slider sync |

@@ -6,32 +6,11 @@ import math
 
 from .coords import meters_to_world, wgs84_to_world_xz
 from .geometry import ObjBuilder
+from .heroes.registry import landmark_exclusions
 from .loaders import TerrainSampler
 
-# (name, lat, lon, exclusion_radius_world)
-LANDMARK_EXCLUSIONS: tuple[tuple[str, float, float, float], ...] = (
-    ("Taipei 101", 25.033964, 121.564468, 1.35),
-    ("Nan Shan Plaza", 25.034250, 121.567350, 0.85),
-    ("Taipei Sky Tower", 25.035900, 121.565300, 0.80),
-    ("Fubon A25", 25.038750, 121.569400, 0.85),
-    ("Cathay Landmark", 25.039850, 121.566450, 0.78),
-    ("Shin Kong Life Tower", 25.046170, 121.515290, 0.72),
-    ("Taipei Dome", 25.042200, 121.560000, 1.65),
-    ("Sun Yat-sen Memorial Hall", 25.040000, 121.560200, 0.72),
-    ("Longshan Temple", 25.037200, 121.499900, 0.50),
-    ("CKS Memorial Hall", 25.034810, 121.521520, 1.30),
-    ("National Concert Hall", 25.036990, 121.519260, 0.92),
-    ("National Theater", 25.035320, 121.518250, 0.92),
-    ("Liberty Square Paifang", 25.036650, 121.517720, 0.65),
-    ("Beimen North Gate", 25.047720, 121.511210, 0.28),
-    ("Grand Hotel", 25.078550, 121.526200, 1.30),
-    ("Miramar Ferris Wheel", 25.083600, 121.557200, 0.75),
-    ("Presidential Office", 25.040000, 121.511900, 1.05),
-    ("Taipei Main Station", 25.047800, 121.517000, 1.10),
-    ("Taipei Performing Arts Center", 25.085000, 121.524170, 0.72),
-    ("Taipei Music Center", 25.052600, 121.607900, 1.00),
-    ("Songshan Airport Terminal", 25.063700, 121.551700, 1.00),
-)
+# SSOT projection from tools/taipei/heroes/registry.py (name, lat, lon, exclusion_radius_world)
+LANDMARK_EXCLUSIONS: tuple[tuple[str, float, float, float], ...] = landmark_exclusions()
 
 
 def is_excluded_by_landmark(x: float, z: float) -> bool:
@@ -279,22 +258,8 @@ def _build_palace_hall(ro: _RotObj, lx: float, lz: float, y0: float) -> None:
     ro.box("taipei_landmark_gold", lx, yp + wall_h + meters_to_world(20.0), lz, 0.24, meters_to_world(1.2), 0.035)
 
 
-def _build_cks_complex(ob: ObjBuilder, terrain: TerrainSampler) -> None:
-    """Liberty Square Paifang + granite plaza + twin gold-roof halls + white/blue CKS Memorial Hall."""
-    px, pz = wgs84_to_world_xz(25.036650, 121.517720)
-    hx, hz = wgs84_to_world_xz(25.034810, 121.521520)
-    yaw = math.atan2(hz - pz, hx - px)
-    axis_len = math.hypot(hx - px, hz - pz)
-    y_base = min(terrain.sample_y(px, pz), terrain.sample_y(hx, hz))
-    y_plaza = y_base + 0.008
-
-    ro = _RotObj(ob, px, pz, yaw)
-    # 1. Vast light-grey granite Liberty Square plaza & central Democracy Boulevard strip
-    ro.box("taipei_plaza_stone", axis_len * 0.50, y_base - 0.12, 0.0, axis_len * 0.58, 0.128, 1.38, "taipei_plaza_stone")
-    ro.box("taipei_landmark_stone", axis_len * 0.48, y_plaza + 0.002, 0.0, axis_len * 0.46, 0.004, 0.26, "taipei_landmark_stone")
-
-    # 2. Liberty Square 5-Bay White Marble & Sapphire-Blue Archway (Paifang) at lx=0.0
-    # 6 slender piers forming 5 true open archways (center bay open wide for clear sightline to Memorial Hall!)
+def _build_paifang_on(ro: _RotObj, lx: float, lz: float, y_plaza: float) -> None:
+    """Liberty Square 5-Bay White Marble & Sapphire-Blue Archway (Paifang)."""
     piers = (
         (-0.34, 0.015, meters_to_world(11.5)),
         (-0.22, 0.017, meters_to_world(14.5)),
@@ -304,45 +269,36 @@ def _build_cks_complex(ob: ObjBuilder, terrain: TerrainSampler) -> None:
         (0.34, 0.015, meters_to_world(11.5)),
     )
     for lz_p, hz_p, hp in piers:
-        ro.box("taipei_landmark_stone", 0.0, y_plaza - 0.02, lz_p, 0.024, hp + 0.02, hz_p, "taipei_landmark_stone")
-    # Arch lintels + sapphire-blue glazed tiered roofs (leaving open archways below!)
-    ro.box("taipei_landmark_crimson", 0.0, y_plaza + meters_to_world(15.2), 0.0, 0.034, meters_to_world(2.4), 0.125, "taipei_landmark_stone")
-    ro.box("taipei_landmark_gold", -0.036, y_plaza + meters_to_world(15.6), 0.0, 0.006, meters_to_world(1.8), 0.068)
-    ro.frustum("taipei_landmark_roof_blue", "taipei_landmark_roof_blue", 0.0, 0.0, y_plaza + meters_to_world(17.6), y_plaza + meters_to_world(21.4), 0.068, 0.155, 0.022, 0.105, cap_bot=True)
-    ro.box("taipei_landmark_stone", 0.0, y_plaza + meters_to_world(21.4), 0.0, 0.032, meters_to_world(2.0), 0.105)
-    ro.frustum("taipei_landmark_roof_blue", "taipei_landmark_roof_blue", 0.0, 0.0, y_plaza + meters_to_world(23.4), y_plaza + meters_to_world(27.2), 0.072, 0.145, 0.012, 0.088, cap_bot=True)
+        ro.box("taipei_landmark_stone", lx, y_plaza - 0.02, lz + lz_p, 0.024, hp + 0.02, hz_p, "taipei_landmark_stone")
+    ro.box("taipei_landmark_crimson", lx, y_plaza + meters_to_world(15.2), lz, 0.034, meters_to_world(2.4), 0.125, "taipei_landmark_stone")
+    ro.box("taipei_landmark_gold", lx - 0.036, y_plaza + meters_to_world(15.6), lz, 0.006, meters_to_world(1.8), 0.068)
+    ro.frustum("taipei_landmark_roof_blue", "taipei_landmark_roof_blue", lx, lz, y_plaza + meters_to_world(17.6), y_plaza + meters_to_world(21.4), 0.068, 0.155, 0.022, 0.105, cap_bot=True)
+    ro.box("taipei_landmark_stone", lx, y_plaza + meters_to_world(21.4), lz, 0.032, meters_to_world(2.0), 0.105)
+    ro.frustum("taipei_landmark_roof_blue", "taipei_landmark_roof_blue", lx, lz, y_plaza + meters_to_world(23.4), y_plaza + meters_to_world(27.2), 0.072, 0.145, 0.012, 0.088, cap_bot=True)
     for side in (-1.0, 1.0):
-        # Mid bay lintel + blue roof
-        ro.box("taipei_landmark_crimson", 0.0, y_plaza + meters_to_world(12.2), side * 0.16, 0.028, meters_to_world(1.8), 0.065)
-        ro.frustum("taipei_landmark_roof_blue", "taipei_landmark_roof_blue", 0.0, side * 0.16, y_plaza + meters_to_world(14.0), y_plaza + meters_to_world(17.0), 0.056, 0.080, 0.016, 0.048, cap_bot=True)
-        # Outer bay lintel + blue roof
-        ro.box("taipei_landmark_crimson", 0.0, y_plaza + meters_to_world(9.6), side * 0.28, 0.026, meters_to_world(1.6), 0.062)
-        ro.frustum("taipei_landmark_roof_blue", "taipei_landmark_roof_blue", 0.0, side * 0.28, y_plaza + meters_to_world(11.2), y_plaza + meters_to_world(13.8), 0.050, 0.078, 0.014, 0.045, cap_bot=True)
+        ro.box("taipei_landmark_crimson", lx, y_plaza + meters_to_world(12.2), lz + side * 0.16, 0.028, meters_to_world(1.8), 0.065)
+        ro.frustum("taipei_landmark_roof_blue", "taipei_landmark_roof_blue", lx, lz + side * 0.16, y_plaza + meters_to_world(14.0), y_plaza + meters_to_world(17.0), 0.056, 0.080, 0.016, 0.048, cap_bot=True)
+        ro.box("taipei_landmark_crimson", lx, y_plaza + meters_to_world(9.6), lz + side * 0.28, 0.026, meters_to_world(1.6), 0.062)
+        ro.frustum("taipei_landmark_roof_blue", "taipei_landmark_roof_blue", lx, lz + side * 0.28, y_plaza + meters_to_world(11.2), y_plaza + meters_to_world(13.8), 0.050, 0.078, 0.014, 0.045, cap_bot=True)
 
-    # 3. Twin National Concert Hall (north, local -Z) & National Theater (south, local +Z)
-    _build_palace_hall(ro, axis_len * 0.44, -0.82, y_plaza)
-    _build_palace_hall(ro, axis_len * 0.44, +0.82, y_plaza)
 
-    # 4. Chiang Kai-shek Memorial Hall at lx=axis_len
-    yh = y_plaza
-    ro.box("taipei_landmark_stone", axis_len, yh - 0.12, 0.0, 0.62, meters_to_world(5.0) + 0.12, 0.62, "taipei_landmark_stone")
-    ro.box("taipei_landmark_stone", axis_len, yh + meters_to_world(5.0), 0.0, 0.50, meters_to_world(5.0), 0.50, "taipei_landmark_stone")
-    ro.box("taipei_landmark_stone", axis_len, yh + meters_to_world(10.0), 0.0, 0.40, meters_to_world(5.0), 0.40, "taipei_landmark_stone")
-    # Grand 89-step white marble staircase facing west (-X) toward the Paifang + balustrades
+def _build_cks_hall_on(ro: _RotObj, ob: ObjBuilder, lx: float, lz: float, hx: float, hz: float, yh: float) -> None:
+    """Chiang Kai-shek Memorial Hall (tiered white marble base, 89-step stair, octagonal blue roof)."""
+    ro.box("taipei_landmark_stone", lx, yh - 0.12, lz, 0.62, meters_to_world(5.0) + 0.12, 0.62, "taipei_landmark_stone")
+    ro.box("taipei_landmark_stone", lx, yh + meters_to_world(5.0), lz, 0.50, meters_to_world(5.0), 0.50, "taipei_landmark_stone")
+    ro.box("taipei_landmark_stone", lx, yh + meters_to_world(10.0), lz, 0.40, meters_to_world(5.0), 0.40, "taipei_landmark_stone")
     steps = 10
     for s_i in range(steps):
         ft = s_i / steps
-        sx = axis_len - 0.88 + ft * 0.48
+        sx = lx - 0.88 + ft * 0.48
         sh = meters_to_world(1.5 + 13.5 * ft)
-        ro.box("taipei_landmark_stone", sx, yh, 0.0, 0.030, sh, 0.22, "taipei_landmark_stone")
+        ro.box("taipei_landmark_stone", sx, yh, lz, 0.030, sh, 0.22, "taipei_landmark_stone")
     for side in (-1.0, 1.0):
-        ro.frustum("taipei_landmark_stone", "taipei_landmark_stone", axis_len - 0.64, side * 0.235, yh, yh + meters_to_world(15.5), 0.26, 0.022, 0.06, 0.022)
-    # Main pristine white marble chamber + recessed bronze-hall entrance bay facing west
+        ro.frustum("taipei_landmark_stone", "taipei_landmark_stone", lx - 0.64, lz + side * 0.235, yh, yh + meters_to_world(15.5), 0.26, 0.022, 0.06, 0.022)
     yc = yh + meters_to_world(15.0)
-    ro.box("taipei_landmark_stone", axis_len, yc, 0.0, 0.31, meters_to_world(28.0), 0.31, "taipei_landmark_stone")
-    ro.box("taipei_pole_metal", axis_len - 0.312, yc + meters_to_world(1.0), 0.0, 0.012, meters_to_world(14.5), 0.12)
-    ro.box("taipei_landmark_crimson", axis_len, yc + meters_to_world(26.2), 0.0, 0.33, meters_to_world(2.0), 0.33, "taipei_landmark_gold")
-    # Double-eave octagonal sapphire-blue glazed pyramid roof (76 m peak!) + golden finial
+    ro.box("taipei_landmark_stone", lx, yc, lz, 0.31, meters_to_world(28.0), 0.31, "taipei_landmark_stone")
+    ro.box("taipei_pole_metal", lx - 0.312, yc + meters_to_world(1.0), lz, 0.012, meters_to_world(14.5), 0.12)
+    ro.box("taipei_landmark_crimson", lx, yc + meters_to_world(26.2), lz, 0.33, meters_to_world(2.0), 0.33, "taipei_landmark_gold")
     y_eave = yc + meters_to_world(28.0)
     y_mid = yc + meters_to_world(37.5)
     y_apex = yc + meters_to_world(61.0)
@@ -360,32 +316,43 @@ def _build_cks_complex(ob: ObjBuilder, terrain: TerrainSampler) -> None:
         u0 = (hx + r_hi0 * math.cos(a0), y_mid - meters_to_world(1.0), hz + r_hi0 * math.sin(a0))
         u1 = (hx + r_hi0 * math.cos(a1), y_mid - meters_to_world(1.0), hz + r_hi0 * math.sin(a1))
         ob.add_tri("taipei_landmark_roof_blue", u0, u1, (hx, y_apex, hz))
-    ro.box("taipei_landmark_gold", axis_len, y_apex - meters_to_world(1.0), 0.0, 0.025, meters_to_world(5.0), 0.025)
+    ro.box("taipei_landmark_gold", lx, y_apex - meters_to_world(1.0), lz, 0.025, meters_to_world(5.0), 0.025)
 
 
-def _build_beimen_gate(ob: ObjBuilder, terrain: TerrainSampler) -> None:
+def _build_cks_complex(ob: ObjBuilder, terrain: TerrainSampler) -> None:
+    """Liberty Square Paifang + granite plaza + twin gold-roof halls + white/blue CKS Memorial Hall."""
+    px, pz = wgs84_to_world_xz(25.036650, 121.517720)
+    hx, hz = wgs84_to_world_xz(25.034810, 121.521520)
+    yaw = math.atan2(hz - pz, hx - px)
+    axis_len = math.hypot(hx - px, hz - pz)
+    y_base = min(terrain.sample_y(px, pz), terrain.sample_y(hx, hz))
+    y_plaza = y_base + 0.008
+
+    ro = _RotObj(ob, px, pz, yaw)
+    ro.box("taipei_plaza_stone", axis_len * 0.50, y_base - 0.12, 0.0, axis_len * 0.58, 0.128, 1.38, "taipei_plaza_stone")
+    ro.box("taipei_landmark_stone", axis_len * 0.48, y_plaza + 0.002, 0.0, axis_len * 0.46, 0.004, 0.26, "taipei_landmark_stone")
+    _build_paifang_on(ro, 0.0, 0.0, y_plaza)
+    _build_palace_hall(ro, axis_len * 0.44, -0.82, y_plaza)
+    _build_palace_hall(ro, axis_len * 0.44, +0.82, y_plaza)
+    _build_cks_hall_on(ro, ob, axis_len, 0.0, hx, hz, y_plaza)
+
+
+def _build_beimen_gate_at(ob: ObjBuilder, x: float, z: float, y0: float, yaw_deg: float = 22.0) -> None:
     """Beimen (North Gate / 承恩門, 1884 Qing Dynasty): stone arch base, red-brick blockhouse & Minnan roof."""
-    x, z = wgs84_to_world_xz(25.047720, 121.511210)
-    y0 = terrain.sample_y(x, z)
-    ro = _RotObj(ob, x, z, math.radians(22.0))
-    # Light-grey granite Beimen Plaza apron + perimeter curb (flush with approach road)
+    ro = _RotObj(ob, x, z, math.radians(yaw_deg))
     ro.box("taipei_plaza_stone", 0.0, y0 - 0.10, 0.0, 0.30, 0.104, 0.24, "taipei_plaza_stone")
     ro.box("taipei_curb", 0.0, y0 + 0.004, -0.235, 0.30, 0.003, 0.008)
     ro.box("taipei_curb", 0.0, y0 + 0.004, +0.235, 0.30, 0.003, 0.008)
     yg = y0 + 0.004
-    # Andesite stone base split left/right to leave a TRUE open central vaulted archway (4.4 m x 3.9 m)!
     h_base = meters_to_world(5.4)
     h_arch = meters_to_world(3.9)
     ro.box("taipei_curb", 0.0, yg, -0.056, 0.075, h_base, 0.034, "taipei_curb")
     ro.box("taipei_curb", 0.0, yg, +0.056, 0.075, h_base, 0.034, "taipei_curb")
     ro.box("taipei_curb", 0.0, yg + h_arch, 0.0, 0.075, h_base - h_arch, 0.026, "taipei_landmark_stone")
-    # Dark interior arch stone lining & carved stone nameplate rim above west arch
     ro.box("taipei_landmark_stone", -0.076, yg + h_arch + meters_to_world(0.25), 0.0, 0.004, meters_to_world(0.9), 0.022)
-    # Qing weathered red-brick upper fortress blockhouse (5.4 m .. 10.2 m)
     y_up = yg + h_base
     h_up = meters_to_world(4.8)
     ro.box("taipei_beimen_brick", 0.0, y_up, 0.0, 0.068, h_up, 0.083, "taipei_station_roof")
-    # Small white-bordered defensive windows (1 round + 2 square style) on front/back faces
     for sgn in (-1.0, 1.0):
         wx_f = sgn * 0.0688
         wx_c = sgn * 0.0712
@@ -393,12 +360,15 @@ def _build_beimen_gate(ob: ObjBuilder, terrain: TerrainSampler) -> None:
             wy = y_up + meters_to_world(2.1 if wz != 0.0 else 2.6)
             ro.box("taipei_landmark_stone", wx_f, wy - 0.007, wz, 0.0020, 0.014, 0.009)
             ro.box("taipei_signal_body", wx_c, wy - 0.0045, wz, 0.0012, 0.009, 0.006)
-    # Dark crimson under-eave bracket band
     ro.box("taipei_landmark_crimson", 0.0, y_up + h_up - meters_to_world(0.7), 0.0, 0.072, meters_to_world(0.7), 0.088)
-    # Minnan single-eave Xieshan (歇山式) hip-and-gable terracotta roof
     y_eave = y_up + h_up
     ro.frustum("taipei_station_roof", "taipei_station_roof", 0.0, 0.0, y_eave, y_eave + meters_to_world(4.6), 0.105, 0.120, 0.016, 0.088, cap_bot=True)
     ro.box("taipei_landmark_stone", 0.0, y_eave + meters_to_world(4.5), 0.0, 0.012, meters_to_world(0.55), 0.092)
+
+
+def _build_beimen_gate(ob: ObjBuilder, terrain: TerrainSampler) -> None:
+    x, z = wgs84_to_world_xz(25.047720, 121.511210)
+    _build_beimen_gate_at(ob, x, z, terrain.sample_y(x, z), yaw_deg=22.0)
 
 
 def _build_dadaocheng_wharf(ob: ObjBuilder, terrain: TerrainSampler) -> None:
@@ -615,24 +585,17 @@ def _build_songshan_terminal(ob: ObjBuilder, x: float, z: float, y0: float) -> N
     ob.add_box("taipei_landmark_stone", x + 0.45, y0 + meters_to_world(22), z, 0.10, meters_to_world(20), 0.10, "taipei_spire")
 
 
-def build_landmarks_obj(out_dir, terrain: TerrainSampler) -> int:
-    ob = ObjBuilder("taipei_city.mtl", xz_decimals=4, y_decimals=4)
-
-    x, z = wgs84_to_world_xz(25.033964, 121.564468)
-    _build_taipei_101(ob, x, z, terrain.sample_y(x, z))
-
+def _build_nan_shan_plaza(ob: ObjBuilder, x: float, z: float, y0: float) -> None:
     # Nan Shan Plaza (272 m): praying-hands folded split-crystal crown + recessed atrium + beacon
-    x, z = wgs84_to_world_xz(25.034250, 121.567350)
-    y0 = terrain.sample_y(x, z)
     _add_frustum_box(ob, "taipei_glass_blue", "taipei_roof_concrete", x - 0.12, z, y0 - 0.12, y0 + meters_to_world(212), 0.22, 0.28, 0.16, 0.24)
     _add_frustum_box(ob, "taipei_glass_blue", "taipei_roof_concrete", x + 0.14, z, y0 - 0.12, y0 + meters_to_world(242), 0.18, 0.26, 0.12, 0.20)
     _add_frustum_box(ob, "taipei_glass_blue", "taipei_landmark_glow", x + 0.15, z, y0 + meters_to_world(242), y0 + meters_to_world(272), 0.12, 0.20, 0.04, 0.14)
     ob.add_box("taipei_landmark_glow", x + 0.02, y0 + meters_to_world(196), z, 0.24, meters_to_world(3.2), 0.22, "taipei_landmark_glow")
     _add_sphere(ob, "taipei_landmark_beacon", x + 0.15, y0 + meters_to_world(275), z, 0.042, segs=6, rings=4)
 
+
+def _build_taipei_sky_tower(ob: ObjBuilder, x: float, z: float, y0: float) -> None:
     # Taipei Sky Tower (280 m): stepped pleated twin-bamboo bronze/glass massing + glowing crown + beacon
-    x, z = wgs84_to_world_xz(25.035900, 121.565300)
-    y0 = terrain.sample_y(x, z)
     _add_frustum_box(ob, "taipei_glass_bronze", "taipei_roof_concrete", x, z, y0 - 0.12, y0 + meters_to_world(120), 0.28, 0.26, 0.25, 0.24)
     _add_frustum_box(ob, "taipei_glass_bronze", "taipei_roof_concrete", x, z, y0 + meters_to_world(120), y0 + meters_to_world(210), 0.25, 0.23, 0.22, 0.20)
     _add_frustum_box(ob, "taipei_glass_bronze", "taipei_landmark_stone", x, z, y0 + meters_to_world(210), y0 + meters_to_world(272), 0.22, 0.20, 0.16, 0.15)
@@ -640,24 +603,24 @@ def build_landmarks_obj(out_dir, terrain: TerrainSampler) -> int:
     ob.add_box("taipei_landmark_stone", x, y0 + meters_to_world(272), z, 0.15, meters_to_world(8), 0.14, "taipei_roof_concrete")
     _add_sphere(ob, "taipei_landmark_beacon", x, y0 + meters_to_world(282), z, 0.042, segs=6, rings=4)
 
+
+def _build_fubon_a25(ob: ObjBuilder, x: float, z: float, y0: float) -> None:
     # Fubon A25 (266 m): stepped setbacks + mechanical parapet + beacon
-    x, z = wgs84_to_world_xz(25.038750, 121.569400)
-    y0 = terrain.sample_y(x, z)
     _add_frustum_box(ob, "taipei_glass_blue", "taipei_roof_concrete", x, z, y0 - 0.12, y0 + meters_to_world(176), 0.32, 0.26, 0.26, 0.22)
     _add_frustum_box(ob, "taipei_glass_blue", "taipei_roof_concrete", x, z, y0 + meters_to_world(176), y0 + meters_to_world(252), 0.26, 0.22, 0.20, 0.18)
     ob.add_box("taipei_landmark_stone", x, y0 + meters_to_world(252), z, 0.19, meters_to_world(14), 0.17, "taipei_roof_concrete")
     _add_sphere(ob, "taipei_landmark_beacon", x, y0 + meters_to_world(269), z, 0.040, segs=6, rings=4)
 
+
+def _build_cathay_landmark(ob: ObjBuilder, x: float, z: float, y0: float) -> None:
     # Cathay Landmark (212 m): stepped setbacks + mechanical parapet + beacon
-    x, z = wgs84_to_world_xz(25.039850, 121.566450)
-    y0 = terrain.sample_y(x, z)
     ob.add_box("taipei_modern_white", x, y0 - 0.12, z, 0.28, meters_to_world(160), 0.24, "taipei_roof_concrete")
     _add_frustum_box(ob, "taipei_modern_white", "taipei_roof_concrete", x, z, y0 + meters_to_world(160), y0 + meters_to_world(200), 0.26, 0.22, 0.22, 0.19)
     ob.add_box("taipei_landmark_stone", x, y0 + meters_to_world(200), z, 0.20, meters_to_world(12), 0.17, "taipei_roof_concrete")
     _add_sphere(ob, "taipei_landmark_beacon", x, y0 + meters_to_world(215), z, 0.038, segs=6, rings=4)
 
-    x, z = wgs84_to_world_xz(25.046170, 121.515290)
-    y0 = terrain.sample_y(x, z)
+
+def _build_shin_kong_life_tower(ob: ObjBuilder, x: float, z: float, y0: float) -> None:
     ob.add_box("taipei_shinkong_rose", x, y0 - 0.12, z, 0.26, meters_to_world(145) + 0.12, 0.34, "taipei_roof_concrete")
     ob.add_box("taipei_shinkong_rose", x, y0 + meters_to_world(145), z, 0.22, meters_to_world(51), 0.28, "taipei_roof_concrete")
     ob.add_box("taipei_shinkong_rose", x, y0 + meters_to_world(196), z, 0.18, meters_to_world(24), 0.22, "taipei_roof_concrete")
@@ -665,6 +628,70 @@ def build_landmarks_obj(out_dir, terrain: TerrainSampler) -> int:
     _add_frustum_box(ob, "taipei_shinkong_rose", "taipei_landmark_stone", x, z, y0 + meters_to_world(220), y0 + meters_to_world(244), 0.18, 0.22, 0.04, 0.06)
     ob.add_box("taipei_spire", x, y0 + meters_to_world(244), z, 0.022, meters_to_world(18), 0.022, "taipei_spire")
     _add_sphere(ob, "taipei_landmark_beacon", x, y0 + meters_to_world(262), z, 0.036, segs=6, rings=4)
+
+
+def _build_standalone_palace_hall(ob: ObjBuilder, x: float, z: float, y0: float) -> None:
+    _build_palace_hall(_RotObj(ob, x, z, 0.0), 0.0, 0.0, y0)
+
+
+def _build_standalone_paifang(ob: ObjBuilder, x: float, z: float, y0: float) -> None:
+    _build_paifang_on(_RotObj(ob, x, z, 0.0), 0.0, 0.0, y0)
+
+
+def _build_standalone_cks_hall(ob: ObjBuilder, x: float, z: float, y0: float) -> None:
+    _build_cks_hall_on(_RotObj(ob, x, z, 0.0), ob, 0.0, 0.0, x, z, y0)
+
+
+def _build_standalone_beimen(ob: ObjBuilder, x: float, z: float, y0: float) -> None:
+    _build_beimen_gate_at(ob, x, z, y0, yaw_deg=0.0)
+
+
+# Canonical local-origin builder map (slug -> fn(ob, x, z, y0)) for standalone hero OBJ/RTH export.
+HERO_BUILDERS = {
+    "taipei_101": _build_taipei_101,
+    "nan_shan_plaza": _build_nan_shan_plaza,
+    "taipei_sky_tower": _build_taipei_sky_tower,
+    "fubon_a25": _build_fubon_a25,
+    "cathay_landmark": _build_cathay_landmark,
+    "shin_kong_life_tower": _build_shin_kong_life_tower,
+    "taipei_dome": _build_taipei_dome,
+    "sun_yat_sen_memorial_hall": _build_sys_memorial,
+    "longshan_temple": _build_longshan_temple,
+    "cks_memorial_hall": _build_standalone_cks_hall,
+    "national_concert_hall": _build_standalone_palace_hall,
+    "national_theater": _build_standalone_palace_hall,
+    "liberty_square_paifang": _build_standalone_paifang,
+    "beimen_north_gate": _build_standalone_beimen,
+    "grand_hotel": _build_grand_hotel,
+    "miramar_ferris_wheel": _build_ferris_wheel,
+    "presidential_office": _build_presidential_office,
+    "taipei_main_station": _build_taipei_main_station,
+    "taipei_performing_arts_center": _build_tpac,
+    "taipei_music_center": _build_tmc,
+    "songshan_airport_terminal": _build_songshan_terminal,
+}
+
+
+def build_landmarks_obj(out_dir, terrain: TerrainSampler) -> int:
+    ob = ObjBuilder("taipei_city.mtl", xz_decimals=4, y_decimals=4)
+
+    x, z = wgs84_to_world_xz(25.033964, 121.564468)
+    _build_taipei_101(ob, x, z, terrain.sample_y(x, z))
+
+    x, z = wgs84_to_world_xz(25.034250, 121.567350)
+    _build_nan_shan_plaza(ob, x, z, terrain.sample_y(x, z))
+
+    x, z = wgs84_to_world_xz(25.035900, 121.565300)
+    _build_taipei_sky_tower(ob, x, z, terrain.sample_y(x, z))
+
+    x, z = wgs84_to_world_xz(25.038750, 121.569400)
+    _build_fubon_a25(ob, x, z, terrain.sample_y(x, z))
+
+    x, z = wgs84_to_world_xz(25.039850, 121.566450)
+    _build_cathay_landmark(ob, x, z, terrain.sample_y(x, z))
+
+    x, z = wgs84_to_world_xz(25.046170, 121.515290)
+    _build_shin_kong_life_tower(ob, x, z, terrain.sample_y(x, z))
 
     x, z = wgs84_to_world_xz(25.042200, 121.560000)
     _build_taipei_dome(ob, x, z, terrain.sample_y(x, z))

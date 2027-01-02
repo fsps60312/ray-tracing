@@ -1,6 +1,7 @@
 #include "ui/nav_overlay.h"
 #include "io/deflate.h"
 #include "io/ground_gen.h"
+#include "io/hero_loader.h"
 #include "io/proc_mesh.h"
 #ifndef __wasm__
 #include "ui/ttf_font.h"
@@ -1448,6 +1449,33 @@ bool get_blueprint_building_obb(const Scene* scene,
                                 uint32_t obj_id,
                                 BuildingObb& out) noexcept {
     if (scene == nullptr || scene->blueprint == nullptr || obj_id == 0u) return false;
+    if (obj_id >= kHeroObjIdBase) {
+        const uint32_t hid = obj_id - kHeroObjIdBase;
+        for (const auto& h : scene->blueprint->heroes) {
+            if (h.hero_id != hid) continue;
+            const Vec2& p0 = h.obb_xz[0];
+            const Vec2& p1 = h.obb_xz[1];
+            const Vec2& p2 = h.obb_xz[2];
+            const Vec2& p3 = h.obb_xz[3];
+            const float cx = 0.25f * (p0.x + p1.x + p2.x + p3.x);
+            const float cz = 0.25f * (p0.y + p1.y + p2.y + p3.y);
+            const float e0x = p1.x - p0.x;
+            const float e0z = p1.y - p0.y;
+            const float len0 = std::hypot(e0x, e0z);
+            const float len1 = std::hypot(p3.x - p0.x, p3.y - p0.y);
+            if (len0 < 1e-4f || len1 < 1e-4f) return false;
+            out[0] = cx;
+            out[1] = cz;
+            out[2] = std::max(0.02f, 0.5f * len0);
+            out[3] = std::max(0.02f, 0.5f * len1);
+            out[4] = e0x / len0;
+            out[5] = e0z / len0;
+            out[6] = h.y_base;
+            out[7] = h.y_top;
+            return true;
+        }
+        return false;
+    }
     const size_t bi = static_cast<size_t>(obj_id - 1u);
     if (bi >= scene->blueprint->buildings.size()) return false;
     return write_proc_building_obb(scene->blueprint->buildings[bi], out);
@@ -1464,7 +1492,7 @@ HoverPickResult resolve_hover_pick(const HoverPickInput& in,
         }
         return res;
     }
-    if (in.is_inst || places == nullptr || !places->loaded()) return res;
+    if ((in.is_inst && in.obj_id < kHeroObjIdBase) || places == nullptr || !places->loaded()) return res;
 
     if (in.obj_id > 0u) {
         // Standalone procedural building hit: exact per-building ID highlighting.

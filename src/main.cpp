@@ -1,4 +1,6 @@
 #include "gfx/gfx.h"
+#include "io/hero_loader.h"
+#include "io/proc_mesh.h"
 #include "io/scene_loader.h"
 #include "physics/scene_collider.h"
 #include "physics/vehicle_3d.h"
@@ -465,6 +467,7 @@ int main(int argc, char** argv) {
     double last_cam_move_time = -1.0;
     bool was_navigating = false;
     bool pending_budget_rebuild = false;
+    std::vector<uint32_t> failed_hero_ids;
     bool sparse_reset = true;
     AdaptiveRayBudget ray_budget{};
     ray_budget.target_fps = settings.target_fps;
@@ -661,6 +664,7 @@ int main(int argc, char** argv) {
                     sign_cache.reset();
                     sign_assigned_for_scene = false;
                     pending_budget_rebuild = false;
+                    failed_hero_ids.clear();
                     return;
                 }
             }
@@ -676,6 +680,7 @@ int main(int argc, char** argv) {
                         sign_cache.reset();
                         sign_assigned_for_scene = false;
                         pending_budget_rebuild = false;
+                        failed_hero_ids.clear();
                     }
                     return;
                 }
@@ -1057,6 +1062,7 @@ int main(int argc, char** argv) {
             sign_cache.reset();
             sign_assigned_for_scene = false;
             pending_budget_rebuild = false;
+            failed_hero_ids.clear();
             active_official_view = -1;
             active_official_motion = -1;
             last_cam_move_time = -1.0;
@@ -1187,6 +1193,7 @@ int main(int argc, char** argv) {
                 sign_cache.reset();
                 sign_assigned_for_scene = false;
                 pending_budget_rebuild = false;
+                failed_hero_ids.clear();
                 active_official_view = -1;
                 active_official_motion = -1;
                 last_cam_move_time = -1.0;
@@ -1273,6 +1280,34 @@ int main(int argc, char** argv) {
             }
         }
 
+        if (auto hres = async_updater.poll_hero_loaded()) {
+            if (hres->ok) {
+                pending_budget_rebuild = true;
+                rt::log_fmt(rt::LogLevel::Info, "hero",
+                            "Streamed hero #%u into LRU cache (resident=%zu)",
+                            hres->hero_id,
+                            scene.hero_cache ? scene.hero_cache->count() : 0u);
+            } else {
+                failed_hero_ids.push_back(hres->hero_id);
+            }
+        }
+
+        // Stream nearest uncached hero building .rth on demand on background thread
+        if (scene.blueprint && !scene.blueprint->heroes.empty() &&
+            scene.hero_cache && !async_updater.hero_load_busy()) {
+            const int hi = plan_next_missing_hero(*scene.blueprint, scene.hero_cache.get(),
+                                                  scene.camera, failed_hero_ids);
+            if (hi >= 0) {
+                const auto& h = scene.blueprint->heroes[static_cast<size_t>(hi)];
+                const std::string rp = resolve_asset_file("assets/taipei/heroes/" + h.slug + ".rth");
+                if (!rp.empty()) {
+                    async_updater.submit_hero_load(h.hero_id, rp, scene.hero_cache);
+                } else {
+                    failed_hero_ids.push_back(h.hero_id);
+                }
+            }
+        }
+
         // Schedule debounced non-blocking adaptive blueprint LOD rebuild (stays active while driving or long free-flight)
         if (scene.blueprint && !async_updater.adaptive_lod_busy()) {
             const Vec3 eye = scene.camera.position();
@@ -1290,6 +1325,7 @@ int main(int argc, char** argv) {
                 if (pending_budget_rebuild || long_flight || moved_xz >= xz_thresh || moved_y >= 0.45f || fwd_dot < dot_thresh) {
                     async_updater.submit_adaptive_lod(AdaptiveLodRequest{
                         .blueprint = scene.blueprint,
+                        .hero_cache = scene.hero_cache,
                         .camera = scene.camera,
                         .tri_budget = scene.tri_budget,
                         .ground_mat_index = scene.ground_mat_index,
@@ -1427,6 +1463,7 @@ int main(int argc, char** argv) {
             sign_cache.reset();
             sign_assigned_for_scene = false;
             pending_budget_rebuild = false;
+            failed_hero_ids.clear();
             active_official_view = -1;
             active_official_motion = -1;
             last_cam_move_time = -1.0;
@@ -1508,6 +1545,7 @@ int main(int argc, char** argv) {
             sign_cache.reset();
             sign_assigned_for_scene = false;
             pending_budget_rebuild = false;
+            failed_hero_ids.clear();
             active_official_view = -1;
             active_official_motion = -1;
             last_cam_move_time = -1.0;

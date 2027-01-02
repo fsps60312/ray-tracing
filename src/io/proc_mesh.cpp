@@ -2,6 +2,7 @@
 #include "io/proc_building_concave.h"
 #include "io/deflate.h"
 #include "io/ground_gen.h"
+#include "io/hero_loader.h"
 
 #include <algorithm>
 #include <atomic>
@@ -2192,10 +2193,79 @@ void rebuild_scene_from_blueprint(Scene& scene, int tri_budget) {
     }
 #endif
 
+    // 5b. On-demand streamable hero buildings (swap streamed LOD0/LOD1 local BLAS or fallback to resident LOD2 proxy)
+    const int max_mat_idx = scene.materials.empty() ? 0 : static_cast<int>(scene.materials.size() - 1u);
+    for (const auto& hero : bp.heroes) {
+        const float d = std::hypot(hero.pos.x - cam_xz.x, hero.pos.z - cam_xz.y);
+        int chosen_blas = hero.lod2_blas_index;
+        if (scene.hero_cache && d <= hero.lod1_dist) {
+            Scene::BlasMesh streamed{};
+            if (scene.hero_cache->copy_lod_blas(hero.hero_id, d, hero.lod0_dist, hero.lod1_dist, streamed)) {
+                // Guard against OOB GPU u_mats[mat_idx] reads if an .rth references a material index beyond scene.materials
+                for (auto& tri : streamed.triangles) {
+                    const int mi = std::clamp(static_cast<int>(std::lround(tri.mat_pad.x)), 0, max_mat_idx);
+                    tri.mat_pad.x = static_cast<float>(mi);
+                }
+                chosen_blas = static_cast<int>(scene.blas_meshes.size());
+                scene.blas_meshes.push_back(std::move(streamed));
+            }
+        }
+        if (chosen_blas >= 0 && static_cast<size_t>(chosen_blas) < scene.blas_meshes.size()) {
+            scene.pending_instances.push_back(Scene::PendingInstance{
+                .blas_index = chosen_blas,
+                .pos = hero.pos,
+                .scale = hero.scale,
+                .rot_y_deg = hero.rot_y_deg,
+                .mat_override = -1,
+            });
+            ++st.inst_active;
+        }
+    }
+
     // Consume staging vectors only; `scene.blueprint` keeps master copies intact!
     scene.rebuild_acceleration(true);
     st.total_tris = scene.triangles.size();
     scene.lod_stats = st;
+}
+
+int plan_next_missing_hero(const SceneBlueprint& bp,
+                           const HeroStreamCache* cache,
+                           const OrbitCamera& cam,
+                           std::span<const uint32_t> skip_hero_ids) noexcept {
+    if (bp.heroes.empty()) return -1;
+    const Vec3 cam_pos = cam.position();
+    const Vec2 cam_xz{cam_pos.x, cam_pos.z};
+    const Vec3 fwd = cam.forward();
+    const float fl = std::hypot(fwd.x, fwd.z);
+    const bool has_fwd = (fl > 0.08f);
+    const Vec2 fwd_xz = has_fwd ? Vec2{fwd.x / fl, fwd.z / fl} : Vec2{0.0f, -1.0f};
+
+    int best_idx = -1;
+    float best_score = 1e30f;
+    for (size_t i = 0u; i < bp.heroes.size(); ++i) {
+        const auto& h = bp.heroes[i];
+        if (h.hero_id == 0u || !is_valid_hero_slug(h.slug)) continue;
+        if (cache && cache->contains(h.hero_id)) continue;
+        if (!skip_hero_ids.empty() &&
+            std::find(skip_hero_ids.begin(), skip_hero_ids.end(), h.hero_id) != skip_hero_ids.end()) {
+            continue;
+        }
+        const float dx = h.pos.x - cam_xz.x;
+        const float dz = h.pos.z - cam_xz.y;
+        const float d = std::hypot(dx, dz);
+        if (d > h.lod1_dist) continue;
+        float score = d;
+        if (has_fwd && d > 1.0f) {
+            const float dot_f = (dx * fwd_xz.x + dz * fwd_xz.y) / d;
+            if (dot_f < -0.35f && d > h.lod0_dist) continue;
+            score *= (dot_f > 0.0f) ? 0.75f : 1.35f;
+        }
+        if (score < best_score) {
+            best_score = score;
+            best_idx = static_cast<int>(i);
+        }
+    }
+    return best_idx;
 }
 
 } // namespace rt

@@ -49,6 +49,8 @@ WASM_SRCS := \
 	src/scene/camera_script.cpp \
 	src/io/deflate.cpp \
 	src/io/ground_gen.cpp \
+	src/io/hero_loader.cpp \
+	src/io/obj_parse.cpp \
 	src/io/png_loader.cpp \
 	src/io/proc_mesh.cpp \
 	src/io/proc_building_concave.cpp \
@@ -62,6 +64,8 @@ SCENE_IO_SRCS := \
 	src/scene/camera_script.cpp \
 	src/io/deflate.cpp \
 	src/io/ground_gen.cpp \
+	src/io/hero_loader.cpp \
+	src/io/obj_parse.cpp \
 	src/io/png_loader.cpp \
 	src/io/obj_loader.cpp \
 	src/io/proc_mesh.cpp \

@@ -8,6 +8,7 @@ A zero-external-dependency **C++23** GPU/CPU path tracer supporting open/portabl
 | :--- | :--- |
 | **[Live Web Preview](https://fsps60312.github.io/ray-tracing/web/)** (WebGPU) | **[Source (`src/`)](src/README.md)** — C++23 engine & shaders |
 | **[Demo Videos](https://fsps60312.github.io/ray-tracing/web/videos.html)** — Taipei FPV, MRT & tours | **[Tools (`tools/`)](tools/README.md)** — renderer, PNG, web, version & doc audits |
+| **[Hero Buildings Catalog](https://fsps60312.github.io/ray-tracing/web/heroes.html)** — provenance & live 3D `.obj` viewer | **[Hero Streaming Spec](docs/HERO_BUILDINGS.md)** — `RTH1` + LRU + SSOT registry |
 | **[Blogspot Embed](web/blogspot-embed.html)** (source: [`web/index.html`](web/index.html)) | **[Workspace Skills](.agents/skills/README.md)** — AI runbooks & learned notes |
 | **[Render Gallery](docs/GALLERY.md)** — 512 SPP showcases | **[Releases](https://github.com/fsps60312/ray-tracing/releases)** · **[Docs Index](docs/README.md)** |
 | **[Architecture](docs/ARCHITECTURE.md)** & **[Changelog](CHANGELOG.md)** | **[Data Licenses](docs/DATA_LICENSES.md)** — ODbL v1.0 / OGDL v1.0 |

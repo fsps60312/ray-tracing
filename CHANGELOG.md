@@ -7,6 +7,19 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.49.0] - 2027-01-02
+
+### Added
+- **On-Demand Hero Building Streaming (`docs/HERO_BUILDINGS.md`, `src/io/hero_loader.{h,cpp}`, `src/io/{proc_mesh,rtp_loader,scene_loader}.cpp`, `src/scene/{scene,async_updater}.{h,cpp}`, `src/ui/nav_overlay.cpp`, `src/main.cpp`, `src/wasm/wasm_api.cpp`, `web/src/{wasm_bridge,app,boot}.js`):**
+  - Added compact quantized indexed **`RTH1` v1** binary hero format (`48 B` header, `16 B` vertices, `8/16 B` triangles, optional prebuilt local BLAS BVH, zlib payload) + thread-safe bounded LRU **`HeroStreamCache`** (`<= 16 MB` Wasm / `<= 48 MB` Desktop) compiled into both Desktop and `rt_core.wasm`.
+  - Added backward-compatible **`RTP1` trailing `"HERO"` chunk** (`144 B` `RtpHeader` unchanged), `.scene` `hero` directive, resident LOD2 proxy fallback, `kHeroObjIdBase = 1000000u` instanced hover-picking parity (`Scene::raycast_primary()` + `get_blueprint_building_obb()`), and SSOT `plan_next_missing_hero()` streaming across Desktop (`AsyncSceneUpdater`) and standalone Web Preview (`wasmPollHeroStream()`, offline-safe in Blogspot `embed` mode).
+- **C++23 Wavefront `.OBJ` Parser SSOT (`src/io/obj_parse.{h,cpp}`, `src/io/obj_loader.cpp`, `src/wasm/wasm_api.cpp`, `web/src/obj_loader.js`):**
+  - Extracted pure, zero-filesystem `rt::parse_obj_text()` compiled into both Desktop (`obj_loader.cpp` delegates to it) and `rt_core.wasm` (`rt_obj_parse` + pointer/bbox/material exports), eliminating the duplicate JS `.obj` parser in `web/src/obj_loader.js`.
+- **Pluggable SSOT Hero Registry, Provenance Catalog & Live 3D Viewer (`tools/taipei/heroes/`, `assets/taipei/heroes/`, `web/src/heroes.html` → `web/heroes.html`, `tools/build_web.py`, `tools/check_docs.py`):**
+  - Consolidated duplicated `LANDMARK_EXCLUSIONS` (`landmarks.py`) and `HERO_LANDMARKS` (`addresses.py`) into one SSOT `HERO_REGISTRY` (all 21 Taipei landmarks), exported standalone local-origin `.obj` models (`151.8 KB`), quantized `.rth` streaming files (`48.6 KB`), and `assets/taipei/heroes/catalog.json` documenting implementation/update dates, git history, authoring method, ordered steps, quality tier, and upgrade notes (guarded automatically in `tools/check_docs.py`).
+  - Added zero-CDN **`web/heroes.html`** interactive provenance catalog & live WebGL2 3D `.obj` viewer powered by the C++23 Wasm SSOT `rt_obj_parse` loader (with search/filter/sort by upgrade priority, texture/wireframe/normals toggles, local `.obj` drag-and-drop, and deep links into `web/index.html#cam=...`).
+  - Added unit test `#32` (`hero_streaming`) in `tests/test_cpu_tracer.cpp` and Wasm test `#6` (`HEROES`) in `tools/test_wasm.mjs`.
+
 ## [0.48.2] - 2027-01-02
 
 ### Changed

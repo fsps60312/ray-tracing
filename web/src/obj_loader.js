@@ -44,6 +44,41 @@
     }
   }
 
+  // Single-source-of-truth Wavefront .OBJ parser backed by C++23 Wasm (`src/io/obj_parse.cpp`).
+  function rtWasmParseObjText(text) {
+    if (!rtWasmExports || !rtWasmExports.rt_obj_parse) {
+      throw new Error("WASM C++ OBJ parser (rt_obj_parse) is not initialized");
+    }
+    const ex = rtWasmExports;
+    const bytes = rtTextEnc.encode(text);
+    if (bytes.length === 0) return { triCount: 0, pos: null, nrm: null, uv: null, matIds: null, bbox: [0,0,0,0,0,0], mtlNames: [] };
+    const p = ex.rt_alloc(bytes.length);
+    if (!p) throw new Error("WASM rt_alloc failed for OBJ text (" + bytes.length + " bytes)");
+    let triCount = 0;
+    try {
+      new Uint8Array(ex.memory.buffer, p, bytes.length).set(bytes);
+      triCount = ex.rt_obj_parse(p, bytes.length >>> 0) >>> 0;
+    } finally {
+      ex.rt_free(p);
+    }
+    if (triCount === 0) return { triCount: 0, pos: null, nrm: null, uv: null, matIds: null, bbox: [0,0,0,0,0,0], mtlNames: [] };
+    const mem = ex.memory.buffer;
+    const pos = new Float32Array(mem, ex.rt_obj_pos_ptr() >>> 0, triCount * 9).slice();
+    const nrm = new Float32Array(mem, ex.rt_obj_nrm_ptr() >>> 0, triCount * 9).slice();
+    const uv = new Float32Array(mem, ex.rt_obj_uv_ptr() >>> 0, triCount * 6).slice();
+    const matIds = new Uint32Array(mem, ex.rt_obj_mat_ids_ptr() >>> 0, triCount).slice();
+    const bbox = Array.from(new Float32Array(mem, ex.rt_obj_bbox_ptr() >>> 0, 6));
+    const mtlCount = ex.rt_obj_mtl_count() >>> 0;
+    const u8 = new Uint8Array(mem);
+    const mtlNames = [];
+    for (let i = 0; i < mtlCount; i++) {
+      const np = ex.rt_obj_mtl_name_ptr(i) >>> 0;
+      const nl = ex.rt_obj_mtl_name_len(i) >>> 0;
+      mtlNames.push((np && nl > 0) ? rtTextDec.decode(u8.subarray(np, np + nl)) : "");
+    }
+    return { triCount, pos, nrm, uv, matIds, bbox, mtlNames };
+  }
+
   function assembleObjScene({ name, objTexts, mtlMap, texByKey, textures, manifestMeta }) {
     const materials = [];
     const matCache = new Map();
@@ -77,57 +112,32 @@
     const tris = [];
     let bx0=1e30,by0=1e30,bz0=1e30,bx1=-1e30,by1=-1e30,bz1=-1e30;
     for (const text of objTexts) {
-      const pos = [], uvs = [], nrm = [];
-      let activeMat = "";
-      for (const raw of text.split(/\r?\n/)) {
-        const line = raw.trim();
-        if (!line || line.startsWith("#")) continue;
-        const p = line.split(/\s+/);
-        if (p[0] === "v") {
-          const v = [+p[1]||0, +p[2]||0, +p[3]||0];
-          pos.push(v);
-          if (v[0]<bx0)bx0=v[0]; if (v[1]<by0)by0=v[1]; if (v[2]<bz0)bz0=v[2];
-          if (v[0]>bx1)bx1=v[0]; if (v[1]>by1)by1=v[1]; if (v[2]>bz1)bz1=v[2];
-        } else if (p[0] === "vt") {
-          uvs.push([+p[1]||0, +p[2]||0]);
-        } else if (p[0] === "vn") {
-          nrm.push(vNorm([+p[1]||0, +p[2]||0, +p[3]||0]));
-        } else if (p[0] === "usemtl") {
-          activeMat = line.slice(6).trim();
-        } else if (p[0] === "f" && p.length >= 4) {
-          const fv = [];
-          for (let i = 1; i < p.length; i++) {
-            const sp = p[i].split("/");
-            const ri = parseInt(sp[0], 10);
-            const vi = ri < 0 ? pos.length + ri : ri - 1;
-            if (isNaN(vi) || vi < 0 || vi >= pos.length) continue;
-            const rt = sp[1] ? parseInt(sp[1], 10) : NaN;
-            const rn = sp[2] ? parseInt(sp[2], 10) : NaN;
-            fv.push({
-              v: vi,
-              vt: isNaN(rt) ? -1 : (rt < 0 ? uvs.length + rt : rt - 1),
-              vn: isNaN(rn) ? -1 : (rn < 0 ? nrm.length + rn : rn - 1)
-            });
-          }
-          const matIdx = getMat(activeMat);
-          for (let i = 1; i + 1 < fv.length; i++) {
-            const f0 = fv[0], f1 = fv[i], f2 = fv[i+1];
-            const e1 = vSub(pos[f1.v], pos[f0.v]), e2 = vSub(pos[f2.v], pos[f0.v]);
-            const fc = vCross(e1, e2);
-            if (Math.hypot(fc[0], fc[1], fc[2]) < 1e-8) continue;
-            const fn = vNorm(fc);
-            tris.push({
-              v0: pos[f0.v], e1, e2,
-              n0: (f0.vn>=0 && nrm[f0.vn]) ? nrm[f0.vn] : fn,
-              n1: (f1.vn>=0 && nrm[f1.vn]) ? nrm[f1.vn] : fn,
-              n2: (f2.vn>=0 && nrm[f2.vn]) ? nrm[f2.vn] : fn,
-              uv0: (f0.vt>=0 && uvs[f0.vt]) ? uvs[f0.vt] : [0,0],
-              uv1: (f1.vt>=0 && uvs[f1.vt]) ? uvs[f1.vt] : [0,0],
-              uv2: (f2.vt>=0 && uvs[f2.vt]) ? uvs[f2.vt] : [0,0],
-              matIdx
-            });
-          }
-        }
+      const parsed = rtWasmParseObjText(text);
+      if (parsed.triCount === 0) continue;
+      if (parsed.bbox[0] < bx0) bx0 = parsed.bbox[0];
+      if (parsed.bbox[1] < by0) by0 = parsed.bbox[1];
+      if (parsed.bbox[2] < bz0) bz0 = parsed.bbox[2];
+      if (parsed.bbox[3] > bx1) bx1 = parsed.bbox[3];
+      if (parsed.bbox[4] > by1) by1 = parsed.bbox[4];
+      if (parsed.bbox[5] > bz1) bz1 = parsed.bbox[5];
+      const slotToMat = parsed.mtlNames.map((nm) => getMat(nm));
+      const { pos, nrm, uv, matIds, triCount } = parsed;
+      for (let t = 0; t < triCount; t++) {
+        const p = t * 9, u = t * 6;
+        const v0 = [pos[p], pos[p + 1], pos[p + 2]];
+        const e1 = [pos[p + 3] - v0[0], pos[p + 4] - v0[1], pos[p + 5] - v0[2]];
+        const e2 = [pos[p + 6] - v0[0], pos[p + 7] - v0[1], pos[p + 8] - v0[2]];
+        const slot = matIds[t] >>> 0;
+        tris.push({
+          v0, e1, e2,
+          n0: [nrm[p], nrm[p + 1], nrm[p + 2]],
+          n1: [nrm[p + 3], nrm[p + 4], nrm[p + 5]],
+          n2: [nrm[p + 6], nrm[p + 7], nrm[p + 8]],
+          uv0: [uv[u], uv[u + 1]],
+          uv1: [uv[u + 2], uv[u + 3]],
+          uv2: [uv[u + 4], uv[u + 5]],
+          matIdx: slot < slotToMat.length ? slotToMat[slot] : getMat("")
+        });
       }
     }
     if (tris.length === 0) return null;
@@ -287,6 +297,7 @@
         textures.push(img);
       } catch (err) { console.warn("PNG decode failed:", f.name, err); }
     }
+    await initWasmCore();
     const objTexts = await Promise.all(objFiles.map(f => f.text()));
     const built = assembleObjScene({ name: objFiles[0].name, objTexts, mtlMap, texByKey, textures, manifestMeta: null });
     if (!built) return;
@@ -473,6 +484,7 @@
       }));
 
       statsEl.textContent = "Building SAH BVH...";
+      await initWasmCore();
       await new Promise(res => setTimeout(res, 16));
       const built = assembleObjScene({ name: "Taipei City (Real OSM)", objTexts, mtlMap, texByKey, textures, manifestMeta: meta });
       if (!built) throw new Error("Failed to assemble triangles");

@@ -14,14 +14,16 @@ Deterministic catalog of reusable C++23 libraries, Wasm C-ABI SSOT exports, Web 
 | `io/` | `src/io/cjk_stencils.h` | Header-only | `Stroke` | — |
 | `io/` | `src/io/deflate.h` | Desktop + Wasm | — | — |
 | `io/` | `src/io/ground_gen.h` | Desktop + Wasm | `RtgHeader`, `RtgPoly`, `RtgRiver`, `RtgRoad`, `RtgDecoded` | — |
+| `io/` | `src/io/hero_loader.h` | Desktop + Wasm | `RthHeader`, `RthVertex`, `RthTri16`, `RthTri32`, `RthLodHdr`, `HeroMeshLod`, `HeroAsset`, `HeroStreamCache`, `Entry` | — |
 | `io/` | `src/io/obj_loader.h` | Desktop only (`#error` on Wasm) | `MeshTransform`, `MaterialOverride`, `ObjAssetCache` | — |
+| `io/` | `src/io/obj_parse.h` | Desktop + Wasm | `ParsedRawTri`, `ParsedObjText` | — |
 | `io/` | `src/io/png_loader.h` | Desktop + Wasm | `ImageRgba8` | — |
 | `io/` | `src/io/proc_building_concave.h` | Desktop + Wasm | `EdgeCutout2D`, `ConcaveLodMask`, `ConcaveScratch` | — |
-| `io/` | `src/io/proc_mesh.h` | Desktop + Wasm | `ProcSweepDesc`, `Profile`, `ProcPillarDesc`, `Style`, `ProcStationDesc`, `BuildingHoleDesc`, `RecessKind`, `BuildingRecessDesc`, `BuildingThroughVoidDesc`, `ProcBuildingDesc`, `TerrainCutoutDesc`, `ProcTerrainDemDesc`, `SceneBlueprint`, `ProcBlasCache` | — |
+| `io/` | `src/io/proc_mesh.h` | Desktop + Wasm | `ProcSweepDesc`, `Profile`, `ProcPillarDesc`, `Style`, `ProcStationDesc`, `BuildingHoleDesc`, `RecessKind`, `BuildingRecessDesc`, `BuildingThroughVoidDesc`, `ProcBuildingDesc`, `TerrainCutoutDesc`, `ProcTerrainDemDesc`, `HeroBuildingDesc`, `SceneBlueprint`, `ProcBlasCache` | — |
 | `io/` | `src/io/rtb_loader.h` | Desktop + Wasm | `RtbHeader`, `RtbVertex`, `RtbTriIdx` | — |
 | `io/` | `src/io/rtp_loader.h` | Desktop + Wasm | `RtpHeader` | — |
 | `io/` | `src/io/scene_loader.h` | Desktop only (`#error` on Wasm) | — | — |
-| `scene/` | `src/scene/async_updater.h` | Desktop only (`#error` on Wasm) | `GroundDetailResult`, `AdaptiveLodRequest`, `AdaptiveLodResult`, `AsyncSceneUpdater`, `PendingGd`, `PendingLod` | — |
+| `scene/` | `src/scene/async_updater.h` | Desktop only (`#error` on Wasm) | `GroundDetailResult`, `HeroLoadResult`, `AdaptiveLodRequest`, `AdaptiveLodResult`, `AsyncSceneUpdater`, `PendingGd`, `PendingHero`, `PendingLod` | — |
 | `scene/` | `src/scene/bvh.h` | Desktop + Wasm | `InstanceBounds` | — |
 | `scene/` | `src/scene/camera_script.h` | Desktop + Wasm | `CameraKeyMode`, `EaseMode`, `SplineMode`, `CameraCheckpoint`, `PathArcSample`, `ContinuousRun`, `CameraKeyframe`, `CameraSample`, `CameraScript`, `OfficialCameraView`, `OfficialCameraMotion` | — |
 | `scene/` | `src/scene/console_cmd.h` | Desktop only (`#error` on Wasm) | `ConsoleCommandContext`, `ConsoleCommandResult` | — |
@@ -46,7 +48,7 @@ Deterministic catalog of reusable C++23 libraries, Wasm C-ABI SSOT exports, Web 
 | `tracer/` | `src/tracer/shader_sources.h` | Desktop only (`#error` on Wasm) | `GpuTriGeom`, `GpuTriShade`, `GpuBvhNode`, `GpuMaterial`, `GpuInstance` | Single Source of Truth for all GLSL shaders across: |
 | `tracer/` | `src/tracer/tracer.h` | Desktop only (`#error` on Wasm) | `TracerMode`, `TraceSettings`, `PixelInspectResult`, `GpuSparseTimings`, `DenseRenderOptions`, `SparseRenderOptions`, `SparsePresentTarget`, `GpuTracer`, `CpuTracer` | — |
 
-## 2. WebAssembly C-ABI SSOT Surface (`src/wasm/wasm_api.cpp`, 92 exports)
+## 2. WebAssembly C-ABI SSOT Surface (`src/wasm/wasm_api.cpp`, 105 exports)
 
 | Domain | Count | Exports |
 | :--- | ---: | :--- |
@@ -55,7 +57,8 @@ Deterministic catalog of reusable C++23 libraries, Wasm C-ABI SSOT exports, Web 
 | `rt_drive_*` | 12 | `rt_drive_init`, `rt_drive_reset`, `rt_drive_flip`, `rt_drive_step`, `rt_drive_telemetry_ptr`, `rt_drive_dyn_geom_ptr`, `rt_drive_dyn_shade_ptr`, `rt_drive_dyn_bvh_ptr`, `rt_drive_dyn_mats_ptr`, `rt_drive_dyn_tri_count` *(+2 more)* |
 | `rt_load_*` | 2 | `rt_load_rtb`, `rt_load_rtp` |
 | `rt_nav_*` | 25 | `rt_nav_set_dem`, `rt_nav_load_json`, `rt_nav_load_fallback`, `rt_nav_anchor_count`, `rt_nav_name_primary_ptr`, `rt_nav_name_primary_len`, `rt_nav_name_secondary_ptr`, `rt_nav_name_secondary_len`, `rt_nav_query_pose`, `rt_nav_tile_highlight` *(+15 more)* |
-| `rt_scene_*` | 37 | `rt_scene_destroy`, `rt_scene_set_camera`, `rt_scene_set_roughness`, `rt_scene_get_meta`, `rt_scene_step_lod`, `rt_scene_step_ground_detail`, `rt_scene_clear_detail_dirty`, `rt_scene_spheres_ptr`, `rt_scene_sphere_count`, `rt_scene_mats_ptr` *(+27 more)* |
+| `rt_obj_*` | 9 | `rt_obj_parse`, `rt_obj_pos_ptr`, `rt_obj_nrm_ptr`, `rt_obj_uv_ptr`, `rt_obj_mat_ids_ptr`, `rt_obj_bbox_ptr`, `rt_obj_mtl_count`, `rt_obj_mtl_name_ptr`, `rt_obj_mtl_name_len` |
+| `rt_scene_*` | 41 | `rt_scene_destroy`, `rt_scene_set_camera`, `rt_scene_set_roughness`, `rt_scene_get_meta`, `rt_scene_step_lod`, `rt_scene_step_ground_detail`, `rt_scene_clear_detail_dirty`, `rt_scene_spheres_ptr`, `rt_scene_sphere_count`, `rt_scene_mats_ptr` *(+31 more)* |
 | `rt_script_*` | 10 | `rt_script_parse`, `rt_script_destroy`, `rt_script_duration`, `rt_script_loop`, `rt_script_bounces`, `rt_script_name_ptr`, `rt_script_name_len`, `rt_script_preset_ptr`, `rt_script_preset_len`, `rt_script_eval` |
 
 ## 3. Web Preview Modules (`web/src/`, bundled by `tools/build_web.py`)
@@ -65,11 +68,11 @@ Deterministic catalog of reusable C++23 libraries, Wasm C-ABI SSOT exports, Web 
 | CSS | `web/src/styles.css` | — | Blogspot-safe `.rt-app`-scoped stylesheet |
 | HTML | `web/src/markup.html` | — | Embed HTML template with `{{VERSION}}` placeholders |
 | 1 | `web/src/math_bvh.js` | `vSub`, `vAdd`, `vCross`, `vNorm`, `makeRotXYZ`, `mulRot` *(+3)* | Vector/rotation helpers, BVH builder, RGBA8 shelf atlas packer |
-| 2 | `web/src/wasm_bridge.js` | `createEmptyDetailRings`, `createEmptyDecalRings`, `rtWasmExecSceneCmd`, `rtWasmWorkerMain`, `makeMainWasi`, `decodeB64ToBytes` *(+19)* | C++23 Wasm SSOT bridge (inline Blob Web Worker for `RTB1`/`RTP1`/`RTG1`, LOD, BVH, SIMD `TriGeom`/`TriShade` split, 3-ring ground detail + main-thread instance for `CameraScript`) |
+| 2 | `web/src/wasm_bridge.js` | `createEmptyDetailRings`, `createEmptyDecalRings`, `rtWasmExecSceneCmd`, `rtWasmWorkerMain`, `makeMainWasi`, `decodeB64ToBytes` *(+20)* | C++23 Wasm SSOT bridge (inline Blob Web Worker for `RTB1`/`RTP1`/`RTG1`, LOD, BVH, SIMD `TriGeom`/`TriShade` split, 3-ring ground detail + main-thread instance for `CameraScript`) |
 | 3 | `web/src/scenes.js` | `makeMarbleTexture`, `makeWoodTexture`, `addBoxTris`, `buildSpherePreset`, `buildCrystalShrineScene`, `buildTaipeiCityScene` | Built-in presets (reading injected `PRESET_DATA`) + procedural `crystal_shrine` meshes/textures |
 | 4 | `web/src/app.js` | `window.__rtDriveStats`, `syncDriveDebugStats`, `applyDriveResult`, `getDriveSpawn`, `syncDriveUi`, `enterDriveMode` *(+11)* | DOM refs, scene state, `loadScene`, `computeCamera`, slider sync |
 | 5 | `web/src/overlay.js` | `window.__rtRoadTexStats`, `rtResetStreetSignCache`, `rtAbbrevRoadEn`, `rtRenderSignTile`, `rtUpdateStreetSigns`, `rtIsTaipeiScene` *(+13)* | Navigation HUD overlay (TWD97→WGS84 GPS, compass/heading/pitch, spatial-hashed nearest road + cross-street, pooled 3D-projected road labels) |
-| 6 | `web/src/obj_loader.js` | `decodePngBlob`, `parseMtlText`, `assembleObjScene`, `applyLoadedCameraScript`, `loadUserFiles`, `resolveRepoAssetsBase` *(+2)* | Client-side `.obj` / `.mtl` / `.png` / `.rtb` / `.rtp` / `.json` camera script loader |
+| 6 | `web/src/obj_loader.js` | `decodePngBlob`, `parseMtlText`, `rtWasmParseObjText`, `assembleObjScene`, `applyLoadedCameraScript`, `loadUserFiles` *(+3)* | Client-side `.obj` (via C++23 Wasm SSOT `rt_obj_parse`) / `.mtl` / `.png` / `.rtb` / `.rtp` / `.json` camera script loader |
 | 7 | `web/src/camera_script.js` | `window.rtCmd`, `window.rtGoto`, `window.rtPlayMotion`, `rtWasmAllocStr`, `rtWasmReadStr`, `rtWasmLastErr` *(+17)* | Thin synchronous Wasm wrapper over `src/scene/camera_script.cpp` (`parse`/`eval`/`export`), built-in preset tours, gallery view & official motion catalog loaders (`rtPopulateOfficialSelectors`, `rtPlayOfficialMotion`), `rtGotoCamera`, and live `rtRunCommand` hack-command console (`window.rtGoto`, `window.rtPlayMotion`, `window.rtCmd`) |
 | 8 | `web/src/controls.js` | `jumpOfficialViewById`, `stepOfficialView`, `playSelectedOfficialMotion`, `exportCameraJson`, `isCmdBarOpen`, `setCmdHint` *(+20)* | Mouse, keyboard (`G`/`/`/`` ` `` command console, `O` overlay, `F` fullscreen), Official Angle/Motion pickers & steppers, touchscreen `CMD` bar w/ quick chips & native long-press paste, inverted 1F touch rotation, multi-touch speed/pinch, and touchpad handlers |
 | 9 | `web/src/backend_webgpu.js` | `initWebGPU` | WebGPU WGSL compute path-tracing backend (hot/cold triangle split, adaptive 60 FPS sparse Pull-Push + temporal reprojection, `inFlight < 2` backpressure) |
@@ -85,7 +88,7 @@ Deterministic catalog of reusable C++23 libraries, Wasm C-ABI SSOT exports, Web 
 | `tools/build_cjk_font.py` | `TtfReader`, `collect_required_codepoints`, `build_subset_ttf`, `measure_ttf_text_width`, `rasterize_ttf_text_rgb`, `write_cpp_header` *(+1)* | Zero-dependency TrueType (.ttf) subsetter & rasterizer for Taipei Traditional Chinese. |
 | `tools/build_web.py` | `extract_marked_raw_string`, `parse_scene_manifest`, `validate_official_catalogs`, `build_injected_js`, `validate_css_scoped`, `validate_wgsl_and_zero_cdn` *(+1)* | Builds self-contained web/index.html and web/blogspot-embed.html from web/src/. |
 | `tools/bump_version.py` | `parse_semver`, `render_version_header`, `check_consistency`, `bump_version` | SemVer 2.0.0 version manager and consistency checker. |
-| `tools/check_docs.py` | `check_wasm_exports`, `check_gpu_struct_parity`, `check_python_stdlib_only`, `check_cpp_compiler_guards`, `check_wasm_header_guards`, `is_skill_leaf` | Verify repository documentation, AGENTS.md budget, and Wasm export liveness. |
+| `tools/check_docs.py` | `check_wasm_exports`, `check_gpu_struct_parity`, `check_python_stdlib_only`, `check_cpp_compiler_guards`, `check_wasm_header_guards`, `check_hero_registry` *(+1)* | Verify repository documentation, AGENTS.md budget, and Wasm export liveness. |
 | `tools/compress_rtb.py` | `compress_zlib_parallel`, `compress_rtp`, `compress_rtb` | Compress a raw flags=0 RTB1 scene file (parallel PNG atlas + RFC 1950 chunked zlib payload). |
 | `tools/dev_dashboard.py` | `JobRecord`, `SystemMonitor`, `DashboardState`, `make_handler`, `ReusableThreadingHTTPServer` | Zero-dependency local web dashboard for inspecting dev tasks, logs, and renders. |
 | `tools/gen_assets.py` | `clamp_byte`, `gen_checker_marble_png`, `gen_wood_plinth_png`, `append_box`, `write_obj`, `gen_shrine_floor` *(+4)* | Generate curated portable 3D showcase assets (.obj, .mtl, .png, .scene) using Python stdlib only. |

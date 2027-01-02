@@ -5,11 +5,13 @@
 #endif
 
 #include "io/ground_gen.h"
+#include "io/hero_loader.h"
 #include "scene/scene.h"
 
 #include <atomic>
 #include <condition_variable>
 #include <cstdint>
+#include <filesystem>
 #include <memory>
 #include <mutex>
 #include <optional>
@@ -24,10 +26,17 @@ struct GroundDetailResult {
     uint64_t generation = 0u;
 };
 
+struct HeroLoadResult {
+    uint32_t hero_id = 0u;
+    bool ok = false;
+    uint64_t generation = 0u;
+};
+
 // Why: Typed request struct avoids duplicated PendingLod fields and prevents tri_budget/ground_mat swaps.
 // Used by: AsyncSceneUpdater::submit_adaptive_lod (src/scene/async_updater.cpp), src/main.cpp.
 struct AdaptiveLodRequest {
     std::shared_ptr<SceneBlueprint> blueprint;
+    std::shared_ptr<HeroStreamCache> hero_cache;
     OrbitCamera camera{};
     int tri_budget = 1850000;
     int ground_mat_index = -1;
@@ -78,10 +87,22 @@ public:
     [[nodiscard]] std::optional<AdaptiveLodResult> poll_adaptive_lod();
     [[nodiscard]] bool adaptive_lod_busy() const noexcept { return lod_busy_.load(std::memory_order_acquire); }
 
+    void submit_hero_load(uint32_t hero_id,
+                          std::filesystem::path rth_path,
+                          std::shared_ptr<HeroStreamCache> cache);
+    [[nodiscard]] std::optional<HeroLoadResult> poll_hero_loaded();
+    [[nodiscard]] bool hero_load_busy() const noexcept { return hero_busy_.load(std::memory_order_acquire); }
+
 private:
     struct PendingGd {
         std::shared_ptr<const RtgDecoded> decoded;
         GroundDetailRequest req{};
+        uint64_t generation = 0u;
+    };
+    struct PendingHero {
+        uint32_t hero_id = 0u;
+        std::filesystem::path path;
+        std::shared_ptr<HeroStreamCache> cache;
         uint64_t generation = 0u;
     };
     struct PendingLod {
@@ -102,6 +123,11 @@ private:
     std::optional<GroundDetailResult> done_gd_;
     bool gd_running_ = false;
     std::atomic<bool> gd_busy_{false};
+
+    std::optional<PendingHero> pending_hero_;
+    std::optional<HeroLoadResult> done_hero_;
+    bool hero_running_ = false;
+    std::atomic<bool> hero_busy_{false};
 
     std::optional<PendingLod> pending_lod_;
     std::optional<AdaptiveLodResult> done_lod_;

@@ -187,6 +187,18 @@ def check_wasm_header_guards(errors: list[str]) -> int:
     return len(desktop_only)
 
 
+def check_hero_registry(errors: list[str]) -> int:
+    """Validate tools/taipei/heroes/ SSOT registry, provenance, catalog.json, and OBJ/RTH1 assets."""
+    if str(ROOT) not in sys.path:
+        sys.path.insert(0, str(ROOT))
+    from tools.taipei.heroes.registry import HERO_REGISTRY
+    from tools.taipei.heroes.validate import validate_registry
+
+    for err in validate_registry():
+        errors.append(f"Hero registry: {err}")
+    return len(HERO_REGISTRY)
+
+
 def is_skill_leaf(rel: pathlib.Path) -> bool:
     parts = rel.parts
     return len(parts) == 3 and parts[0] == ".agents" and parts[1] == "skills"
@@ -231,6 +243,7 @@ def main() -> int:
     py_tools = check_python_stdlib_only(errors)
     cpp_files = check_cpp_compiler_guards(errors)
     wasm_guards = check_wasm_header_guards(errors)
+    hero_count = check_hero_registry(errors)
 
     if errors:
         for e in errors:
@@ -245,7 +258,8 @@ def main() -> int:
         f"{gpu_structs} GPU structs in parity; "
         f"{py_tools} stdlib-only py tools; "
         f"{cpp_files} C++ files clean; "
-        f"{wasm_guards} Wasm #error guards"
+        f"{wasm_guards} Wasm #error guards; "
+        f"{hero_count} heroes verified"
     )
     return 0
 

@@ -1,0 +1,1865 @@
+{
+  "schema_version": 1,
+  "generated_date": "2027-01-02",
+  "coordinate_system": {
+    "scale_m_per_unit": 100.0,
+    "axes": "+X East, +Y Up, -Z North",
+    "origin_wgs84": [
+      25.0478,
+      121.517
+    ]
+  },
+  "summary": {
+    "hero_count": 21,
+    "total_tris": 3756,
+    "total_obj_bytes": 155432,
+    "total_rth_bytes": 49743
+  },
+  "materials_palette": {
+    "taipei_beimen_brick": {
+      "kd": [
+        0.52,
+        0.16,
+        0.11
+      ],
+      "ke": [
+        0.0,
+        0.0,
+        0.0
+      ],
+      "pm": 0.0,
+      "pr": 0.55,
+      "map_kd": ""
+    },
+    "taipei_canopy_panel": {
+      "kd": [
+        0.86,
+        0.88,
+        0.9
+      ],
+      "ke": [
+        0.0,
+        0.0,
+        0.0
+      ],
+      "pm": 0.2,
+      "pr": 0.38,
+      "map_kd": ""
+    },
+    "taipei_curb": {
+      "kd": [
+        1.0,
+        1.0,
+        1.0
+      ],
+      "ke": [
+        0.0,
+        0.0,
+        0.0
+      ],
+      "pm": 0.0,
+      "pr": 0.55,
+      "map_kd": "textures/curb_granite.png"
+    },
+    "taipei_dome_shell": {
+      "kd": [
+        0.88,
+        0.9,
+        0.92
+      ],
+      "ke": [
+        0.0,
+        0.0,
+        0.0
+      ],
+      "pm": 1.0,
+      "pr": 0.26,
+      "map_kd": ""
+    },
+    "taipei_glass_blue": {
+      "kd": [
+        1.0,
+        1.0,
+        1.0
+      ],
+      "ke": [
+        0.92,
+        0.72,
+        0.4
+      ],
+      "pm": 0.0,
+      "pr": 0.1,
+      "map_kd": "textures/glass_blue.png"
+    },
+    "taipei_glass_bronze": {
+      "kd": [
+        1.0,
+        1.0,
+        1.0
+      ],
+      "ke": [
+        0.96,
+        0.74,
+        0.4
+      ],
+      "pm": 0.0,
+      "pr": 0.1,
+      "map_kd": "textures/glass_bronze.png"
+    },
+    "taipei_landmark_beacon": {
+      "kd": [
+        1.0,
+        0.08,
+        0.06
+      ],
+      "ke": [
+        9.5,
+        0.35,
+        0.2
+      ],
+      "pm": 0.0,
+      "pr": 0.55,
+      "map_kd": ""
+    },
+    "taipei_landmark_crimson": {
+      "kd": [
+        0.68,
+        0.18,
+        0.15
+      ],
+      "ke": [
+        0.0,
+        0.0,
+        0.0
+      ],
+      "pm": 0.0,
+      "pr": 0.55,
+      "map_kd": ""
+    },
+    "taipei_landmark_glow": {
+      "kd": [
+        1.0,
+        0.84,
+        0.48
+      ],
+      "ke": [
+        2.8,
+        1.9,
+        0.85
+      ],
+      "pm": 0.0,
+      "pr": 0.55,
+      "map_kd": ""
+    },
+    "taipei_landmark_gold": {
+      "kd": [
+        0.92,
+        0.74,
+        0.3
+      ],
+      "ke": [
+        0.0,
+        0.0,
+        0.0
+      ],
+      "pm": 1.0,
+      "pr": 0.14,
+      "map_kd": ""
+    },
+    "taipei_landmark_roof_blue": {
+      "kd": [
+        0.1,
+        0.26,
+        0.6
+      ],
+      "ke": [
+        0.0,
+        0.0,
+        0.0
+      ],
+      "pm": 0.0,
+      "pr": 0.22,
+      "map_kd": ""
+    },
+    "taipei_landmark_stone": {
+      "kd": [
+        0.86,
+        0.84,
+        0.8
+      ],
+      "ke": [
+        0.0,
+        0.0,
+        0.0
+      ],
+      "pm": 0.0,
+      "pr": 0.55,
+      "map_kd": ""
+    },
+    "taipei_landmark_teal": {
+      "kd": [
+        1.0,
+        1.0,
+        1.0
+      ],
+      "ke": [
+        1.55,
+        1.18,
+        0.58
+      ],
+      "pm": 0.0,
+      "pr": 0.08,
+      "map_kd": "textures/landmark_teal.png"
+    },
+    "taipei_modern_white": {
+      "kd": [
+        1.0,
+        1.0,
+        1.0
+      ],
+      "ke": [
+        0.8,
+        0.64,
+        0.36
+      ],
+      "pm": 0.0,
+      "pr": 0.18,
+      "map_kd": "textures/modern_white.png"
+    },
+    "taipei_plaza_stone": {
+      "kd": [
+        0.62,
+        0.61,
+        0.58
+      ],
+      "ke": [
+        0.0,
+        0.0,
+        0.0
+      ],
+      "pm": 0.0,
+      "pr": 0.55,
+      "map_kd": ""
+    },
+    "taipei_pole_metal": {
+      "kd": [
+        0.2,
+        0.22,
+        0.25
+      ],
+      "ke": [
+        0.0,
+        0.0,
+        0.0
+      ],
+      "pm": 0.8,
+      "pr": 0.35,
+      "map_kd": ""
+    },
+    "taipei_river": {
+      "kd": [
+        1.0,
+        1.0,
+        1.0
+      ],
+      "ke": [
+        0.0,
+        0.0,
+        0.0
+      ],
+      "pm": 0.0,
+      "pr": 0.05,
+      "map_kd": "textures/river_water.png"
+    },
+    "taipei_roof_concrete": {
+      "kd": [
+        1.0,
+        1.0,
+        1.0
+      ],
+      "ke": [
+        0.0,
+        0.0,
+        0.0
+      ],
+      "pm": 0.0,
+      "pr": 0.55,
+      "map_kd": "textures/roof_concrete.png"
+    },
+    "taipei_shinkong_rose": {
+      "kd": [
+        1.0,
+        1.0,
+        1.0
+      ],
+      "ke": [
+        0.78,
+        0.6,
+        0.34
+      ],
+      "pm": 0.0,
+      "pr": 0.18,
+      "map_kd": "textures/shinkong_rose.png"
+    },
+    "taipei_signal_body": {
+      "kd": [
+        0.08,
+        0.09,
+        0.1
+      ],
+      "ke": [
+        0.0,
+        0.0,
+        0.0
+      ],
+      "pm": 0.0,
+      "pr": 0.55,
+      "map_kd": ""
+    },
+    "taipei_spire": {
+      "kd": [
+        0.84,
+        0.88,
+        0.92
+      ],
+      "ke": [
+        0.0,
+        0.0,
+        0.0
+      ],
+      "pm": 1.0,
+      "pr": 0.12,
+      "map_kd": ""
+    },
+    "taipei_station_roof": {
+      "kd": [
+        0.56,
+        0.3,
+        0.22
+      ],
+      "ke": [
+        0.0,
+        0.0,
+        0.0
+      ],
+      "pm": 0.0,
+      "pr": 0.58,
+      "map_kd": ""
+    }
+  },
+  "heroes": [
+    {
+      "hero_id": 1,
+      "slug": "taipei_101",
+      "en_name": "Taipei 101",
+      "zh_name": "台北101",
+      "category": "skyscraper",
+      "lat": 25.033964,
+      "lon": 121.564468,
+      "world_xz": [
+        47.9609,
+        15.1342
+      ],
+      "excl_r_world": 1.35,
+      "zh_addr": "信義區信義路五段7號",
+      "en_addr": "Xinyi #7 Sec 5 Xinyi Rd",
+      "lod0_dist": 14.0,
+      "lod1_dist": 32.0,
+      "tri_budget": {
+        "lod0": 8000,
+        "lod1": 1200,
+        "lod2": 150
+      },
+      "implemented_date": "2027-01-01",
+      "last_updated_date": "2027-01-01",
+      "implemented_version": "v0.5.0",
+      "last_updated_version": "v0.7.0",
+      "git_commits": [
+        "fb23d98",
+        "f83b24e",
+        "8152103"
+      ],
+      "quality_tier": "procedural_v2",
+      "source": {
+        "kind": "ai_procedural",
+        "origin": "tools/taipei/landmarks.py (_build_taipei_101)",
+        "license": "Repository MIT (trademark-free architectural silhouette; see docs/DATA_LICENSES.md)",
+        "url": ""
+      },
+      "method": "AI-designed parametric Python ObjBuilder script modeling the 8 flared bamboo pagodas, tapered stone base, corner ruyi/uplight bands, and 508 m spire.",
+      "steps": [
+        "Place tapered stone-and-glass podium base anchored at exact WGS84 (25.033964, 121.564468).",
+        "Stack 8 outward-flaring frustum tiers (`_add_frustum_box`) with `taipei_landmark_teal` Fresnel glass + `map_Ke` window emissive texture.",
+        "Insert warm corner uplight collars (`taipei_landmark_glow`) between bamboo segments.",
+        "Add stepped upper mechanical observatory tiers, metallic pinnacle spire (`taipei_spire`), and aviation beacon sphere at 508 m."
+      ],
+      "upgrade_notes": "Add octagonal corner structural mega-columns, sculpted ruyi cloud motifs at tier corners, recessed 1F Xinyi arcade podium, and glass mall annex.",
+      "assets": {
+        "lod0_obj": "models/taipei_101.obj",
+        "rth": "taipei_101.rth",
+        "mtl": "../taipei_city.mtl",
+        "obj_bytes": 10736,
+        "rth_bytes": 3275,
+        "vert_count": 196,
+        "tri_count": 256,
+        "bbox_min": [
+          -0.56,
+          -0.14,
+          -0.56
+        ],
+        "bbox_max": [
+          0.56,
+          5.128,
+          0.56
+        ],
+        "height_m": 512.8,
+        "materials": [
+          "taipei_landmark_teal",
+          "taipei_roof_concrete",
+          "taipei_landmark_glow",
+          "taipei_spire",
+          "taipei_landmark_beacon"
+        ]
+      },
+      "preview_hash": "#cam=47.961,2.304,15.134,0.65,0.28,7.44,45"
+    },
+    {
+      "hero_id": 2,
+      "slug": "nan_shan_plaza",
+      "en_name": "Nan Shan Plaza",
+      "zh_name": "南山廣場",
+      "category": "skyscraper",
+      "lat": 25.03425,
+      "lon": 121.56735,
+      "world_xz": [
+        50.868,
+        14.8052
+      ],
+      "excl_r_world": 0.85,
+      "zh_addr": "信義區松仁路100號",
+      "en_addr": "Xinyi #100 Songren Rd",
+      "lod0_dist": 10.0,
+      "lod1_dist": 22.0,
+      "tri_budget": {
+        "lod0": 8000,
+        "lod1": 1200,
+        "lod2": 150
+      },
+      "implemented_date": "2027-01-01",
+      "last_updated_date": "2027-01-01",
+      "implemented_version": "v0.5.0",
+      "last_updated_version": "v0.7.0",
+      "git_commits": [
+        "fb23d98",
+        "f83b24e",
+        "8152103"
+      ],
+      "quality_tier": "procedural_v1",
+      "source": {
+        "kind": "ai_procedural",
+        "origin": "tools/taipei/landmarks.py (_build_nan_shan_plaza)",
+        "license": "Repository MIT (trademark-free architectural silhouette; see docs/DATA_LICENSES.md)",
+        "url": ""
+      },
+      "method": "AI-designed parametric Python frustum composition modeling the 272 m split praying-hands silhouette.",
+      "steps": [
+        "Extrude twin offset upward-tapering `taipei_glass_blue` frustum shafts (212 m west wing, 242 m east wing).",
+        "Cap the taller shaft with a sharp angled crystal crown reaching 272 m.",
+        "Insert mid-height horizontal glowing atrium collar (`taipei_landmark_glow`) and roof aviation beacon."
+      ],
+      "upgrade_notes": "Legacy v1 silhouette: upgrade to true faceted diamond-fold curtain wall ribs, diagonal roof chamfer, and low-rise Breeze Nan Shan glass atrium podium.",
+      "assets": {
+        "lod0_obj": "models/nan_shan_plaza.obj",
+        "rth": "nan_shan_plaza.rth",
+        "mtl": "../taipei_city.mtl",
+        "obj_bytes": 3661,
+        "rth_bytes": 1152,
+        "vert_count": 52,
+        "tri_count": 76,
+        "bbox_min": [
+          -0.34,
+          -0.12,
+          -0.28
+        ],
+        "bbox_max": [
+          0.32,
+          2.792,
+          0.28
+        ],
+        "height_m": 279.2,
+        "materials": [
+          "taipei_glass_blue",
+          "taipei_roof_concrete",
+          "taipei_landmark_glow",
+          "taipei_landmark_beacon"
+        ]
+      },
+      "preview_hash": "#cam=50.868,1.323,14.805,0.65,0.28,4.05,45"
+    },
+    {
+      "hero_id": 3,
+      "slug": "taipei_sky_tower",
+      "en_name": "Taipei Sky Tower",
+      "zh_name": "台北天空塔",
+      "category": "skyscraper",
+      "lat": 25.0359,
+      "lon": 121.5653,
+      "world_xz": [
+        48.7916,
+        12.9863
+      ],
+      "excl_r_world": 0.8,
+      "zh_addr": "信義區松智路/松壽路口",
+      "en_addr": "Xinyi Songzhi/Songshou",
+      "lod0_dist": 10.0,
+      "lod1_dist": 22.0,
+      "tri_budget": {
+        "lod0": 8000,
+        "lod1": 1200,
+        "lod2": 150
+      },
+      "implemented_date": "2027-01-01",
+      "last_updated_date": "2027-01-01",
+      "implemented_version": "v0.5.0",
+      "last_updated_version": "v0.7.0",
+      "git_commits": [
+        "fb23d98",
+        "f83b24e",
+        "8152103"
+      ],
+      "quality_tier": "procedural_v1",
+      "source": {
+        "kind": "ai_procedural",
+        "origin": "tools/taipei/landmarks.py (_build_taipei_sky_tower)",
+        "license": "Repository MIT (trademark-free architectural silhouette; see docs/DATA_LICENSES.md)",
+        "url": ""
+      },
+      "method": "AI-designed 3-stage stepped bronze-glass frustum massing to 280 m.",
+      "steps": [
+        "Stack three tapering `taipei_glass_bronze` frustums (0-120 m, 120-210 m, 210-272 m).",
+        "Add recessed warm crown glow ring at 268 m, stone mechanical cap (272-280 m), and rooftop beacon."
+      ],
+      "upgrade_notes": "Legacy v1 silhouette: upgrade to signature pleated bamboo-green/champagne vertical louver folds and split-cylinder top lantern crown.",
+      "assets": {
+        "lod0_obj": "models/taipei_sky_tower.obj",
+        "rth": "taipei_sky_tower.rth",
+        "mtl": "../taipei_city.mtl",
+        "obj_bytes": 4025,
+        "rth_bytes": 1284,
+        "vert_count": 56,
+        "tri_count": 86,
+        "bbox_min": [
+          -0.28,
+          -0.12,
+          -0.26
+        ],
+        "bbox_max": [
+          0.28,
+          2.862,
+          0.26
+        ],
+        "height_m": 286.2,
+        "materials": [
+          "taipei_glass_bronze",
+          "taipei_roof_concrete",
+          "taipei_landmark_stone",
+          "taipei_landmark_glow",
+          "taipei_landmark_beacon"
+        ]
+      },
+      "preview_hash": "#cam=48.792,1.352,12.986,0.65,0.28,4.15,45"
+    },
+    {
+      "hero_id": 4,
+      "slug": "fubon_a25",
+      "en_name": "Fubon A25",
+      "zh_name": "富邦A25總部",
+      "category": "skyscraper",
+      "lat": 25.03875,
+      "lon": 121.5694,
+      "world_xz": [
+        52.9158,
+        9.8121
+      ],
+      "excl_r_world": 0.85,
+      "zh_addr": "信義區松高路77號",
+      "en_addr": "Xinyi #77 Songgao Rd",
+      "lod0_dist": 10.0,
+      "lod1_dist": 22.0,
+      "tri_budget": {
+        "lod0": 8000,
+        "lod1": 1200,
+        "lod2": 150
+      },
+      "implemented_date": "2027-01-01",
+      "last_updated_date": "2027-01-01",
+      "implemented_version": "v0.5.0",
+      "last_updated_version": "v0.7.0",
+      "git_commits": [
+        "fb23d98",
+        "f83b24e",
+        "8152103"
+      ],
+      "quality_tier": "procedural_v1",
+      "source": {
+        "kind": "ai_procedural",
+        "origin": "tools/taipei/landmarks.py (_build_fubon_a25)",
+        "license": "Repository MIT (trademark-free architectural silhouette; see docs/DATA_LICENSES.md)",
+        "url": ""
+      },
+      "method": "AI-designed 2-tier tapering blue-glass tower with mechanical penthouse to 266 m.",
+      "steps": [
+        "Construct lower (0-176 m) and upper (176-252 m) tapering `taipei_glass_blue` frustums.",
+        "Top with recessed stone parapet screen (252-266 m) and aviation beacon."
+      ],
+      "upgrade_notes": "Legacy v1 silhouette: upgrade to Renzo Piano vertical white fin diagrid, cantilevered museum pavilion annex, and elevated sky-garden plaza.",
+      "assets": {
+        "lod0_obj": "models/fubon_a25.obj",
+        "rth": "fubon_a25.rth",
+        "mtl": "../taipei_city.mtl",
+        "obj_bytes": 3096,
+        "rth_bytes": 969,
+        "vert_count": 40,
+        "tri_count": 66,
+        "bbox_min": [
+          -0.32,
+          -0.12,
+          -0.26
+        ],
+        "bbox_max": [
+          0.32,
+          2.73,
+          0.26
+        ],
+        "height_m": 273.0,
+        "materials": [
+          "taipei_glass_blue",
+          "taipei_roof_concrete",
+          "taipei_landmark_stone",
+          "taipei_landmark_beacon"
+        ]
+      },
+      "preview_hash": "#cam=52.916,1.297,9.812,0.65,0.28,3.96,45"
+    },
+    {
+      "hero_id": 5,
+      "slug": "cathay_landmark",
+      "en_name": "Cathay Landmark",
+      "zh_name": "國泰置地廣場",
+      "category": "skyscraper",
+      "lat": 25.03985,
+      "lon": 121.56645,
+      "world_xz": [
+        49.9338,
+        8.6062
+      ],
+      "excl_r_world": 0.78,
+      "zh_addr": "信義區忠孝東路五段68號",
+      "en_addr": "Xinyi #68 Sec 5 Zhongxiao E Rd",
+      "lod0_dist": 10.0,
+      "lod1_dist": 22.0,
+      "tri_budget": {
+        "lod0": 8000,
+        "lod1": 1200,
+        "lod2": 150
+      },
+      "implemented_date": "2027-01-01",
+      "last_updated_date": "2027-01-01",
+      "implemented_version": "v0.5.0",
+      "last_updated_version": "v0.7.0",
+      "git_commits": [
+        "fb23d98",
+        "f83b24e",
+        "8152103"
+      ],
+      "quality_tier": "procedural_v1",
+      "source": {
+        "kind": "ai_procedural",
+        "origin": "tools/taipei/landmarks.py (_build_cathay_landmark)",
+        "license": "Repository MIT (trademark-free architectural silhouette; see docs/DATA_LICENSES.md)",
+        "url": ""
+      },
+      "method": "AI-designed stepped modern white office tower silhouette to 212 m.",
+      "steps": [
+        "Build main `taipei_modern_white` tower shaft (0-160 m) and tapered upper tier (160-200 m).",
+        "Add stone mechanical crown (200-212 m) and aviation beacon."
+      ],
+      "upgrade_notes": "Legacy v1 silhouette: add signature asymmetric stepped-blade roof fins, curved Breeze Xinyi glass skirt podium, and horizontal corner louvres.",
+      "assets": {
+        "lod0_obj": "models/cathay_landmark.obj",
+        "rth": "cathay_landmark.rth",
+        "mtl": "../taipei_city.mtl",
+        "obj_bytes": 3171,
+        "rth_bytes": 985,
+        "vert_count": 44,
+        "tri_count": 66,
+        "bbox_min": [
+          -0.28,
+          -0.12,
+          -0.24
+        ],
+        "bbox_max": [
+          0.28,
+          2.188,
+          0.24
+        ],
+        "height_m": 218.8,
+        "materials": [
+          "taipei_modern_white",
+          "taipei_roof_concrete",
+          "taipei_landmark_stone",
+          "taipei_landmark_beacon"
+        ]
+      },
+      "preview_hash": "#cam=49.934,1.069,8.606,0.65,0.28,3.17,45"
+    },
+    {
+      "hero_id": 6,
+      "slug": "shin_kong_life_tower",
+      "en_name": "Shin Kong Life Tower",
+      "zh_name": "新光人壽保險摩天大樓",
+      "category": "skyscraper",
+      "lat": 25.04617,
+      "lon": 121.51529,
+      "world_xz": [
+        -1.7186,
+        1.8121
+      ],
+      "excl_r_world": 0.72,
+      "zh_addr": "中正區忠孝西路一段66號",
+      "en_addr": "Zhongzheng #66 Sec 1 Zhongxiao W Rd",
+      "lod0_dist": 10.0,
+      "lod1_dist": 22.0,
+      "tri_budget": {
+        "lod0": 8000,
+        "lod1": 1200,
+        "lod2": 150
+      },
+      "implemented_date": "2027-01-01",
+      "last_updated_date": "2027-01-01",
+      "implemented_version": "v0.5.0",
+      "last_updated_version": "v0.17.0",
+      "git_commits": [
+        "fb23d98",
+        "e9d4f63"
+      ],
+      "quality_tier": "procedural_v2",
+      "source": {
+        "kind": "ai_procedural",
+        "origin": "tools/taipei/landmarks.py (_build_shin_kong_life_tower)",
+        "license": "Repository MIT (trademark-free architectural silhouette; see docs/DATA_LICENSES.md)",
+        "url": ""
+      },
+      "method": "AI-designed stepped rose-granite skyscraper with observatory glow band, pyramidal crown, and 262 m antenna mast.",
+      "steps": [
+        "Calibrate exact Zhongxiao West Rd coordinates (25.046170, 121.515290) opposite Taipei Main Station.",
+        "Stack 3 setback `taipei_shinkong_rose` shafts (0-145 m, 145-196 m, 196-220 m).",
+        "Add 46F glowing observatory ring, stepped pyramidal stone crown (220-244 m), steel mast, and aviation beacon."
+      ],
+      "upgrade_notes": "Add stepped corner vertical mullions, recessed ground-floor department store colonnade, and front granite plaza steps.",
+      "assets": {
+        "lod0_obj": "models/shin_kong_life_tower.obj",
+        "rth": "shin_kong_life_tower.rth",
+        "mtl": "../taipei_city.mtl",
+        "obj_bytes": 4368,
+        "rth_bytes": 1393,
+        "vert_count": 64,
+        "tri_count": 96,
+        "bbox_min": [
+          -0.26,
+          -0.12,
+          -0.34
+        ],
+        "bbox_max": [
+          0.26,
+          2.656,
+          0.34
+        ],
+        "height_m": 265.6,
+        "materials": [
+          "taipei_shinkong_rose",
+          "taipei_roof_concrete",
+          "taipei_landmark_glow",
+          "taipei_landmark_stone",
+          "taipei_spire",
+          "taipei_landmark_beacon"
+        ]
+      },
+      "preview_hash": "#cam=-1.719,1.266,1.812,0.65,0.28,3.85,45"
+    },
+    {
+      "hero_id": 7,
+      "slug": "taipei_dome",
+      "en_name": "Taipei Dome",
+      "zh_name": "臺北大巨蛋",
+      "category": "civic",
+      "lat": 25.0422,
+      "lon": 121.56,
+      "world_xz": [
+        43.4143,
+        6.0302
+      ],
+      "excl_r_world": 1.65,
+      "zh_addr": "信義區忠孝東路四段515號",
+      "en_addr": "Xinyi #515 Sec 4 Zhongxiao E Rd",
+      "lod0_dist": 11.0,
+      "lod1_dist": 24.0,
+      "tri_budget": {
+        "lod0": 8000,
+        "lod1": 1200,
+        "lod2": 150
+      },
+      "implemented_date": "2027-01-01",
+      "last_updated_date": "2027-01-01",
+      "implemented_version": "v0.5.0",
+      "last_updated_version": "v0.20.0",
+      "git_commits": [
+        "fb23d98",
+        "ce33716"
+      ],
+      "quality_tier": "procedural_v2",
+      "source": {
+        "kind": "ai_procedural",
+        "origin": "tools/taipei/landmarks.py (_build_taipei_dome)",
+        "license": "Repository MIT (trademark-free architectural silhouette; see docs/DATA_LICENSES.md)",
+        "url": ""
+      },
+      "method": "AI-designed smooth-normal elliptical titanium-silver stadium shell with per-vertex analytic normals.",
+      "steps": [
+        "Build recessed elliptical concrete stadium plinth embedded cleanly into local DEM.",
+        "Generate multi-ring elliptical dome shell (`taipei_dome_shell`) with analytic vertex normals for specular grazing highlights.",
+        "Upgrade ring/segment density in v0.20.0 to eliminate faceted silhouette edges."
+      ],
+      "upgrade_notes": "Add sweeping curved structural roof ribs, recessed glass concourse arcade, and adjacent hotel/office complex wings.",
+      "assets": {
+        "lod0_obj": "models/taipei_dome.obj",
+        "rth": "taipei_dome.rth",
+        "mtl": "../taipei_city.mtl",
+        "obj_bytes": 11981,
+        "rth_bytes": 3726,
+        "vert_count": 161,
+        "tri_count": 288,
+        "bbox_min": [
+          -1.25,
+          -0.12,
+          -0.9
+        ],
+        "bbox_max": [
+          1.25,
+          0.68,
+          0.9
+        ],
+        "height_m": 68.0,
+        "materials": [
+          "taipei_landmark_stone",
+          "taipei_dome_shell"
+        ]
+      },
+      "preview_hash": "#cam=43.414,0.436,6.030,0.65,0.28,3.63,45"
+    },
+    {
+      "hero_id": 8,
+      "slug": "sun_yat_sen_memorial_hall",
+      "en_name": "Sun Yat-sen Memorial Hall",
+      "zh_name": "國父紀念館",
+      "category": "heritage",
+      "lat": 25.04,
+      "lon": 121.5602,
+      "world_xz": [
+        43.6262,
+        8.4662
+      ],
+      "excl_r_world": 0.72,
+      "zh_addr": "信義區仁愛路四段505號",
+      "en_addr": "Xinyi #505 Sec 4 Ren'ai Rd",
+      "lod0_dist": 9.0,
+      "lod1_dist": 20.0,
+      "tri_budget": {
+        "lod0": 8000,
+        "lod1": 1200,
+        "lod2": 150
+      },
+      "implemented_date": "2027-01-01",
+      "last_updated_date": "2027-01-01",
+      "implemented_version": "v0.20.0",
+      "last_updated_version": "v0.20.0",
+      "git_commits": [
+        "ce33716"
+      ],
+      "quality_tier": "procedural_v2",
+      "source": {
+        "kind": "ai_procedural",
+        "origin": "tools/taipei/landmarks.py (_build_sys_memorial)",
+        "license": "Repository MIT (trademark-free architectural silhouette; see docs/DATA_LICENSES.md)",
+        "url": ""
+      },
+      "method": "AI-designed Taiwanese modernist palace pavilion with raised terrace, perimeter colonnade, and upturned sweeping yellow-gold gable roof.",
+      "steps": [
+        "Construct elevated stone podium terrace with perimeter approach stairs.",
+        "Place recessed dark-glazed hall core surrounded by rhythmically spaced exterior columns.",
+        "Crown with broad sweeping upward-curved `taipei_landmark_gold` roof planes matching real-life NW->SE Taipei 101 axis sightlines."
+      ],
+      "upgrade_notes": "Add parabolic curved roof ridge uplift, exterior cantilevered eaves brackets, and reflecting pond/plaza balustrade.",
+      "assets": {
+        "lod0_obj": "models/sun_yat_sen_memorial_hall.obj",
+        "rth": "sun_yat_sen_memorial_hall.rth",
+        "mtl": "../taipei_city.mtl",
+        "obj_bytes": 12659,
+        "rth_bytes": 4021,
+        "vert_count": 252,
+        "tri_count": 320,
+        "bbox_min": [
+          -0.81,
+          -0.12,
+          -0.64
+        ],
+        "bbox_max": [
+          0.72,
+          0.307,
+          0.64
+        ],
+        "height_m": 30.7,
+        "materials": [
+          "taipei_plaza_stone",
+          "taipei_pole_metal",
+          "taipei_roof_concrete",
+          "taipei_landmark_stone",
+          "taipei_landmark_gold",
+          "taipei_river"
+        ]
+      },
+      "preview_hash": "#cam=43.626,0.279,8.466,0.65,0.28,1.58,45"
+    },
+    {
+      "hero_id": 9,
+      "slug": "longshan_temple",
+      "en_name": "Longshan Temple",
+      "zh_name": "艋舺龍山寺",
+      "category": "heritage",
+      "lat": 25.0372,
+      "lon": 121.4999,
+      "world_xz": [
+        -17.2111,
+        11.8059
+      ],
+      "excl_r_world": 0.5,
+      "zh_addr": "萬華區廣州街211號",
+      "en_addr": "Wanhua #211 Guangzhou St",
+      "lod0_dist": 8.0,
+      "lod1_dist": 18.0,
+      "tri_budget": {
+        "lod0": 8000,
+        "lod1": 1200,
+        "lod2": 150
+      },
+      "implemented_date": "2027-01-01",
+      "last_updated_date": "2027-01-01",
+      "implemented_version": "v0.20.0",
+      "last_updated_version": "v0.20.0",
+      "git_commits": [
+        "ce33716"
+      ],
+      "quality_tier": "procedural_v2",
+      "source": {
+        "kind": "ai_procedural",
+        "origin": "tools/taipei/landmarks.py (_build_longshan_temple)",
+        "license": "Repository MIT (trademark-free architectural silhouette; see docs/DATA_LICENSES.md)",
+        "url": ""
+      },
+      "method": "AI-designed traditional 3-hall Minnan courtyard compound (Front Gate, double-eave Main Hall, Rear Hall, side cloisters).",
+      "steps": [
+        "Lay compact granite temple forecourt apron (`taipei_plaza_stone`).",
+        "Model Front Gate (三川殿), flanked East/West Drum & Bell pavilions, double-eave Main Hall (正殿), and Rear Hall (後殿).",
+        "Top each hall with tiered `taipei_station_roof` terracotta roofs and `taipei_landmark_gold` ridge ornaments."
+      ],
+      "upgrade_notes": "Add curved swallowtail (燕尾) ridge tips, bronze censer in central courtyard, dragon pillars, and ornate red lanterns.",
+      "assets": {
+        "lod0_obj": "models/longshan_temple.obj",
+        "rth": "longshan_temple.rth",
+        "mtl": "../taipei_city.mtl",
+        "obj_bytes": 7831,
+        "rth_bytes": 2644,
+        "vert_count": 152,
+        "tri_count": 190,
+        "bbox_min": [
+          -0.38,
+          -0.1,
+          -0.46
+        ],
+        "bbox_max": [
+          0.38,
+          0.226,
+          0.46
+        ],
+        "height_m": 22.6,
+        "materials": [
+          "taipei_plaza_stone",
+          "taipei_landmark_crimson",
+          "taipei_station_roof",
+          "taipei_landmark_gold"
+        ]
+      },
+      "preview_hash": "#cam=-17.211,0.245,11.806,0.65,0.28,1.20,45"
+    },
+    {
+      "hero_id": 10,
+      "slug": "cks_memorial_hall",
+      "en_name": "CKS Memorial Hall",
+      "zh_name": "國立中正紀念堂",
+      "category": "heritage",
+      "lat": 25.03481,
+      "lon": 121.52152,
+      "world_xz": [
+        4.6163,
+        14.3709
+      ],
+      "excl_r_world": 1.3,
+      "zh_addr": "中正區中山南路21號",
+      "en_addr": "Zhongzheng #21 Zhongshan S Rd",
+      "lod0_dist": 11.0,
+      "lod1_dist": 24.0,
+      "tri_budget": {
+        "lod0": 8000,
+        "lod1": 1200,
+        "lod2": 150
+      },
+      "implemented_date": "2027-01-01",
+      "last_updated_date": "2027-01-01",
+      "implemented_version": "v0.5.0",
+      "last_updated_version": "v0.17.0",
+      "git_commits": [
+        "fb23d98",
+        "e9d4f63"
+      ],
+      "quality_tier": "procedural_v2",
+      "source": {
+        "kind": "ai_procedural",
+        "origin": "tools/taipei/landmarks.py (_build_cks_hall_on)",
+        "license": "Repository MIT (trademark-free architectural silhouette; see docs/DATA_LICENSES.md)",
+        "url": ""
+      },
+      "method": "AI-designed monumental white marble hall with 3-tier plinth, 89-step west staircase, and 76 m octagonal double-eave sapphire-blue glazed roof.",
+      "steps": [
+        "Stack 3 stepped white marble terrace platforms with west-facing staircase flights and sloped balustrades.",
+        "Extrude main marble chamber with recessed bronze-door entrance bay and crimson/gold cornice.",
+        "Construct 8-sided double-eave sapphire-blue glazed pyramid roof (`taipei_landmark_roof_blue`) crowned by golden finial."
+      ],
+      "upgrade_notes": "Add curved upturned octagonal roof eaves, carved staircase central granite ramp, and colonnaded lower gallery openings.",
+      "assets": {
+        "lod0_obj": "models/cks_memorial_hall.obj",
+        "rth": "cks_memorial_hall.rth",
+        "mtl": "../taipei_city.mtl",
+        "obj_bytes": 8662,
+        "rth_bytes": 2891,
+        "vert_count": 177,
+        "tri_count": 214,
+        "bbox_min": [
+          -0.91,
+          -0.12,
+          -0.62
+        ],
+        "bbox_max": [
+          0.62,
+          0.8,
+          0.62
+        ],
+        "height_m": 80.0,
+        "materials": [
+          "taipei_landmark_stone",
+          "taipei_pole_metal",
+          "taipei_landmark_crimson",
+          "taipei_landmark_gold",
+          "taipei_landmark_roof_blue"
+        ]
+      },
+      "preview_hash": "#cam=4.616,0.486,14.371,0.65,0.28,2.86,45"
+    },
+    {
+      "hero_id": 11,
+      "slug": "national_concert_hall",
+      "en_name": "National Concert Hall",
+      "zh_name": "國家音樂廳",
+      "category": "heritage",
+      "lat": 25.03699,
+      "lon": 121.51926,
+      "world_xz": [
+        2.3264,
+        11.965
+      ],
+      "excl_r_world": 0.92,
+      "zh_addr": "中正區中山南路21-1號",
+      "en_addr": "Zhongzheng #21-1 Zhongshan S Rd",
+      "lod0_dist": 9.0,
+      "lod1_dist": 20.0,
+      "tri_budget": {
+        "lod0": 8000,
+        "lod1": 1200,
+        "lod2": 150
+      },
+      "implemented_date": "2027-01-01",
+      "last_updated_date": "2027-01-01",
+      "implemented_version": "v0.17.0",
+      "last_updated_version": "v0.17.0",
+      "git_commits": [
+        "e9d4f63"
+      ],
+      "quality_tier": "procedural_v2",
+      "source": {
+        "kind": "ai_procedural",
+        "origin": "tools/taipei/landmarks.py (_build_palace_hall)",
+        "license": "Repository MIT (trademark-free architectural silhouette; see docs/DATA_LICENSES.md)",
+        "url": ""
+      },
+      "method": "AI-designed Chinese palace theater hall with marble terrace, 22-column crimson peristyle colonnade, and double-eave golden glazed roof.",
+      "steps": [
+        "Extrude grand white marble podium terrace (`taipei_landmark_stone`).",
+        "Place recessed dark interior portico core ringed by 8x5 vermilion-crimson perimeter columns.",
+        "Cap with crimson/gold entablature frieze and double-eave sweeping golden glazed palace roof."
+      ],
+      "upgrade_notes": "Differentiate Xieshan hip-and-gable roof silhouette from National Theater's Wudian hipped roof, and add grand front entry stairs.",
+      "assets": {
+        "lod0_obj": "models/national_concert_hall.obj",
+        "rth": "national_concert_hall.rth",
+        "mtl": "../taipei_city.mtl",
+        "obj_bytes": 10863,
+        "rth_bytes": 3527,
+        "vert_count": 232,
+        "tri_count": 290,
+        "bbox_min": [
+          -0.48,
+          -0.14,
+          -0.34
+        ],
+        "bbox_max": [
+          0.48,
+          0.402,
+          0.34
+        ],
+        "height_m": 40.2,
+        "materials": [
+          "taipei_landmark_stone",
+          "taipei_plaza_stone",
+          "taipei_pole_metal",
+          "taipei_landmark_crimson",
+          "taipei_landmark_gold"
+        ]
+      },
+      "preview_hash": "#cam=2.326,0.319,11.965,0.65,0.28,2.02,45"
+    },
+    {
+      "hero_id": 12,
+      "slug": "national_theater",
+      "en_name": "National Theater",
+      "zh_name": "國家戲劇院",
+      "category": "heritage",
+      "lat": 25.03532,
+      "lon": 121.51825,
+      "world_xz": [
+        1.3142,
+        13.8187
+      ],
+      "excl_r_world": 0.92,
+      "zh_addr": "中正區中山南路21-1號",
+      "en_addr": "Zhongzheng #21-1 Zhongshan S Rd",
+      "lod0_dist": 9.0,
+      "lod1_dist": 20.0,
+      "tri_budget": {
+        "lod0": 8000,
+        "lod1": 1200,
+        "lod2": 150
+      },
+      "implemented_date": "2027-01-01",
+      "last_updated_date": "2027-01-01",
+      "implemented_version": "v0.17.0",
+      "last_updated_version": "v0.17.0",
+      "git_commits": [
+        "e9d4f63"
+      ],
+      "quality_tier": "procedural_v2",
+      "source": {
+        "kind": "ai_procedural",
+        "origin": "tools/taipei/landmarks.py (_build_palace_hall)",
+        "license": "Repository MIT (trademark-free architectural silhouette; see docs/DATA_LICENSES.md)",
+        "url": ""
+      },
+      "method": "AI-designed twin Chinese palace theater hall matching National Concert Hall across Liberty Square.",
+      "steps": [
+        "Extrude white marble podium terrace (`taipei_landmark_stone`).",
+        "Construct recessed portico core surrounded by vermilion-crimson peristyle columns.",
+        "Add crimson/gold entablature and sweeping double-eave golden glazed palace roof."
+      ],
+      "upgrade_notes": "Customize to authentic Xieshan hip-and-gable roof detail, curved corner eaves, and exterior arcade ceiling coffers.",
+      "assets": {
+        "lod0_obj": "models/national_theater.obj",
+        "rth": "national_theater.rth",
+        "mtl": "../taipei_city.mtl",
+        "obj_bytes": 10858,
+        "rth_bytes": 3527,
+        "vert_count": 232,
+        "tri_count": 290,
+        "bbox_min": [
+          -0.48,
+          -0.14,
+          -0.34
+        ],
+        "bbox_max": [
+          0.48,
+          0.402,
+          0.34
+        ],
+        "height_m": 40.2,
+        "materials": [
+          "taipei_landmark_stone",
+          "taipei_plaza_stone",
+          "taipei_pole_metal",
+          "taipei_landmark_crimson",
+          "taipei_landmark_gold"
+        ]
+      },
+      "preview_hash": "#cam=1.314,0.319,13.819,0.65,0.28,2.02,45"
+    },
+    {
+      "hero_id": 13,
+      "slug": "liberty_square_paifang",
+      "en_name": "Liberty Square Paifang",
+      "zh_name": "自由廣場牌樓",
+      "category": "heritage",
+      "lat": 25.03665,
+      "lon": 121.51772,
+      "world_xz": [
+        0.7737,
+        12.3476
+      ],
+      "excl_r_world": 0.65,
+      "zh_addr": "中正區中山南路21號",
+      "en_addr": "Zhongzheng #21 Zhongshan S Rd",
+      "lod0_dist": 9.0,
+      "lod1_dist": 20.0,
+      "tri_budget": {
+        "lod0": 8000,
+        "lod1": 1200,
+        "lod2": 150
+      },
+      "implemented_date": "2027-01-01",
+      "last_updated_date": "2027-01-01",
+      "implemented_version": "v0.17.0",
+      "last_updated_version": "v0.17.0",
+      "git_commits": [
+        "e9d4f63"
+      ],
+      "quality_tier": "procedural_v2",
+      "source": {
+        "kind": "ai_procedural",
+        "origin": "tools/taipei/landmarks.py (_build_paifang_on)",
+        "license": "Repository MIT (trademark-free architectural silhouette; see docs/DATA_LICENSES.md)",
+        "url": ""
+      },
+      "method": "AI-designed 5-bay open-archway white marble & sapphire-blue paifang gate framing the Liberty Square axis.",
+      "steps": [
+        "Place 6 graduated white marble piers forming 5 true open archways preserving the Democracy Blvd sightline.",
+        "Span lintel beams (`taipei_landmark_crimson`) + golden plaque panel above central archway.",
+        "Crown all 5 bays with stepped sapphire-blue glazed tiered roofs (`taipei_landmark_roof_blue`) with closed undersides."
+      ],
+      "upgrade_notes": "Add ornate dougong eaves brackets, carved stone pier pedestals, and calligraphy plaque texture (`自由廣場`).",
+      "assets": {
+        "lod0_obj": "models/liberty_square_paifang.obj",
+        "rth": "liberty_square_paifang.rth",
+        "mtl": "../taipei_city.mtl",
+        "obj_bytes": 7702,
+        "rth_bytes": 2679,
+        "vert_count": 152,
+        "tri_count": 202,
+        "bbox_min": [
+          -0.072,
+          -0.02,
+          -0.358
+        ],
+        "bbox_max": [
+          0.072,
+          0.272,
+          0.358
+        ],
+        "height_m": 27.2,
+        "materials": [
+          "taipei_landmark_stone",
+          "taipei_landmark_crimson",
+          "taipei_landmark_gold",
+          "taipei_landmark_roof_blue"
+        ]
+      },
+      "preview_hash": "#cam=0.774,0.264,12.348,0.65,0.28,1.43,45"
+    },
+    {
+      "hero_id": 14,
+      "slug": "beimen_north_gate",
+      "en_name": "Beimen North Gate",
+      "zh_name": "臺北府城北門 (承恩門)",
+      "category": "heritage",
+      "lat": 25.04772,
+      "lon": 121.51121,
+      "world_xz": [
+        -5.842,
+        0.1108
+      ],
+      "excl_r_world": 0.28,
+      "zh_addr": "中正區忠孝西路一段",
+      "en_addr": "Zhongzheng Sec 1 Zhongxiao W Rd",
+      "lod0_dist": 7.0,
+      "lod1_dist": 16.0,
+      "tri_budget": {
+        "lod0": 8000,
+        "lod1": 1200,
+        "lod2": 150
+      },
+      "implemented_date": "2027-01-01",
+      "last_updated_date": "2027-01-01",
+      "implemented_version": "v0.17.0",
+      "last_updated_version": "v0.17.0",
+      "git_commits": [
+        "e9d4f63"
+      ],
+      "quality_tier": "procedural_v2",
+      "source": {
+        "kind": "ai_procedural",
+        "origin": "tools/taipei/landmarks.py (_build_beimen_gate_at)",
+        "license": "Repository MIT (trademark-free architectural silhouette; see docs/DATA_LICENSES.md)",
+        "url": ""
+      },
+      "method": "AI-designed 1884 Qing-era Cheng'en Gate with true open stone archway, red-brick fortress blockhouse, defensive windows, and Minnan hip-and-gable roof.",
+      "steps": [
+        "Lay granite Beimen Plaza apron and split andesite stone base leaving a real 4.4 m x 3.9 m open central tunnel.",
+        "Add stone nameplate rim (`承恩門`) and weathered red-brick upper fortress blockhouse (`taipei_beimen_brick`).",
+        "Inset 3 white-framed defensive windows per face, crimson bracket band, and Minnan terracotta Xieshan roof."
+      ],
+      "upgrade_notes": "Curve the stone arch vault ceiling (currently rectangular lintel), add curved ridge ends, and texture the carved `承恩門` stone tablet.",
+      "assets": {
+        "lod0_obj": "models/beimen_north_gate.obj",
+        "rth": "beimen_north_gate.rth",
+        "mtl": "../taipei_city.mtl",
+        "obj_bytes": 8689,
+        "rth_bytes": 2908,
+        "vert_count": 184,
+        "tri_count": 232,
+        "bbox_min": [
+          -0.3,
+          -0.1,
+          -0.243
+        ],
+        "bbox_max": [
+          0.3,
+          0.1565,
+          0.243
+        ],
+        "height_m": 15.7,
+        "materials": [
+          "taipei_plaza_stone",
+          "taipei_curb",
+          "taipei_landmark_stone",
+          "taipei_beimen_brick",
+          "taipei_station_roof",
+          "taipei_signal_body",
+          "taipei_landmark_crimson"
+        ]
+      },
+      "preview_hash": "#cam=-5.842,0.234,0.111,0.65,0.28,1.20,45"
+    },
+    {
+      "hero_id": 15,
+      "slug": "grand_hotel",
+      "en_name": "Grand Hotel",
+      "zh_name": "圓山大飯店",
+      "category": "heritage",
+      "lat": 25.07855,
+      "lon": 121.5262,
+      "world_xz": [
+        9.1506,
+        -34.0963
+      ],
+      "excl_r_world": 1.3,
+      "zh_addr": "中山區中山北路四段1號",
+      "en_addr": "Zhongshan #1 Sec 4 Zhongshan N Rd",
+      "lod0_dist": 12.0,
+      "lod1_dist": 28.0,
+      "tri_budget": {
+        "lod0": 8000,
+        "lod1": 1200,
+        "lod2": 150
+      },
+      "implemented_date": "2027-01-01",
+      "last_updated_date": "2027-01-01",
+      "implemented_version": "v0.5.0",
+      "last_updated_version": "v0.16.0",
+      "git_commits": [
+        "fb23d98",
+        "6372bf2"
+      ],
+      "quality_tier": "procedural_v2",
+      "source": {
+        "kind": "ai_procedural",
+        "origin": "tools/taipei/landmarks.py (_build_grand_hotel)",
+        "license": "Repository MIT (trademark-free architectural silhouette; see docs/DATA_LICENSES.md)",
+        "url": ""
+      },
+      "method": "AI-designed 14-story Yuanshan palace hotel with raised stone terrace, crimson body, marble balcony bands, golden tiered roof, and flanking wings.",
+      "steps": [
+        "Build raised Yuanshan stone terrace podium overlooking Keelung River.",
+        "Extrude 52 m crimson palace core wrapped in 4 horizontal marble balcony bands and warm under-eave lantern strip.",
+        "Add 2-tier sweeping golden glazed roof (`taipei_landmark_gold`) plus symmetric east/west palace wings."
+      ],
+      "upgrade_notes": "Add iconic vermilion vertical exterior columns along balconies, sweeping upturned corner eaves, and curved front grand porte-cochere.",
+      "assets": {
+        "lod0_obj": "models/grand_hotel.obj",
+        "rth": "grand_hotel.rth",
+        "mtl": "../taipei_city.mtl",
+        "obj_bytes": 6836,
+        "rth_bytes": 2221,
+        "vert_count": 128,
+        "tri_count": 160,
+        "bbox_min": [
+          -1.18,
+          -0.16,
+          -0.54
+        ],
+        "bbox_max": [
+          1.18,
+          1.08,
+          0.63
+        ],
+        "height_m": 108.0,
+        "materials": [
+          "taipei_landmark_stone",
+          "taipei_landmark_crimson",
+          "taipei_landmark_gold",
+          "taipei_landmark_glow"
+        ]
+      },
+      "preview_hash": "#cam=9.151,0.604,-34.096,0.65,0.28,2.86,45"
+    },
+    {
+      "hero_id": 16,
+      "slug": "miramar_ferris_wheel",
+      "en_name": "Miramar Ferris Wheel",
+      "zh_name": "美麗華摩天輪",
+      "category": "landmark",
+      "lat": 25.0836,
+      "lon": 121.5572,
+      "world_xz": [
+        40.3999,
+        -39.8153
+      ],
+      "excl_r_world": 0.75,
+      "zh_addr": "中山區敬業三路20號",
+      "en_addr": "Zhongshan #20 Jingye 3rd Rd",
+      "lod0_dist": 10.0,
+      "lod1_dist": 24.0,
+      "tri_budget": {
+        "lod0": 8000,
+        "lod1": 1200,
+        "lod2": 150
+      },
+      "implemented_date": "2027-01-01",
+      "last_updated_date": "2027-01-01",
+      "implemented_version": "v0.5.0",
+      "last_updated_version": "v0.7.0",
+      "git_commits": [
+        "fb23d98",
+        "f83b24e",
+        "8152103"
+      ],
+      "quality_tier": "procedural_v2",
+      "source": {
+        "kind": "ai_procedural",
+        "origin": "tools/taipei/landmarks.py (_build_ferris_wheel)",
+        "license": "Repository MIT (trademark-free architectural silhouette; see docs/DATA_LICENSES.md)",
+        "url": ""
+      },
+      "method": "AI-designed rooftop 70 m Ferris wheel above mall podium with A-frame truss legs, illuminated wheel rim segments, spokes, and gondola cabins.",
+      "steps": [
+        "Build Miramar mall base podium anchored at Dazhi Jingye 3rd Rd.",
+        "Raise twin A-frame structural steel support legs to central axle hub.",
+        "Construct multi-segment circular steel rim, radial spokes, and illuminated perimeter passenger cabins."
+      ],
+      "upgrade_notes": "Add dual-ring tubular rim truss, neon emerald/magenta rim accent strips, and mall exterior glass curtain wall.",
+      "assets": {
+        "lod0_obj": "models/miramar_ferris_wheel.obj",
+        "rth": "miramar_ferris_wheel.rth",
+        "mtl": "../taipei_city.mtl",
+        "obj_bytes": 4142,
+        "rth_bytes": 1319,
+        "vert_count": 96,
+        "tri_count": 100,
+        "bbox_min": [
+          -0.35,
+          -0.1,
+          -0.05
+        ],
+        "bbox_max": [
+          0.35,
+          0.87,
+          0.05
+        ],
+        "height_m": 87.0,
+        "materials": [
+          "taipei_spire",
+          "taipei_landmark_stone"
+        ]
+      },
+      "preview_hash": "#cam=40.400,0.515,-39.815,0.65,0.28,1.65,45"
+    },
+    {
+      "hero_id": 17,
+      "slug": "presidential_office",
+      "en_name": "Presidential Office",
+      "zh_name": "中華民國總統府",
+      "category": "heritage",
+      "lat": 25.04,
+      "lon": 121.5119,
+      "world_xz": [
+        -5.1134,
+        8.6593
+      ],
+      "excl_r_world": 1.05,
+      "zh_addr": "中正區重慶南路一段122號",
+      "en_addr": "Zhongzheng #122 Sec 1 Chongqing S Rd",
+      "lod0_dist": 10.0,
+      "lod1_dist": 22.0,
+      "tri_budget": {
+        "lod0": 8000,
+        "lod1": 1200,
+        "lod2": 150
+      },
+      "implemented_date": "2027-01-01",
+      "last_updated_date": "2027-01-01",
+      "implemented_version": "v0.5.0",
+      "last_updated_version": "v0.17.0",
+      "git_commits": [
+        "4457194",
+        "e9d4f63"
+      ],
+      "quality_tier": "procedural_v2",
+      "source": {
+        "kind": "ai_procedural",
+        "origin": "tools/taipei/landmarks.py (_build_presidential_office)",
+        "license": "Repository MIT (trademark-free architectural silhouette; see docs/DATA_LICENSES.md)",
+        "url": ""
+      },
+      "method": "AI-designed Renaissance-Revival red-brick civic palace with symmetric wings, white stone trim bands, and 60 m central clock tower.",
+      "steps": [
+        "Build U/H-shaped red-brick facade wings with horizontal white granite stringcourses.",
+        "Raise stepped central bell/clock tower (`60 m`) with white classical pilasters and pyramidal spire cap."
+      ],
+      "upgrade_notes": "Add recessed arched Ketagalan Blvd entry loggia, dual interior courtyards, pitched mansard roofs, and dormer windows.",
+      "assets": {
+        "lod0_obj": "models/presidential_office.obj",
+        "rth": "presidential_office.rth",
+        "mtl": "../taipei_city.mtl",
+        "obj_bytes": 1975,
+        "rth_bytes": 626,
+        "vert_count": 32,
+        "tri_count": 40,
+        "bbox_min": [
+          -0.69,
+          -0.12,
+          -0.43
+        ],
+        "bbox_max": [
+          0.69,
+          0.6,
+          0.43
+        ],
+        "height_m": 60.0,
+        "materials": [
+          "taipei_landmark_crimson",
+          "taipei_roof_concrete",
+          "taipei_landmark_stone",
+          "taipei_spire"
+        ]
+      },
+      "preview_hash": "#cam=-5.113,0.402,8.659,0.65,0.28,2.31,45"
+    },
+    {
+      "hero_id": 18,
+      "slug": "taipei_main_station",
+      "en_name": "Taipei Main Station",
+      "zh_name": "臺北車站",
+      "category": "transit",
+      "lat": 25.0478,
+      "lon": 121.517,
+      "world_xz": [
+        0.0,
+        -0.0
+      ],
+      "excl_r_world": 1.1,
+      "zh_addr": "中正區北平西路3號",
+      "en_addr": "Zhongzheng #3 Beiping W Rd",
+      "lod0_dist": 10.0,
+      "lod1_dist": 22.0,
+      "tri_budget": {
+        "lod0": 8000,
+        "lod1": 1200,
+        "lod2": 150
+      },
+      "implemented_date": "2027-01-01",
+      "last_updated_date": "2027-01-01",
+      "implemented_version": "v0.5.0",
+      "last_updated_version": "v0.16.0",
+      "git_commits": [
+        "4457194",
+        "6372bf2"
+      ],
+      "quality_tier": "procedural_v2",
+      "source": {
+        "kind": "ai_procedural",
+        "origin": "tools/taipei/landmarks.py (_build_taipei_main_station)",
+        "license": "Repository MIT (trademark-free architectural silhouette; see docs/DATA_LICENSES.md)",
+        "url": ""
+      },
+      "method": "AI-designed monumental civic transit terminal with cream stone facade, corner pavilions, and iconic sweeping double-tiered traditional hipped roof.",
+      "steps": [
+        "Place grand rectangular terminal hall centered at the Taipei world origin (0, 0).",
+        "Add recessed glass entrance bays and bold upper frieze collar.",
+        "Crown with broad multi-slope terracotta/slate traditional station roof (`taipei_station_roof`) and central ridge."
+      ],
+      "upgrade_notes": "Add signature 3-bay recessed arched colonnades on all four facades (N/S/E/W gates), corner stair towers, and clock/signage band.",
+      "assets": {
+        "lod0_obj": "models/taipei_main_station.obj",
+        "rth": "taipei_main_station.rth",
+        "mtl": "../taipei_city.mtl",
+        "obj_bytes": 4156,
+        "rth_bytes": 1341,
+        "vert_count": 72,
+        "tri_count": 90,
+        "bbox_min": [
+          -1.04,
+          -0.12,
+          -0.78
+        ],
+        "bbox_max": [
+          1.04,
+          0.456,
+          0.78
+        ],
+        "height_m": 45.6,
+        "materials": [
+          "taipei_landmark_stone",
+          "taipei_pole_metal",
+          "taipei_station_roof",
+          "taipei_landmark_gold"
+        ]
+      },
+      "preview_hash": "#cam=0.000,0.342,-0.000,0.65,0.28,2.42,45"
+    },
+    {
+      "hero_id": 19,
+      "slug": "taipei_performing_arts_center",
+      "en_name": "Taipei Performing Arts Center",
+      "zh_name": "臺北表演藝術中心",
+      "category": "civic",
+      "lat": 25.085,
+      "lon": 121.52417,
+      "world_xz": [
+        7.0751,
+        -41.2327
+      ],
+      "excl_r_world": 0.72,
+      "zh_addr": "士林區劍潭路1號",
+      "en_addr": "Shilin #1 Jiantan Rd",
+      "lod0_dist": 10.0,
+      "lod1_dist": 22.0,
+      "tri_budget": {
+        "lod0": 8000,
+        "lod1": 1200,
+        "lod2": 150
+      },
+      "implemented_date": "2027-01-01",
+      "last_updated_date": "2027-01-01",
+      "implemented_version": "v0.5.0",
+      "last_updated_version": "v0.20.0",
+      "git_commits": [
+        "4457194",
+        "7c5f866",
+        "ce33716"
+      ],
+      "quality_tier": "procedural_v2",
+      "source": {
+        "kind": "ai_procedural",
+        "origin": "tools/taipei/landmarks.py (_build_tpac)",
+        "license": "Repository MIT (trademark-free architectural silhouette; see docs/DATA_LICENSES.md)",
+        "url": ""
+      },
+      "method": "AI-designed OMA-inspired architectural composition featuring elevated central cube, cantilevered auditorium volumes, and smooth-shaded suspended Globe Theater sphere.",
+      "steps": [
+        "Realign footprint to exact Jiantan Rd coordinates (25.085000, 121.524170) in v0.19.0.",
+        "Build corrugated-glass central cube and cantilevered rectangular theater boxes.",
+        "Suspend smooth-normal metallic Globe Theater sphere (`_add_sphere`, upgraded in v0.20.0) protruding from the south facade."
+      ],
+      "upgrade_notes": "Add S-curved corrugated glass curtain wall ribs, raised public under-plaza columns, and exterior escalators.",
+      "assets": {
+        "lod0_obj": "models/taipei_performing_arts_center.obj",
+        "rth": "taipei_performing_arts_center.rth",
+        "mtl": "../taipei_city.mtl",
+        "obj_bytes": 27643,
+        "rth_bytes": 8538,
+        "vert_count": 338,
+        "tri_count": 654,
+        "bbox_min": [
+          -0.4,
+          -0.12,
+          -0.28
+        ],
+        "bbox_max": [
+          0.315,
+          0.48,
+          0.415
+        ],
+        "height_m": 48.0,
+        "materials": [
+          "taipei_pole_metal",
+          "taipei_roof_concrete",
+          "taipei_canopy_panel",
+          "taipei_dome_shell"
+        ]
+      },
+      "preview_hash": "#cam=7.075,0.352,-41.233,0.65,0.28,1.58,45"
+    },
+    {
+      "hero_id": 20,
+      "slug": "taipei_music_center",
+      "en_name": "Taipei Music Center",
+      "zh_name": "臺北流行音樂中心",
+      "category": "civic",
+      "lat": 25.0526,
+      "lon": 121.6079,
+      "world_xz": [
+        91.6979,
+        -5.698
+      ],
+      "excl_r_world": 1.0,
+      "zh_addr": "南港區市民大道八段99號",
+      "en_addr": "Nangang #99 Sec 8 Civic Blvd",
+      "lod0_dist": 10.0,
+      "lod1_dist": 22.0,
+      "tri_budget": {
+        "lod0": 8000,
+        "lod1": 1200,
+        "lod2": 150
+      },
+      "implemented_date": "2027-01-01",
+      "last_updated_date": "2027-01-01",
+      "implemented_version": "v0.5.0",
+      "last_updated_version": "v0.5.0",
+      "git_commits": [
+        "4457194"
+      ],
+      "quality_tier": "procedural_v1",
+      "source": {
+        "kind": "ai_procedural",
+        "origin": "tools/taipei/landmarks.py (_build_tmc)",
+        "license": "Repository MIT (trademark-free architectural silhouette; see docs/DATA_LICENSES.md)",
+        "url": ""
+      },
+      "method": "AI-designed faceted silver acoustic concert shell frustum paired with white annex volume.",
+      "steps": [
+        "Construct tapered `taipei_dome_shell` main concert hall frustum (36 m).",
+        "Place adjacent `taipei_modern_white` cultural cube annex (22 m) to the west."
+      ],
+      "upgrade_notes": "Legacy v1 silhouette (top upgrade priority): replace single frustum with faceted multi-ridge mountain-inspired silver shell, South Base exhibition cube, and elevated civic bridge.",
+      "assets": {
+        "lod0_obj": "models/taipei_music_center.obj",
+        "rth": "taipei_music_center.rth",
+        "mtl": "../taipei_city.mtl",
+        "obj_bytes": 1215,
+        "rth_bytes": 369,
+        "vert_count": 16,
+        "tri_count": 20,
+        "bbox_min": [
+          -1.1,
+          -0.12,
+          -0.48
+        ],
+        "bbox_max": [
+          0.65,
+          0.36,
+          0.48
+        ],
+        "height_m": 36.0,
+        "materials": [
+          "taipei_dome_shell",
+          "taipei_modern_white",
+          "taipei_roof_concrete"
+        ]
+      },
+      "preview_hash": "#cam=91.698,0.301,-5.698,0.65,0.28,2.20,45"
+    },
+    {
+      "hero_id": 21,
+      "slug": "songshan_airport_terminal",
+      "en_name": "Songshan Airport Terminal",
+      "zh_name": "臺北松山機場航廈",
+      "category": "transit",
+      "lat": 25.0637,
+      "lon": 121.5517,
+      "world_xz": [
+        34.9418,
+        -17.75
+      ],
+      "excl_r_world": 1.0,
+      "zh_addr": "松山區敦化北路340-9號",
+      "en_addr": "Songshan #340-9 Dunhua N Rd",
+      "lod0_dist": 10.0,
+      "lod1_dist": 22.0,
+      "tri_budget": {
+        "lod0": 8000,
+        "lod1": 1200,
+        "lod2": 150
+      },
+      "implemented_date": "2027-01-01",
+      "last_updated_date": "2027-01-01",
+      "implemented_version": "v0.5.0",
+      "last_updated_version": "v0.5.0",
+      "git_commits": [
+        "4457194"
+      ],
+      "quality_tier": "procedural_v1",
+      "source": {
+        "kind": "ai_procedural",
+        "origin": "tools/taipei/landmarks.py (_build_songshan_terminal)",
+        "license": "Repository MIT (trademark-free architectural silhouette; see docs/DATA_LICENSES.md)",
+        "url": ""
+      },
+      "method": "AI-designed elongated modern terminal concourse block paired with air traffic control tower.",
+      "steps": [
+        "Build elongated `taipei_modern_white` passenger terminal concourse (22 m).",
+        "Raise cylindrical/square stone control tower shaft (+20 m) with metallic cap."
+      ],
+      "upgrade_notes": "Legacy v1 silhouette (top upgrade priority): add angled departure canopy, glass jetway piers facing ICAO runway 10/28, and octagonal glazed ATC cab.",
+      "assets": {
+        "lod0_obj": "models/songshan_airport_terminal.obj",
+        "rth": "songshan_airport_terminal.rth",
+        "mtl": "../taipei_city.mtl",
+        "obj_bytes": 1163,
+        "rth_bytes": 348,
+        "vert_count": 16,
+        "tri_count": 20,
+        "bbox_min": [
+          -0.85,
+          -0.1,
+          -0.28
+        ],
+        "bbox_max": [
+          0.85,
+          0.42,
+          0.28
+        ],
+        "height_m": 42.0,
+        "materials": [
+          "taipei_modern_white",
+          "taipei_roof_concrete",
+          "taipei_landmark_stone",
+          "taipei_spire"
+        ]
+      },
+      "preview_hash": "#cam=34.942,0.326,-17.750,0.65,0.28,2.20,45"
+    }
+  ]
+}

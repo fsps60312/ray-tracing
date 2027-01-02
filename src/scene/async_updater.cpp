@@ -29,6 +29,7 @@ AsyncSceneUpdater::~AsyncSceneUpdater() noexcept {
         std::lock_guard<std::mutex> lock(mutex_);
         stop_ = true;
         pending_gd_.reset();
+        pending_hero_.reset();
         pending_lod_.reset();
     }
     gd_cv_.notify_all();
@@ -42,10 +43,13 @@ void AsyncSceneUpdater::invalidate() noexcept {
     ++generation_;
     pending_gd_.reset();
     done_gd_.reset();
+    pending_hero_.reset();
+    done_hero_.reset();
     pending_lod_.reset();
     done_lod_.reset();
     // Clear busy flags if worker is not currently mid-job (prevents livelock when queued job is cancelled before wake).
     if (!gd_running_) gd_busy_.store(false, std::memory_order_release);
+    if (!hero_running_) hero_busy_.store(false, std::memory_order_release);
     if (!lod_running_) lod_busy_.store(false, std::memory_order_release);
 }
 
@@ -94,16 +98,49 @@ std::optional<AdaptiveLodResult> AsyncSceneUpdater::poll_adaptive_lod() {
     return res;
 }
 
+void AsyncSceneUpdater::submit_hero_load(uint32_t hero_id,
+                                         std::filesystem::path rth_path,
+                                         std::shared_ptr<HeroStreamCache> cache) {
+    if (hero_id == 0u || rth_path.empty() || !cache) return;
+    {
+        std::lock_guard<std::mutex> lock(mutex_);
+        pending_hero_ = PendingHero{hero_id, std::move(rth_path), std::move(cache), generation_};
+        hero_busy_.store(true, std::memory_order_release);
+    }
+    gd_cv_.notify_one();
+}
+
+std::optional<HeroLoadResult> AsyncSceneUpdater::poll_hero_loaded() {
+    std::lock_guard<std::mutex> lock(mutex_);
+    if (!done_hero_) return std::nullopt;
+    if (done_hero_->generation != generation_) {
+        done_hero_.reset();
+        return std::nullopt;
+    }
+    auto res = *done_hero_;
+    done_hero_.reset();
+    return res;
+}
+
 void AsyncSceneUpdater::gd_worker_loop() {
     while (true) {
         std::optional<PendingGd> job_gd;
+        std::optional<PendingHero> job_hero;
         {
             std::unique_lock<std::mutex> lock(mutex_);
-            gd_cv_.wait(lock, [this]() { return stop_ || pending_gd_.has_value(); });
+            gd_cv_.wait(lock, [this]() {
+                return stop_ || pending_gd_.has_value() || pending_hero_.has_value();
+            });
             if (stop_) break;
-            job_gd = std::move(*pending_gd_);
-            pending_gd_.reset();
-            gd_running_ = true;
+            if (pending_gd_) {
+                job_gd = std::move(*pending_gd_);
+                pending_gd_.reset();
+                gd_running_ = true;
+            } else if (pending_hero_) {
+                job_hero = std::move(*pending_hero_);
+                pending_hero_.reset();
+                hero_running_ = true;
+            }
         }
         if (job_gd && job_gd->decoded) {
             const auto& req = job_gd->req;
@@ -119,10 +156,29 @@ void AsyncSceneUpdater::gd_worker_loop() {
                     done_gd_ = GroundDetailResult{req, std::move(*img), job_gd->generation};
                 }
             }
+            std::lock_guard<std::mutex> lock(mutex_);
+            gd_running_ = false;
+            if (!pending_gd_) gd_busy_.store(false, std::memory_order_release);
+        } else if (job_hero && job_hero->cache) {
+            auto asset = load_rth_file(job_hero->path,
+                                       job_hero->hero_id,
+                                       kHeroObjIdBase + job_hero->hero_id);
+            const bool loaded = asset.has_value();
+            bool still_current = false;
+            {
+                std::lock_guard<std::mutex> lock(mutex_);
+                still_current = (job_hero->generation == generation_);
+            }
+            if (loaded && still_current) {
+                job_hero->cache->insert(job_hero->hero_id, std::move(*asset));
+            }
+            std::lock_guard<std::mutex> lock(mutex_);
+            if (job_hero->generation == generation_) {
+                done_hero_ = HeroLoadResult{job_hero->hero_id, loaded, job_hero->generation};
+            }
+            hero_running_ = false;
+            if (!pending_hero_) hero_busy_.store(false, std::memory_order_release);
         }
-        std::lock_guard<std::mutex> lock(mutex_);
-        gd_running_ = false;
-        if (!pending_gd_) gd_busy_.store(false, std::memory_order_release);
     }
 }
 
@@ -140,6 +196,7 @@ void AsyncSceneUpdater::lod_worker_loop() {
         if (job_lod && job_lod->req.blueprint) {
             Scene scratch{};
             scratch.blueprint = std::move(job_lod->req.blueprint);
+            scratch.hero_cache = std::move(job_lod->req.hero_cache);
             scratch.camera = job_lod->req.camera;
             scratch.tri_budget = job_lod->req.tri_budget;
             scratch.ground_mat_index = job_lod->req.ground_mat_index;

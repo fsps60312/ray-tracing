@@ -1,4 +1,7 @@
 #include "io/ground_gen.h"
+#include "io/hero_loader.h"
+#include "io/obj_parse.h"
+#include "io/proc_mesh.h"
 #include "io/rtb_loader.h"
 #include "io/rtp_loader.h"
 #include "physics/scene_collider.h"
@@ -55,6 +58,14 @@ static std::vector<rt::GpuTriGeom> g_drive_geom;
 static std::vector<rt::GpuTriShade> g_drive_shade;
 static std::vector<rt::GpuBvhNode> g_drive_bvh;
 static std::vector<rt::GpuMaterial> g_drive_mats;
+
+// Wavefront .OBJ parser SSOT staging buffers (shared by web/index.html and web/heroes.html).
+static std::vector<float> g_obj_pos;
+static std::vector<float> g_obj_nrm;
+static std::vector<float> g_obj_uv;
+static std::vector<uint32_t> g_obj_mat_ids;
+static std::vector<std::string> g_obj_mtl_names;
+static std::array<float, 6> g_obj_bbox{};
 
 void fill_drive_telemetry(const rt::VehicleTelemetry& t) {
     g_drive_telemetry[0] = static_cast<float>(t.speed_kmh);
@@ -1094,3 +1105,164 @@ RT_EXPORT(rt_drive_dyn_bvh_count)
 uint32_t rt_drive_dyn_bvh_count() { return static_cast<uint32_t>(g_drive_bvh.size()); }
 RT_EXPORT(rt_drive_dyn_mat_count)
 uint32_t rt_drive_dyn_mat_count() { return static_cast<uint32_t>(g_drive_mats.size()); }
+
+// ============================================================================
+// On-Demand Hero Building Streaming SSOT API (RTH1 + HeroStreamCache)
+// ============================================================================
+
+// Why: Enables O(1) hero streaming gate in Web Preview (zero worker IPC when scene has no heroes).
+// Depends on: SceneBlueprint::heroes (src/io/proc_mesh.h).
+// Used by: web/src/wasm_bridge.js (loadRtp).
+RT_EXPORT(rt_scene_hero_count)
+uint32_t rt_scene_hero_count(int32_t handle) {
+    const WasmSceneSlot* slot = get_scene_slot(handle);
+    if (!slot || !slot->scene.blueprint) return 0u;
+    return static_cast<uint32_t>(slot->scene.blueprint->heroes.size());
+}
+
+// Why: Single-source-of-truth priority selector shared with Desktop C++ (plan_next_missing_hero).
+// Depends on: rt::plan_next_missing_hero (src/io/proc_mesh.cpp).
+// Used by: web/src/wasm_bridge.js (nextMissingHero).
+RT_EXPORT(rt_scene_hero_next_missing)
+uint32_t rt_scene_hero_next_missing(int32_t handle,
+                                    const uint32_t* skip_ids_ptr,
+                                    uint32_t skip_count,
+                                    uint8_t* out_slug_ptr,
+                                    uint32_t out_slug_cap,
+                                    uint32_t* out_slug_len) {
+    if (out_slug_len) *out_slug_len = 0u;
+    const WasmSceneSlot* slot = get_scene_slot(handle);
+    if (!slot || !slot->scene.blueprint) return 0u;
+    std::span<const uint32_t> skip_span{};
+    if (skip_ids_ptr && skip_count > 0u) {
+        skip_span = std::span<const uint32_t>{skip_ids_ptr, static_cast<size_t>(skip_count)};
+    }
+    const int idx = rt::plan_next_missing_hero(*slot->scene.blueprint,
+                                               slot->scene.hero_cache.get(),
+                                               slot->scene.camera,
+                                               skip_span);
+    if (idx < 0) return 0u;
+    const auto& h = slot->scene.blueprint->heroes[static_cast<size_t>(idx)];
+    if (out_slug_ptr && out_slug_cap > 0u) {
+        const size_t n = std::min<size_t>(h.slug.size(), static_cast<size_t>(out_slug_cap));
+        std::memcpy(out_slug_ptr, h.slug.data(), n);
+        if (out_slug_len) *out_slug_len = static_cast<uint32_t>(n);
+    } else if (out_slug_len) {
+        *out_slug_len = static_cast<uint32_t>(h.slug.size());
+    }
+    return h.hero_id;
+}
+
+// Why: Decodes fetched RTH1 hero bytes directly into the bounded Wasm LRU HeroStreamCache (<=16 MB).
+// Depends on: rt::load_rth_bytes, rt::HeroStreamCache (src/io/hero_loader.cpp).
+// Used by: web/src/wasm_bridge.js (uploadHeroRth).
+RT_EXPORT(rt_scene_hero_upload_rth)
+int32_t rt_scene_hero_upload_rth(int32_t handle, uint32_t hero_id,
+                                 const uint8_t* ptr, uint32_t len) {
+    WasmSceneSlot* slot = get_scene_slot(handle);
+    if (!slot || hero_id == 0u || !ptr || len == 0u) {
+        g_last_error = "Invalid hero upload arguments";
+        return 0;
+    }
+    if (!slot->scene.hero_cache) {
+        slot->scene.hero_cache = std::make_shared<rt::HeroStreamCache>();
+    }
+    std::string err;
+    auto asset = rt::load_rth_bytes(std::span<const uint8_t>{ptr, static_cast<size_t>(len)},
+                                    hero_id, rt::kHeroObjIdBase + hero_id, &err);
+    if (!asset) {
+        g_last_error = err.empty() ? "Failed to decode RTH1 hero payload" : err;
+        return 0;
+    }
+    slot->scene.hero_cache->insert(hero_id, std::move(*asset));
+    return 1;
+}
+
+// Why: Exposes resident LRU hero count for telemetry & test assertions.
+// Depends on: rt::HeroStreamCache::count (src/io/hero_loader.h).
+// Used by: web/src/wasm_bridge.js (nextMissingHero / uploadHeroRth).
+RT_EXPORT(rt_scene_hero_resident_count)
+uint32_t rt_scene_hero_resident_count(int32_t handle) {
+    const WasmSceneSlot* slot = get_scene_slot(handle);
+    if (!slot || !slot->scene.hero_cache) return 0u;
+    return static_cast<uint32_t>(slot->scene.hero_cache->count());
+}
+
+// ============================================================================
+// Wavefront .OBJ Text Parser SSOT API (shared with src/io/obj_loader.cpp)
+// ============================================================================
+
+// Why: Single source of truth for parsing .obj files in C++ and JavaScript (web/index.html & web/heroes.html).
+// Depends on: rt::parse_obj_text (src/io/obj_parse.cpp).
+// Used by: web/src/obj_loader.js, web/src/heroes.html.
+RT_EXPORT(rt_obj_parse)
+uint32_t rt_obj_parse(const uint8_t* ptr, uint32_t len) {
+    g_obj_pos.clear();
+    g_obj_nrm.clear();
+    g_obj_uv.clear();
+    g_obj_mat_ids.clear();
+    g_obj_mtl_names.clear();
+    g_obj_bbox = {0.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f};
+    if (!ptr || len == 0u) return 0u;
+
+    rt::ParsedObjText parsed = rt::parse_obj_text(safe_sv(ptr, len));
+    g_obj_mtl_names = std::move(parsed.mtl_names);
+    if (parsed.has_bounds) {
+        g_obj_bbox = {parsed.bmin.x, parsed.bmin.y, parsed.bmin.z,
+                      parsed.bmax.x, parsed.bmax.y, parsed.bmax.z};
+    }
+
+    const size_t n = parsed.tris.size();
+    g_obj_pos.reserve(n * 9u);
+    g_obj_nrm.reserve(n * 9u);
+    g_obj_uv.reserve(n * 6u);
+    g_obj_mat_ids.reserve(n);
+
+    for (const rt::ParsedRawTri& t : parsed.tris) {
+        const rt::Vec3 e1 = t.p1 - t.p0;
+        const rt::Vec3 e2 = t.p2 - t.p0;
+        const rt::Vec3 fc = rt::cross(e1, e2);
+        const float fc_sq = rt::length_sq(fc);
+        if (!(fc_sq > 1e-16f)) continue;
+        const rt::Vec3 fn = fc / std::sqrt(fc_sq);
+        const rt::Vec3 n0 = t.has_n0 ? rt::normalize(t.n0) : fn;
+        const rt::Vec3 n1 = t.has_n1 ? rt::normalize(t.n1) : fn;
+        const rt::Vec3 n2 = t.has_n2 ? rt::normalize(t.n2) : fn;
+
+        g_obj_pos.insert(g_obj_pos.end(), {t.p0.x, t.p0.y, t.p0.z, t.p1.x, t.p1.y, t.p1.z, t.p2.x, t.p2.y, t.p2.z});
+        g_obj_nrm.insert(g_obj_nrm.end(), {n0.x, n0.y, n0.z, n1.x, n1.y, n1.z, n2.x, n2.y, n2.z});
+        g_obj_uv.insert(g_obj_uv.end(), {t.uv0.x, t.uv0.y, t.uv1.x, t.uv1.y, t.uv2.x, t.uv2.y});
+        g_obj_mat_ids.push_back(static_cast<uint32_t>(t.mtl_slot));
+    }
+    return static_cast<uint32_t>(g_obj_mat_ids.size());
+}
+
+RT_EXPORT(rt_obj_pos_ptr)
+const float* rt_obj_pos_ptr() { return g_obj_pos.empty() ? nullptr : g_obj_pos.data(); }
+
+RT_EXPORT(rt_obj_nrm_ptr)
+const float* rt_obj_nrm_ptr() { return g_obj_nrm.empty() ? nullptr : g_obj_nrm.data(); }
+
+RT_EXPORT(rt_obj_uv_ptr)
+const float* rt_obj_uv_ptr() { return g_obj_uv.empty() ? nullptr : g_obj_uv.data(); }
+
+RT_EXPORT(rt_obj_mat_ids_ptr)
+const uint32_t* rt_obj_mat_ids_ptr() { return g_obj_mat_ids.empty() ? nullptr : g_obj_mat_ids.data(); }
+
+RT_EXPORT(rt_obj_bbox_ptr)
+const float* rt_obj_bbox_ptr() { return g_obj_bbox.data(); }
+
+RT_EXPORT(rt_obj_mtl_count)
+uint32_t rt_obj_mtl_count() { return static_cast<uint32_t>(g_obj_mtl_names.size()); }
+
+RT_EXPORT(rt_obj_mtl_name_ptr)
+const char* rt_obj_mtl_name_ptr(uint32_t idx) {
+    if (idx >= g_obj_mtl_names.size()) return nullptr;
+    return g_obj_mtl_names[idx].data();
+}
+
+RT_EXPORT(rt_obj_mtl_name_len)
+uint32_t rt_obj_mtl_name_len(uint32_t idx) {
+    if (idx >= g_obj_mtl_names.size()) return 0u;
+    return static_cast<uint32_t>(g_obj_mtl_names[idx].size());
+}

@@ -1,4 +1,5 @@
 #include "io/scene_loader.h"
+#include "io/hero_loader.h"
 #include "io/obj_loader.h"
 #include "io/proc_mesh.h"
 #include "io/rtb_loader.h"
@@ -485,6 +486,107 @@ void auto_frame_scene(Scene& scene) noexcept {
             }
             bp.stations.push_back(st);
             has_proc = true;
+        } else if (cmd == "hero") {
+            // Streamable hero building directive:
+            //   hero <id> <slug> <lod2_proxy.obj> pos x y z [rot deg] [scale s] [lod0 d0] [lod1 d1] [obb hx hy hz]
+            uint32_t hid = 0u;
+            std::string slug;
+            std::string proxy_rel;
+            if (!(iss >> hid >> slug >> proxy_rel)) continue;
+            if (hid == 0u || hid > kMaxHeroId || !is_valid_hero_slug(slug)) {
+                if (out_error) *out_error = "Invalid hero id or slug in scene manifest: " + slug;
+                return false;
+            }
+            for (const auto& existing : bp.heroes) {
+                if (existing.hero_id == hid) {
+                    if (out_error) *out_error = "Duplicate hero id in scene manifest: " + slug;
+                    return false;
+                }
+            }
+            HeroBuildingDesc h{};
+            h.hero_id = hid;
+            h.slug = std::move(slug);
+            float obb_hx = 0.0f, obb_hy = 0.0f, obb_hz = 0.0f;
+            bool has_obb = false;
+            std::string tok;
+            while (iss >> tok) {
+                if (tok == "pos") iss >> h.pos.x >> h.pos.y >> h.pos.z;
+                else if (tok == "rot") iss >> h.rot_y_deg;
+                else if (tok == "scale") iss >> h.scale;
+                else if (tok == "lod0") iss >> h.lod0_dist;
+                else if (tok == "lod1") iss >> h.lod1_dist;
+                else if (tok == "obb") {
+                    if (iss >> obb_hx >> obb_hy >> obb_hz) has_obb = true;
+                }
+            }
+            if (!(h.scale > 1e-6f)) h.scale = 1.0f;
+            if (!(h.lod0_dist > 0.0f)) h.lod0_dist = 8.0f;
+            if (!(h.lod1_dist >= h.lod0_dist)) h.lod1_dist = std::max(h.lod0_dist * 2.0f, 18.0f);
+
+            const std::filesystem::path obj_path = resolve_asset_path(proxy_rel, base_dir, &resolved_cache);
+            MeshTransform xf{};
+            xf.translate = h.pos;
+            xf.rotate_deg = {0.0f, h.rot_y_deg, 0.0f};
+            xf.scale = {h.scale, h.scale, h.scale};
+            const size_t prev_insts = scene.pending_instances.size();
+            if (!append_obj_instance_to_scene(scene, obj_path, xf, {}, out_error, &cache)) {
+                return false;
+            }
+            if (scene.pending_instances.size() == prev_insts + 1u) {
+                int blas_idx = scene.pending_instances.back().blas_index;
+                scene.pending_instances.pop_back();
+                if (blas_idx >= 0 && static_cast<size_t>(blas_idx) < scene.blas_meshes.size()) {
+                    const float stamp = static_cast<float>(kHeroObjIdBase + h.hero_id);
+                    auto& bm = scene.blas_meshes[static_cast<size_t>(blas_idx)];
+                    const bool already_stamped = !bm.triangles.empty() &&
+                                                 bm.triangles.front().mat_pad.y > 0.5f &&
+                                                 std::fabs(bm.triangles.front().mat_pad.y - stamp) > 0.5f;
+                    if (already_stamped) {
+                        Scene::BlasMesh cloned = bm;
+                        blas_idx = static_cast<int>(scene.blas_meshes.size());
+                        scene.blas_meshes.push_back(std::move(cloned));
+                    }
+                    auto& target_bm = scene.blas_meshes[static_cast<size_t>(blas_idx)];
+                    Vec3 bmin{1e30f, 1e30f, 1e30f};
+                    Vec3 bmax{-1e30f, -1e30f, -1e30f};
+                    for (auto& tri : target_bm.triangles) {
+                        tri.mat_pad.y = stamp;
+                        const Vec3 v0{tri.v0_u0.x, tri.v0_u0.y, tri.v0_u0.z};
+                        const Vec3 v1 = v0 + Vec3{tri.e1_v0.x, tri.e1_v0.y, tri.e1_v0.z};
+                        const Vec3 v2 = v0 + Vec3{tri.e2_u1.x, tri.e2_u1.y, tri.e2_u1.z};
+                        const auto expand_bb = [&](const Vec3& p) {
+                            bmin = {std::min(bmin.x, p.x), std::min(bmin.y, p.y), std::min(bmin.z, p.z)};
+                            bmax = {std::max(bmax.x, p.x), std::max(bmax.y, p.y), std::max(bmax.z, p.z)};
+                        };
+                        expand_bb(v0);
+                        expand_bb(v1);
+                        expand_bb(v2);
+                    }
+                    if (!has_obb && !target_bm.triangles.empty()) {
+                        obb_hx = std::max(0.02f, 0.5f * (bmax.x - bmin.x) * h.scale);
+                        obb_hy = std::max(0.02f, 0.5f * (bmax.y - bmin.y) * h.scale);
+                        obb_hz = std::max(0.02f, 0.5f * (bmax.z - bmin.z) * h.scale);
+                        h.y_base = h.pos.y + bmin.y * h.scale;
+                        h.y_top = h.pos.y + bmax.y * h.scale;
+                    } else {
+                        h.y_base = h.pos.y;
+                        h.y_top = h.pos.y + 2.0f * std::max(0.02f, obb_hy);
+                    }
+                    const float ry = deg_to_rad(h.rot_y_deg);
+                    const float cy = std::cos(ry), sy = std::sin(ry);
+                    const float lx[4] = {-obb_hx, obb_hx, obb_hx, -obb_hx};
+                    const float lz[4] = {-obb_hz, -obb_hz, obb_hz, obb_hz};
+                    for (int ci = 0; ci < 4; ++ci) {
+                        h.obb_xz[ci] = {
+                            h.pos.x + lx[ci] * cy + lz[ci] * sy,
+                            h.pos.z - lx[ci] * sy + lz[ci] * cy,
+                        };
+                    }
+                    h.lod2_blas_index = blas_idx;
+                }
+            }
+            bp.heroes.push_back(std::move(h));
+            has_proc = true;
         } else if (cmd == "mesh" || cmd == "instance") {
             const bool is_inst = (cmd == "instance");
             std::string rel;
@@ -581,6 +683,7 @@ std::optional<Scene> load_scene_from_text(std::string_view text,
         scene.blas_meshes.clear();
         scene.pending_instances.clear();
         scene.blueprint = std::move(bp);
+        scene.hero_cache = std::make_shared<HeroStreamCache>();
     }
     if (!has_camera) {
         if (scene.blueprint) {

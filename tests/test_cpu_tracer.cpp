@@ -1,4 +1,6 @@
 #include "io/ground_gen.h"
+#include "io/hero_loader.h"
+#include "io/obj_parse.h"
 #include "io/png_loader.h"
 #include "io/proc_mesh.h"
 #include "io/rtb_loader.h"
@@ -2018,6 +2020,7 @@ int main(int argc, char** argv) {
         AsyncSceneUpdater updater;
         updater.submit_adaptive_lod(AdaptiveLodRequest{
             .blueprint = bp,
+            .hero_cache = nullptr,
             .camera = sc_dec.camera,
             .tri_budget = 200000,
             .ground_mat_index = 0,
@@ -2028,6 +2031,7 @@ int main(int argc, char** argv) {
         updater.invalidate();
         updater.submit_adaptive_lod(AdaptiveLodRequest{
             .blueprint = bp,
+            .hero_cache = nullptr,
             .camera = sc_dec.camera,
             .tri_budget = 200000,
             .ground_mat_index = 0,
@@ -2044,6 +2048,182 @@ int main(int argc, char** argv) {
                 got->tri_shade.size() == got->triangles.size(),
                 "2-thread AsyncSceneUpdater completes LOD + parallel tri split after invalidate");
         std::printf("[test] Parallel BVH (80k tris), prebuilt BLAS, decoded DEM & 2-thread AsyncSceneUpdater OK\n");
+    });
+
+    run_case("hero_streaming", [&]() {
+        // 32. On-Demand Hero Building Streaming (RTH1, HeroStreamCache LRU, RTP1 "HERO" chunk,
+        //     obj_id hover-picking parity, AsyncSceneUpdater hero load, and C++23 parse_obj_text SSOT).
+        require(is_valid_hero_slug("taipei_101"), "valid hero slug accepted");
+        require(!is_valid_hero_slug("../evil"), "path traversal hero slug rejected");
+        require(!is_valid_hero_slug("Taipei101"), "uppercase hero slug rejected");
+        require(!is_valid_hero_slug(""), "empty hero slug rejected");
+
+        // Verify pure C++23 parse_obj_text SSOT on real exported hero .obj
+        {
+            std::ifstream fobj("assets/taipei/heroes/models/taipei_101.obj", std::ios::binary);
+            require(static_cast<bool>(fobj), "assets/taipei/heroes/models/taipei_101.obj exists");
+            const std::string txt((std::istreambuf_iterator<char>(fobj)), std::istreambuf_iterator<char>());
+            const ParsedObjText parsed = parse_obj_text(txt);
+            require(parsed.tris.size() >= 100u && parsed.has_bounds && parsed.bmax.y > 4.0f,
+                    "parse_obj_text SSOT parses taipei_101.obj with valid height & triangles");
+            require(!parsed.mtl_libs.empty() && parsed.mtl_names.size() >= 3u,
+                    "parse_obj_text SSOT preserves mtllib and material slots");
+        }
+
+        // Verify real Python-packed compressed RTH1 asset loads cleanly into HeroAsset
+        std::string rerr;
+        auto real_hero = load_rth_file("assets/taipei/heroes/taipei_101.rth", 1u, kHeroObjIdBase + 1u, &rerr);
+        require(real_hero.has_value(), "load_rth_file decodes Python-packed compressed taipei_101.rth");
+        require(real_hero->hero_id == 1u && real_hero->lods.size() == 1u &&
+                !real_hero->lods[0].triangles.empty() && !real_hero->lods[0].bvh_nodes.empty(),
+                "decoded taipei_101.rth builds valid LOD0 triangles & local BLAS BVH");
+        require(static_cast<uint32_t>(std::lround(real_hero->lods[0].triangles[0].mat_pad.y)) == kHeroObjIdBase + 1u,
+                "load_rth_file stamps kHeroObjIdBase + hero_id into mat_pad.y");
+
+        // Negative guards: truncated header, bad magic, mismatched expected_hero_id
+        {
+            const std::array<uint8_t, 12> tiny{};
+            require(!load_rth_bytes(tiny, 0u, 0u, &rerr).has_value(), "load_rth_bytes rejects truncated header");
+            std::vector<uint8_t> bad_magic(sizeof(RthHeader) + 16u, 0u);
+            std::memcpy(bad_magic.data(), "BAD!", 4);
+            require(!load_rth_bytes(bad_magic, 0u, 0u, &rerr).has_value(), "load_rth_bytes rejects bad magic");
+            require(!load_rth_file("assets/taipei/heroes/taipei_101.rth", 99u, 0u, &rerr).has_value(),
+                    "load_rth_file rejects expected_hero_id mismatch");
+        }
+
+        // Verify write_rth_raw + load_rth_bytes round-trip & HeroStreamCache LRU eviction
+        const std::filesystem::path tmp_rth = "/tmp/rt_test_hero_7.rth";
+        HeroAsset synth{};
+        synth.hero_id = 7u;
+        synth.bmin = {-0.5f, 0.0f, -0.5f};
+        synth.bmax = {0.5f, 2.0f, 0.5f};
+        HeroMeshLod lod0{};
+        lod0.bmin = synth.bmin;
+        lod0.bmax = synth.bmax;
+        // Single horizontal roof quad at y=2.0 (2 tris) so downward ray hits y=2.0 when LOD0 is resident
+        auto make_tri = [](Vec3 a, Vec3 b, Vec3 c) {
+            GpuTriangle t{};
+            t.v0_u0 = {a.x, a.y, a.z, 0.0f};
+            t.e1_v0 = {b.x - a.x, b.y - a.y, b.z - a.z, 0.0f};
+            t.e2_u1 = {c.x - a.x, c.y - a.y, c.z - a.z, 1.0f};
+            t.n0_v1 = {0.0f, 1.0f, 0.0f, 0.0f};
+            t.n1_u2 = {0.0f, 1.0f, 0.0f, 1.0f};
+            t.n2_v2 = {0.0f, 1.0f, 0.0f, 1.0f};
+            t.mat_pad = {0.0f, 0.0f, 0.0f, 0.0f};
+            return t;
+        };
+        lod0.triangles.push_back(make_tri({-0.5f, 2.0f, -0.5f}, {0.5f, 2.0f, -0.5f}, {0.5f, 2.0f, 0.5f}));
+        lod0.triangles.push_back(make_tri({-0.5f, 2.0f, -0.5f}, {0.5f, 2.0f, 0.5f}, {-0.5f, 2.0f, 0.5f}));
+        synth.lods.push_back(std::move(lod0));
+        require(write_rth_raw(tmp_rth, synth, &rerr), "write_rth_raw writes synthetic hero RTH1");
+        auto reloaded_hero = load_rth_file(tmp_rth, 7u, kHeroObjIdBase + 7u, &rerr);
+        require(reloaded_hero.has_value() && reloaded_hero->lods[0].triangles.size() == 2u,
+                "load_rth_file round-trips write_rth_raw");
+
+        // Tight LRU eviction check (64 KB cap with two >40 KB synthetic assets -> only newest survives)
+        {
+            HeroStreamCache lru(64u * 1024u);
+            auto mk_big = [&](uint32_t hid) {
+                HeroAsset a{};
+                a.hero_id = hid;
+                HeroMeshLod l{};
+                l.triangles.resize(400u); // 400 * 112 B = 44.8 KB
+                a.lods.push_back(std::move(l));
+                return a;
+            };
+            lru.insert(10u, mk_big(10u));
+            require(lru.contains(10u) && lru.count() == 1u, "LRU holds first 45 KB hero");
+            lru.insert(11u, mk_big(11u));
+            require(!lru.contains(10u) && lru.contains(11u) && lru.count() == 1u && lru.used_bytes() <= lru.max_bytes(),
+                    "LRU evicts oldest hero when exceeding 64 KB cap");
+        }
+
+        // Verify RTP1 "HERO" trailing chunk round-trip + LOD2 proxy -> streamed LOD0 hot-swap + obj_id hover picking
+        Scene hs{};
+        GpuMaterial hm{};
+        hm.albedo_type = {0.8f, 0.8f, 0.8f, 0.0f};
+        hs.materials.push_back(hm);
+        auto hbp = std::make_shared<SceneBlueprint>();
+        // Resident LOD2 proxy is a low horizontal quad at y = 0.5
+        Scene::BlasMesh proxy{};
+        proxy.bmin = {-0.5f, 0.0f, -0.5f};
+        proxy.bmax = {0.5f, 0.5f, 0.5f};
+        GpuTriangle pt0 = make_tri({-0.5f, 0.5f, -0.5f}, {0.5f, 0.5f, -0.5f}, {0.5f, 0.5f, 0.5f});
+        GpuTriangle pt1 = make_tri({-0.5f, 0.5f, -0.5f}, {0.5f, 0.5f, 0.5f}, {-0.5f, 0.5f, 0.5f});
+        pt0.mat_pad.y = static_cast<float>(kHeroObjIdBase + 7u);
+        pt1.mat_pad.y = static_cast<float>(kHeroObjIdBase + 7u);
+        proxy.triangles = {pt0, pt1};
+        hbp->base_blas_meshes.push_back(std::move(proxy));
+        Scene::prebuild_blas_bvhs(hbp->base_blas_meshes);
+
+        HeroBuildingDesc hd{};
+        hd.hero_id = 7u;
+        hd.slug = "test_hero_7";
+        hd.pos = {2.0f, 0.0f, 3.0f};
+        hd.scale = 1.0f;
+        hd.rot_y_deg = 0.0f;
+        hd.lod0_dist = 8.0f;
+        hd.lod1_dist = 18.0f;
+        hd.lod2_blas_index = 0;
+        hd.obb_xz[0] = {1.5f, 2.5f};
+        hd.obb_xz[1] = {2.5f, 2.5f};
+        hd.obb_xz[2] = {2.5f, 3.5f};
+        hd.obb_xz[3] = {1.5f, 3.5f};
+        hd.y_base = 0.0f;
+        hd.y_top = 2.0f;
+        hbp->heroes.push_back(hd);
+        hs.blueprint = hbp;
+        hs.hero_cache = std::make_shared<HeroStreamCache>();
+        hs.camera.target = {2.0f, 0.5f, 3.0f};
+        hs.camera.distance = 3.0f;
+        hs.rebuild_adaptive_lod(200000);
+
+        const std::filesystem::path tmp_rtp = "/tmp/rt_test_hero_scene.rtp";
+        require(write_rtp_raw(tmp_rtp, hs, &rerr), "write_rtp_raw writes RTP1 with trailing HERO chunk");
+        auto loaded_rtp = load_rtp_file(tmp_rtp, &rerr, 256, 200000, true);
+        require(loaded_rtp.has_value() && loaded_rtp->blueprint && loaded_rtp->blueprint->heroes.size() == 1u,
+                "load_rtp_file restores trailing HERO chunk");
+        require(loaded_rtp->blueprint->heroes[0].slug == "test_hero_7" &&
+                loaded_rtp->blueprint->heroes[0].hero_id == 7u,
+                "restored HeroBuildingDesc matches id & slug");
+
+        // Before streaming: downward ray at (2, 4, 3) hits LOD2 proxy at y=0.5 with exact hero obj_id
+        const SceneRayHit hit_lod2 = loaded_rtp->raycast_primary({2.0f, 4.0f, 3.0f}, {0.0f, -1.0f, 0.0f});
+        require(hit_lod2.hit && hit_lod2.is_inst && std::fabs(hit_lod2.pos.y - 0.5f) < 0.02f &&
+                hit_lod2.obj_id == kHeroObjIdBase + 7u,
+                "LOD2 hero proxy hit preserves kHeroObjIdBase + hero_id on instanced raycast");
+
+        // Verify get_blueprint_building_obb resolves hero OBB from kHeroObjIdBase + hero_id
+        BuildingObb hobb{};
+        require(get_blueprint_building_obb(&(*loaded_rtp), kHeroObjIdBase + 7u, hobb) &&
+                std::fabs(hobb[0] - 2.0f) < 1e-3f && std::fabs(hobb[1] - 3.0f) < 1e-3f,
+                "get_blueprint_building_obb resolves streamed hero OBB");
+
+        // Plan missing hero, stream asynchronously via AsyncSceneUpdater, and verify hot-swap to LOD0 (y=2.0)!
+        require(plan_next_missing_hero(*loaded_rtp->blueprint, loaded_rtp->hero_cache.get(), loaded_rtp->camera) == 0,
+                "plan_next_missing_hero selects nearby uncached hero");
+        AsyncSceneUpdater hero_up;
+        hero_up.submit_hero_load(7u, tmp_rth, loaded_rtp->hero_cache);
+        std::optional<HeroLoadResult> hres;
+        for (int tries = 0; tries < 500 && !hres; ++tries) {
+            hres = hero_up.poll_hero_loaded();
+            if (!hres) std::this_thread::sleep_for(std::chrono::milliseconds(2));
+        }
+        require(hres.has_value() && hres->ok && hres->hero_id == 7u && loaded_rtp->hero_cache->contains(7u),
+                "AsyncSceneUpdater::submit_hero_load streams RTH1 into HeroStreamCache");
+        require(plan_next_missing_hero(*loaded_rtp->blueprint, loaded_rtp->hero_cache.get(), loaded_rtp->camera) == -1,
+                "plan_next_missing_hero returns -1 once hero is resident");
+
+        loaded_rtp->rebuild_adaptive_lod(200000);
+        const SceneRayHit hit_lod0 = loaded_rtp->raycast_primary({2.0f, 4.0f, 3.0f}, {0.0f, -1.0f, 0.0f});
+        require(hit_lod0.hit && hit_lod0.is_inst && std::fabs(hit_lod0.pos.y - 2.0f) < 0.02f &&
+                hit_lod0.obj_id == kHeroObjIdBase + 7u,
+                "streamed LOD0 hero BLAS hot-swaps over LOD2 proxy with preserved obj_id");
+
+        std::error_code ec;
+        std::filesystem::remove(tmp_rth, ec);
+        std::filesystem::remove(tmp_rtp, ec);
+        std::printf("[test] Hero streaming (RTH1, LRU, RTP1 HERO, obj_id pick, AsyncSceneUpdater & parse_obj_text SSOT) OK\n");
     });
 
     if (matched_cases == 0) {

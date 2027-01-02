@@ -38,6 +38,7 @@ TAIPEI_DEM_PREVIEW = ROOT / "assets" / "taipei" / "dem_preview.json"
 WASM_CORE_FILE = ROOT / "build" / "rt_core.wasm"
 WEB_SRC = ROOT / "web" / "src"
 WEB_INDEX = ROOT / "web" / "index.html"
+WEB_HEROES = ROOT / "web" / "heroes.html"
 BLOGSPOT_OUT = ROOT / "web" / "blogspot-embed.html"
 
 START_MARKER = "<!-- RT_EMBED_START -->"
@@ -258,7 +259,7 @@ def build_injected_js(version: str, official_motions: list[dict[str, str]]) -> t
             f'  const RT_WASM_ZLIB_B64 = "{wasm_b64}";',
         ]) + "\n"
 
-    return assemble(official_motions), assemble([])
+    return assemble(official_motions), assemble([]), wasm_b64
 
 
 def _atomic_write_text(path: pathlib.Path, content: str) -> None:
@@ -363,7 +364,7 @@ def build_web() -> int:
 
     markup_tpl = (WEB_SRC / "markup.html").read_text(encoding="utf-8").replace("{{VERSION}}", version)
     official_motions = validate_official_catalogs()
-    injected_standalone, injected_embed = build_injected_js(version, official_motions)
+    injected_standalone, injected_embed, wasm_b64 = build_injected_js(version, official_motions)
     common_js_parts = [f"  // --- {name} ---\n" + (WEB_SRC / name).read_text(encoding="utf-8") for name in JS_ORDER]
     js_body = '(() => {\n  "use strict";\n' + "\n".join([injected_standalone] + common_js_parts) + "})();\n"
     js_body_embed = '(() => {\n  "use strict";\n' + "\n".join([injected_embed] + common_js_parts) + "})();\n"
@@ -427,6 +428,32 @@ def build_web() -> int:
 
     header = f"<!-- DIY Path Tracer v{version} — paste directly into a Blogspot HTML post -->\n"
     _atomic_write_text(BLOGSPOT_OUT, header + embed_blogspot)
+
+    heroes_tpl_path = WEB_SRC / "heroes.html"
+    if heroes_tpl_path.is_file():
+        heroes_html = (
+            heroes_tpl_path.read_text(encoding="utf-8")
+            .replace("{{VERSION}}", version)
+            .replace("{{WASM_B64}}", wasm_b64)
+        )
+        m_js = re.search(r"<script>\s*(.*?)\s*</script>", heroes_html, re.S)
+        if not m_js:
+            print("[build_web] ERROR: web/src/heroes.html missing inline <script>", file=sys.stderr)
+            return 1
+        if node:
+            with tempfile.NamedTemporaryFile("w", suffix=".js", delete=False, encoding="utf-8") as tmp:
+                tmp.write(m_js.group(1))
+                tmp_path = pathlib.Path(tmp.name)
+            try:
+                res = subprocess.run([node, "--check", str(tmp_path)], capture_output=True, text=True)
+                if res.returncode != 0:
+                    print(f"[build_web] ERROR: heroes.html JS syntax check failed:\n{res.stderr}", file=sys.stderr)
+                    return 1
+            finally:
+                tmp_path.unlink(missing_ok=True)
+        _atomic_write_text(WEB_HEROES, heroes_html)
+        print(f"[build_web] Built {WEB_HEROES.relative_to(ROOT)} ({len(heroes_html)} bytes)")
+
     print(
         f"[build_web] Built {WEB_INDEX.relative_to(ROOT)} ({len(index_html)} bytes) "
         f"and {BLOGSPOT_OUT.relative_to(ROOT)} ({len(embed_blogspot)} bytes)"

@@ -93,6 +93,7 @@
     atlas: { w: 1, h: 1, data: new Uint8Array([255,255,255,255]) },
     wasmHandle: 0,
     hasBlueprint: false,
+    heroCount: 0,
     groundMatIndex: -1,
     detailMatIndex: -1,
     detailLodTier: 3,
@@ -403,6 +404,9 @@
 
     state.wasmHandle = sc.wasmHandle || 0;
     state.hasBlueprint = !!sc.hasBlueprint;
+    state.heroCount = sc.heroCount || 0;
+    state._heroFailedIds = new Set();
+    state._heroFailedHandle = state.wasmHandle;
     state.groundMatIndex = (typeof sc.groundMatIndex === "number") ? sc.groundMatIndex : -1;
     state.detailRings = sc.detailRings ? sc.detailRings.map(r => ({
       w: r.w, h: r.h, data: r.data, uvRect: r.uvRect.slice(),

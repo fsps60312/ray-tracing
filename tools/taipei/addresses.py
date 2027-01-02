@@ -32,6 +32,7 @@ if str(_ROOT) not in sys.path:
     sys.path.insert(0, str(_ROOT))
 
 from tools.taipei.coords import twd97_to_world_xz, wgs84_to_world_xz
+from tools.taipei.heroes.registry import hero_landmarks_table
 
 CSV_PATH = _ROOT / "data" / "taipei" / "gov" / "taipei_addresses.csv"
 DISTRICTS_DIR = _ROOT / "build" / "taipei" / "districts"
@@ -364,30 +365,8 @@ def _clean_brand_ascii(s: str) -> str:
 
 
 # Exact hero landmarks excluded from OSM buildings in tools/taipei/landmarks.py
-HERO_LANDMARKS: tuple[tuple[str, float, float, float, str, str, str], ...] = (
-    # (zh_name, lat, lon, excl_r_world, zh_addr, en_name, en_addr)
-    ("台北101", 25.033964, 121.564468, 1.35, "信義區信義路五段7號", "Taipei 101", "Xinyi #7 Sec 5 Xinyi Rd"),
-    ("南山廣場", 25.034250, 121.567350, 0.85, "信義區松仁路100號", "Nan Shan Plaza", "Xinyi #100 Songren Rd"),
-    ("台北天空塔", 25.035900, 121.565300, 0.80, "信義區松智路/松壽路口", "Taipei Sky Tower", "Xinyi Songzhi/Songshou"),
-    ("富邦A25總部", 25.038750, 121.569400, 0.85, "信義區松高路77號", "Fubon A25", "Xinyi #77 Songgao Rd"),
-    ("國泰置地廣場", 25.039850, 121.566450, 0.78, "信義區忠孝東路五段68號", "Cathay Landmark", "Xinyi #68 Sec 5 Zhongxiao E Rd"),
-    ("新光人壽保險摩天大樓", 25.046170, 121.515290, 0.72, "中正區忠孝西路一段66號", "Shin Kong Life Tower", "Zhongzheng #66 Sec 1 Zhongxiao W Rd"),
-    ("臺北大巨蛋", 25.042200, 121.560000, 1.65, "信義區忠孝東路四段515號", "Taipei Dome", "Xinyi #515 Sec 4 Zhongxiao E Rd"),
-    ("國父紀念館", 25.040000, 121.560200, 0.72, "信義區仁愛路四段505號", "Sun Yat-sen Memorial Hall", "Xinyi #505 Sec 4 Ren'ai Rd"),
-    ("艋舺龍山寺", 25.037200, 121.499900, 0.50, "萬華區廣州街211號", "Longshan Temple", "Wanhua #211 Guangzhou St"),
-    ("國立中正紀念堂", 25.034810, 121.521520, 1.30, "中正區中山南路21號", "CKS Memorial Hall", "Zhongzheng #21 Zhongshan S Rd"),
-    ("國家音樂廳", 25.036990, 121.519260, 0.92, "中正區中山南路21-1號", "National Concert Hall", "Zhongzheng #21-1 Zhongshan S Rd"),
-    ("國家戲劇院", 25.035320, 121.518250, 0.92, "中正區中山南路21-1號", "National Theater", "Zhongzheng #21-1 Zhongshan S Rd"),
-    ("自由廣場牌樓", 25.036650, 121.517720, 0.65, "中正區中山南路21號", "Liberty Square Paifang", "Zhongzheng #21 Zhongshan S Rd"),
-    ("臺北府城北門 (承恩門)", 25.047720, 121.511210, 0.28, "中正區忠孝西路一段", "Beimen North Gate", "Zhongzheng Sec 1 Zhongxiao W Rd"),
-    ("圓山大飯店", 25.078550, 121.526200, 1.30, "中山區中山北路四段1號", "Grand Hotel", "Zhongshan #1 Sec 4 Zhongshan N Rd"),
-    ("美麗華摩天輪", 25.083600, 121.557200, 0.75, "中山區敬業三路20號", "Miramar Ferris Wheel", "Zhongshan #20 Jingye 3rd Rd"),
-    ("中華民國總統府", 25.040000, 121.511900, 1.05, "中正區重慶南路一段122號", "Presidential Office", "Zhongzheng #122 Sec 1 Chongqing S Rd"),
-    ("臺北車站", 25.047800, 121.517000, 1.10, "中正區北平西路3號", "Taipei Main Station", "Zhongzheng #3 Beiping W Rd"),
-    ("臺北表演藝術中心", 25.085000, 121.524170, 0.72, "士林區劍潭路1號", "Taipei Performing Arts Center", "Shilin #1 Jiantan Rd"),
-    ("臺北流行音樂中心", 25.052600, 121.607900, 1.00, "南港區市民大道八段99號", "Taipei Music Center", "Nangang #99 Sec 8 Civic Blvd"),
-    ("臺北松山機場航廈", 25.063700, 121.551700, 1.00, "松山區敦化北路340-9號", "Songshan Airport Terminal", "Songshan #340-9 Dunhua N Rd"),
-)
+# SSOT projection from tools/taipei/heroes/registry.py
+HERO_LANDMARKS: tuple[tuple[str, float, float, float, str, str, str], ...] = hero_landmarks_table()
 
 
 def build_places_bin(

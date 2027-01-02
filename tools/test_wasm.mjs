@@ -332,6 +332,36 @@ async function main() {
     assert(revSpeed < -15.0, `Expected reverse speed < -15 km/h after 1.5s brake/reverse, got ${revSpeed}`);
 
     report.drive = { speedKmh: fwdSpeed, gear: fwdGear, revSpeedKmh: revSpeed, revGear, grounded, triC, bvhC };
+
+    // 6) C++23 Wasm SSOT OBJ parser & Hero RTH1 streaming API
+    const heroObjPath = path.resolve("assets/taipei/heroes/models/taipei_101.obj");
+    const heroRthPath = path.resolve("assets/taipei/heroes/taipei_101.rth");
+    if (fs.existsSync(heroObjPath) && typeof ex.rt_obj_parse === "function") {
+      const ob = fs.readFileSync(heroObjPath);
+      const op = ex.rt_alloc(ob.length);
+      new Uint8Array(ex.memory.buffer, op, ob.length).set(ob);
+      const objTris = ex.rt_obj_parse(op, ob.length) >>> 0;
+      ex.rt_free(op);
+      const mtlCnt = ex.rt_obj_mtl_count() >>> 0;
+      const bbox = Array.from(new Float32Array(ex.memory.buffer, ex.rt_obj_bbox_ptr() >>> 0, 6));
+      assert(objTris >= 100 && mtlCnt >= 3, `Expected taipei_101.obj >=100 tris & >=3 mtls, got ${objTris}/${mtlCnt}`);
+      assert(bbox[4] > 4.0, `Expected Taipei 101 height > 4.0 world units, got ${bbox[4]}`);
+      assert(ex.rt_obj_pos_ptr() !== 0 && ex.rt_obj_nrm_ptr() !== 0 && ex.rt_obj_uv_ptr() !== 0 && ex.rt_obj_mat_ids_ptr() !== 0,
+             "OBJ parser output pointers must be non-null");
+      let heroUploaded = 0;
+      if (fs.existsSync(heroRthPath) && typeof ex.rt_scene_hero_upload_rth === "function") {
+        const rb = fs.readFileSync(heroRthPath);
+        const rp = ex.rt_alloc(rb.length);
+        new Uint8Array(ex.memory.buffer, rp, rb.length).set(rb);
+        const upOk = ex.rt_scene_hero_upload_rth(dh, 1, rp, rb.length);
+        ex.rt_free(rp);
+        assert(upOk === 1, "rt_scene_hero_upload_rth failed on taipei_101.rth");
+        heroUploaded = ex.rt_scene_hero_resident_count(dh) >>> 0;
+        assert(heroUploaded === 1, `Expected resident hero count 1, got ${heroUploaded}`);
+      }
+      report.heroes = { objTris, mtlCnt, rthResident: heroUploaded };
+    }
+
     ex.rt_scene_destroy(dh);
   }
 
@@ -355,6 +385,10 @@ async function main() {
     if (report.drive) {
       const d = report.drive;
       console.log(`[test_wasm] DRIVE speed=${d.speedKmh}km/h gear=${d.gear} rev=${d.revSpeedKmh}km/h(R=${d.revGear}) grounded=${d.grounded} tris=${d.triC} bvh=${d.bvhC}`);
+    }
+    if (report.heroes) {
+      const h = report.heroes;
+      console.log(`[test_wasm] HEROES objTris=${h.objTris} mtls=${h.mtlCnt} rthResident=${h.rthResident}`);
     }
   }
 }

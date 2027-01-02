@@ -1,5 +1,6 @@
 #include "scene/scene.h"
 #include "io/ground_gen.h"
+#include "io/hero_loader.h"
 #include "io/proc_mesh.h"
 #ifndef __wasm__
 #include "io/scene_loader.h"
@@ -702,7 +703,9 @@ SceneRayHit Scene::raycast_primary(const Vec3& ro, const Vec3& rd,
         res.pos = ro + rd * best_t;
         res.normal = n;
         res.mat_idx = (best_is_inst && best_mat_ov >= 0) ? best_mat_ov : static_cast<int>(mat_p.x + 0.5f);
-        res.obj_id = (!best_is_inst && mat_p.y > 0.5f) ? static_cast<uint32_t>(mat_p.y + 0.5f) : 0u;
+        // Generic instanced props MUST report obj_id=0; only instanced hero BLASes (>= kHeroObjIdBase) carry an obj_id.
+        const uint32_t raw_oid = (mat_p.y > 0.5f) ? static_cast<uint32_t>(mat_p.y + 0.5f) : 0u;
+        res.obj_id = (!best_is_inst || raw_oid >= kHeroObjIdBase) ? raw_oid : 0u;
     } else if (best_sphere >= 0) {
         const Vec3 hit_p = ro + rd * best_t;
         Vec3 n = normalize(hit_p - spheres[static_cast<size_t>(best_sphere)].center_radius.xyz());

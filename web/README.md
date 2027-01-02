@@ -6,6 +6,7 @@ Zero-CDN, self-contained interactive browser path tracer for GitHub Pages (`http
 - `src/` — modular CSS, HTML, JS, and WebGPU sources (`src/README.md`).
 - `index.html` — generated single-file GitHub Pages preview using **WebGPU Compute** and inlined zlib-compressed `build/rt_core.wasm` (**~114 KB** compressed, **~300 KB** raw).
 - `videos.html` — standalone zero-CDN GitHub Pages demo video gallery (theater player, speed/loop/prev/next controls, URL hash selection, script downloads, and poster grid) backed by `../render/current-videos/`.
+- `heroes.html` — generated zero-CDN Hero Buildings Provenance Catalog & Live 3D `.obj` Viewer (`web/src/heroes.html`, built by `make web`) displaying implementation dates, authoring method/steps, quality tier, upgrade notes, and live WebGL2 3D previews parsed via the C++23 Wasm SSOT OBJ loader (`rt_obj_parse`).
 - `blogspot-embed.html` — generated snippet extracted by `make web` (`tools/build_web.py`); paste directly into a Blogspot post in *HTML view*.
 - Powered by a **C++23 WebAssembly SSOT core** (`src/wasm/wasm_api.cpp`, `src/wasm_bridge.js`): runs `RTB1`/`RTP1`/`RTG1` decoding, adaptive 125k-building multi-LOD, 8-bin SAH BVH/BLAS/TLAS, C++ SIMD hot/cold `TriGeom`/`TriShade` splitting, and 3-ring ground detail rasterization off the main thread in an inline **Blob Web Worker**, while keeping synchronous `CameraScript` parse/eval/export on a lightweight 2 MB main-thread instance.
 

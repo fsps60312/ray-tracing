@@ -134,6 +134,7 @@
           cam: { target: [m[0], m[1], m[2]], yaw: m[3], pitch: m[4], distance: m[5], fov: m[6] },
           sky: m[7], roughness: m[8], sun: [m[9], m[10], m[11]], haze: m[12], sunDirect: m[13],
           groundMatIndex: Math.round(m[14]), hasBlueprint: m[19] > 0.5,
+          heroCount: ex.rt_scene_hero_count ? (ex.rt_scene_hero_count(h) >>> 0) : 0,
           signAtlasY0: ex.rt_scene_sign_atlas_y0(h),
           signMatBase: ex.rt_scene_sign_mat_base(h),
           signCantileverRoot: ex.rt_scene_sign_cantilever_root(h),
@@ -239,6 +240,50 @@
       ex.rt_scene_set_roughness(msg.handle | 0, msg.roughness);
       return { result: true, xfer: [] };
     }
+    if (cmd === "nextMissingHero") {
+      const h = msg.handle | 0;
+      if (!ex.rt_scene_hero_next_missing) return { result: { heroId: 0, slug: "", residentCount: 0 }, xfer: [] };
+      ex.rt_scene_set_camera(h, msg.tx, msg.ty, msg.tz, msg.yaw, msg.pitch, msg.dist, msg.fov);
+      const skips = msg.skipIds || [];
+      let skipPtr = 0, slugPtr = 0, lenPtr = 0;
+      try {
+        if (skips.length > 0) {
+          skipPtr = ex.rt_alloc(skips.length * 4);
+          if (!skipPtr) return { result: { heroId: 0, slug: "", residentCount: 0 }, xfer: [] };
+          const sv = new Uint32Array(ex.memory.buffer, skipPtr, skips.length);
+          for (let i = 0; i < skips.length; i++) sv[i] = skips[i] >>> 0;
+        }
+        slugPtr = ex.rt_alloc(64);
+        lenPtr = ex.rt_alloc(4);
+        if (!slugPtr || !lenPtr) return { result: { heroId: 0, slug: "", residentCount: 0 }, xfer: [] };
+        const heroId = ex.rt_scene_hero_next_missing(h, skipPtr, skips.length >>> 0, slugPtr, 64, lenPtr) >>> 0;
+        const slugLen = new Uint32Array(ex.memory.buffer, lenPtr, 1)[0] >>> 0;
+        const slug = (heroId > 0 && slugLen > 0) ? dec.decode(u8().subarray(slugPtr, slugPtr + Math.min(slugLen, 64))) : "";
+        const residentCount = ex.rt_scene_hero_resident_count ? (ex.rt_scene_hero_resident_count(h) >>> 0) : 0;
+        return { result: { heroId, slug, residentCount }, xfer: [] };
+      } finally {
+        if (lenPtr) ex.rt_free(lenPtr);
+        if (slugPtr) ex.rt_free(slugPtr);
+        if (skipPtr) ex.rt_free(skipPtr);
+      }
+    }
+    if (cmd === "uploadHeroRth") {
+      const h = msg.handle | 0;
+      if (!ex.rt_scene_hero_upload_rth || !msg.buf || msg.buf.byteLength === 0) {
+        return { result: { ok: false, residentCount: 0 }, xfer: [] };
+      }
+      const bytes = new Uint8Array(msg.buf);
+      const p = ex.rt_alloc(bytes.length);
+      if (!p) return { result: { ok: false, residentCount: 0 }, xfer: [] };
+      try {
+        u8().set(bytes, p);
+        const ok = ex.rt_scene_hero_upload_rth(h, msg.heroId >>> 0, p, bytes.length >>> 0);
+        const residentCount = ex.rt_scene_hero_resident_count ? (ex.rt_scene_hero_resident_count(h) >>> 0) : 0;
+        return { result: { ok: ok !== 0, residentCount }, xfer: [] };
+      } finally {
+        ex.rt_free(p);
+      }
+    }
     if (cmd === "destroy") {
       ex.rt_scene_destroy(msg.handle | 0);
       return { result: true, xfer: [] };
@@ -322,6 +367,7 @@
   const rtWasmWorkerPending = new Map();
   let rtLodInFlight = false;
   let rtGroundInFlight = false;
+  let rtHeroInFlight = false;
   let rtWasmStats = { compileMs: 0, workerInitMs: 0, lastLoadMs: 0, lastLodMs: 0, lastGroundMs: 0, workerActive: false };
 
   function makeMainWasi(getEx) {
@@ -470,6 +516,7 @@
       sunDirect: res.sunDirect,
       wasmHandle: res.wasmHandle,
       hasBlueprint: !!res.hasBlueprint,
+      heroCount: res.heroCount || 0,
       groundMatIndex: res.groundMatIndex,
       signAtlasY0: (typeof res.signAtlasY0 === "number") ? res.signAtlasY0 : -1,
       signMatBase: (typeof res.signMatBase === "number") ? res.signMatBase : -1,
@@ -549,6 +596,52 @@
 
   function isWasmLodBusy() { return rtLodInFlight; }
   function isWasmGroundBusy() { return rtGroundInFlight; }
+
+  // On-demand hero building RTH1 fetcher (standalone web mode only; Blogspot embed stays offline on LOD2 proxies).
+  function wasmPollHeroStream(st, now) {
+    if (!canFetchAssets || !st.wasmHandle || !st.hasBlueprint || !(st.heroCount > 0)) return;
+    if (rtHeroInFlight || rtLodInFlight) return;
+    if (now - (st._heroPollAt || 0) < 350) return;
+    st._heroPollAt = now;
+    const handle = st.wasmHandle;
+    if (!st._heroFailedIds || st._heroFailedHandle !== handle) {
+      st._heroFailedIds = new Set();
+      st._heroFailedHandle = handle;
+    }
+    rtHeroInFlight = true;
+    wasmDispatchScene("nextMissingHero", {
+      handle,
+      tx: st.target[0], ty: st.target[1], tz: st.target[2],
+      yaw: st.yaw, pitch: st.pitch, dist: st.distance, fov: st.fov,
+      skipIds: Array.from(st._heroFailedIds)
+    }).then(async (plan) => {
+      if (!plan || !plan.heroId || !plan.slug || st.wasmHandle !== handle) return;
+      if (!/^[a-z0-9][a-z0-9_-]{0,47}$/.test(plan.slug)) {
+        st._heroFailedIds.add(plan.heroId);
+        return;
+      }
+      const url = new URL("taipei/heroes/" + plan.slug + ".rth", resolveRepoAssetsBase()).href;
+      const resp = await fetch(url);
+      if (!resp.ok) {
+        st._heroFailedIds.add(plan.heroId);
+        return;
+      }
+      const buf = await resp.arrayBuffer();
+      if (st.wasmHandle !== handle) return;
+      const up = await wasmDispatchScene(
+        "uploadHeroRth",
+        { handle, heroId: plan.heroId, buf },
+        rtWasmStats.workerActive ? [buf] : []
+      );
+      if (up && up.ok && st.wasmHandle === handle) {
+        wasmStepLod(st, false, 1000, true);
+      } else {
+        st._heroFailedIds.add(plan.heroId);
+      }
+    }).catch(() => {}).finally(() => {
+      rtHeroInFlight = false;
+    });
+  }
 
   function wasmStepGroundDetail(st, navigating, idleMs, allRings = false) {
     if (!st.wasmHandle || st.groundMatIndex < 0 || rtGroundInFlight) return null;
